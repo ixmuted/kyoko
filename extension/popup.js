@@ -3,7 +3,7 @@ const SVG_PAUSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const SVG_PLAY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
 const SVG_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>';
 
-const ALLOWED_PAGES = ["/", "/home", "/dashboard", "/upload", "/history", "/settings"];
+const ALLOWED_PAGES = ["/", "/home", "/hub", "/upload", "/history", "/settings"];
 let cfg = { port: DEFAULT_PORT, token: "", autoIntercept: false, landingPage: "/" };
 let lastState = null;
 

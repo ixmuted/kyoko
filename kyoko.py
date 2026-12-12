@@ -60,7 +60,7 @@ def _bootstrap_services(max_parallel=None, speed_limit=None, standalone_web=Fals
         tf = manager.settings.get("time_format", "12h")
         if route in ("/", "/home"):
             return render_home_page(manager, http_srv.port, http_srv.token)
-        if route == "/dashboard":
+        if route == "/hub":
             return build_ui_html(http_srv.port, http_srv.token, default_theme=theme, time_format=tf)
         if route == "/upload":
             return render_upload_page(manager, http_srv.port, http_srv.token)

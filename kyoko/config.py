@@ -500,7 +500,7 @@ def list_job_files(job_dir):
 # 3. AUTOMATIC PACKAGE & DEPENDENCY INSTALLER (TERMINAL & COLAB)
 # ==============================================================================
 def ensure_rich_installed(silent=False):
-    """Auto-install `rich` for the terminal dashboard when running outside Colab."""
+    """Auto-install `rich` for the terminal hub when running outside Colab."""
     try:
         import rich  # noqa: F401
         return True
