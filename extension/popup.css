@@ -1,14 +1,14 @@
 :root {
-  --bg: #171716;
+  --bg: #141312;
   --bg-side: #111110;
-  --surface-0: #1e1e1c;
-  --surface-1: #252523;
-  --surface-2: #2f2f2c;
+  --surface-0: #1c1a18;
+  --surface-1: #24211e;
+  --surface-2: #2d2925;
   --fg: #faf9f5;
   --fg-2: #d8d6cc;
   --fg-3: #96948c;
-  --border: rgba(236, 234, 224, 0.11);
-  --border-hi: rgba(236, 234, 224, 0.22);
+  --border: rgba(242, 236, 226, 0.10);
+  --border-hi: rgba(242, 236, 226, 0.22);
   --accent: #d97757;
   --accent-hi: #e58869;
   --accent-tint: rgba(217, 119, 87, 0.15);
@@ -26,7 +26,7 @@
 
 html, body {
   margin: 0; padding: 0;
-  width: 390px; min-height: 440px; max-height: 580px;
+  width: 420px; min-height: auto; max-height: 600px;
   background: var(--bg); color: var(--fg);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: 13px; line-height: 1.45;
@@ -161,3 +161,13 @@ html, body {
   transition: opacity 150ms ease, transform 150ms ease;
 }
 .toast.show { opacity: 1; transform: translateY(0); }
+
+
+/* Warm Editorial Polish */
+body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; letter-spacing: -0.005em; }
+.brand-name, h1, h2, h3 { font-family: Georgia, 'Times New Roman', serif; letter-spacing: -0.015em; }
+.kpis { gap: 10px; }
+.kpi { padding: 12px 14px; border-radius: 12px; background: var(--surface-0); border: 1px solid var(--border); transition: border-color 150ms ease; }
+.kpi:hover { border-color: var(--border-hi); }
+.kpi-val { font-size: 16px; font-weight: 700; margin-top: 4px; }
+.empty-box, .card { border-radius: 14px; padding: 20px 18px; }

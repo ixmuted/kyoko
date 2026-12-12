@@ -31,7 +31,7 @@ PAGES_CSS = """
 
 /* Settings 2-column full-page layout with aligned buttons */
 .settings-layout {
-  display: grid; grid-template-columns: 248px minmax(0, 1fr);
+  display: grid; grid-template-columns: 264px minmax(0, 1fr);
   gap: 24px; align-items: start;
 }
 .settings-nav {
@@ -52,7 +52,7 @@ PAGES_CSS = """
 .settings-main { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .s-section {
   background: var(--surface-0); border: 1px solid var(--border-subtle);
-  border-radius: 14px; padding: 22px 24px; transition: border-color 160ms ease;
+  border-radius: 16px; padding: 26px 28px; transition: border-color 160ms ease, box-shadow 180ms ease;
 }
 .s-section:hover { border-color: var(--border-medium); }
 .s-sec-head {
@@ -1712,6 +1712,8 @@ function resetDefaults() {{ openDangerConfirm('reset'); }}
   let saved = 'standard';
   try {{ saved = localStorage.getItem('kyoko-settings-mode') || (document.getElementById('s-dev') && document.getElementById('s-dev').checked ? 'advanced' : 'standard'); }} catch (e) {{}}
   setSettingsMode(saved === 'advanced' ? 'advanced' : 'standard');
+  initialSnap = JSON.stringify(readForm());
+  checkDirty();
 }})();
 
 async function openFolderPicker() {{ document.getElementById('dir-modal').classList.add('open'); await browseDir(document.getElementById('s-dir').value.trim()); }}
@@ -1833,7 +1835,9 @@ function setSettingsMode(mode) {{
   }});
   const devChk = document.getElementById('s-dev');
   if (devChk && currentSettingsMode === 'advanced' && !devChk.checked) {{
+    const wasClean = (typeof initialSnap !== 'undefined' && JSON.stringify(readForm()) === initialSnap);
     devChk.checked = true;
+    if (wasClean) initialSnap = JSON.stringify(readForm());
   }}
   if (currentSettingsMode === 'standard' && currentSettingsTab === 'advanced') {{
     switchSettingsTab('normal');
@@ -2018,7 +2022,7 @@ renderRss();
 
 def render_help_page(default_theme="dark"):
     colab_cmd = "!rm -rf kyoko && git clone -q https://github.com/ixmuted/kyoko.git kyoko\n%run kyoko/kyoko.py"
-    daemon_cmd = "python3 kyoko.py --daemon --port 6888"
+    daemon_cmd = "cd ~/kyoko && python3 kyoko.py --daemon --port 6888"
 
     help_items = [
         ("home", "zap", "Telemetry KPI Strip", "Six equal-height cards showing live download & upload speeds, active/queued counts, completed transfers, free disk vs. storage used, and a live sparkline."),

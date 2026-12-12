@@ -50,7 +50,9 @@ async function api(endpoint, body) {
   return await res.json();
 }
 
+let isDaemonOnline = false;
 function setOnline(ok) {
+  isDaemonOnline = Boolean(ok);
   const dot = document.getElementById("status-dot");
   dot.classList.toggle("offline", !ok);
   dot.title = ok ? "Connected to KYOKO" : "Offline — click ? for daemon setup";
@@ -169,10 +171,20 @@ document.getElementById("btn-alt").addEventListener("click", async () => {
   showToast(!cur ? "Alt-Speed enabled" : "Alt-Speed disabled");
 });
 
-document.getElementById("btn-open-web").addEventListener("click", () => {
-  const safePath = ALLOWED_PAGES.includes(cfg.landingPage) ? cfg.landingPage : "/";
-  chrome.tabs.create({ url: `http://127.0.0.1:${cfg.port}${safePath}` });
-});
+function openKyokoPage() {
+  if (isDaemonOnline) {
+    const safePath = ALLOWED_PAGES.includes(cfg.landingPage) ? cfg.landingPage : "/";
+    chrome.tabs.create({ url: `http://127.0.0.1:${cfg.port}${safePath}` });
+  } else {
+    const wsUrl = (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getURL)
+      ? chrome.runtime.getURL("workspace.html")
+      : "workspace.html";
+    chrome.tabs.create({ url: wsUrl });
+    showToast("Terminal offline — opened Chrome-Native Workspace");
+  }
+}
+
+document.getElementById("btn-open-web").addEventListener("click", openKyokoPage);
 
 document.getElementById("btn-guide").addEventListener("click", () => {
   const visible = !document.getElementById("view-guide").classList.contains("hidden");
