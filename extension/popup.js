@@ -116,11 +116,17 @@ async function poll() {
   }
   try {
     const st = await api("poll", {});
+    if (!st || typeof st !== "object" || !Array.isArray(st.jobs)) {
+      throw new Error("Invalid KYOKO response");
+    }
     setOnline(true);
     renderState(st);
     chrome.runtime.sendMessage({ type: "REFRESH_BADGE" });
   } catch (_e) {
     setOnline(false);
+    document.getElementById("st-dl").textContent = "--";
+    document.getElementById("st-ul").textContent = "--";
+    document.getElementById("st-act").textContent = "0";
     document.getElementById("jobs").innerHTML = '<div class="empty"><strong>Daemon unreachable</strong>Start KYOKO on port ' + cfg.port + ' or click ? for setup steps.</div>';
   }
 }

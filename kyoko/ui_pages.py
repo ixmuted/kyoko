@@ -11,6 +11,7 @@ from kyoko.ui_tokens import (
     THEME_TOGGLE_SCRIPT,
     render_topbar,
     render_footer,
+    render_home_footer,
     icon,
 )
 
@@ -2225,99 +2226,264 @@ def render_home_page(manager, port, token):
     theme = s.get("theme", "dark")
     tf = s.get("time_format", "12h")
     dl_dir = html_lib.escape(str(s.get("download_dir", CONFIG["WORK_DIR"])))
+    local_url = f"http://127.0.0.1:{port}"
+    daemon_cmd = f"cd ~/kyoko && python3 kyoko.py --daemon --port {port}"
+    colab_cmd = "!rm -rf kyoko && git clone -q https://github.com/ixmuted/kyoko.git kyoko\n%run kyoko/kyoko.py"
     lan_state = "LAN Allowlist Enabled" if s.get("lan_enabled") else "Loopback-Only (127.0.0.1)"
     priv_state = "SOCKS5 IP Masking ON" if s.get("privacy_mask_ip") else "Direct Local Mode"
 
-    body = f"""
-<section class="card" style="padding:36px 34px;position:relative;overflow:hidden;background:radial-gradient(900px 320px at 88% -20%, rgba(217,119,87,0.14), transparent 60%), var(--surface-0)">
-  <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:24px;flex-wrap:wrap">
-    <div style="max-width:700px">
-      <div class="pill" style="margin-bottom:14px;border-color:var(--accent-border);color:var(--accent)">{icon("torrent", "ico-sm")}<span>KYOKO Workspace &bull; Local Engine</span></div>
-      <h1 style="margin:0 0 12px;font-family:var(--font-serif, Georgia, serif);font-size:38px;line-height:1.12;letter-spacing:-0.02em;font-weight:600">High-speed parallel transfers, engineered for privacy.</h1>
-      <p style="margin:0 0 22px;color:var(--fg-2);font-size:15px;line-height:1.65">Manage magnets, multi-source torrent search, custom URL auto-detection, SHA-512 verification, and encrypted local vaults—all running privately on your own machine.</p>
-      <div style="display:flex;gap:10px;flex-wrap:wrap">
-        <a class="btn btn-primary" href="/dashboard">{icon("activity", "ico-sm")}<span>Open Dashboard</span></a>
-        <a class="btn" href="/upload">{icon("upload_cloud", "ico-sm")}<span>Upload &amp; Create Torrent</span></a>
-        <a class="btn" href="/history">{icon("history", "ico-sm")}<span>Transfer History</span></a>
-        <a class="btn" href="/settings">{icon("settings", "ico-sm")}<span>Settings</span></a>
+    features = [
+        ("zap", "Parallel aria2 Engine", "Runs concurrent BitTorrent and magnet transfers with real-time speed graphs and adaptive limits."),
+        ("torrent", "Multi-Source Search & URL Detector", "Search public indexes or paste any custom torrent page URL to auto-extract magnets inline."),
+        ("upload_cloud", "BEncode Torrent Creator", "Package any local file or folder into a real .torrent file and shareable Magnet URI with zero disk duplication."),
+        ("shield", "12+ Privacy & E2EE Layers", "AES-256-GCM encrypted local vault, SSRF guard, live TCP proxy kill-switch, and 1-click Panic Wipe."),
+        ("scan_shield", "SHA-512 Verification & Scan", "Verify downloaded payloads against SHA-512 checksums and flag risky executables before opening."),
+        ("archive", "Smart ZIP Packaging", "Stream single files directly without re-zipping, or auto-zip multi-file folders with configurable compression."),
+        ("sliders", "Standard & Advanced Settings", "Clean everyday defaults out of the box, with full engine, RSS, and security controls one toggle away."),
+        ("history", "Searchable Transfer History", "Filter past transfers with regex, copy exact disk paths, and prune records by custom date or time range."),
+        ("terminal", "Terminal, Web & Colab Ready", "Use the interactive terminal TUI, standalone local web workspace, Chrome extension, or Google Colab."),
+    ]
+    features_html = "".join(
+        f'<div class="feature-card"><span class="feature-icon">{icon(ico, "ico")}</span><div class="feature-title">{title}</div><div class="feature-desc">{desc}</div></div>'
+        for ico, title, desc in features
+    )
+
+    body_html = f"""
+  <div class="offline-banner" id="home-offline-banner" role="alert">
+    <div class="offline-banner-l">
+      {icon("alert", "ico")}
+      <span><strong>Local daemon disconnected.</strong> Restart it in your terminal: <code>{html_lib.escape(daemon_cmd)}</code></span>
+    </div>
+    <button class="btn btn-sm" type="button" onclick="pollHome()">Retry</button>
+  </div>
+
+  <div class="hm">
+    <section class="hm-hero">
+      <div class="hm-hero-text">
+        <h1 class="hm-title"><strong>One workspace for your transfers.</strong> Parallel BitTorrent, search, and verification, running locally.</h1>
+        <p class="hm-lead">KYOKO gives you a fast, local-first transfer engine with multi-source torrent search, custom URL magnet extraction, and encrypted vaults—without leaving your machine.</p>
+        <div class="hm-endpoint">
+          <code id="kyokoEndpointVal">{html_lib.escape(local_url)}</code>
+          <button type="button" class="btn btn-primary btn-sm" onclick="copyHomeText('kyokoEndpointVal', this)">{icon("copy", "ico-sm")}<span>Copy</span></button>
+        </div>
+        <div class="hm-cta">
+          <a href="/dashboard" class="btn btn-primary">{icon("activity", "ico-sm")}<span>Open Dashboard</span></a>
+          <a href="/upload" class="btn">{icon("upload_cloud", "ico-sm")}<span>Upload &amp; Create</span></a>
+          <a href="/help" class="btn btn-ghost">{icon("help", "ico-sm")}<span>Setup guide</span></a>
+        </div>
       </div>
-    </div>
-    <div style="display:flex;flex-direction:column;gap:8px;min-width:250px;background:var(--surface-1);border:1px solid var(--border-subtle);border-radius:14px;padding:16px 18px">
-      <div style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.06em;color:var(--fg-3);font-weight:600">Security Posture</div>
-      <div style="display:flex;align-items:center;gap:8px;font-size:13px">{icon("shield", "ico-sm")}<span>{lan_state}</span></div>
-      <div style="display:flex;align-items:center;gap:8px;font-size:13px">{icon("lock", "ico-sm")}<span>128-Char Token &bull; RSA-2048-PSS</span></div>
-      <div style="display:flex;align-items:center;gap:8px;font-size:13px">{icon("globe", "ico-sm")}<span>{priv_state}</span></div>
-      <div class="mono" style="font-size:11.5px;color:var(--fg-3);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{dl_dir}">Dir: {dl_dir}</div>
-    </div>
-  </div>
-</section>
+      <div class="hm-art" aria-label="Live runtime preview">
+        <div class="hm-term">
+          <div class="hm-term-head"><span class="hm-dots"><span></span><span></span><span></span></span><span>kyoko-daemon &middot; local</span></div>
+          <div class="hm-term-body">
+            <div class="hm-dim">$ cd ~/kyoko &amp;&amp; python3 kyoko.py --daemon --port {port}</div>
+            <div class="hm-dim">Bind: 127.0.0.1:{port} &middot; Dir: {dl_dir}</div>
+            <div class="hm-line"><span class="hm-prompt">$</span><span id="termCmdText">kyoko add "magnet:?xt=urn:btih:..." --sequential</span><span class="hm-cur" aria-hidden="true"></span></div>
+            <div id="termOutText" class="hm-out">&check; Queued &middot; 48 peers connected &middot; SHA-512 verified</div>
+          </div>
+        </div>
+      </div>
+    </section>
 
-<section style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:18px" class="home-kpis">
-  <div class="card" style="padding:18px 20px">
-    <div style="font-size:12px;color:var(--fg-3);display:flex;align-items:center;gap:6px">{icon("download", "ico-sm")}<span>Live Download</span></div>
-    <div id="hk-dl" class="mono" style="font-size:22px;font-weight:700;color:var(--accent);margin-top:6px">0.0 B/s</div>
-  </div>
-  <div class="card" style="padding:18px 20px">
-    <div style="font-size:12px;color:var(--fg-3);display:flex;align-items:center;gap:6px">{icon("upload_cloud", "ico-sm")}<span>Live Upload</span></div>
-    <div id="hk-ul" class="mono" style="font-size:22px;font-weight:700;margin-top:6px">0.0 B/s</div>
-  </div>
-  <div class="card" style="padding:18px 20px">
-    <div style="font-size:12px;color:var(--fg-3);display:flex;align-items:center;gap:6px">{icon("activity", "ico-sm")}<span>Active / Completed</span></div>
-    <div id="hk-cnt" class="mono" style="font-size:22px;font-weight:700;margin-top:6px">0 / 0</div>
-  </div>
-  <div class="card" style="padding:18px 20px">
-    <div style="font-size:12px;color:var(--fg-3);display:flex;align-items:center;gap:6px">{icon("hard_drive", "ico-sm")}<span>Storage Free</span></div>
-    <div id="hk-free" class="mono" style="font-size:22px;font-weight:700;color:var(--success);margin-top:6px">--</div>
-  </div>
-</section>
+    <section class="hm-stats" aria-label="Live engine telemetry">
+      <div class="hm-stat"><div class="hm-stat-n accent" id="hk-dl">--</div><div class="hm-stat-l">Live download speed</div></div>
+      <div class="hm-stat"><div class="hm-stat-n" id="hk-ul">--</div><div class="hm-stat-l">Live upload speed</div></div>
+      <div class="hm-stat"><div class="hm-stat-n" id="hk-cnt">--</div><div class="hm-stat-l">Active / completed transfers</div></div>
+      <div class="hm-stat"><div class="hm-stat-n ok" id="hk-free">--</div><div class="hm-stat-l">Free storage in workspace</div></div>
+    </section>
 
-<section style="margin-top:22px">
-  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-    <h2 style="margin:0;font-family:var(--font-serif, Georgia, serif);font-size:22px;font-weight:600">Workspace</h2>
-    <span style="font-size:12.5px;color:var(--fg-3)">Press <kbd class="kbd">Alt+2</kbd> for Dashboard or <kbd class="kbd">?</kbd> for shortcuts</span>
+    <section>
+      <div class="hm-sec-head">
+        <div class="hm-eyebrow">How it works</div>
+        <h2 class="hm-h2">From magnet link to verified files in three steps</h2>
+      </div>
+      <div class="hm-steps">
+        <div class="hm-step"><div class="hm-step-n">01</div><h3>Start locally</h3><p>Launch KYOKO in your terminal, Chrome extension, or Google Colab. Everything binds strictly to loopback by default.</p></div>
+        <div class="hm-step"><div class="hm-step-n">02</div><h3>Search or queue</h3><p>Paste magnets, drop .torrent files, search built-in indexes, or drop any webpage URL into the Custom URL Auto-Detector.</p></div>
+        <div class="hm-step"><div class="hm-step-n">03</div><h3>Verify and save</h3><p>Inspect individual files, run SHA-512 checks, copy the saved disk path, or stream single files directly to your browser.</p></div>
+      </div>
+    </section>
+
+    <section id="platform">
+      <div class="hm-sec-head">
+        <div class="hm-eyebrow">Platform</div>
+        <h2 class="hm-h2">Everything you need for fast, clean transfers</h2>
+      </div>
+      <div class="hm-caps">
+        <article class="hm-cap">
+          <div class="hm-cap-text">
+            <span class="pill">Engine</span>
+            <h3>Parallel transfers with live control</h3>
+            <p>Manage multiple concurrent downloads with per-torrent file selection, sequential streaming mode, alternative speed limits, and automatic deduplication against your queue and history.</p>
+            <a href="/dashboard" class="btn">Open Transfer Dashboard {icon("chevron_right", "ico-sm")}</a>
+          </div>
+          <div class="hm-specs">
+            <div class="hm-spec"><span>Backend</span><strong>aria2c JSON-RPC &middot; Multi-connection</strong></div>
+            <div class="hm-spec"><span>Save directory</span><strong class="mono" style="font-size:12.5px;overflow-wrap:anywhere">{dl_dir}</strong></div>
+            <div class="hm-spec"><span>Packaging</span><strong>Smart Auto &middot; Direct single-file / ZIP folders</strong></div>
+          </div>
+        </article>
+        <article class="hm-cap">
+          <div class="hm-cap-text">
+            <span class="pill">Creator</span>
+            <h3>Package and seed your own torrents</h3>
+            <p>Build spec-compliant BEncode .torrent files and instant Magnet URIs from any local file or directory, with SHA-256 deduplication so you never waste disk space on duplicate copies.</p>
+            <a href="/upload" class="btn">Open Upload &amp; Creator {icon("chevron_right", "ico-sm")}</a>
+          </div>
+          <div class="hm-specs">
+            <div class="hm-spec"><span>Format</span><strong>BitTorrent v1 BEncode (.torrent + Magnet)</strong></div>
+            <div class="hm-spec"><span>Deduplication</span><strong>SHA-256 content-addressed index</strong></div>
+            <div class="hm-spec"><span>Trackers</span><strong>Live public tracker list auto-injected</strong></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <div class="hm-sec-head">
+        <div class="hm-eyebrow">Features</div>
+        <h2 class="hm-h2">Everything included</h2>
+      </div>
+      <div class="features-grid">
+        {features_html}
+      </div>
+    </section>
+
+    <section id="security" class="hm-secure">
+      <div>
+        <div class="hm-eyebrow">Security</div>
+        <h2 class="hm-h2">Built to stay strictly under your control</h2>
+        <p class="hm-sub">Zero telemetry, loopback-first networking, and layered cryptographic protection keep your workspace private by default.</p>
+      </div>
+      <div class="hm-secure-list">
+        <div><h3>{lan_state}</h3><p>Bound to 127.0.0.1 with strict CORS and HttpOnly SameSite=Strict session cookies unless you explicitly allowlist LAN peers.</p></div>
+        <div><h3>128-Char Token &amp; RSA-2048-PSS</h3><p>Every API request is authenticated with a persistent 128-character token and signed integrity headers.</p></div>
+        <div><h3>AES-256-GCM Local Vault</h3><p>Encrypt sensitive history and vault state at rest using PBKDF2-HMAC-SHA512 (200,000 iterations).</p></div>
+        <div><h3>{priv_state}</h3><p>Optional SOCKS5 IP masking, live TCP proxy kill-switch, SSRF URL blocking, and 1-click Panic Wipe when you need them.</p></div>
+      </div>
+    </section>
+
+    <section id="quickstart">
+      <div class="hm-sec-head">
+        <div class="hm-eyebrow">Quick start</div>
+        <h2 class="hm-h2">Run anywhere in seconds</h2>
+        <p class="hm-sub">Start the local daemon on Linux, macOS, Windows, or ChromeOS Linux—or launch directly inside Google Colab.</p>
+      </div>
+      <div class="hm-code-grid">
+        <div class="hm-code-card">
+          <div class="hm-code-head">
+            <span>terminal</span>
+            <button type="button" class="btn btn-sm btn-ghost" onclick="copyHomeText('qs-daemon', this)">{icon("copy", "ico-sm")}<span>Copy</span></button>
+          </div>
+          <pre id="qs-daemon">{html_lib.escape(daemon_cmd)}</pre>
+        </div>
+        <div class="hm-code-card">
+          <div class="hm-code-head">
+            <span>google-colab.ipynb</span>
+            <button type="button" class="btn btn-sm btn-ghost" onclick="copyHomeText('qs-colab', this)">{icon("copy", "ico-sm")}<span>Copy</span></button>
+          </div>
+          <pre id="qs-colab">{html_lib.escape(colab_cmd)}</pre>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="hm-sec-head">
+        <div class="hm-eyebrow">Workspace</div>
+        <h2 class="hm-h2">Jump straight into your tools</h2>
+      </div>
+      <div class="ws-grid">
+        <a href="/dashboard" class="ws-card"><span class="ws-icon">{icon("activity", "ico-lg")}</span><div class="ws-body"><div class="ws-title">Dashboard <code class="mono" style="font-size:12px;color:var(--fg-3)">/dashboard</code></div><div class="ws-desc">Live transfer queue, search drawer, and file inspector.</div></div><span class="ws-go">{icon("chevron_right", "ico")}</span></a>
+        <a href="/upload" class="ws-card"><span class="ws-icon">{icon("upload_cloud", "ico-lg")}</span><div class="ws-body"><div class="ws-title">Upload <code class="mono" style="font-size:12px;color:var(--fg-3)">/upload</code></div><div class="ws-desc">Create real .torrent files and magnets from local files.</div></div><span class="ws-go">{icon("chevron_right", "ico")}</span></a>
+        <a href="/history" class="ws-card"><span class="ws-icon">{icon("history", "ico-lg")}</span><div class="ws-body"><div class="ws-title">History <code class="mono" style="font-size:12px;color:var(--fg-3)">/history</code></div><div class="ws-desc">Search completed transfers, copy paths, or save copies.</div></div><span class="ws-go">{icon("chevron_right", "ico")}</span></a>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="hm-sec-head">
+        <div class="hm-eyebrow">FAQ</div>
+        <h2 class="hm-h2">Questions, answered</h2>
+      </div>
+      <div class="hm-faq">
+        <details class="hm-faq-item"><summary>Where are downloaded files saved by default?</summary><p>On Linux, macOS, Windows, and ChromeOS Linux, KYOKO saves downloads to <code class="mono">~/Downloads/KYOKO</code> and state to <code class="mono">~/.kyoko</code>. You can change the download directory anytime in Settings.</p></details>
+        <details class="hm-faq-item"><summary>Why does the web UI need the local daemon running?</summary><p>Browsers cannot open raw UDP/TCP BitTorrent sockets or write directly to your filesystem. The lightweight Python daemon runs locally on <code class="mono">127.0.0.1:{port}</code> to power aria2 transfers and local file operations.</p></details>
+        <details class="hm-faq-item"><summary>Does KYOKO collect telemetry or send data to external servers?</summary><p>No. All queue state, settings, and encrypted vaults stay strictly on your own machine. Outbound requests happen only when you explicitly run a search, fetch trackers, or start a transfer.</p></details>
+        <details class="hm-faq-item"><summary>How do I switch between clean and detailed transfer cards?</summary><p>Open Settings &rarr; Display &amp; ZIP to choose Minimal, Balanced, or Detailed card density, and configure whether single files download directly or as ZIP archives.</p></details>
+      </div>
+    </section>
+
+    <section class="hm-final">
+      <h2 class="hm-h2">Ready to start downloading?</h2>
+      <p class="hm-sub">Open the live transfer dashboard or customize your engine settings.</p>
+      <div class="hm-cta" style="justify-content:center;">
+        <a href="/dashboard" class="btn btn-primary">{icon("activity", "ico-sm")}<span>Open Dashboard</span></a>
+        <a href="/settings" class="btn">{icon("settings", "ico-sm")}<span>Settings</span></a>
+      </div>
+    </section>
   </div>
-  <div class="doc-grid">
-    <a class="doc-card" href="/dashboard" style="text-decoration:none;color:inherit">
-      <div class="doc-card-head"><div class="doc-ico">{icon("activity")}</div><h3>Transfer Dashboard</h3></div>
-      <p>Full parallel transfer queue, live throughput sparkline, Torrent Search drawer with Custom URL Auto-Detector, File Inspector, and Kebab menu actions.</p>
-    </a>
-    <a class="doc-card" href="/upload" style="text-decoration:none;color:inherit">
-      <div class="doc-card-head"><div class="doc-ico">{icon("upload_cloud")}</div><h3>Upload &amp; Create Torrents</h3></div>
-      <p>Package any local file or folder into a real BEncode .torrent file and shareable Magnet URI with SHA-256 deduplication and zero duplicate disk copies.</p>
-    </a>
-    <a class="doc-card" href="/history" style="text-decoration:none;color:inherit">
-      <div class="doc-card-head"><div class="doc-ico">{icon("history")}</div><h3>Transfer History</h3></div>
-      <p>Lazy-loaded history with regex search, Copy Path, Open in Folder, direct/ZIP Save to Device, SHA-512 malware scan, and custom date/time range pruning.</p>
-    </a>
-    <a class="doc-card" href="/settings" style="text-decoration:none;color:inherit">
-      <div class="doc-card-head"><div class="doc-ico">{icon("settings")}</div><h3>Settings (Standard &amp; Advanced)</h3></div>
-      <p>Customize Card Detail Density, Smart Auto / Never ZIP packaging, ZIP compression levels, Download Deduplication, and 12+ Privacy &amp; E2EE security layers.</p>
-    </a>
-    <a class="doc-card" href="/help" style="text-decoration:none;color:inherit">
-      <div class="doc-card-head"><div class="doc-ico">{icon("help")}</div><h3>Help &amp; Documentation</h3></div>
-      <p>Searchable guide covering every dashboard component, keyboard shortcut, Chrome extension setup, and security feature.</p>
-    </a>
-    <a class="doc-card" href="/privacy" style="text-decoration:none;color:inherit">
-      <div class="doc-card-head"><div class="doc-ico">{icon("shield")}</div><h3>Privacy &amp; Terms</h3></div>
-      <p>Zero telemetry, local-first storage, AES-256-GCM E2EE vaults, SSRF protection, and 1-click Panic Wipe documentation.</p>
-    </a>
-  </div>
-</section>
-<style>
-@media (max-width: 900px) {{ .home-kpis {{ grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }} }}
-@media (max-width: 520px) {{ .home-kpis {{ grid-template-columns: 1fr !important; }} }}
-</style>
 """
 
     script = f"""
 const API_TOKEN = {json.dumps(token)};
 window.KYOKO_TIME_FORMAT = {json.dumps(tf)};
+
 function fmtB(n) {{
   n = Number(n || 0);
   const u = ['B', 'KB', 'MB', 'GB', 'TB'];
   let i = 0; while (n >= 1024 && i < u.length - 1) {{ n /= 1024; i++; }}
   return n.toFixed(i ? 1 : 0) + ' ' + u[i];
 }}
+
+function copyHomeText(id, btn) {{
+  const el = document.getElementById(id);
+  if (!el) return;
+  const text = el.textContent || '';
+  const done = () => {{
+    if (btn) {{
+      const sp = btn.querySelector('span');
+      const prev = sp ? sp.textContent : '';
+      if (sp) sp.textContent = 'Copied';
+      setTimeout(() => {{ if (sp) sp.textContent = prev || 'Copy'; }}, 1400);
+    }}
+  }};
+  if (navigator.clipboard && navigator.clipboard.writeText) {{
+    navigator.clipboard.writeText(text).then(done).catch(() => {{}});
+  }}
+}}
+
+(function cyclePreview() {{
+  const demos = [
+    {{ cmd: 'kyoko add "magnet:?xt=urn:btih:..." --sequential', out: '\u2713 Queued \u00b7 48 peers connected \u00b7 SHA-512 verified' }},
+    {{ cmd: 'kyoko search "ubuntu 24.04 lts" --min-seeders 50', out: '\u2713 18 verified results across 4 sources in 0.6s' }},
+    {{ cmd: 'kyoko create ./release-v2 --dedupe sha256', out: '\u2713 Built release-v2.torrent \u00b7 Magnet URI ready' }},
+    {{ cmd: 'kyoko vault verify --cipher aes-256-gcm', out: '\u2713 Vault integrity OK \u00b7 Loopback-only guard active' }}
+  ];
+  let idx = 0;
+  setInterval(() => {{
+    idx = (idx + 1) % demos.length;
+    const c = document.getElementById('termCmdText');
+    const o = document.getElementById('termOutText');
+    if (c) c.textContent = demos[idx].cmd;
+    if (o) o.textContent = demos[idx].out;
+  }}, 3800);
+}})();
+
+let _homeFails = 0;
+function setHomeOffline(offline) {{
+  const b = document.getElementById('home-offline-banner');
+  if (b) b.classList.toggle('show', Boolean(offline));
+  if (offline) {{
+    const dl = document.getElementById('hk-dl');
+    const ul = document.getElementById('hk-ul');
+    const cnt = document.getElementById('hk-cnt');
+    const fr = document.getElementById('hk-free');
+    if (dl) dl.textContent = 'Offline';
+    if (ul) ul.textContent = '--';
+    if (cnt) cnt.textContent = '--';
+    if (fr) fr.textContent = '--';
+  }}
+}}
+
 async function pollHome() {{
   try {{
     const res = await fetch('/api/poll', {{
@@ -2325,8 +2491,11 @@ async function pollHome() {{
       headers: {{ 'Content-Type': 'application/json', 'X-Kyoko-Token': API_TOKEN }},
       body: '{{}}'
     }});
-    if (!res.ok) return;
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const st = await res.json();
+    if (!st || !Array.isArray(st.jobs)) throw new Error('Invalid state');
+    _homeFails = 0;
+    setHomeOffline(false);
     const dl = document.getElementById('hk-dl');
     const ul = document.getElementById('hk-ul');
     const cnt = document.getElementById('hk-cnt');
@@ -2335,10 +2504,33 @@ async function pollHome() {{
     if (ul) ul.textContent = fmtB(st.agg_ul) + '/s';
     if (cnt) cnt.textContent = (st.active_cnt || 0) + ' / ' + (st.done_cnt || 0);
     if (fr) fr.textContent = fmtB(st.vm_free);
-  }} catch (e) {{}}
+  }} catch (e) {{
+    _homeFails += 1;
+    if (_homeFails >= 2) setHomeOffline(true);
+  }}
 }}
 pollHome();
 setInterval(pollHome, 2500);
 """
-    return _shell("KYOKO — Home", "home", body, script, default_theme=theme)
-
+    return f"""<!doctype html>
+<html lang="en" data-theme="{theme}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KYOKO</title>
+{FAVICON_TAG}
+{FONT_LINKS}
+<style>{BASE_CSS}</style>
+<script>{THEME_INIT_SCRIPT}</script>
+</head>
+<body>
+{render_topbar(active="home", standalone=True)}
+<main class="page hm-page">
+{body_html}
+</main>
+{render_home_footer()}
+<div class="toast" id="toast"></div>
+<script>{THEME_TOGGLE_SCRIPT}</script>
+<script>{script}</script>
+</body>
+</html>"""

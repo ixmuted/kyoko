@@ -76,7 +76,7 @@ def _bootstrap_services(max_parallel=None, speed_limit=None, standalone_web=Fals
             return render_terms_page(default_theme=theme)
         if route.startswith("__404__:"):
             return render_not_found_page(route[len("__404__:"):], default_theme=theme)
-        return build_ui_html(http_srv.port, http_srv.token, standalone=True, default_theme=theme)
+        return build_ui_html(http_srv.port, http_srv.token, standalone=True, default_theme=theme, time_format=tf)
 
     effective_port = port if port is not None else int(settings.get("lan_port") or CONFIG["DEFAULT_PORT"])
     http_srv = KyokoHttpServer(

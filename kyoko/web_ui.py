@@ -222,7 +222,7 @@ kbd {
 """
 
 
-def build_ui_html(port, token, standalone=True, default_theme="dark"):
+def build_ui_html(port, token, standalone=True, default_theme="dark", time_format="12h"):
     cats = CONFIG.get("CATEGORIES") or ["Default", "Movies", "TV", "Anime", "Music", "Games", "Software", "Books", "Other"]
     cat_opts = "".join(f'<option value="{c}">{c}</option>' for c in cats)
     cat_filter_opts = '<option value="all">All categories</option>' + cat_opts
@@ -252,6 +252,13 @@ def build_ui_html(port, token, standalone=True, default_theme="dark"):
 {render_topbar(active="dashboard", standalone=standalone, speed_btn_html=speed_btn, extra_right=extra_right)}
 
 <main class="page">
+  <div class="offline-banner" id="offline-banner" role="alert">
+    <div class="offline-banner-l">
+      {icon("alert", "ico")}
+      <span><strong>Local engine disconnected.</strong> Start the daemon to resume transfers: <code>cd ~/kyoko &amp;&amp; python3 kyoko.py --daemon --port {port}</code></span>
+    </div>
+    <button class="btn btn-sm" type="button" onclick="pollLoop()">Retry</button>
+  </div>
   <section class="kpi-grid" aria-label="Live telemetry">
     <div class="kpi">
       <div class="kpi-head"><span>Download</span>{icon("download", "ico-sm")}</div>
@@ -1311,6 +1318,7 @@ function openShortcuts() {{ document.getElementById('kbd-modal').classList.add('
 function closeShortcuts() {{ document.getElementById('kbd-modal').classList.remove('open'); }}
 
 window.KYOKO_TOKEN = TOKEN;
+window.KYOKO_TIME_FORMAT = {json.dumps(time_format)};
 window.openSearchDrawer = openSearch;
 window.kyokoToggleSelectAll = selectAllVisible;
 
@@ -1339,9 +1347,25 @@ document.getElementById('torrent-file').addEventListener('change', e => {{ handl
 }})();
 
 let _prevJobStatus = {{}};
+let _pollFails = 0;
+function setDashOffline(offline) {{
+  const b = document.getElementById('offline-banner');
+  if (b) b.classList.toggle('show', Boolean(offline));
+  if (offline) {{
+    const dl = document.getElementById('k-dl');
+    const ul = document.getElementById('k-ul');
+    const act = document.getElementById('k-act');
+    if (dl) dl.textContent = '--';
+    if (ul) ul.textContent = '--';
+    if (act) act.textContent = 'Offline';
+  }}
+}}
 async function pollLoop() {{
   try {{
     const st = await apiCall('poll', {{}});
+    if (!st || !Array.isArray(st.jobs)) throw new Error('Invalid poll state');
+    _pollFails = 0;
+    setDashOffline(false);
     (st.jobs || []).forEach(j => {{
       const prev = _prevJobStatus[j.id];
       if (prev && prev !== 'complete' && j.status === 'complete' && window.kyokoNotify) {{
@@ -1353,7 +1377,10 @@ async function pollLoop() {{
     }});
     if (st && st.settings && window.kyokoApplyDisplayPrefs) window.kyokoApplyDisplayPrefs(st.settings);
     updateUI(st);
-  }} catch (e) {{}}
+  }} catch (e) {{
+    _pollFails += 1;
+    if (_pollFails >= 2) setDashOffline(true);
+  }}
 }}
 pollLoop();
 setInterval(pollLoop, 1800);

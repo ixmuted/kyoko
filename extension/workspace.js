@@ -50,7 +50,8 @@
       const t = setTimeout(() => ctrl.abort(), 1600);
       const res = await fetch(`http://127.0.0.1:${daemonPort}/health`, { signal: ctrl.signal });
       clearTimeout(t);
-      if (res.ok) {
+      const data = res.ok ? await res.json().catch(() => null) : null;
+      if (res.ok && data && data.ok === true && data.app === 'KYOKO') {
         daemonOnline = true;
         modePill.className = 'pill ok';
         modeText.textContent = `Local Daemon Online (127.0.0.1:${daemonPort})`;
@@ -144,5 +145,6 @@
     wtQueue = Array.isArray(res && res.wtQueue) ? res.wtQueue : [];
     renderWtQueue();
     checkDaemon();
+    setInterval(checkDaemon, 4000);
   });
 })();
