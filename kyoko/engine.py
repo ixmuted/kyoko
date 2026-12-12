@@ -461,6 +461,8 @@ class ParallelTorrentManager:
                 s["alt_speed_enabled"] = bool(patch["alt_speed_enabled"])
             if "sequential" in patch:
                 s["sequential"] = bool(patch["sequential"])
+            if "start_paused" in patch:
+                s["start_paused"] = bool(patch["start_paused"])
             if "first_last_piece" in patch:
                 s["first_last_piece"] = bool(patch["first_last_piece"])
             if "auto_drive" in patch:
@@ -554,7 +556,11 @@ class ParallelTorrentManager:
     # --------------------------------------------------------------------------
     # ADDING & MANAGING TORRENTS
     # --------------------------------------------------------------------------
-    def add_batch(self, raw_text="", uploaded_files=None, auto_drive=None, category="Default", tags=None, start_paused=False):
+    def add_batch(self, raw_text="", uploaded_files=None, auto_drive=None, category="Default", tags=None, start_paused=None):
+        if start_paused is None:
+            start_paused = bool(self.settings.get("start_paused", False))
+        else:
+            start_paused = bool(start_paused)
         if self.settings.get("privacy_mask_ip") and self.settings.get("privacy_kill_switch"):
             proxy_val = str(self.settings.get("tor_socks5_proxy") or "").strip()
             if not proxy_val:
@@ -890,15 +896,15 @@ class ParallelTorrentManager:
         except Exception:
             pass
 
-    def get_history(self, query="", category="all", status="all", page=1, page_size=15, use_regex=False):
+    def get_history(self, query="", category="all", status="all", page=1, page_size=15, use_regex=True):
         q_raw = str(query or "").strip()
         q = q_raw.lower()
         rx = None
         if q_raw and use_regex:
             try:
                 rx = re.compile(q_raw, re.IGNORECASE)
-            except re.error as e:
-                return {"ok": False, "error": f"Invalid regex: {e}", "items": [], "total": 0, "page": 1, "page_size": page_size, "total_pages": 1}
+            except re.error:
+                rx = re.compile(re.escape(q_raw), re.IGNORECASE)
         cat = str(category or "all")
         st = str(status or "all")
         pg = max(1, int(page or 1))
@@ -1235,7 +1241,7 @@ class ParallelTorrentManager:
         self._storage_used = total
         return total
 
-    def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, use_regex=False):
+    def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, use_regex=True):
         """Multi-source parallel search across APIBay, Internet Archive, YTS, and Custom URLs."""
         q = str(query or "").strip()
         if not q:
@@ -1410,8 +1416,8 @@ class ParallelTorrentManager:
         if use_regex and q:
             try:
                 rx = re.compile(q, re.IGNORECASE)
-            except re.error as e:
-                return {"ok": False, "error": f"Invalid regex: {e}", "results": [], "sources": sources, "total": 0, "page": 1, "page_size": ps, "total_pages": 1, "has_more": False}
+            except re.error:
+                rx = re.compile(re.escape(q), re.IGNORECASE)
 
         filtered = []
         for it in all_items:
@@ -2705,14 +2711,14 @@ class ParallelTorrentManager:
         return {"ok": True, "signature_verified": sig_verified}
 
 
-    def get_uploads(self, query="", page=1, page_size=12, use_regex=False):
+    def get_uploads(self, query="", page=1, page_size=12, use_regex=True):
         q_raw = str(query or "").strip()
         rx = None
         if q_raw and use_regex:
             try:
                 rx = re.compile(q_raw, re.IGNORECASE)
-            except re.error as e:
-                return {"ok": False, "error": f"Invalid regex: {e}", "items": [], "total": 0, "page": 1, "total_pages": 1}
+            except re.error:
+                rx = re.compile(re.escape(q_raw), re.IGNORECASE)
         pg = max(1, int(page or 1))
         ps = max(5, min(100, int(page_size or 12)))
         items = load_uploads()
@@ -3025,7 +3031,9 @@ def dispatch_api(manager, endpoint, payload):
         auto_drive = payload.get("auto_drive")
         category = payload.get("category", "Default")
         tags = payload.get("tags") or []
-        start_paused = bool(payload.get("start_paused", False))
+        start_paused = payload.get("start_paused")
+        if start_paused is not None:
+            start_paused = bool(start_paused)
         if IN_COLAB and auto_drive and not is_drive_mounted():
             try:
                 colab_drive.mount(CONFIG["DRIVE_MOUNT"], force_remount=False)
@@ -3107,7 +3115,7 @@ def dispatch_api(manager, endpoint, payload):
                     page=payload.get("page", 1),
                     page_size=payload.get("page_size", 12),
                     min_seeders=payload.get("min_seeders", 0),
-                    use_regex=bool(payload.get("regex", False)),
+                    use_regex=bool(payload.get("regex", True)),
                 )
             elif act == "get_history":
                 res = manager.get_history(
@@ -3116,7 +3124,7 @@ def dispatch_api(manager, endpoint, payload):
                     status=payload.get("status", "all"),
                     page=payload.get("page", 1),
                     page_size=payload.get("page_size", 15),
-                    use_regex=bool(payload.get("regex", False)),
+                    use_regex=bool(payload.get("regex", True)),
                 )
             elif act == "delete_history":
                 res = manager.delete_history_entry(payload.get("entry_id", ""))
@@ -3236,7 +3244,7 @@ def dispatch_api(manager, endpoint, payload):
                     query=payload.get("query", ""),
                     page=payload.get("page", 1),
                     page_size=payload.get("page_size", 12),
-                    use_regex=bool(payload.get("regex", False)),
+                    use_regex=bool(payload.get("regex", True)),
                 )
             elif act == "delete_upload":
                 res = manager.delete_upload(payload.get("upload_id", ""), delete_file=bool(payload.get("delete_file", True)))

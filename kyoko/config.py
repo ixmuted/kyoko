@@ -55,6 +55,7 @@ DEFAULT_SETTINGS = {
     "alt_schedule_end": "23:00",
     "disk_cache_mb": 64,
     "sequential": False,
+    "start_paused": False,
     "first_last_piece": False,
     "auto_drive": False,
     "seed_ratio": 0.0,
@@ -88,7 +89,7 @@ DEFAULT_SETTINGS = {
     # Display & UX preferences
     "time_format": "12h",
     "ext_landing_page": "/",
-    "regex_search_default": False,
+    "regex_search_default": True,
     "min_seeders_default": 0,
     # 10-Tier Security & Local/LAN Access Controls
     "lan_enabled": False,

@@ -1,4 +1,4 @@
-# kyoko/web_ui.py — KYOKO Home Workspace (Standalone Web & Google Colab)
+# kyoko/web_ui.py — KYOKO Dashboard Workspace (Standalone Web & Google Colab)
 
 import json
 from kyoko.config import IN_COLAB, CONFIG
@@ -10,80 +10,151 @@ from kyoko.ui_tokens import (
     THEME_TOGGLE_SCRIPT,
     render_topbar,
     render_footer,
+    render_custom_dropdown,
     icon,
 )
 
-HOME_CSS = """
+DASHBOARD_CSS = """
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 12px; align-items: stretch; margin-bottom: 16px;
+  gap: 12px;
+  align-items: stretch;
+  margin-bottom: 16px;
 }
 .kpi {
   background: var(--surface-0);
   border: 1px solid var(--border-subtle);
-  border-radius: 13px; padding: 14px 16px;
-  display: flex; flex-direction: column; justify-content: space-between;
-  min-height: 104px;
-  transition: border-color 160ms ease, transform 150ms ease;
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 102px;
+  transition: border-color 150ms ease;
 }
 .kpi:hover { border-color: var(--border-medium); }
 .kpi-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 6px;
-  font-size: 11.5px; font-weight: 500; color: var(--fg-3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--fg-3);
 }
 .kpi-val {
-  font-family: 'Newsreader', Georgia, serif;
-  font-size: 25px; font-weight: 500; line-height: 1.15;
-  color: var(--fg); margin: 6px 0 4px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.15;
+  color: var(--fg);
+  margin: 6px 0 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .kpi-val.accent { color: var(--accent); }
 .kpi-val.success { color: var(--success); }
-.kpi-sub { font-size: 11.5px; color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi-sub {
+  font-size: 11.5px;
+  color: var(--fg-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .spark-wrap { flex: 1; display: flex; align-items: flex-end; padding-top: 8px; min-height: 44px; }
 #spark { width: 100%; height: 42px; display: block; }
 
 .composer {
   background: var(--surface-0);
   border: 1px solid var(--border-subtle);
-  border-radius: 14px; padding: 16px; margin-bottom: 16px;
-  transition: border-color 160ms ease, box-shadow 160ms ease;
+  border-radius: 14px;
+  padding: 16px;
+  margin-bottom: 16px;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
-.composer.dragover { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
+.composer.dragover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
 .composer-bar {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 10px; flex-wrap: wrap; margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
 }
-.composer-left, .composer-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.composer-left, .composer-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 
 .toolbar {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 10px; flex-wrap: wrap; margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
 }
-.toolbar-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1; min-width: 260px; }
-.toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 260px;
+}
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .seg {
-  display: inline-flex; align-items: center; gap: 2px;
-  background: var(--surface-0); border: 1px solid var(--border-subtle);
-  border-radius: 10px; padding: 3px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--surface-0);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 3px;
 }
 .seg-btn {
-  height: 32px; padding: 0 11px; border-radius: 7px;
-  border: none; background: transparent; color: var(--fg-3);
-  font-family: inherit; font-size: 12.5px; font-weight: 500;
-  cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--fg-3);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   transition: background-color 140ms ease, color 140ms ease;
 }
-.seg-btn:hover { color: var(--fg); background: var(--surface-1); }
-.seg-btn.active { background: var(--accent); color: #fff; font-weight: 600; }
-.seg-count { font-size: 10.5px; opacity: 0.78; font-family: 'JetBrains Mono', monospace; }
+.seg-btn:hover { color: var(--fg); background: var(--hover); }
+.seg-btn.active { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.seg-count { font-size: 10.5px; opacity: 0.78; font-family: var(--font-mono); }
 
 .bulk-bar {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 12px; flex-wrap: wrap;
-  background: var(--accent-tint); border: 1px solid var(--accent-border);
-  border-radius: 11px; padding: 10px 14px; margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 11px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
 }
 .bulk-left, .bulk-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
@@ -91,131 +162,313 @@ HOME_CSS = """
 .job-card {
   background: var(--surface-0);
   border: 1px solid var(--border-subtle);
-  border-radius: 13px; padding: 16px 18px;
-  display: flex; flex-direction: column; gap: 11px;
-  overflow: visible; position: relative;
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  overflow: visible;
+  position: relative;
   transition: border-color 150ms ease, background-color 150ms ease;
 }
 .job-card:hover { border-color: var(--border-medium); }
-.job-card.selected { border-color: var(--accent-border); background: color-mix(in srgb, var(--surface-0) 92%, var(--accent)); }
+.job-card.selected {
+  border-color: var(--accent-border);
+  background: color-mix(in srgb, var(--surface-0) 93%, var(--accent));
+}
 .job-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .job-title-wrap { display: flex; align-items: flex-start; gap: 11px; min-width: 0; flex: 1; }
 .job-check { width: 17px; height: 17px; margin-top: 3px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0; }
 .job-info { min-width: 0; flex: 1; }
-.job-name { font-size: 14.5px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; word-break: break-word; line-height: 1.38; }
-.job-meta-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 12px; color: var(--fg-3); }
+.job-name {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.38;
+}
+.job-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--fg-3);
+}
+.job-extra-row {
+  display: none;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+}
+body[data-density="detailed"] .job-extra-row { display: flex; }
+body[data-density="compact"] .meta-extra { display: none; }
+.save-path-hint {
+  display: none;
+  font-size: 11.5px;
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body[data-show-path="1"] .save-path-hint { display: block; }
+
 .job-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .pbar { width: 100%; height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
-.pbar-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 320ms cubic-bezier(.2,.8,.2,1); }
+.pbar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 320ms cubic-bezier(.2,.8,.2,1);
+}
 .pbar-fill.done { background: var(--success); }
 .pbar-fill.paused { background: var(--warn); }
 .pbar-fill.error { background: var(--error); }
-.job-stats { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--fg-3); }
+.job-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--fg-3);
+}
 .job-stats-group { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 
 .empty-shell {
   background: var(--surface-0);
   border: 1px dashed var(--border-medium);
-  border-radius: 16px; padding: 38px 28px; text-align: center;
+  border-radius: 16px;
+  padding: 38px 28px;
+  text-align: center;
 }
 .empty-badge {
-  display: inline-flex; align-items: center; gap: 7px;
-  padding: 4px 12px; border-radius: 999px;
-  background: var(--accent-tint); color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
   border: 1px solid var(--accent-border);
-  font-size: 12px; font-weight: 500; margin-bottom: 14px;
+  font-size: 12px;
+  font-weight: 500;
+  margin-bottom: 14px;
 }
-.empty-title { font-family: 'Newsreader', Georgia, serif; font-size: 26px; font-weight: 500; margin: 0 0 8px; color: var(--fg); }
-.empty-sub { font-size: 13.5px; color: var(--fg-3); max-width: 540px; margin: 0 auto 24px; }
-.onboard-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; text-align: left; max-width: 1000px; margin: 0 auto; }
+.empty-title {
+  font-family: var(--font-serif);
+  font-size: 26px;
+  font-weight: 500;
+  margin: 0 0 8px;
+  color: var(--fg);
+}
+.empty-sub { font-size: 13.5px; color: var(--fg-3); max-width: 540px; margin: 0 auto 24px; line-height: 1.55; }
+.onboard-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  text-align: left;
+  max-width: 980px;
+  margin: 0 auto;
+}
 .onboard-card {
-  background: var(--bg-side); border: 1px solid var(--border-subtle);
-  border-radius: 12px; padding: 17px; display: flex; flex-direction: column; gap: 8px; cursor: pointer;
+  background: var(--bg-side);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
   transition: border-color 160ms ease, transform 160ms ease, background-color 160ms ease;
 }
-.onboard-card:hover { border-color: var(--accent-border); background: var(--surface-1); transform: translateY(-2px); }
+.onboard-card:hover {
+  border-color: var(--accent-border);
+  background: var(--surface-1);
+  transform: translateY(-2px);
+}
 .onboard-ico {
-  width: 36px; height: 36px; border-radius: 9px;
-  background: var(--accent-tint); color: var(--accent);
-  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .onboard-card h4 { margin: 0; font-size: 14px; font-weight: 600; color: var(--fg); }
 .onboard-card p { margin: 0; font-size: 12.5px; color: var(--fg-3); line-height: 1.48; }
 
 /* Slide-over Drawer */
 .drawer-backdrop {
-  position: fixed; inset: 0; z-index: 60;
-  background: rgba(0, 0, 0, 0.56); backdrop-filter: blur(4px);
-  opacity: 0; pointer-events: none; transition: opacity 180ms ease;
+  position: fixed;
+  inset: 0;
+  z-index: 590;
+  background: var(--scrim);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
 }
 .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
 .drawer {
-  position: fixed; top: 0; right: 0; bottom: 0; z-index: 65;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 600;
   width: min(580px, 100vw);
-  background: var(--surface-0); border-left: 1px solid var(--border-medium);
-  box-shadow: var(--shadow-lg); display: flex; flex-direction: column;
-  transform: translateX(100%); transition: transform 220ms cubic-bezier(.2,.8,.2,1);
+  background: var(--surface-0);
+  border-left: 1px solid var(--border-medium);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  transition: transform 220ms cubic-bezier(.2,.8,.2,1);
 }
 .drawer.open { transform: translateX(0); }
 .drawer-head {
-  padding: 18px 20px; border-bottom: 1px solid var(--border-subtle);
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 .drawer-title {
-  font-family: 'Newsreader', Georgia, serif; font-size: 21px; font-weight: 500; margin: 0;
-  display: inline-flex; align-items: center; gap: 9px;
+  font-family: var(--font-serif);
+  font-size: 21px;
+  font-weight: 500;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
 }
-.drawer-body { padding: 16px 20px 24px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+.drawer-body {
+  padding: 16px 20px 24px;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 
-.s-filters-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.s-sources { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.search-drawer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-medium);
+  background: var(--surface-1);
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.s-filters-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.s-sources { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .s-pill {
-  height: 30px; padding: 0 11px; border-radius: 999px;
-  font-size: 12px; font-weight: 500; cursor: pointer;
-  background: var(--surface-1); color: var(--fg-3);
-  border: 1px solid var(--border-subtle);
-  display: inline-flex; align-items: center; gap: 5px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  background: var(--surface-1);
+  color: var(--fg-2);
+  border: 1px solid var(--border-medium);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   transition: all 140ms ease;
 }
-.s-pill:hover { color: var(--fg); border-color: var(--border-medium); }
-.s-pill.active { background: var(--accent-tint); color: var(--accent); border-color: var(--accent-border); }
+.s-pill:hover { color: var(--fg); border-color: var(--border-strong); background: var(--hover); }
+.s-pill.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+
 .s-item {
-  background: var(--bg-side); border: 1px solid var(--border-subtle);
-  border-radius: 11px; padding: 13px 15px; display: flex; flex-direction: column; gap: 9px;
-  min-width: 0; transition: border-color 140ms ease;
+  background: var(--bg-side);
+  border: 1px solid var(--border-subtle);
+  border-radius: 11px;
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  transition: border-color 140ms ease;
 }
 .s-item:hover { border-color: var(--border-medium); }
-.s-title { font-size: 13.5px; font-weight: 600; color: var(--fg); line-height: 1.4; overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
+.s-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--fg);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-width: 0;
+}
 .s-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .s-meta { font-size: 12px; color: var(--fg-3); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .s-lazy-sentinel { min-height: 32px; display: flex; align-items: center; justify-content: center; }
 
 .insp-list { display: flex; flex-direction: column; gap: 7px; }
 .insp-row {
-  background: var(--bg-side); border: 1px solid var(--border-subtle);
-  border-radius: 9px; padding: 10px 12px;
-  display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px;
+  background: var(--bg-side);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
 }
 .insp-row label { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; cursor: pointer; }
 .insp-row span { overflow-wrap: anywhere; word-break: break-word; }
 
-.kbd-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.kbd-item {
-  background: var(--bg-side); border: 1px solid var(--border-subtle);
-  border-radius: 9px; padding: 10px 12px;
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  font-size: 12.5px; color: var(--fg-2);
+.search-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 12.5px;
+  color: var(--fg-3);
 }
-kbd {
-  background: var(--surface-2); border: 1px solid var(--border-medium);
-  border-radius: 6px; padding: 2px 7px;
-  font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--fg);
+.search-dots-anim { display: inline-flex; align-items: center; gap: 4px; }
+.search-dots-anim i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  display: inline-block;
+  animation: kyokoDotJump 1s infinite ease-in-out;
+}
+.search-dots-anim i:nth-child(2) { animation-delay: 0.16s; }
+.search-dots-anim i:nth-child(3) { animation-delay: 0.32s; }
+@keyframes kyokoDotJump {
+  0%, 80%, 100% { transform: translateY(0); opacity: 0.45; }
+  40% { transform: translateY(-4px); opacity: 1; }
 }
 
 @media (max-width: 1200px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 760px) {
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .onboard-grid, .kbd-grid { grid-template-columns: 1fr; }
+  .onboard-grid { grid-template-columns: 1fr; }
   .job-top { flex-direction: column; }
   .job-actions { width: 100%; justify-content: flex-start; }
 }
@@ -223,29 +476,65 @@ kbd {
 
 
 def build_ui_html(port, token, standalone=True, default_theme="dark", time_format="12h"):
-    cats = CONFIG.get("CATEGORIES") or ["Default", "Movies", "TV", "Anime", "Music", "Games", "Software", "Books", "Other"]
-    cat_opts = "".join(f'<option value="{c}">{c}</option>' for c in cats)
-    cat_filter_opts = '<option value="all">All categories</option>' + cat_opts
+    cats = CONFIG.get("CATEGORIES") or [
+        "Default", "Movies", "TV", "Anime", "Music", "Games", "Software", "Books", "Other"
+    ]
+    cat_opts = [(c, c) for c in cats]
+    cat_filter_opts = [("all", "All categories")] + cat_opts
+    sort_opts = [
+        ("newest", "Sort: Newest"),
+        ("speed", "Sort: Speed"),
+        ("progress", "Sort: Progress"),
+        ("size", "Sort: Size"),
+        ("name", "Sort: Name"),
+    ]
+    seeder_opts = [
+        ("0", "Seeders: Any"),
+        ("1", "Seeders: 1+"),
+        ("5", "Seeders: 5+"),
+        ("20", "Seeders: 20+"),
+        ("50", "Seeders: 50+"),
+    ]
 
-    speed_btn = f'<button class="icon-btn" id="btn-alt" type="button" onclick="toggleAltSpeed()" title="Alternative speed limit (a)" aria-label="Alternative speed limit">{icon("gauge")}</button>'
+    add_cat_dd = render_custom_dropdown(
+        "add-cat", cat_opts, selected_value=cats[0], aria_label="Category"
+    )
+    cat_filter_dd = render_custom_dropdown(
+        "cat-filter", cat_filter_opts, selected_value="all", onchange="renderQueue()", aria_label="Filter by category"
+    )
+    sort_dd = render_custom_dropdown(
+        "sort-by", sort_opts, selected_value="newest", onchange="renderQueue()", aria_label="Sort queue"
+    )
+    seeder_dd = render_custom_dropdown(
+        "s-seeders", seeder_opts, selected_value="0", onchange="runSearch(1,false)", aria_label="Minimum seeders",
+        style="min-width:146px"
+    )
+
+    speed_btn = (
+        f'<button class="icon-btn" id="btn-alt" type="button" onclick="toggleAltSpeed()" '
+        f'title="Alternative speed limit" aria-label="Alternative speed limit">{icon("gauge")}</button>'
+    )
     extra_right = (
-        f'<button class="icon-btn" type="button" onclick="openSearch()" title="Search torrents (/)" aria-label="Search torrents">{icon("search")}</button>'
-        f'<button class="icon-btn" type="button" onclick="openShortcuts()" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">{icon("keyboard")}</button>'
+        f'<button class="icon-btn" type="button" onclick="openSearch()" '
+        f'title="Search torrents" aria-label="Search torrents">{icon("search")}</button>'
     )
 
     colab_drive_btn = ""
     if IN_COLAB:
-        colab_drive_btn = f'<button class="btn btn-sm" id="btn-colab-drive" type="button" onclick="mountColabDrive()">{icon("colab", "ico-sm")}<span>Mount Drive</span></button>'
+        colab_drive_btn = (
+            f'<button class="btn" id="btn-colab-drive" type="button" onclick="mountColabDrive()">'
+            f'{icon("colab", "ico-sm")}<span>Mount Drive</span></button>'
+        )
 
     html = f"""<!doctype html>
 <html lang="en" data-theme="{default_theme}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>KYOKO</title>
+<title>KYOKO — Dashboard</title>
 {FAVICON_TAG}
 {FONT_LINKS}
-<style>{BASE_CSS}{HOME_CSS}</style>
+<style>{BASE_CSS}{DASHBOARD_CSS}</style>
 <script>{THEME_INIT_SCRIPT}</script>
 </head>
 <body id="top">
@@ -255,10 +544,11 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
   <div class="offline-banner" id="offline-banner" role="alert">
     <div class="offline-banner-l">
       {icon("alert", "ico")}
-      <span><strong>Local engine disconnected.</strong> Start the daemon to resume transfers: <code>cd ~/kyoko &amp;&amp; python3 kyoko.py --daemon --port {port}</code></span>
+      <span><strong>Local engine disconnected.</strong> Start the daemon to resume transfers: <code>python3 kyoko.py --daemon --port {port}</code></span>
     </div>
-    <button class="btn btn-sm" type="button" onclick="pollLoop()">Retry</button>
+    <button class="btn sm" type="button" onclick="pollLoop()">Retry</button>
   </div>
+
   <section class="kpi-grid" aria-label="Live telemetry">
     <div class="kpi">
       <div class="kpi-head"><span>Download</span>{icon("download", "ico-sm")}</div>
@@ -296,15 +586,13 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
     <input type="file" id="torrent-file" accept=".torrent" multiple class="hidden">
     <div class="composer-bar">
       <div class="composer-left">
-        <button class="btn btn-sm" type="button" onclick="document.getElementById('torrent-file').click()">{icon("upload", "ico-sm")}<span>Import .torrent</span></button>
-        <button class="btn btn-sm" type="button" onclick="pasteFromClipboard()">{icon("clipboard", "ico-sm")}<span>Paste</span></button>
-        <select id="add-cat" class="select" aria-label="Category">{cat_opts}</select>
-        <label class="switch"><input type="checkbox" id="add-seq"><span class="switch-track"></span><span>Sequential</span></label>
-        <label class="switch"><input type="checkbox" id="add-paused"><span class="switch-track"></span><span>Start paused</span></label>
+        <button class="btn" type="button" onclick="document.getElementById('torrent-file').click()">{icon("upload_cloud", "ico-sm")}<span>Import .torrent</span></button>
+        <button class="btn" type="button" onclick="pasteFromClipboard()">{icon("clipboard", "ico-sm")}<span>Paste</span></button>
+        {add_cat_dd}
         {colab_drive_btn}
       </div>
       <div class="composer-right">
-        <button class="btn btn-primary" type="button" onclick="addFromComposer()">{icon("plus")}<span>Add to Queue</span></button>
+        <button class="btn primary" type="button" onclick="addFromComposer()">{icon("plus", "ico-sm")}<span>Add to Queue</span></button>
       </div>
     </div>
   </section>
@@ -318,38 +606,31 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
         <button class="seg-btn" data-st="done" onclick="setStatusFilter('done')">Completed <span class="seg-count" id="c-done">0</span></button>
         <button class="seg-btn" data-st="error" onclick="setStatusFilter('error')">Errors <span class="seg-count" id="c-error">0</span></button>
       </div>
-      <select id="cat-filter" class="select" aria-label="Filter by category" onchange="renderQueue()">{cat_filter_opts}</select>
-      <select id="sort-by" class="select" aria-label="Sort queue" onchange="renderQueue()">
-        <option value="newest">Sort: Newest</option>
-        <option value="speed">Sort: Speed</option>
-        <option value="progress">Sort: Progress</option>
-        <option value="size">Sort: Size</option>
-        <option value="name">Sort: Name</option>
-      </select>
+      {cat_filter_dd}
+      {sort_dd}
       <div class="search-field">
         {icon("search", "ico s-ico")}
-        <input id="q-filter" class="input" type="search" placeholder="" aria-label="Search queue" oninput="onQueueSearchInput()">
-        <button class="regex-btn" id="q-regex" type="button" title="Toggle regex" onclick="toggleQueueRegex()">.*</button>
+        <input id="q-filter" class="input" type="search" placeholder="Filter queue (regex active)..." aria-label="Search queue" oninput="onQueueSearchInput()">
       </div>
     </div>
     <div class="toolbar-right" id="global-actions">
-      <button class="btn btn-sm hidden" id="btn-pause-all" type="button" onclick="runAction('pause_all')">{icon("pause", "ico-sm")}<span>Pause All</span></button>
-      <button class="btn btn-sm hidden" id="btn-resume-all" type="button" onclick="runAction('resume_all')">{icon("play", "ico-sm")}<span>Resume All</span></button>
-      <button class="btn btn-sm hidden" id="btn-clear-done" type="button" onclick="runAction('clear_finished')">{icon("trash", "ico-sm")}<span>Clear Completed</span></button>
+      <button class="btn sm hidden" id="btn-pause-all" type="button" onclick="runAction('pause_all')">{icon("pause", "ico-sm")}<span>Pause All</span></button>
+      <button class="btn sm hidden" id="btn-resume-all" type="button" onclick="runAction('resume_all')">{icon("play", "ico-sm")}<span>Resume All</span></button>
+      <button class="btn sm hidden" id="btn-clear-done" type="button" onclick="runAction('clear_finished')">{icon("trash", "ico-sm")}<span>Clear Completed</span></button>
     </div>
   </section>
 
   <div class="bulk-bar hidden" id="bulk-bar">
     <div class="bulk-left">
       <span id="bulk-count">0 selected</span>
-      <button class="btn btn-sm btn-ghost" type="button" onclick="selectAllVisible()">Select all visible</button>
-      <button class="btn btn-sm btn-ghost" type="button" onclick="clearSelection()">Clear</button>
+      <button class="btn sm ghost" type="button" onclick="selectAllVisible()">Select all visible</button>
+      <button class="btn sm ghost" type="button" onclick="clearSelection()">Clear</button>
     </div>
     <div class="bulk-right">
-      <button class="btn btn-sm" type="button" onclick="runBulk('pause')">{icon("pause", "ico-sm")}<span>Pause</span></button>
-      <button class="btn btn-sm" type="button" onclick="runBulk('resume')">{icon("play", "ico-sm")}<span>Resume</span></button>
-      <button class="btn btn-sm" type="button" onclick="runBulkZip()">{icon("archive", "ico-sm")}<span>Zip &amp; Save</span></button>
-      <button class="btn btn-sm btn-danger" type="button" onclick="runBulk('remove')">{icon("trash", "ico-sm")}<span>Remove</span></button>
+      <button class="btn sm" type="button" onclick="runBulk('pause')">{icon("pause", "ico-sm")}<span>Pause</span></button>
+      <button class="btn sm" type="button" onclick="runBulk('resume')">{icon("play", "ico-sm")}<span>Resume</span></button>
+      <button class="btn sm" type="button" onclick="runBulkZip()">{icon("archive", "ico-sm")}<span>Zip &amp; Save</span></button>
+      <button class="btn sm danger" type="button" onclick="runBulk('remove')">{icon("trash", "ico-sm")}<span>Remove</span></button>
     </div>
   </div>
 
@@ -358,15 +639,15 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
   <div class="pagination hidden" id="queue-pager">
     <span id="queue-page-info"></span>
     <div class="page-btns">
-      <button class="btn btn-sm" id="q-prev" type="button" onclick="changeQueuePage(-1)">{icon("chevron_left", "ico-sm")}<span>Previous</span></button>
-      <button class="btn btn-sm" id="q-next" type="button" onclick="changeQueuePage(1)"><span>Next</span>{icon("chevron_right", "ico-sm")}</button>
+      <button class="btn sm" id="q-prev" type="button" onclick="changeQueuePage(-1)">{icon("chevron_left", "ico-sm")}<span>Previous</span></button>
+      <button class="btn sm" id="q-next" type="button" onclick="changeQueuePage(1)"><span>Next</span>{icon("chevron_right", "ico-sm")}</button>
     </div>
   </div>
 </main>
 
 {render_footer(standalone=standalone)}
 
-<!-- Multi-Source Live Search Drawer (No Search button — pure Search bar + SVG + Regex + Seeders filter + Jumping 3-dot loader + Lazy Load + Pagination) -->
+<!-- Search Torrents Drawer -->
 <div class="drawer-backdrop" id="search-bg" onclick="closeSearch()"></div>
 <aside class="drawer" id="search-drawer" aria-label="Search Torrents">
   <div class="drawer-head">
@@ -374,35 +655,25 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
     <button class="icon-btn sm" type="button" onclick="closeSearch()" aria-label="Close">{icon("x")}</button>
   </div>
   <div class="drawer-body" id="search-scroll">
+    <div class="search-drawer-badge">{icon("search", "ico-sm")}<span>Search Torrents</span></div>
     <div class="search-field" style="flex:none">
       {icon("search", "ico s-ico")}
-      <input id="s-input" class="input" type="search" placeholder="" aria-label="Search torrents" oninput="onTorrentSearchInput()" onkeydown="if(event.key==='Enter') runSearch(1,false)">
-      <button class="regex-btn" id="s-regex" type="button" title="Toggle regex" onclick="toggleSearchRegex()">.*</button>
+      <input id="s-input" class="input" type="search" placeholder="Search torrents (regex active)..." aria-label="Search torrents" oninput="onTorrentSearchInput()" onkeydown="if(event.key==='Enter') runSearch(1,false)">
     </div>
     <div class="s-filters-row">
       <div class="s-sources" id="s-sources">
-        <button class="s-pill active" data-src="all" onclick="setSearchSource('all')">{icon("torrent", "ico-sm")}All</button>
-        <button class="s-pill" data-src="apibay" onclick="setSearchSource('apibay')">{icon("zap", "ico-sm")}APIBay</button>
-        <button class="s-pill" data-src="archive" onclick="setSearchSource('archive')">{icon("archive", "ico-sm")}Archive</button>
-        <button class="s-pill" data-src="yts" onclick="setSearchSource('yts')">{icon("layers", "ico-sm")}YTS</button>
-        <button class="s-pill" id="btn-custom-url-pill" type="button" onclick="toggleCustomUrlPanel()">{icon("link", "ico-sm")}Custom URL</button>
+        <button class="s-pill" id="btn-custom-url-pill" type="button" onclick="toggleCustomUrlPanel()">{icon("link", "ico-sm")}<span>Custom URL</span></button>
       </div>
-      <select id="s-seeders" class="select" style="height:32px;line-height:30px;min-width:128px;font-size:12.5px" onchange="runSearch(1,false)" aria-label="Minimum seeders">
-        <option value="0">Seeders: Any</option>
-        <option value="1">Seeders: 1+</option>
-        <option value="5">Seeders: 5+</option>
-        <option value="20">Seeders: 20+</option>
-        <option value="50">Seeders: 50+</option>
-      </select>
+      {seeder_dd}
     </div>
-    <div id="custom-url-panel" class="hidden" style="display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border-1)">
+    <div id="custom-url-panel" class="hidden" style="display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:10px;background:var(--surface-1);border:1px solid var(--border-subtle)">
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <input id="s-custom-url" class="input mono" type="url" placeholder="https://archive.org or https://site/search?q={{q}}" style="flex:1;min-width:180px;height:34px;font-size:12.5px">
-        <button class="btn btn-sm btn-primary" type="button" onclick="runCustomUrlSearch()">{icon("globe", "ico-sm")}<span>Search URL</span></button>
+        <input id="s-custom-url" class="input mono" type="url" placeholder="https://archive.org or https://site/search?q={{q}}" style="flex:1;min-width:180px;height:36px;font-size:12.5px">
+        <button class="btn primary sm" type="button" onclick="runCustomUrlSearch()">{icon("globe", "ico-sm")}<span>Search URL</span></button>
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--fg-3)">
         <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="s-custom-save"><span>Save as persistent source</span></label>
-        <span>Auto-detects Archive, RSS, JSON, HTML magnets &amp; .torrent links (SSRF-protected)</span>
+        <span>Auto-detects Archive, RSS, JSON, HTML magnets &amp; .torrent links</span>
       </div>
     </div>
     <div id="s-status" style="font-size:12px;color:var(--fg-3)"></div>
@@ -411,8 +682,8 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
     <div class="pagination hidden" id="s-pager">
       <span id="s-page-info"></span>
       <div class="page-btns">
-        <button class="btn btn-sm" id="s-prev" type="button" onclick="runSearch(searchPage-1,false)">{icon("chevron_left", "ico-sm")}<span>Previous</span></button>
-        <button class="btn btn-sm" id="s-next" type="button" onclick="runSearch(searchPage+1,false)"><span>Next</span>{icon("chevron_right", "ico-sm")}</button>
+        <button class="btn sm" id="s-prev" type="button" onclick="runSearch(searchPage-1,false)">{icon("chevron_left", "ico-sm")}<span>Previous</span></button>
+        <button class="btn sm" id="s-next" type="button" onclick="runSearch(searchPage+1,false)"><span>Next</span>{icon("chevron_right", "ico-sm")}</button>
       </div>
     </div>
   </div>
@@ -428,33 +699,6 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
   <div class="drawer-body" id="insp-body"></div>
 </aside>
 
-<!-- Keyboard Shortcuts Modal -->
-<div class="modal-backdrop" id="kbd-modal" onclick="if(event.target===this) closeShortcuts()">
-  <div class="modal-box">
-    <div class="modal-head">
-      <h3 class="modal-title">{icon("keyboard", "ico-lg")}<span>Keyboard Shortcuts</span></h3>
-      <button class="icon-btn sm" type="button" onclick="closeShortcuts()" aria-label="Close">{icon("x")}</button>
-    </div>
-    <div class="modal-body">
-      <div class="kbd-grid">
-        <div class="kbd-item"><span>Search torrents</span><kbd>/</kbd></div>
-        <div class="kbd-item"><span>Focus magnet input</span><kbd>n</kbd></div>
-        <div class="kbd-item"><span>Filter queue</span><kbd>f</kbd></div>
-        <div class="kbd-item"><span>Toggle Alt Speed</span><kbd>a</kbd></div>
-        <div class="kbd-item"><span>Open menu</span><kbd>m</kbd></div>
-        <div class="kbd-item"><span>Switch theme</span><kbd>t</kbd></div>
-        <div class="kbd-item"><span>Go to Home / Upload / History</span><kbd>Alt+1..3</kbd></div>
-        <div class="kbd-item"><span>Go to Settings / Help</span><kbd>Alt+4..5</kbd></div>
-        <div class="kbd-item"><span>Shortcuts reference</span><kbd>?</kbd></div>
-        <div class="kbd-item"><span>Close drawer / menu</span><kbd>Esc</kbd></div>
-      </div>
-    </div>
-    <div class="modal-foot">
-      <button class="btn btn-sm" type="button" onclick="closeShortcuts()">Close</button>
-    </div>
-  </div>
-</div>
-
 <div class="toast" id="toast"></div>
 
 <script>
@@ -463,6 +707,7 @@ window._kyokoCustomKeys = true;
 const STANDALONE = {json.dumps(bool(standalone))};
 const IN_COLAB = {json.dumps(bool(IN_COLAB))};
 const API_TOKEN = {json.dumps(str(token))};
+const TOKEN = API_TOKEN;
 const ICO = {{
   pause: {json.dumps(icon("pause", "ico-sm"))},
   play: {json.dumps(icon("play", "ico-sm"))},
@@ -473,6 +718,7 @@ const ICO = {{
   plus: {json.dumps(icon("plus", "ico-sm"))},
   sparkle: {json.dumps(icon("sparkle", "ico-sm"))},
   search: {json.dumps(icon("search", "ico-lg"))},
+  searchSm: {json.dumps(icon("search", "ico s-ico"))},
   clipboard: {json.dumps(icon("clipboard", "ico-lg"))},
   copy: {json.dumps(icon("copy", "ico-sm"))},
   colab: {json.dumps(icon("colab", "ico-lg"))},
@@ -495,16 +741,13 @@ let appState = null;
 let statusFilter = 'all';
 let queuePage = 1;
 const QUEUE_PAGE_SIZE = 20;
-let queueRegex = false;
 let queueDeb = null;
 let selectedIds = new Set();
 let seenDoneIds = new Set();
 let initializedDone = false;
-let searchSource = 'all';
 let searchPage = 1;
 let searchHasMore = false;
 let searchLoading = false;
-let searchRegex = false;
 let searchDeb = null;
 let searchObserver = null;
 let inspJobId = null;
@@ -513,13 +756,28 @@ function esc(s) {{
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));
 }}
 
+function searchDotsHtml(label) {{
+  return '<div class="search-dots"><span class="search-dots-anim"><i></i><i></i><i></i></span><span>' + esc(label || 'Working') + '</span></div>';
+}}
+
 function toast(msg, isErr) {{
   const el = document.getElementById('toast');
+  if (!el) return;
   el.innerHTML = (isErr ? ICO.alert : ICO.check) + '<span>' + esc(msg) + '</span>';
   el.classList.toggle('err', !!isErr);
   el.classList.add('show');
   clearTimeout(window._tt);
   window._tt = setTimeout(() => el.classList.remove('show'), 3200);
+}}
+
+function toggleKebab(btn, e) {{
+  if (e) e.stopPropagation();
+  const wrap = btn ? btn.closest('.kebab-wrap') : null;
+  const menu = wrap ? wrap.querySelector('.kebab-menu') : null;
+  if (!menu) return;
+  const wasOpen = menu.classList.contains('open');
+  if (window.closeAllPopovers) window.closeAllPopovers(null);
+  if (!wasOpen) menu.classList.add('open');
 }}
 
 async function apiCall(endpoint, payload) {{
@@ -545,12 +803,6 @@ function setStatusFilter(st) {{
   statusFilter = st;
   queuePage = 1;
   document.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b.dataset.st === st));
-  renderQueue();
-}}
-
-function toggleQueueRegex() {{
-  queueRegex = !queueRegex;
-  document.getElementById('q-regex').classList.toggle('active', queueRegex);
   renderQueue();
 }}
 
@@ -666,36 +918,15 @@ function updateUI(st) {{
   if (altBtn) altBtn.classList.toggle('active', altOn);
 
   drawSpark(st.sparkline || []);
-  syncCustomSearchPills(st.settings && st.settings.custom_search_urls || []);
-  // Don't re-render while a kebab menu is open so clicks stay smooth
   if (!document.querySelector('.kebab-menu.open')) renderQueue();
-}}
-
-function syncCustomSearchPills(customs) {{
-  const wrap = document.getElementById('s-sources');
-  if (!wrap) return;
-  wrap.querySelectorAll('.s-pill.custom-pill').forEach(e => e.remove());
-  (customs || []).forEach(c => {{
-    const b = document.createElement('button');
-    b.className = 's-pill custom-pill' + (searchSource === 'custom:' + c.id ? ' active' : '');
-    b.dataset.src = 'custom:' + c.id;
-    b.innerHTML = ICO.globe + '<span>' + esc(c.name) + '</span>';
-    b.onclick = () => setSearchSource('custom:' + c.id);
-    wrap.appendChild(b);
-  }});
 }}
 
 function getFilteredJobs() {{
   const jobs = (appState && appState.jobs) ? [...appState.jobs] : [];
   const cat = document.getElementById('cat-filter').value;
   const rawQ = (document.getElementById('q-filter').value || '').trim();
-  const q = rawQ.toLowerCase();
   const sort = document.getElementById('sort-by').value;
-  let rx = null;
-  if (rawQ && queueRegex) {{
-    try {{ rx = new RegExp(rawQ, 'i'); }}
-    catch (e) {{ toast('Invalid regex pattern', true); return []; }}
-  }}
+  const rx = rawQ ? window.kyokoMakeRegex(rawQ) : null;
 
   let out = jobs.filter(j => {{
     if (statusFilter === 'active' && !['downloading', 'metadata', 'seeding', 'queued', 'checking'].includes(j.status)) return false;
@@ -703,9 +934,10 @@ function getFilteredJobs() {{
     if (statusFilter === 'done' && !['complete', 'seeding'].includes(j.status)) return false;
     if (statusFilter === 'error' && j.status !== 'error') return false;
     if (cat !== 'all' && (j.category || 'Default') !== cat) return false;
-    const hay = (j.name || '') + ' ' + (j.category || '');
-    if (rx) {{ if (!rx.test(hay)) return false; }}
-    else if (q && !hay.toLowerCase().includes(q)) return false;
+    if (rx) {{
+      const hay = (j.name || '') + ' ' + (j.category || '');
+      if (!rx.test(hay)) return false;
+    }}
     return true;
   }});
 
@@ -774,7 +1006,7 @@ function renderQueue() {{
           <div class="onboard-card" onclick="openSearch()">
             <div class="onboard-ico">${{ICO.search}}</div>
             <h4>Live Multi-Source Search</h4>
-            <p>Type even a single letter to search APIBay, Internet Archive, YTS, and custom endpoints with seeder filters.</p>
+            <p>Search public indexes and custom endpoints with regex matching and minimum seeder filters.</p>
           </div>
           <div class="onboard-card" onclick="window.location.href='/upload'">
             <div class="onboard-ico">${{ICO.upload}}</div>
@@ -804,8 +1036,8 @@ function renderQueue() {{
     const sel = selectedIds.has(j.id);
     const isPaused = j.status === 'paused' || j.status === 'error';
     const primaryBtn = isPaused
-      ? `<button class="btn btn-sm" type="button" onclick="runAction('resume','${{j.id}}')">${{ICO.play}}<span>Resume</span></button>`
-      : `<button class="btn btn-sm" type="button" onclick="runAction('pause','${{j.id}}')">${{ICO.pause}}<span>Pause</span></button>`;
+      ? `<button class="btn sm" type="button" onclick="runAction('resume','${{j.id}}')">${{ICO.play}}<span>Resume</span></button>`
+      : `<button class="btn sm" type="button" onclick="runAction('pause','${{j.id}}')">${{ICO.pause}}<span>Pause</span></button>`;
     const jobPath = j.save_path || j.save_dir || '';
     const showSaveBtn = window.kyokoShouldShowSaveBtn ? window.kyokoShouldShowSaveBtn() : true;
     const saveLbl = window.kyokoSaveBtnLabel ? window.kyokoSaveBtnLabel() : 'Save to Device';
@@ -820,7 +1052,6 @@ function renderQueue() {{
         <div class="job-top">
           <div class="job-title-wrap">
             <input class="job-check" type="checkbox" ${{sel ? 'checked' : ''}} onchange="toggleSelect('${{j.id}}', this.checked)" aria-label="Select transfer">
-            ${{window.kyokoThumbHtml ? kyokoThumbHtml(j.name, j.category, j.save_path || j.save_dir || '') : ''}}
             <div class="job-info">
               <div class="job-name">${{esc(j.name)}}</div>
               ${{(j.save_dir || j.save_path) ? `<div class="save-path-hint" title="${{esc(j.save_path || j.save_dir)}}">Saved in: ${{esc(j.save_path || j.save_dir)}}</div>` : ''}}
@@ -900,10 +1131,8 @@ async function addFromComposer() {{
   if (!text) {{ toast('Paste a magnet link, hash, or .torrent URL first', true); return; }}
   const res = await apiCall('add', {{
     text,
-    category: document.getElementById('add-cat').value,
-    start_paused: document.getElementById('add-paused').checked
+    category: document.getElementById('add-cat').value
   }});
-  if (document.getElementById('add-seq').checked) await apiCall('action', {{ action: 'set_sequential', enabled: true }});
   if (res.state) updateUI(res.state);
   if (res.ok) {{ ta.value = ''; toast('Added ' + (res.added || 1) + ' transfer(s) to queue'); }}
   else toast(res.error || 'Could not add transfer', true);
@@ -936,8 +1165,7 @@ async function handleTorrentFiles(files) {{
   }}
   const res = await apiCall('add', {{
     files: uploads,
-    category: document.getElementById('add-cat').value,
-    start_paused: document.getElementById('add-paused').checked
+    category: document.getElementById('add-cat').value
   }});
   if (res.state) updateUI(res.state);
   toast(res.ok ? ('Imported ' + uploads.length + ' .torrent file(s)') : (res.error || 'Import failed'), !res.ok);
@@ -969,7 +1197,7 @@ async function mountColabDrive() {{
   toast(res.ok ? 'Google Drive mounted' : 'Drive mount failed', !res.ok);
 }}
 
-/* Live Multi-Source Search (No Search button — triggers from 1st letter with jumping 3-dot loader + Seeders + Regex + Pagination + Lazy Load) */
+/* Search Torrents Drawer (Regex Always On; Custom URL + Seeders options only) */
 function openSearch() {{
   document.getElementById('search-bg').classList.add('open');
   document.getElementById('search-drawer').classList.add('open');
@@ -979,18 +1207,7 @@ function closeSearch() {{
   document.getElementById('search-bg').classList.remove('open');
   document.getElementById('search-drawer').classList.remove('open');
 }}
-function setSearchSource(src) {{
-  searchSource = src;
-  document.querySelectorAll('#s-sources .s-pill').forEach(b => b.classList.toggle('active', b.dataset.src === src));
-  const q = document.getElementById('s-input').value.trim();
-  if (q) runSearch(1, false);
-}}
-function toggleSearchRegex() {{
-  searchRegex = !searchRegex;
-  document.getElementById('s-regex').classList.toggle('active', searchRegex);
-  const q = document.getElementById('s-input').value.trim();
-  if (q) runSearch(1, false);
-}}
+
 function onTorrentSearchInput() {{
   const q = document.getElementById('s-input').value.trim();
   clearTimeout(searchDeb);
@@ -1027,9 +1244,9 @@ async function runSearch(page, append) {{
 
   try {{
     const res = await apiCall('action', {{
-      action: 'search', query: q, source: searchSource,
+      action: 'search', query: q, source: 'all',
       page: searchPage, page_size: 12,
-      min_seeders: minSeeders, regex: searchRegex
+      min_seeders: minSeeders, regex: true
     }});
     if (!res.ok) {{
       listEl.innerHTML = '<div style="padding:18px;color:var(--error);font-size:13px">' + esc(res.error || 'Search failed') + '</div>';
@@ -1053,7 +1270,7 @@ async function runSearch(page, append) {{
             <span class="pill">L:${{it.leechers || 0}}</span>
             <span class="pill">${{esc(it.source || 'Web')}}</span>
           </div>
-          <button class="btn btn-sm btn-primary" type="button" onclick="addSearchMagnet(${{JSON.stringify(it.magnet || '')}})">${{ICO.plus}}<span>Add</span></button>
+          <button class="btn sm primary" type="button" onclick="addSearchMagnet(${{JSON.stringify(it.magnet || '')}})">${{ICO.plus}}<span>Add</span></button>
         </div>
       </div>`).join('');
 
@@ -1092,6 +1309,7 @@ function toggleCustomUrlPanel() {{
   if (b) b.classList.toggle('active', show);
   if (show) document.getElementById('s-custom-url')?.focus();
 }}
+
 async function runCustomUrlSearch() {{
   const url = (document.getElementById('s-custom-url')?.value || '').trim();
   const q = (document.getElementById('s-input')?.value || '').trim();
@@ -1114,11 +1332,15 @@ async function runCustomUrlSearch() {{
   }}
   box.innerHTML = items.map(it => `
     <div class="s-item">
-      <div class="s-item-info">
-        <div class="s-item-name">${{esc(it.name)}}</div>
-        <div class="s-item-meta"><span>${{esc(it.source || 'Custom')}}</span><span>${{it.size ? fmtBytes(it.size) : '--'}}</span><span>S:${{it.seeders || 0}}</span></div>
+      <div class="s-title">${{esc(it.name)}}</div>
+      <div class="s-row">
+        <div class="s-meta mono">
+          <span>${{esc(it.source || 'Custom')}}</span>
+          <span>${{it.size ? fmtBytes(it.size) : '--'}}</span>
+          <span class="pill pill-success">S:${{it.seeders || 0}}</span>
+        </div>
+        <button class="btn sm primary" type="button" onclick="addSearchMagnet(${{JSON.stringify(it.magnet || '')}})">${{ICO.plus}}<span>Add</span></button>
       </div>
-      <button class="btn btn-sm btn-primary" type="button" onclick="addFromSearch(${{JSON.stringify(it.magnet)}})">${{ICO.plus}}<span>Add</span></button>
     </div>`).join('');
   if (save) toast('Custom URL saved to Settings sources');
 }}
@@ -1157,13 +1379,13 @@ async function scanJobSecurity(jid) {{
   const badge = res.safe ? 'CLEAN (No threats detected)' : ('RISK: ' + String(res.risk || 'warning').toUpperCase());
   const findingsHtml = (res.findings || []).length
     ? res.findings.map(f => `<div class="insp-row"><span style="color:var(--warn)">${{esc(f.file)}}</span><span style="font-size:12px;color:var(--fg-3)">${{esc(f.reason)}}</span></div>`).join('')
-    : '<div style="font-size:12.5px;color:var(--ok)">Zero suspicious extensions, double-extensions, or executable headers detected.</div>';
+    : '<div style="font-size:12.5px;color:var(--success)">Zero suspicious extensions, double-extensions, or executable headers detected.</div>';
   document.getElementById('insp-title').textContent = 'SHA-512 & Malware Scan';
   document.getElementById('insp-bg').classList.add('open');
   document.getElementById('insp-drawer').classList.add('open');
   document.getElementById('insp-body').innerHTML = `
     <div class="insp-row"><span>Target</span><span class="mono">${{esc(res.name || '--')}}</span></div>
-    <div class="insp-row"><span>Verdict</span><strong style="color:${{res.safe ? 'var(--ok)' : 'var(--error)'}}">${{badge}}</strong></div>
+    <div class="insp-row"><span>Verdict</span><strong style="color:${{res.safe ? 'var(--success)' : 'var(--error)'}}">${{badge}}</strong></div>
     <div class="insp-row"><span>Files Scanned</span><span class="mono">${{res.files_scanned || 0}}</span></div>
     <div style="margin-top:8px;font-size:12px;color:var(--fg-3)">SHA-512 Checksum</div>
     <div class="mono" style="font-size:11px;word-break:break-all;background:var(--surface-2);padding:8px;border-radius:8px">${{esc(res.sha512 || '--')}}</div>
@@ -1174,13 +1396,13 @@ async function scanJobSecurity(jid) {{
   `;
 }}
 
-/* Full Torrent Details / Inspector (with Searchable + Paginated Files & Trackers + Multiselect Zip) */
-let _inspFiles = [], _inspTrackers = [], _inspFilePage = 1, _inspTrPage = 1, _inspFileRx = false, _inspTrRx = false;
+/* Full Torrent Details / Inspector (Regex Always On) */
+let _inspFiles = [], _inspTrackers = [], _inspFilePage = 1, _inspTrPage = 1;
 const _INSP_PS = 12;
 
 async function openInspector(jid) {{
   inspJobId = jid;
-  _inspFilePage = 1; _inspTrPage = 1; _inspFileRx = false; _inspTrRx = false;
+  _inspFilePage = 1; _inspTrPage = 1;
   document.getElementById('insp-bg').classList.add('open');
   document.getElementById('insp-drawer').classList.add('open');
   document.getElementById('insp-body').innerHTML = searchDotsHtml('Loading torrent details');
@@ -1192,68 +1414,62 @@ async function openInspector(jid) {{
   document.getElementById('insp-title').textContent = res.name || 'Torrent Details';
   _inspFiles = res.files || [];
   _inspTrackers = res.trackers || [];
-  const jobObj = (lastState.jobs || []).find(x => x.id === jid) || {{}};
+  const jobObj = ((appState && appState.jobs) || []).find(x => x.id === jid) || {{}};
   document.getElementById('insp-body').innerHTML = `
     <div class="insp-row"><span>Info-Hash</span><span class="mono" style="font-size:11.5px;color:var(--fg-3)">${{esc(res.info_hash || jobObj.info_hash || '--')}}</span></div>
     <div class="insp-row"><span>Save Path</span><span class="mono" style="font-size:11.5px;color:var(--fg-3)">${{esc(res.save_dir || '--')}}</span></div>
-    <div class="insp-row"><span>Size / Progress</span><span class="mono">${{fmtBytes(jobObj.total_size || 0)}} &middot; ${{(jobObj.progress || 0).toFixed(1)}}%</span></div>
+    <div class="insp-row"><span>Size / Progress</span><span class="mono">${{fmtBytes(jobObj.total_bytes || jobObj.total_size || 0)}} &middot; ${{(jobObj.progress || 0).toFixed(1)}}%</span></div>
     <div class="insp-row"><span>Seeders / Peers</span><span class="mono">${{jobObj.seeders || 0}} seeders &middot; ${{jobObj.peers || 0}} peers</span></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
-      <button class="btn btn-sm btn-primary" type="button" onclick="saveJobToDevice('${{jid}}')">${{ICO.saveDevice}}<span>Save to Device</span></button>
-      <button class="btn btn-sm" type="button" onclick="scanJobSecurity('${{jid}}')">${{ICO.scanShield}}<span>SHA-512 Scan</span></button>
-      <button class="btn btn-sm" type="button" onclick="runAction('force_start','${{jid}}')">${{ICO.zap}}<span>Force Start</span></button>
-      <button class="btn btn-sm" type="button" onclick="runAction('recheck','${{jid}}')">${{ICO.refresh}}<span>Recheck</span></button>
-      <button class="btn btn-sm" type="button" onclick="openInFolder('${{jid}}')">${{ICO.folderOpen}}<span>Open Folder</span></button>
+      <button class="btn sm primary" type="button" onclick="saveJobToDevice('${{jid}}')">${{ICO.saveDevice}}<span>Save to Device</span></button>
+      <button class="btn sm" type="button" onclick="scanJobSecurity('${{jid}}')">${{ICO.scanShield}}<span>SHA-512 Scan</span></button>
+      <button class="btn sm" type="button" onclick="runAction('force_start','${{jid}}')">${{ICO.zap}}<span>Force Start</span></button>
+      <button class="btn sm" type="button" onclick="runAction('recheck','${{jid}}')">${{ICO.refresh}}<span>Recheck</span></button>
+      <button class="btn sm" type="button" onclick="openInFolder('${{jid}}')">${{ICO.folderOpen}}<span>Open Folder</span></button>
     </div>
 
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 6px">
       <h4 style="margin:0;font-size:13px;color:var(--fg-2)">Files (${{_inspFiles.length}})</h4>
-      <div class="search-field" style="max-width:240px;height:32px">
-        <svg class="ico s-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input id="insp-f-q" class="input" type="search" placeholder="" aria-label="Search files" style="height:32px;font-size:12.5px" oninput="_inspFilePage=1;renderInspFiles()">
-        <button class="regex-btn" id="insp-f-rx" type="button" title="Toggle regex" onclick="_inspFileRx=!_inspFileRx;this.classList.toggle('active',_inspFileRx);_inspFilePage=1;renderInspFiles()">.*</button>
+      <div class="search-field" style="max-width:240px;height:34px">
+        ${{ICO.searchSm}}
+        <input id="insp-f-q" class="input" type="search" placeholder="Filter files..." aria-label="Search files" style="height:34px;font-size:12.5px" oninput="_inspFilePage=1;renderInspFiles()">
       </div>
     </div>
     <div class="insp-list" id="insp-files-list"></div>
     <div class="pagination hidden" id="insp-files-pager" style="margin:6px 0">
       <span id="insp-files-pinfo" style="font-size:11.5px"></span>
       <div class="page-btns">
-        <button class="btn btn-sm" type="button" onclick="if(_inspFilePage>1){{_inspFilePage--;renderInspFiles();}}">Prev</button>
-        <button class="btn btn-sm" type="button" onclick="_inspFilePage++;renderInspFiles();">Next</button>
+        <button class="btn sm" type="button" onclick="if(_inspFilePage>1){{_inspFilePage--;renderInspFiles();}}">Prev</button>
+        <button class="btn sm" type="button" onclick="_inspFilePage++;renderInspFiles();">Next</button>
       </div>
     </div>
-    ${{_inspFiles.length ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button class="btn btn-sm btn-primary" type="button" onclick="applySelectedFiles()">Apply File Selection</button><button class="btn btn-sm" type="button" onclick="zipSelectedInspFiles()">Zip Selected (.zip)</button></div>' : ''}}
+    ${{_inspFiles.length ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button class="btn sm primary" type="button" onclick="applySelectedFiles()">Apply File Selection</button><button class="btn sm" type="button" onclick="zipSelectedInspFiles()">Zip Selected (.zip)</button></div>' : ''}}
 
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 0 6px">
       <h4 style="margin:0;font-size:13px;color:var(--fg-2)">Trackers &amp; Seeders (${{_inspTrackers.length}})</h4>
-      <div class="search-field" style="max-width:240px;height:32px">
-        <svg class="ico s-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input id="insp-t-q" class="input" type="search" placeholder="" aria-label="Search trackers" style="height:32px;font-size:12.5px" oninput="_inspTrPage=1;renderInspTrackers()">
-        <button class="regex-btn" id="insp-t-rx" type="button" title="Toggle regex" onclick="_inspTrRx=!_inspTrRx;this.classList.toggle('active',_inspTrRx);_inspTrPage=1;renderInspTrackers()">.*</button>
+      <div class="search-field" style="max-width:240px;height:34px">
+        ${{ICO.searchSm}}
+        <input id="insp-t-q" class="input" type="search" placeholder="Filter trackers..." aria-label="Search trackers" style="height:34px;font-size:12.5px" oninput="_inspTrPage=1;renderInspTrackers()">
       </div>
     </div>
     <div class="insp-list" id="insp-tr-list" style="max-height:150px;overflow-y:auto"></div>
     <div class="pagination hidden" id="insp-tr-pager" style="margin:6px 0">
       <span id="insp-tr-pinfo" style="font-size:11.5px"></span>
       <div class="page-btns">
-        <button class="btn btn-sm" type="button" onclick="if(_inspTrPage>1){{_inspTrPage--;renderInspTrackers();}}">Prev</button>
-        <button class="btn btn-sm" type="button" onclick="_inspTrPage++;renderInspTrackers();">Next</button>
+        <button class="btn sm" type="button" onclick="if(_inspTrPage>1){{_inspTrPage--;renderInspTrackers();}}">Prev</button>
+        <button class="btn sm" type="button" onclick="_inspTrPage++;renderInspTrackers();">Next</button>
       </div>
     </div>
     <textarea id="add-tr-in" class="textarea" rows="2" placeholder="Add tracker URLs (one per line)"></textarea>
-    <button class="btn btn-sm" type="button" onclick="submitTrackers()">${{ICO.plus}}<span>Add Trackers</span></button>
+    <button class="btn sm" type="button" onclick="submitTrackers()">${{ICO.plus}}<span>Add Trackers</span></button>
   `;
   renderInspFiles();
   renderInspTrackers();
-  if (window.kyokoAttachSearchHistory) {{
-    kyokoAttachSearchHistory(document.getElementById('insp-f-q'), 'inspector_files');
-    kyokoAttachSearchHistory(document.getElementById('insp-t-q'), 'inspector_trackers');
-  }}
 }}
 
 function renderInspFiles() {{
   const q = (document.getElementById('insp-f-q')?.value || '').trim();
-  const list = _inspFiles.filter(f => window.kyokoMatch(f.path || '', q, _inspFileRx));
+  const list = _inspFiles.filter(f => window.kyokoMatch(f.path || '', q));
   const totalPages = Math.max(1, Math.ceil(list.length / _INSP_PS));
   if (_inspFilePage > totalPages) _inspFilePage = totalPages;
   const slice = list.slice((_inspFilePage - 1) * _INSP_PS, _inspFilePage * _INSP_PS);
@@ -1272,7 +1488,7 @@ function renderInspFiles() {{
 
 function renderInspTrackers() {{
   const q = (document.getElementById('insp-t-q')?.value || '').trim();
-  const list = _inspTrackers.filter(t => window.kyokoMatch(typeof t === 'string' ? t : (t.url || JSON.stringify(t)), q, _inspTrRx));
+  const list = _inspTrackers.filter(t => window.kyokoMatch(typeof t === 'string' ? t : (t.url || JSON.stringify(t)), q));
   const totalPages = Math.max(1, Math.ceil(list.length / _INSP_PS));
   if (_inspTrPage > totalPages) _inspTrPage = totalPages;
   const slice = list.slice((_inspTrPage - 1) * _INSP_PS, _inspTrPage * _INSP_PS);
@@ -1314,20 +1530,17 @@ async function submitTrackers() {{
   toast(res.ok ? 'Trackers added' : (res.error || 'Failed'), !res.ok);
 }}
 
-function openShortcuts() {{ document.getElementById('kbd-modal').classList.add('open'); }}
-function closeShortcuts() {{ document.getElementById('kbd-modal').classList.remove('open'); }}
-
 window.KYOKO_TOKEN = TOKEN;
 window.KYOKO_TIME_FORMAT = {json.dumps(time_format)};
 window.openSearchDrawer = openSearch;
 window.kyokoToggleSelectAll = selectAllVisible;
 
 document.addEventListener('DOMContentLoaded', () => {{
-  if (window.kyokoAttachSearchHistory) {{
-    kyokoAttachSearchHistory(document.getElementById('q-filter'), 'queue', () => onQueueSearchInput());
-    kyokoAttachSearchHistory(document.getElementById('s-input'), 'torrents', () => runSearch(1, false));
-  }}
   if (new URLSearchParams(location.search).get('search') === '1') openSearch();
+}});
+
+document.addEventListener('keydown', (e) => {{
+  if (e.key === 'Escape') {{ closeSearch(); closeInspector(); }}
 }});
 
 const comp = document.getElementById('composer');
@@ -1346,7 +1559,6 @@ document.getElementById('torrent-file').addEventListener('change', e => {{ handl
   searchObserver.observe(sent);
 }})();
 
-let _prevJobStatus = {{}};
 let _pollFails = 0;
 function setDashOffline(offline) {{
   const b = document.getElementById('offline-banner');
@@ -1366,15 +1578,6 @@ async function pollLoop() {{
     if (!st || !Array.isArray(st.jobs)) throw new Error('Invalid poll state');
     _pollFails = 0;
     setDashOffline(false);
-    (st.jobs || []).forEach(j => {{
-      const prev = _prevJobStatus[j.id];
-      if (prev && prev !== 'complete' && j.status === 'complete' && window.kyokoNotify) {{
-        kyokoNotify('KYOKO Download Complete', j.name || 'Transfer finished', 'complete');
-      }} else if (prev && prev !== 'error' && j.status === 'error' && window.kyokoNotify) {{
-        kyokoNotify('KYOKO Transfer Error', j.name || 'Download error', 'error');
-      }}
-      _prevJobStatus[j.id] = j.status;
-    }});
     if (st && st.settings && window.kyokoApplyDisplayPrefs) window.kyokoApplyDisplayPrefs(st.settings);
     updateUI(st);
   }} catch (e) {{
