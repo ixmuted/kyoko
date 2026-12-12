@@ -413,9 +413,9 @@ class KyokoHttpServer:
                         self.wfile.write(raw)
                     return
 
-                valid_routes = ("/", "/index.html", "/upload", "/history", "/settings", "/help", "/privacy", "/terms", "/tos")
+                valid_routes = ("/", "/home", "/dashboard", "/index.html", "/upload", "/history", "/settings", "/help", "/privacy", "/terms", "/tos")
                 if path in valid_routes and server_ref.page_provider:
-                    route = "/terms" if path == "/tos" else ("/" if path == "/index.html" else path)
+                    route = "/terms" if path == "/tos" else ("/" if path in ("/index.html", "/home") else path)
                     html_text = server_ref.page_provider(route)
                     self._send_html(html_text, 200, head_only=head_only, set_cookie=True)
                     return

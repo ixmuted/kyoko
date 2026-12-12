@@ -16,6 +16,7 @@ from kyoko.server import KyokoHttpServer
 from kyoko.engine import Aria2Engine, ParallelTorrentManager, dispatch_api
 from kyoko.web_ui import build_ui_html
 from kyoko.ui_pages import (
+    render_home_page,
     render_upload_page,
     render_history_page,
     render_settings_page,
@@ -57,6 +58,10 @@ def _bootstrap_services(max_parallel=None, speed_limit=None, standalone_web=Fals
     def page_provider(route):
         theme = manager.settings.get("theme", "dark")
         tf = manager.settings.get("time_format", "12h")
+        if route in ("/", "/home"):
+            return render_home_page(manager, http_srv.port, http_srv.token)
+        if route == "/dashboard":
+            return build_ui_html(http_srv.port, http_srv.token, default_theme=theme, time_format=tf)
         if route == "/upload":
             return render_upload_page(manager, http_srv.port, http_srv.token)
         if route == "/history":

@@ -2218,3 +2218,127 @@ def render_not_found_page(bad_path="", default_theme="dark"):
 </div>
 """
     return _shell("KYOKO — 404", "", body, default_theme=default_theme)
+
+
+def render_home_page(manager, port, token):
+    s = dict(manager.settings)
+    theme = s.get("theme", "dark")
+    tf = s.get("time_format", "12h")
+    dl_dir = html_lib.escape(str(s.get("download_dir", CONFIG["WORK_DIR"])))
+    lan_state = "LAN Allowlist Enabled" if s.get("lan_enabled") else "Loopback-Only (127.0.0.1)"
+    priv_state = "SOCKS5 IP Masking ON" if s.get("privacy_mask_ip") else "Direct Local Mode"
+
+    body = f"""
+<section class="card" style="padding:36px 34px;position:relative;overflow:hidden;background:radial-gradient(900px 320px at 88% -20%, rgba(217,119,87,0.14), transparent 60%), var(--surface-0)">
+  <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:24px;flex-wrap:wrap">
+    <div style="max-width:700px">
+      <div class="pill" style="margin-bottom:14px;border-color:var(--accent-border);color:var(--accent)">{icon("torrent", "ico-sm")}<span>KYOKO Workspace &bull; Local Engine</span></div>
+      <h1 style="margin:0 0 12px;font-family:var(--font-serif, Georgia, serif);font-size:38px;line-height:1.12;letter-spacing:-0.02em;font-weight:600">High-speed parallel transfers, engineered for privacy.</h1>
+      <p style="margin:0 0 22px;color:var(--fg-2);font-size:15px;line-height:1.65">Manage magnets, multi-source torrent search, custom URL auto-detection, SHA-512 verification, and encrypted local vaults—all running privately on your own machine.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <a class="btn btn-primary" href="/dashboard">{icon("activity", "ico-sm")}<span>Open Dashboard</span></a>
+        <a class="btn" href="/upload">{icon("upload_cloud", "ico-sm")}<span>Upload &amp; Create Torrent</span></a>
+        <a class="btn" href="/history">{icon("history", "ico-sm")}<span>Transfer History</span></a>
+        <a class="btn" href="/settings">{icon("settings", "ico-sm")}<span>Settings</span></a>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px;min-width:250px;background:var(--surface-1);border:1px solid var(--border-subtle);border-radius:14px;padding:16px 18px">
+      <div style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.06em;color:var(--fg-3);font-weight:600">Security Posture</div>
+      <div style="display:flex;align-items:center;gap:8px;font-size:13px">{icon("shield", "ico-sm")}<span>{lan_state}</span></div>
+      <div style="display:flex;align-items:center;gap:8px;font-size:13px">{icon("lock", "ico-sm")}<span>128-Char Token &bull; RSA-2048-PSS</span></div>
+      <div style="display:flex;align-items:center;gap:8px;font-size:13px">{icon("globe", "ico-sm")}<span>{priv_state}</span></div>
+      <div class="mono" style="font-size:11.5px;color:var(--fg-3);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{dl_dir}">Dir: {dl_dir}</div>
+    </div>
+  </div>
+</section>
+
+<section style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:18px" class="home-kpis">
+  <div class="card" style="padding:18px 20px">
+    <div style="font-size:12px;color:var(--fg-3);display:flex;align-items:center;gap:6px">{icon("download", "ico-sm")}<span>Live Download</span></div>
+    <div id="hk-dl" class="mono" style="font-size:22px;font-weight:700;color:var(--accent);margin-top:6px">0.0 B/s</div>
+  </div>
+  <div class="card" style="padding:18px 20px">
+    <div style="font-size:12px;color:var(--fg-3);display:flex;align-items:center;gap:6px">{icon("upload_cloud", "ico-sm")}<span>Live Upload</span></div>
+    <div id="hk-ul" class="mono" style="font-size:22px;font-weight:700;margin-top:6px">0.0 B/s</div>
+  </div>
+  <div class="card" style="padding:18px 20px">
+    <div style="font-size:12px;color:var(--fg-3);display:flex;align-items:center;gap:6px">{icon("activity", "ico-sm")}<span>Active / Completed</span></div>
+    <div id="hk-cnt" class="mono" style="font-size:22px;font-weight:700;margin-top:6px">0 / 0</div>
+  </div>
+  <div class="card" style="padding:18px 20px">
+    <div style="font-size:12px;color:var(--fg-3);display:flex;align-items:center;gap:6px">{icon("hard_drive", "ico-sm")}<span>Storage Free</span></div>
+    <div id="hk-free" class="mono" style="font-size:22px;font-weight:700;color:var(--success);margin-top:6px">--</div>
+  </div>
+</section>
+
+<section style="margin-top:22px">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+    <h2 style="margin:0;font-family:var(--font-serif, Georgia, serif);font-size:22px;font-weight:600">Workspace</h2>
+    <span style="font-size:12.5px;color:var(--fg-3)">Press <kbd class="kbd">Alt+2</kbd> for Dashboard or <kbd class="kbd">?</kbd> for shortcuts</span>
+  </div>
+  <div class="doc-grid">
+    <a class="doc-card" href="/dashboard" style="text-decoration:none;color:inherit">
+      <div class="doc-card-head"><div class="doc-ico">{icon("activity")}</div><h3>Transfer Dashboard</h3></div>
+      <p>Full parallel transfer queue, live throughput sparkline, Torrent Search drawer with Custom URL Auto-Detector, File Inspector, and Kebab menu actions.</p>
+    </a>
+    <a class="doc-card" href="/upload" style="text-decoration:none;color:inherit">
+      <div class="doc-card-head"><div class="doc-ico">{icon("upload_cloud")}</div><h3>Upload &amp; Create Torrents</h3></div>
+      <p>Package any local file or folder into a real BEncode .torrent file and shareable Magnet URI with SHA-256 deduplication and zero duplicate disk copies.</p>
+    </a>
+    <a class="doc-card" href="/history" style="text-decoration:none;color:inherit">
+      <div class="doc-card-head"><div class="doc-ico">{icon("history")}</div><h3>Transfer History</h3></div>
+      <p>Lazy-loaded history with regex search, Copy Path, Open in Folder, direct/ZIP Save to Device, SHA-512 malware scan, and custom date/time range pruning.</p>
+    </a>
+    <a class="doc-card" href="/settings" style="text-decoration:none;color:inherit">
+      <div class="doc-card-head"><div class="doc-ico">{icon("settings")}</div><h3>Settings (Standard &amp; Advanced)</h3></div>
+      <p>Customize Card Detail Density, Smart Auto / Never ZIP packaging, ZIP compression levels, Download Deduplication, and 12+ Privacy &amp; E2EE security layers.</p>
+    </a>
+    <a class="doc-card" href="/help" style="text-decoration:none;color:inherit">
+      <div class="doc-card-head"><div class="doc-ico">{icon("help")}</div><h3>Help &amp; Documentation</h3></div>
+      <p>Searchable guide covering every dashboard component, keyboard shortcut, Chrome extension setup, and security feature.</p>
+    </a>
+    <a class="doc-card" href="/privacy" style="text-decoration:none;color:inherit">
+      <div class="doc-card-head"><div class="doc-ico">{icon("shield")}</div><h3>Privacy &amp; Terms</h3></div>
+      <p>Zero telemetry, local-first storage, AES-256-GCM E2EE vaults, SSRF protection, and 1-click Panic Wipe documentation.</p>
+    </a>
+  </div>
+</section>
+<style>
+@media (max-width: 900px) {{ .home-kpis {{ grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }} }}
+@media (max-width: 520px) {{ .home-kpis {{ grid-template-columns: 1fr !important; }} }}
+</style>
+"""
+
+    script = f"""
+const API_TOKEN = {json.dumps(token)};
+window.KYOKO_TIME_FORMAT = {json.dumps(tf)};
+function fmtB(n) {{
+  n = Number(n || 0);
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0; while (n >= 1024 && i < u.length - 1) {{ n /= 1024; i++; }}
+  return n.toFixed(i ? 1 : 0) + ' ' + u[i];
+}}
+async function pollHome() {{
+  try {{
+    const res = await fetch('/api/poll', {{
+      method: 'POST', credentials: 'same-origin',
+      headers: {{ 'Content-Type': 'application/json', 'X-Kyoko-Token': API_TOKEN }},
+      body: '{{}}'
+    }});
+    if (!res.ok) return;
+    const st = await res.json();
+    const dl = document.getElementById('hk-dl');
+    const ul = document.getElementById('hk-ul');
+    const cnt = document.getElementById('hk-cnt');
+    const fr = document.getElementById('hk-free');
+    if (dl) dl.textContent = fmtB(st.agg_dl) + '/s';
+    if (ul) ul.textContent = fmtB(st.agg_ul) + '/s';
+    if (cnt) cnt.textContent = (st.active_cnt || 0) + ' / ' + (st.done_cnt || 0);
+    if (fr) fr.textContent = fmtB(st.vm_free);
+  }} catch (e) {{}}
+}}
+pollHome();
+setInterval(pollHome, 2500);
+"""
+    return _shell("KYOKO — Home", "home", body, script, default_theme=theme)
+

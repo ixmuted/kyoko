@@ -1075,6 +1075,7 @@ THEME_TOGGLE_SCRIPT = """
 def render_topbar(active="home", standalone=True, speed_btn_html="", extra_right=""):
     nav_items = [
         ("home", "/", "Home", "home"),
+        ("dashboard", "/dashboard", "Dashboard", "activity"),
         ("upload", "/upload", "Upload", "upload_cloud"),
         ("history", "/history", "History", "history"),
         ("settings", "/settings", "Settings", "settings"),

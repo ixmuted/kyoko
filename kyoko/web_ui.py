@@ -249,7 +249,7 @@ def build_ui_html(port, token, standalone=True, default_theme="dark"):
 <script>{THEME_INIT_SCRIPT}</script>
 </head>
 <body id="top">
-{render_topbar(active="home", standalone=standalone, speed_btn_html=speed_btn, extra_right=extra_right)}
+{render_topbar(active="dashboard", standalone=standalone, speed_btn_html=speed_btn, extra_right=extra_right)}
 
 <main class="page">
   <section class="kpi-grid" aria-label="Live telemetry">
