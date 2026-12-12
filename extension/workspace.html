@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KYOKO — Chrome-Native Workspace</title>
+<style>
+:root{--bg:#0d0e11;--s1:#14161b;--s2:#1b1e25;--b1:#262a34;--fg:#f2f4f8;--fg2:#b4bccb;--fg3:#7e8798;--acc:#e07a5f;--ok:#34d399;--err:#f87171;--warn:#fbbf24;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box}html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,sans-serif;overflow-x:hidden;max-width:100%}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;background:var(--s1);border-bottom:1px solid var(--b1);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--b1);background:var(--s2)}
+.pill.ok{color:var(--ok);border-color:rgba(52,211,153,.35)}.pill.warn{color:var(--warn);border-color:rgba(251,191,36,.35)}
+.dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+.wrap{max-width:1040px;margin:20px auto;padding:0 16px;display:flex;flex-direction:column;gap:16px}
+.card{background:var(--s1);border:1px solid var(--b1);border-radius:14px;padding:18px;min-width:0}
+.card h2{margin:0 0 8px;font-size:16px;display:flex;align-items:center;gap:8px}
+.sub{margin:0 0 14px;color:var(--fg3);font-size:13px;line-height:1.5}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.btn{display:inline-flex;align-items:center;gap:7px;padding:8px 13px;border-radius:9px;border:1px solid var(--b1);background:var(--s2);color:var(--fg);font-size:13px;font-weight:500;cursor:pointer;text-decoration:none}
+.btn:hover{border-color:var(--acc)}.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.disabled{opacity:.5;cursor:not-allowed}
+.input{flex:1;min-width:180px;height:38px;padding:0 12px;border-radius:9px;border:1px solid var(--b1);background:var(--bg);color:var(--fg);font-size:13.5px}
+.code{background:var(--bg);border:1px solid var(--b1);border-radius:9px;padding:10px 12px;font-family:var(--mono);font-size:12px;color:var(--fg2);overflow-x:auto}
+.toast{position:fixed;right:18px;bottom:18px;z-index:99;padding:11px 15px;border-radius:10px;background:var(--s2);border:1px solid var(--b1);color:var(--fg);font-size:13px;box-shadow:0 12px 32px rgba(0,0,0,.5);display:none;max-width:min(420px,calc(100vw - 36px))}
+.toast.show{display:block}.toast.err{border-color:var(--err);color:var(--err)}
+.feat{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:var(--s2);border:1px solid var(--b1);font-size:13px}
+.tag{font-size:11px;padding:2px 8px;border-radius:999px;font-family:var(--mono)}
+.tag.req{background:rgba(248,113,113,.14);color:var(--err);border:1px solid rgba(248,113,113,.3)}
+.tag.nat{background:rgba(52,211,153,.14);color:var(--ok);border:1px solid rgba(52,211,153,.3)}
+@media(max-width:700px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img src="icons/icon48.png" width="26" height="26" alt="KYOKO" style="border-radius:7px">
+    <span>KYOKO &middot; Chrome-Native Workspace</span>
+  </div>
+  <div class="row">
+    <span class="pill warn" id="mode-pill"><span class="dot"></span><span id="mode-text">Checking local daemon...</span></span>
+    <button class="btn" id="btn-recheck" type="button">Recheck Daemon</button>
+    <a class="btn primary" id="btn-open-local" href="http://127.0.0.1:6888/" target="_blank" rel="noopener" style="display:none">Open Full Local UI</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card">
+    <h2>Browser-Native Mode vs. Local Terminal Daemon</h2>
+    <p class="sub">Chrome extensions cannot open raw UDP/TCP BitTorrent sockets directly. In <strong>Browser-Only Mode</strong>, KYOKO runs natively in Chrome for UI, persistent settings (<code style="font-family:var(--mono)">chrome.storage.local</code>), torrent search, and optional <strong>WebTorrent (WebRTC WSS)</strong> magnets. Features that require OS/filesystem/UDP access are disabled with clear errors until you start the terminal daemon.</p>
+    <div class="code">python3 kyoko.py --daemon --port 6888</div>
+  </section>
+
+  <section class="card">
+    <h2>Quick Actions &amp; Capability Matrix</h2>
+    <div class="grid" id="cap-grid">
+      <div class="feat"><span>Multi-Source Torrent Search</span><span class="tag nat">Chrome Native</span></div>
+      <div class="feat"><span>Persistent Settings &amp; History</span><span class="tag nat">chrome.storage.local</span></div>
+      <div class="feat"><span>WebTorrent (WebRTC WSS Peers)</span><label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="chk-wt"><span>Enable</span></label></div>
+      <div class="feat"><span>QuickWitty Companion</span><a class="btn" href="https://quickwitty.onrender.com" target="_blank" rel="noopener">Open</a></div>
+      <div class="feat"><span>Raw UDP/TCP BitTorrent Engine</span><button class="btn disabled" data-term-only="Raw UDP/TCP BitTorrent Engine" type="button">Terminal Required</button></div>
+      <div class="feat"><span>Open in OS Folder / Folder Picker</span><button class="btn disabled" data-term-only="Local OS Folder Access" type="button">Terminal Required</button></div>
+      <div class="feat"><span>Disk RSA-2048 &amp; Malware Magic Scan</span><button class="btn disabled" data-term-only="Disk RSA-2048 & Malware Magic-Byte Scan" type="button">Terminal Required</button></div>
+      <div class="feat"><span>Server-Side Multi-File Zip</span><button class="btn disabled" data-term-only="Server-Side Disk Zip Archiver" type="button">Terminal Required</button></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>WebTorrent Magnet Queue (Browser-Only)</h2>
+    <p class="sub">Paste a WebRTC-compatible magnet URI (with <code style="font-family:var(--mono)">wss://</code> trackers). Requires WebTorrent toggle enabled above; classic UDP-only torrents require the terminal daemon.</p>
+    <div class="row">
+      <input class="input" id="wt-magnet" type="text" placeholder="magnet:?xt=urn:btih:...&amp;tr=wss://tracker.openwebtorrent.com">
+      <button class="btn primary" id="btn-wt-add" type="button">Queue in Browser</button>
+    </div>
+    <div id="wt-list" style="margin-top:12px;display:flex;flex-direction:column;gap:8px"></div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+<script src="workspace.js"></script>
+</body>
+</html>

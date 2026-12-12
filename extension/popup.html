@@ -1,82 +1,132 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>KYOKO</title>
-  <link rel="stylesheet" href="popup.css" />
+  <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <div class="shell">
-    <header class="topbar">
-      <div class="brand">
-        <img src="icons/icon48.png" width="26" height="26" alt="KYOKO" class="logo" />
-        <span class="title">KYOKO</span>
-        <span id="statusDot" class="status-dot offline" title="Engine status" aria-label="Engine status"></span>
-      </div>
-      <div class="top-actions">
-        <button id="altSpeedBtn" type="button" class="icon-btn" title="Toggle Alt-Speed" aria-label="Toggle Alt-Speed">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
-        </button>
-        <button id="openWebBtn" type="button" class="icon-btn" title="Open KYOKO Dashboard" aria-label="Open Dashboard">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-        </button>
-        <button id="settingsBtn" type="button" class="icon-btn" title="Extension Settings" aria-label="Extension Settings">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
-      </div>
-    </header>
-
-    <div class="telemetry-bar">
-      <span id="subStats" class="sub mono">Not connected</span>
-      <span id="countsMeta" class="sub mono"></span>
+  <header class="hdr">
+    <div class="brand">
+      <img src="icons/icon48.png" alt="KYOKO" class="avatar">
+      <span class="name">KYOKO</span>
+      <span class="dot offline" id="status-dot" title="Checking engine..."></span>
     </div>
+    <div class="hdr-actions">
+      <button class="ico-btn hidden" id="btn-pause-all" title="Pause all" aria-label="Pause all">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+      </button>
+      <button class="ico-btn hidden" id="btn-resume-all" title="Resume all" aria-label="Resume all">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+      </button>
+      <button class="ico-btn" id="btn-alt" title="Alternative speed limit" aria-label="Alternative speed limit">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+      </button>
+      <button class="ico-btn" id="btn-guide" title="Terminal setup guide" aria-label="Terminal setup guide">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M9.4 9.3a2.7 2.7 0 0 1 5.2.9c0 1.8-2.6 2.3-2.6 3.8"/><circle cx="12" cy="17.2" r=".7" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button class="ico-btn" id="btn-open-web" title="Open KYOKO Home" aria-label="Open KYOKO Home">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3h7v7"/><path d="M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>
+      </button>
+      <button class="ico-btn" id="btn-settings" title="Connection settings" aria-label="Connection settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+      </button>
+    </div>
+  </header>
 
-    <section id="settingsPanel" class="settings hidden">
-      <div class="field-row">
-        <label class="field" style="width:96px;">
-          <span>Port</span>
-          <input id="portInput" type="number" min="1" max="65535" placeholder="6888" />
-        </label>
-        <label class="field" style="flex:1;">
-          <span>API Token</span>
-          <input id="tokenInput" type="password" placeholder="Token from kyoko.py" />
-        </label>
+  <!-- Main Queue View -->
+  <main id="view-main" class="view">
+    <section class="stats">
+      <div class="stat">
+        <span class="stat-k">Download</span>
+        <span class="stat-v accent" id="st-dl">0.0 B/s</span>
       </div>
-      <label class="check-row">
-        <input id="interceptInput" type="checkbox" />
-        <span>Auto-intercept clicked magnet links</span>
+      <div class="stat">
+        <span class="stat-k">Upload</span>
+        <span class="stat-v" id="st-ul">0.0 B/s</span>
+      </div>
+      <div class="stat">
+        <span class="stat-k">Active</span>
+        <span class="stat-v" id="st-act">0</span>
+      </div>
+    </section>
+
+    <section class="add-row">
+      <input id="magnet-in" class="input" type="text" placeholder="Paste magnet URI or info-hash...">
+      <button class="ico-btn primary" id="btn-add" title="Add to queue" aria-label="Add to queue">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </section>
+
+    <section id="jobs" class="jobs"></section>
+  </main>
+
+  <!-- Terminal Daemon Setup Guide View (? button) -->
+  <section id="view-guide" class="view hidden">
+    <div class="sub-head">
+      <h2>Terminal Daemon Guide</h2>
+      <button class="ico-btn sm" id="btn-guide-close" title="Back" aria-label="Back">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <ol class="steps">
+      <li>
+        <strong>1. Start the local daemon</strong>
+        <p>Run this in your terminal to start KYOKO in headless mode:</p>
+        <div class="cmd-row">
+          <code id="daemon-cmd">python3 kyoko.py --daemon --port 6888</code>
+          <button class="ico-btn sm" id="btn-copy-cmd" title="Copy command" aria-label="Copy command">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </button>
+        </div>
+      </li>
+      <li>
+        <strong>2. Copy the printed Ext Token</strong>
+        <p>The terminal displays <code class="inline-code">Ext Token: ...</code> (or use <code class="inline-code">--token mysecret</code> for a fixed token).</p>
+      </li>
+      <li>
+        <strong>3. Pair in Extension Settings</strong>
+        <p>Click the gear icon above, enter port <code class="inline-code">6888</code> and paste the token, then save. The status dot turns green when connected.</p>
+      </li>
+    </ol>
+  </section>
+
+  <!-- Connection Settings View -->
+  <section id="view-settings" class="view hidden">
+    <div class="sub-head">
+      <h2>Connection Settings</h2>
+      <button class="ico-btn sm" id="btn-set-close" title="Back" aria-label="Back">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="form">
+      <label class="fld">
+        <span>Local Port</span>
+        <input id="cfg-port" class="input mono" type="number" value="6888" min="1024" max="65535">
       </label>
-      <div class="settings-foot">
-        <button id="openSettingsPageBtn" type="button" class="btn ghost">Engine Settings ↗</button>
-        <button id="saveSettingsBtn" type="button" class="btn primary">Save &amp; Connect</button>
-      </div>
-    </section>
-
-    <section class="add-box">
-      <input id="uriInput" type="text" placeholder="Paste magnet URI, hash, or .torrent URL" aria-label="Torrent URI" />
-      <select id="catSelect" aria-label="Category"><option value="Default">Default</option></select>
-      <button id="addBtn" type="button" class="btn primary">Add</button>
-    </section>
-
-    <div class="tabs-bar">
-      <div class="tabs" role="tablist">
-        <button type="button" class="tab active" data-filter="all">All</button>
-        <button type="button" class="tab" data-filter="active">Active</button>
-        <button type="button" class="tab" data-filter="complete">Completed</button>
-      </div>
-      <div class="bulk-btns">
-        <button id="pauseAllBtn" type="button" class="mini-btn" title="Pause all">Pause</button>
-        <button id="resumeAllBtn" type="button" class="mini-btn" title="Resume all">Resume</button>
-      </div>
+      <label class="fld">
+        <span>API Token</span>
+        <input id="cfg-token" class="input mono" type="password" placeholder="Paste Ext Token from terminal">
+      </label>
+      <label class="fld">
+        <span>Open Web Landing Page</span>
+        <select id="cfg-landing" class="input">
+          <option value="/">Home (/)</option>
+          <option value="/upload">Upload (/upload)</option>
+          <option value="/history">History (/history)</option>
+          <option value="/settings">Settings (/settings)</option>
+        </select>
+      </label>
+      <label class="chk">
+        <input id="cfg-intercept" type="checkbox">
+        <span>Auto-intercept magnet clicks</span>
+      </label>
+      <button class="btn-save" id="btn-save-cfg" type="button">Save &amp; Connect</button>
     </div>
+  </section>
 
-    <div id="toast" class="toast hidden" role="status"></div>
-
-    <section id="jobsList" class="jobs">
-      <div class="empty">Open Settings to pair with your local KYOKO engine.</div>
-    </section>
-  </div>
+  <div class="toast" id="toast"></div>
   <script src="popup.js"></script>
 </body>
 </html>

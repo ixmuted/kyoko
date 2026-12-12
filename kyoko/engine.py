@@ -17,7 +17,10 @@ import xml.etree.ElementTree as ET
 from collections import deque, OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
+from .security import scan_path_security, create_safe_zip, get_crypto, encrypt_e2ee_vault, decrypt_e2ee_vault, validate_safe_external_url, panic_wipe_traces
 from .config import (
+    DEFAULT_SHORTCUTS, load_shortcuts, save_shortcuts,
+    load_search_history, save_search_history, load_uploads, save_uploads,
     IN_COLAB,
     CONFIG,
     colab_drive,
@@ -27,11 +30,15 @@ from .config import (
     is_drive_mounted,
     find_free_port,
     parse_batch_text_inputs,
+    canonical_uri_key,
     list_job_files,
     ensure_aria2_installed,
     load_settings,
     save_settings,
     list_network_interfaces,
+    load_history,
+    save_history,
+    reset_settings_to_defaults,
 )
 
 
@@ -218,7 +225,7 @@ class Aria2Engine:
 
 
 # ==============================================================================
-# 2. PARALLEL TORRENT MANAGER (PERSISTENT QUEUE + QBITTORRENT POWER FEATURES)
+# 2. PARALLEL TORRENT MANAGER (PERSISTENT QUEUE + ADVANCED TRANSFER ENGINE)
 # ==============================================================================
 class ParallelTorrentManager:
     """
@@ -252,6 +259,10 @@ class ParallelTorrentManager:
         self._last_rss_poll = 0.0
         self._last_sched_check = 0.0
         self.logs = deque(maxlen=200)
+        self.history = load_history()
+        self._storage_used = 0
+        self._last_storage_scan = 0.0
+        self._search_cache = {}
         self._log("info", "KYOKO engine initialized")
 
         self._restore_queue()
@@ -331,7 +342,7 @@ class ParallelTorrentManager:
                     "dedupe_key": rec.get("dedupe_key") or f"restored:{jid}",
                     "job_dir": jdir,
                     "name": rec.get("name") or os.path.basename(files_list[0]["rel"]),
-                    "category": cat,
+                    "category": self._auto_category_for(label, cat),
                     "tags": tags,
                     "status": "complete",
                     "done_bytes": total_b,
@@ -544,6 +555,21 @@ class ParallelTorrentManager:
     # ADDING & MANAGING TORRENTS
     # --------------------------------------------------------------------------
     def add_batch(self, raw_text="", uploaded_files=None, auto_drive=None, category="Default", tags=None, start_paused=False):
+        if self.settings.get("privacy_mask_ip") and self.settings.get("privacy_kill_switch"):
+            proxy_val = str(self.settings.get("tor_socks5_proxy") or "").strip()
+            if not proxy_val:
+                return {"ok": False, "added": 0, "error": "Proxy Kill-Switch active: configure a VPN/Tor SOCKS5 proxy URL in Settings before starting transfers."}
+            try:
+                import socket as _sock
+                p_parsed = urllib.parse.urlparse(proxy_val if "://" in proxy_val else "socks5://" + proxy_val)
+                p_host = p_parsed.hostname or ""
+                p_port = p_parsed.port or 9050
+                if not p_host:
+                    return {"ok": False, "added": 0, "error": "Proxy Kill-Switch active: invalid proxy hostname."}
+                with _sock.create_connection((p_host, p_port), timeout=1.5):
+                    pass
+            except Exception:
+                return {"ok": False, "added": 0, "error": f"Proxy Kill-Switch blocked transfer: proxy {proxy_val} is unreachable."}
         """Queue magnets, info hashes, URLs, or .torrent files with deduplication."""
         uploaded_files = uploaded_files or []
         parsed_text, invalid_tokens = parse_batch_text_inputs(raw_text)
@@ -584,11 +610,24 @@ class ParallelTorrentManager:
             }
             seq_mode = self.sequential or bool(self.settings.get("first_last_piece"))
 
+        hist_dedupe_map = {}
+        if self.settings.get("dedupe_downloads", True):
+            for _he in (load_history() or []):
+                _hmag = _he.get("magnet") or ""
+                _hkey = canonical_uri_key(_hmag) if _hmag else ""
+                _hpath = _he.get("save_path") or ""
+                if _hkey and _hpath and os.path.exists(_hpath):
+                    hist_dedupe_map[_hkey] = (_he.get("name") or os.path.basename(_hpath), _hpath)
+
         added = 0
         duplicates = []
         errors = []
 
         for kind, payload, label, dkey in items:
+            if dkey in hist_dedupe_map and self.settings.get("dedupe_downloads", True):
+                ex_name, ex_path = hist_dedupe_map[dkey]
+                duplicates.append(f"{ex_name} (already on disk: {ex_path})")
+                continue
             if dkey in existing_keys:
                 duplicates.append(label)
                 continue
@@ -673,7 +712,7 @@ class ParallelTorrentManager:
         }
 
     # --------------------------------------------------------------------------
-    # QBITTORRENT INSPECTOR: FILES, PEERS, TRACKERS, PER-JOB LIMITS, PRIORITY
+    # TORRENT INSPECTOR: FILES, PEERS, TRACKERS, PER-JOB LIMITS, PRIORITY
     # --------------------------------------------------------------------------
     def get_job_details(self, job_id):
         """Return live aria2 file list (for selective picking), connected peers, and trackers."""
@@ -828,6 +867,582 @@ class ParallelTorrentManager:
             "level": str(level or "info"),
             "msg": str(message or ""),
         })
+
+    def _record_history(self, job, event="added"):
+        try:
+            jid = job.get("id") or uuid.uuid4().hex[:8]
+            entry = {
+                "id": jid,
+                "name": job.get("name") or "Unknown",
+                "category": job.get("category") or "Default",
+                "tags": list(job.get("tags") or []),
+                "status": event,
+                "size": int(job.get("total_bytes") or job.get("done_bytes") or 0),
+                "source_uri": job.get("source_uri") or "",
+                "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "ts": time.time(),
+            }
+            with self.lock:
+                self.history = [h for h in self.history if h.get("id") != jid]
+                self.history.insert(0, entry)
+                self.history = self.history[:500]
+            save_history(self.history)
+        except Exception:
+            pass
+
+    def get_history(self, query="", category="all", status="all", page=1, page_size=15, use_regex=False):
+        q_raw = str(query or "").strip()
+        q = q_raw.lower()
+        rx = None
+        if q_raw and use_regex:
+            try:
+                rx = re.compile(q_raw, re.IGNORECASE)
+            except re.error as e:
+                return {"ok": False, "error": f"Invalid regex: {e}", "items": [], "total": 0, "page": 1, "page_size": page_size, "total_pages": 1}
+        cat = str(category or "all")
+        st = str(status or "all")
+        pg = max(1, int(page or 1))
+        ps = max(5, min(100, int(page_size or 15)))
+        with self.lock:
+            items = list(self.history)
+        filtered = []
+        for it in items:
+            if cat != "all" and (it.get("category") or "Default") != cat:
+                continue
+            if st != "all" and (it.get("status") or "") != st:
+                continue
+            hay = f"{it.get('name') or ''} {it.get('category') or ''}"
+            if rx is not None:
+                if not (rx.search(str(it.get("name") or "")) or rx.search(str(it.get("category") or ""))):
+                    continue
+            elif q and not self._keyword_match(hay, q):
+                continue
+            filtered.append(it)
+        total = len(filtered)
+        start = (pg - 1) * ps
+        chunk = filtered[start:start + ps]
+        return {
+            "ok": True,
+            "items": chunk,
+            "total": total,
+            "page": pg,
+            "page_size": ps,
+            "total_pages": max(1, (total + ps - 1) // ps),
+        }
+
+    def delete_history_entry(self, entry_id):
+        with self.lock:
+            before = len(self.history)
+            self.history = [h for h in self.history if h.get("id") != entry_id]
+        save_history(self.history)
+        return {"ok": True, "deleted": before - len(self.history)}
+
+    def clear_history(self):
+        with self.lock:
+            self.history = []
+        save_history(self.history)
+        self._log("info", "Cleared transfer history")
+        return {"ok": True}
+
+    def delete_history_range(self, start_ts=None, end_ts=None):
+        """Delete history entries whose finished_at falls between start_ts and end_ts."""
+        try:
+            s_ts = float(start_ts) if start_ts not in (None, "") else 0.0
+            e_ts = float(end_ts) if end_ts not in (None, "") else float("inf")
+        except Exception:
+            return {"ok": False, "error": "Invalid date/time range."}
+        if s_ts > e_ts:
+            return {"ok": False, "error": "Start time must be before end time."}
+        with self.lock:
+            before = len(self.history)
+            kept = []
+            for h in self.history:
+                ts = float(h.get("finished_at") or h.get("added_at") or 0)
+                if s_ts <= ts <= e_ts:
+                    continue
+                kept.append(h)
+            removed = before - len(kept)
+            self.history = kept
+            save_history(self.history)
+        return {"ok": True, "removed": removed, "remaining": len(self.history)}
+
+    def open_in_folder(self, path=None, job_id=None):
+        """Safely reveal a downloaded file/folder in the OS file manager and return verified path info."""
+        target = str(path or "").strip()
+        if not target and job_id:
+            with self.lock:
+                j = self.jobs.get(job_id)
+                if j:
+                    target = j.get("save_path") or j.get("save_dir") or ""
+        if not target:
+            target = CONFIG["WORK_DIR"]
+        real_t = os.path.realpath(os.path.expanduser(target))
+        work_root = os.path.realpath(CONFIG["WORK_DIR"])
+        home_root = os.path.realpath(os.path.expanduser("~"))
+        if not (real_t.startswith(work_root) or real_t.startswith(home_root)):
+            return {"ok": False, "error": "Path outside permitted directories."}
+        folder = real_t if os.path.isdir(real_t) else os.path.dirname(real_t)
+        opened = False
+        if os.path.isdir(folder):
+            try:
+                if sys.platform.startswith("linux") and shutil.which("xdg-open"):
+                    subprocess.Popen(["xdg-open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    opened = True
+                elif sys.platform == "darwin":
+                    subprocess.Popen(["open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    opened = True
+                elif os.name == "nt":
+                    os.startfile(folder)  # type: ignore
+                    opened = True
+            except Exception:
+                opened = False
+        dl_url = ""
+        if os.path.isfile(real_t):
+            b64p = base64.urlsafe_b64encode(real_t.encode("utf-8")).decode("ascii").rstrip("=")
+            dl_url = f"/download?p={b64p}"
+        return {"ok": True, "path": real_t, "folder": folder, "exists": os.path.exists(real_t), "opened": opened, "download_url": dl_url}
+
+    def create_torrent(self, target_path="", uploaded_files=None, name="", trackers="", comment="", piece_length=0, private=False, web_seeds="", auto_seed=True):
+        """Create a real .torrent file and Magnet URI from a local path or uploaded files."""
+        from kyoko.torrent_maker import build_torrent_from_path
+        src_path = str(target_path or "").strip()
+        if uploaded_files:
+            up_base = CONFIG.get("UPLOADS_DIR") or os.path.join(CONFIG["STATE_DIR"], "uploads")
+            os.makedirs(up_base, exist_ok=True)
+            saved = []
+            if len(uploaded_files) == 1:
+                uf = uploaded_files[0]
+                fn = sanitize_filename(os.path.basename(str(uf.get("name") or "file.bin")))
+                raw = base64.b64decode(str(uf.get("content_b64") or ""))
+                digest = hashlib.sha256(raw).hexdigest()[:12]
+                dest = os.path.join(up_base, f"{digest}_{fn}")
+                if not os.path.isfile(dest):
+                    with open(dest, "wb") as f:
+                        f.write(raw)
+                saved.append(dest)
+                src_path = dest
+            else:
+                batch_h = hashlib.sha256()
+                decoded = []
+                for uf in uploaded_files:
+                    fn = sanitize_filename(os.path.basename(str(uf.get("name") or "file.bin")))
+                    raw = base64.b64decode(str(uf.get("content_b64") or ""))
+                    batch_h.update(fn.encode("utf-8"))
+                    batch_h.update(hashlib.sha256(raw).digest())
+                    decoded.append((fn, raw))
+                up_root = os.path.join(up_base, f"bundle_{batch_h.hexdigest()[:12]}")
+                os.makedirs(up_root, exist_ok=True)
+                for fn, raw in decoded:
+                    dest = os.path.join(up_root, fn)
+                    if not os.path.isfile(dest):
+                        with open(dest, "wb") as f:
+                            f.write(raw)
+                    saved.append(dest)
+                src_path = up_root
+        if not src_path:
+            return {"ok": False, "error": "Select a local file/folder or drop files to package."}
+
+        tr_list = [t.strip() for t in re.split(r"[\r\n,]+", str(trackers or "")) if t.strip()]
+        if not tr_list:
+            tr_list = list(self.trackers[:16]) or list(CONFIG["FALLBACK_TRACKERS"][:12])
+        ws_list = [w.strip() for w in re.split(r"[\r\n,]+", str(web_seeds or "")) if w.strip()]
+        out_dir = os.path.join(CONFIG["STATE_DIR"], "created")
+        try:
+            res = build_torrent_from_path(
+                src_path,
+                out_dir,
+                name=name or None,
+                trackers=tr_list,
+                comment=comment or "",
+                piece_length=int(piece_length or 0),
+                private=bool(private),
+                web_seeds=ws_list,
+            )
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+        b64p = base64.urlsafe_b64encode(res["torrent_path"].encode("utf-8")).decode("ascii").rstrip("=")
+        res["download_url"] = f"/download?p={b64p}"
+        res["total_size_h"] = fmt_bytes(res["total_size"])
+        res["source_path"] = src_path
+        now_ts = time.time()
+        up_id = "up_" + uuid.uuid4().hex[:10]
+        rec = {
+            "id": up_id,
+            "name": res.get("name") or os.path.basename(src_path),
+            "info_hash": res.get("info_hash", ""),
+            "magnet": res.get("magnet", ""),
+            "torrent_path": res.get("torrent_path", ""),
+            "source_path": src_path,
+            "download_url": res["download_url"],
+            "size": int(res.get("total_size") or 0),
+            "size_h": res["total_size_h"],
+            "created_at": now_ts,
+            "private": bool(private),
+        }
+        res["upload_id"] = up_id
+        res["created_at"] = now_ts
+        with self.lock:
+            ups = [u for u in load_uploads() if u.get("info_hash") != rec["info_hash"]]
+            ups.insert(0, rec)
+            save_uploads(ups[:300])
+            # Also record in unified History without duplicating file data
+            self.history = [h for h in self.history if h.get("id") != up_id]
+            self.history.insert(0, {
+                "id": up_id,
+                "name": rec["name"],
+                "category": "Uploads",
+                "status": "uploaded",
+                "size": rec["size"],
+                "size_h": rec["size_h"],
+                "magnet": rec["magnet"],
+                "save_path": rec["source_path"],
+                "torrent_path": rec["torrent_path"],
+                "finished_at": now_ts,
+                "added_at": now_ts,
+            })
+            save_history(self.history[:500])
+        if auto_seed:
+            try:
+                self.add_batch(raw_text=res["magnet"], category="Uploads", start_paused=False)
+                res["seeding_queued"] = True
+            except Exception:
+                res["seeding_queued"] = False
+        return res
+
+    def browse_dir(self, path=None, include_files=False):
+        """Safely list subdirectories for the interactive Folder Picker."""
+        raw = str(path or "").strip() or os.path.expanduser("~")
+        target = os.path.abspath(os.path.expanduser(raw))
+        if not os.path.isdir(target):
+            target = os.path.expanduser("~")
+        parent = os.path.dirname(target) if target != os.path.dirname(target) else ""
+        dirs = []
+        try:
+            with os.scandir(target) as it:
+                for entry in it:
+                    if entry.name.startswith("."):
+                        continue
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            dirs.append({"name": entry.name, "path": entry.path})
+                    except Exception:
+                        continue
+            dirs.sort(key=lambda d: d["name"].lower())
+        except Exception as e:
+            return {"ok": False, "error": str(e), "current": target, "parent": parent, "dirs": []}
+        files = []
+        if include_files:
+            try:
+                with os.scandir(target) as it2:
+                    for entry in it2:
+                        if entry.name.startswith("."):
+                            continue
+                        try:
+                            if entry.is_file(follow_symlinks=False):
+                                files.append({"name": entry.name, "path": entry.path, "size": entry.stat().st_size, "size_h": fmt_bytes(entry.stat().st_size)})
+                        except Exception:
+                            continue
+                files.sort(key=lambda x: x["name"].lower())
+            except Exception:
+                pass
+        return {"ok": True, "current": target, "parent": parent, "dirs": dirs[:200], "files": files[:200]}
+
+    def create_dir(self, parent_path, name):
+        clean = re.sub(r'[/\\<>:"|?*]+', "_", str(name or "").strip())
+        if not clean or clean in (".", ".."):
+            return {"ok": False, "error": "Invalid folder name."}
+        base = os.path.abspath(os.path.expanduser(str(parent_path or os.path.expanduser("~"))))
+        new_path = os.path.join(base, clean)
+        try:
+            os.makedirs(new_path, exist_ok=True)
+            return {"ok": True, "path": new_path}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def _auto_category_for(self, name, requested_cat):
+        if requested_cat and requested_cat != "Default":
+            return requested_cat
+        low = str(name or "").lower()
+        for rule in (self.settings.get("auto_cat_rules") or []):
+            exts = [e.strip().lower().lstrip(".") for e in str(rule.get("ext") or "").split(",") if e.strip()]
+            cat = str(rule.get("category") or "").strip()
+            if not cat:
+                continue
+            for ext in exts:
+                if low.endswith("." + ext) or f".{ext}" in low or (len(ext) >= 3 and ext in low):
+                    return cat
+        return requested_cat or "Default"
+
+    def bulk_action(self, sub_action, job_ids, category=None, delete_files=True):
+        ids = [str(i) for i in (job_ids or []) if i]
+        if not ids:
+            return {"ok": False, "error": "No transfers selected."}
+        done = 0
+        for jid in ids:
+            if sub_action == "pause":
+                if self.pause_job(jid).get("ok"): done += 1
+            elif sub_action == "resume":
+                if self.resume_job(jid).get("ok"): done += 1
+            elif sub_action == "remove":
+                if self.remove_job(jid, delete_files=delete_files).get("ok"): done += 1
+            elif sub_action == "category" and category:
+                if self.set_job_meta(jid, category=category).get("ok"): done += 1
+        self._log("info", f"Bulk {sub_action} applied to {done} transfer(s)")
+        return {"ok": True, "count": done}
+
+    def reset_settings(self):
+        fresh = reset_settings_to_defaults()
+        res = self.update_settings(fresh)
+        self._log("info", "Reset settings to defaults")
+        return res
+
+    def add_custom_search_url(self, name, url):
+        nm = str(name or "").strip()[:60]
+        u = str(url or "").strip()
+        if not nm or not u or "{query}" not in u or not u.startswith(("http://", "https://")):
+            return {"ok": False, "error": "Provide a name and an http(s) URL containing {query}."}
+        cur = list(self.settings.get("custom_search_urls") or [])
+        item = {"id": uuid.uuid4().hex[:8], "name": nm, "url": u}
+        cur.append(item)
+        self.settings["custom_search_urls"] = cur
+        save_settings(self.settings)
+        return {"ok": True, "item": item, "custom_search_urls": cur}
+
+    def remove_custom_search_url(self, sid):
+        cur = [x for x in (self.settings.get("custom_search_urls") or []) if x.get("id") != sid]
+        self.settings["custom_search_urls"] = cur
+        save_settings(self.settings)
+        return {"ok": True, "custom_search_urls": cur}
+
+    def _compute_storage_used(self):
+        now = time.time()
+        if (now - self._last_storage_scan) < 12.0:
+            return self._storage_used
+        self._last_storage_scan = now
+        total = 0
+        try:
+            root = CONFIG["WORK_DIR"]
+            if os.path.isdir(root):
+                for dp, _, fns in os.walk(root):
+                    for fn in fns:
+                        try:
+                            total += os.path.getsize(os.path.join(dp, fn))
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+        self._storage_used = total
+        return total
+
+    def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, use_regex=False):
+        """Multi-source parallel search across APIBay, Internet Archive, YTS, and Custom URLs."""
+        q = str(query or "").strip()
+        if not q:
+            return {"ok": True, "results": [], "sources": [], "total": 0, "page": 1, "page_size": page_size, "has_more": False}
+        pg = max(1, int(page or 1))
+        ps = max(6, min(40, int(page_size or 12)))
+        cache_key = q.lower()
+        cached = self._search_cache.get(cache_key)
+        if cached and (time.time() - cached["ts"]) < 180:
+            all_items = list(cached["items"])
+        else:
+            all_items = []
+            enc = urllib.parse.quote(q)
+            ua = {"User-Agent": "KYOKO/2.0"}
+
+            def _fetch_apibay():
+                out = []
+                try:
+                    req = urllib.request.Request(f"https://apibay.org/q.php?q={enc}", headers=ua)
+                    with urllib.request.urlopen(req, timeout=7) as r:
+                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    if isinstance(data, list):
+                        for row in data[:40]:
+                            ih = str(row.get("info_hash") or "").strip()
+                            name = str(row.get("name") or "").strip()
+                            if not ih or ih == "0" * 40 or not name:
+                                continue
+                            mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}"
+                            out.append({
+                                "name": name,
+                                "magnet": mag,
+                                "size": int(row.get("size") or 0),
+                                "seeders": int(row.get("seeders") or 0),
+                                "leechers": int(row.get("leechers") or 0),
+                                "source": "APIBay",
+                            })
+                except Exception:
+                    pass
+                return out
+
+            def _fetch_archive():
+                out = []
+                try:
+                    url = (
+                        f"https://archive.org/advancedsearch.php?q={enc}+AND+format%3A%22Archive+BitTorrent%22"
+                        "&fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=downloads&rows=25&page=1&output=json"
+                    )
+                    req = urllib.request.Request(url, headers=ua)
+                    with urllib.request.urlopen(req, timeout=7) as r:
+                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    docs = (data.get("response") or {}).get("docs") or []
+                    for d in docs:
+                        ident = str(d.get("identifier") or "").strip()
+                        title = str(d.get("title") or ident).strip()
+                        if not ident:
+                            continue
+                        tor_url = f"https://archive.org/download/{urllib.parse.quote(ident)}/{urllib.parse.quote(ident)}_archive.torrent"
+                        out.append({
+                            "name": title,
+                            "magnet": tor_url,
+                            "size": int(d.get("item_size") or 0),
+                            "seeders": max(1, int(d.get("downloads") or 1) // 50),
+                            "leechers": 0,
+                            "source": "Internet Archive",
+                        })
+                except Exception:
+                    pass
+                return out
+
+            def _fetch_yts():
+                out = []
+                try:
+                    req = urllib.request.Request(f"https://yts.mx/api/v2/list_movies.json?query_term={enc}&limit=15", headers=ua)
+                    with urllib.request.urlopen(req, timeout=6) as r:
+                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    movies = ((data.get("data") or {}).get("movies")) or []
+                    for mv in movies:
+                        title = f"{mv.get('title', '')} ({mv.get('year', '')})".strip()
+                        for t in (mv.get("torrents") or [])[:2]:
+                            h = str(t.get("hash") or "").strip()
+                            if not h:
+                                continue
+                            qlabel = f"{title} [{t.get('quality', '')} {t.get('type', '')}]".strip()
+                            mag = f"magnet:?xt=urn:btih:{h}&dn={urllib.parse.quote(qlabel)}"
+                            out.append({
+                                "name": qlabel,
+                                "magnet": mag,
+                                "size": int(t.get("size_bytes") or 0),
+                                "seeders": int(t.get("seeds") or 0),
+                                "leechers": int(t.get("peers") or 0),
+                                "source": "YTS",
+                            })
+                except Exception:
+                    pass
+                return out
+
+            def _fetch_custom(entry):
+                out = []
+                try:
+                    u = str(entry.get("url") or "").replace("{query}", enc)
+                    src_name = str(entry.get("name") or "Custom")
+                    req = urllib.request.Request(u, headers=ua)
+                    with urllib.request.urlopen(req, timeout=7) as r:
+                        raw = r.read().decode("utf-8", errors="ignore")
+                    if raw.lstrip().startswith(("{", "[")):
+                        parsed = json.loads(raw)
+                        rows = parsed if isinstance(parsed, list) else (parsed.get("results") or parsed.get("items") or [])
+                        for row in rows[:25]:
+                            if not isinstance(row, dict):
+                                continue
+                            name = str(row.get("name") or row.get("title") or "").strip()
+                            mag = str(row.get("magnet") or row.get("link") or row.get("url") or "").strip()
+                            if not mag and row.get("info_hash"):
+                                mag = f"magnet:?xt=urn:btih:{row['info_hash']}&dn={urllib.parse.quote(name)}"
+                            if name and mag:
+                                out.append({
+                                    "name": name,
+                                    "magnet": mag,
+                                    "size": int(row.get("size") or 0),
+                                    "seeders": int(row.get("seeders") or row.get("seeds") or 0),
+                                    "leechers": int(row.get("leechers") or row.get("peers") or 0),
+                                    "source": src_name,
+                                })
+                    else:
+                        root = ET.fromstring(raw)
+                        for item in root.findall(".//item")[:25]:
+                            name = (item.findtext("title") or "").strip()
+                            link = (item.findtext("link") or "").strip()
+                            enc_el = item.find("enclosure")
+                            if enc_el is not None and enc_el.attrib.get("url"):
+                                link = enc_el.attrib["url"]
+                            if name and link:
+                                out.append({
+                                    "name": name,
+                                    "magnet": link,
+                                    "size": int((enc_el.attrib.get("length") if enc_el is not None else 0) or 0),
+                                    "seeders": 0,
+                                    "leechers": 0,
+                                    "source": src_name,
+                                })
+                except Exception:
+                    pass
+                return out
+
+            customs = list(self.settings.get("custom_search_urls") or [])
+            futs = [
+                self.io_pool.submit(_fetch_apibay),
+                self.io_pool.submit(_fetch_archive),
+                self.io_pool.submit(_fetch_yts),
+            ] + [self.io_pool.submit(_fetch_custom, c) for c in customs[:4]]
+
+            seen_mags = set()
+            for fut in futs:
+                try:
+                    for item in fut.result(timeout=9):
+                        key = item["magnet"][:120]
+                        if key not in seen_mags:
+                            seen_mags.add(key)
+                            all_items.append(item)
+                except Exception:
+                    pass
+
+            all_items.sort(key=lambda x: (x.get("seeders", 0), x.get("size", 0)), reverse=True)
+            self._search_cache[cache_key] = {"ts": time.time(), "items": all_items}
+
+        sources = sorted({it.get("source", "Other") for it in all_items})
+        src_low = str(source or "all").lower()
+        src_aliases = {"apibay": "apibay", "archive": "internet archive", "yts": "yts"}
+        want_src = src_aliases.get(src_low, src_low)
+        min_s = max(0, int(min_seeders or 0))
+        rx = None
+        if use_regex and q:
+            try:
+                rx = re.compile(q, re.IGNORECASE)
+            except re.error as e:
+                return {"ok": False, "error": f"Invalid regex: {e}", "results": [], "sources": sources, "total": 0, "page": 1, "page_size": ps, "total_pages": 1, "has_more": False}
+
+        filtered = []
+        for it in all_items:
+            it_src = str(it.get("source") or "Other").lower()
+            if want_src != "all":
+                if want_src.startswith("custom:"):
+                    cid = want_src.split(":", 1)[1]
+                    if cid not in it_src and want_src != it_src:
+                        continue
+                elif want_src not in it_src:
+                    continue
+            if int(it.get("seeders") or 0) < min_s:
+                continue
+            if rx is not None and not rx.search(str(it.get("name") or "")):
+                continue
+            filtered.append(it)
+
+        total = len(filtered)
+        total_pages = max(1, (total + ps - 1) // ps) if total > 0 else 1
+        start = (pg - 1) * ps
+        chunk = filtered[start:start + ps]
+        return {
+            "ok": True,
+            "results": chunk,
+            "sources": sources,
+            "total": total,
+            "page": pg,
+            "page_size": ps,
+            "total_pages": total_pages,
+            "has_more": (start + ps) < total,
+        }
 
     def get_logs(self):
         return {"ok": True, "logs": list(self.logs)}
@@ -1856,6 +2471,8 @@ class ParallelTorrentManager:
                 "log_count": len(self.logs),
                 "settings": dict(self.settings),
                 "vm_free": vm_free,
+                "storage_used": self._compute_storage_used(),
+                "history_count": len(self.history),
                 "drive_mounted": drive_ok,
                 "drive_free": dr_free,
                 "agg_dl": agg_dl,
@@ -1875,6 +2492,521 @@ class ParallelTorrentManager:
 # ==============================================================================
 # 3. UNIFIED API DISPATCHER
 # ==============================================================================
+    # --------------------------------------------------------------------------
+    # KEYWORD INDEX MATCHER, SHORTCUTS, SEARCH HISTORY, MULTISELECT ZIP & SCAN
+    # --------------------------------------------------------------------------
+    @staticmethod
+    def _keyword_match(text, query):
+        """Fast tokenized multi-keyword AND matcher (order-independent)."""
+        q = str(query or "").strip().lower()
+        if not q:
+            return True
+        hay = str(text or "").lower()
+        tokens = [t for t in re.split(r"[\s._\-/]+", q) if t]
+        return all(tok in hay for tok in tokens)
+
+    def get_shortcuts(self):
+        return {"ok": True, "shortcuts": load_shortcuts(), "defaults": dict(DEFAULT_SHORTCUTS)}
+
+    def save_shortcuts_map(self, shortcuts):
+        saved = save_shortcuts(shortcuts)
+        return {"ok": True, "shortcuts": saved}
+
+    def reset_shortcuts_map(self):
+        saved = save_shortcuts(DEFAULT_SHORTCUTS)
+        return {"ok": True, "shortcuts": saved}
+
+    def get_search_history(self, scope="all"):
+        data = load_search_history()
+        if scope and scope != "all":
+            return {"ok": True, "items": list(data.get(scope, []))}
+        return {"ok": True, "buckets": data}
+
+    def add_search_history(self, scope, query):
+        if self.settings.get("ephemeral_mode", False):
+            return {"ok": True, "ephemeral": True, "items": []}
+        q = str(query or "").strip()
+        sc = re.sub(r"[^a-zA-Z0-9_-]", "", str(scope or "global")) or "global"
+        if not q or len(q) > 200:
+            return {"ok": False}
+        data = load_search_history()
+        items = [x for x in data.get(sc, []) if x.lower() != q.lower()]
+        items.insert(0, q)
+        data[sc] = items[:20]
+        save_search_history(data)
+        return {"ok": True, "items": data[sc]}
+
+    def delete_search_history(self, scope, query):
+        q = str(query or "").strip()
+        sc = re.sub(r"[^a-zA-Z0-9_-]", "", str(scope or "global")) or "global"
+        data = load_search_history()
+        items = [x for x in data.get(sc, []) if x != q]
+        data[sc] = items
+        save_search_history(data)
+        return {"ok": True, "items": items}
+
+    def clear_search_history(self, scope="all"):
+        data = load_search_history()
+        if scope and scope != "all":
+            data[scope] = []
+        else:
+            data = {}
+        save_search_history(data)
+        return {"ok": True}
+
+    def bulk_delete_history(self, entry_ids):
+        ids = set(str(x) for x in (entry_ids or []) if x)
+        if not ids:
+            return {"ok": False, "error": "No history items selected."}
+        with self.lock:
+            before = len(self.history)
+            self.history = [h for h in self.history if str(h.get("id")) not in ids]
+            removed = before - len(self.history)
+        save_history(self.history)
+        return {"ok": True, "removed": removed}
+
+    def _collect_paths_for_zip(self, paths=None, job_ids=None, history_ids=None):
+        collected = []
+        for p in (paths or []):
+            if p and os.path.exists(p):
+                collected.append(str(p))
+        with self.lock:
+            for jid in (job_ids or []):
+                j = self.jobs.get(jid)
+                if not j:
+                    continue
+                if j.get("files"):
+                    for f in j["files"]:
+                        fp = f.get("path") if isinstance(f, dict) else str(f)
+                        if fp and os.path.exists(fp):
+                            collected.append(fp)
+                elif j.get("job_dir") and os.path.exists(j["job_dir"]):
+                    collected.append(j["job_dir"])
+            if history_ids:
+                hset = set(str(x) for x in history_ids)
+                for h in self.history:
+                    if str(h.get("id")) in hset:
+                        sp = h.get("save_path") or h.get("path") or ""
+                        if sp and os.path.exists(sp):
+                            collected.append(sp)
+        return collected
+
+    def zip_items(self, paths=None, job_ids=None, history_ids=None, archive_name="kyoko_bundle.zip", force_zip=False):
+        targets = self._collect_paths_for_zip(paths=paths, job_ids=job_ids, history_ids=history_ids)
+        if not targets:
+            return {"ok": False, "error": "No existing files found on disk for the selected items."}
+        roots = [
+            self.settings.get("download_dir", CONFIG["WORK_DIR"]),
+            CONFIG["WORK_DIR"],
+            CONFIG["STATE_DIR"],
+        ]
+        zip_mode = "always_zip" if force_zip else str(self.settings.get("save_device_zip_mode", "multi_only")).lower()
+        comp_lvl = str(self.settings.get("zip_compression_level", "store")).lower()
+
+        # Zero-duplication direct streaming for a single file unless Always ZIP is chosen
+        if len(targets) == 1 and os.path.isfile(targets[0]) and zip_mode != "always_zip":
+            real_f = os.path.realpath(targets[0])
+            norm_roots = [os.path.realpath(os.path.abspath(r)) for r in roots if r]
+            if any(real_f == r or real_f.startswith(r + os.sep) for r in norm_roots):
+                return {
+                    "ok": True,
+                    "mode": "direct",
+                    "zipped": False,
+                    "filename": os.path.basename(real_f),
+                    "size_bytes": os.path.getsize(real_f),
+                    "url": f"/download_file?path={urllib.parse.quote(real_f, safe='')}",
+                }
+
+        if zip_mode == "never_zip":
+            return {
+                "ok": False,
+                "open_inspector": True,
+                "error": "ZIP packaging is disabled (Never ZIP mode). Use Inspect & Files or Open in Folder to access individual files directly.",
+            }
+
+        res = create_safe_zip(targets, roots, archive_name=archive_name, compression_level=comp_lvl)
+        if res.get("ok"):
+            res["mode"] = "zip"
+            res["zipped"] = True
+            res["url"] = f"/download_zip?id={res['zip_id']}"
+        return res
+
+    def scan_item(self, job_id=None, history_id=None, path=None):
+        target = None
+        if path and os.path.exists(path):
+            target = path
+        elif job_id:
+            with self.lock:
+                j = self.jobs.get(job_id)
+                if j:
+                    if j.get("files"):
+                        f0 = j["files"][0]
+                        cand = f0.get("path") if isinstance(f0, dict) else str(f0)
+                        if cand and os.path.exists(cand):
+                            target = cand
+                    if not target and j.get("job_dir") and os.path.exists(j["job_dir"]):
+                        target = j["job_dir"]
+        elif history_id:
+            with self.lock:
+                for h in self.history:
+                    if str(h.get("id")) == str(history_id):
+                        sp = h.get("save_path") or h.get("path") or ""
+                        if sp and os.path.exists(sp):
+                            target = sp
+                        break
+        if not target:
+            return {"ok": False, "error": "File or folder not found on disk."}
+        return scan_path_security(
+            target,
+            blocked_exts=self.settings.get("blocked_extensions", ""),
+            magic_scan=bool(self.settings.get("malware_magic_scan", True)),
+        )
+
+    def export_signed_backup(self):
+        payload = {
+            "version": "KYOKO-2.5",
+            "exported_at": time.time(),
+            "settings": dict(self.settings),
+            "shortcuts": load_shortcuts(),
+            "history": list(self.history),
+            "search_history": load_search_history(),
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        crypto = get_crypto()
+        pub = crypto.get_public_info()
+        return {
+            "ok": True,
+            "backup": payload,
+            "sha512": hashlib.sha512(canonical).hexdigest(),
+            "rsa_signature_sha512": crypto.sign_sha512(canonical),
+            "rsa_fingerprint": pub.get("fingerprint_short", ""),
+            "algorithm": pub.get("algorithm", ""),
+        }
+
+    def import_signed_backup(self, bundle):
+        if not isinstance(bundle, dict):
+            return {"ok": False, "error": "Invalid backup JSON."}
+        payload = bundle.get("backup") if "backup" in bundle else bundle
+        sig = bundle.get("rsa_signature_sha512")
+        sig_verified = None
+        if sig and isinstance(payload, dict):
+            canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            sig_verified = get_crypto().verify_sha512(canonical, sig)
+        if isinstance(payload.get("settings"), dict):
+            self.update_settings(payload["settings"])
+        if isinstance(payload.get("shortcuts"), dict):
+            save_shortcuts(payload["shortcuts"])
+        if isinstance(payload.get("history"), list):
+            with self.lock:
+                self.history = payload["history"][:500]
+            save_history(self.history)
+        if isinstance(payload.get("search_history"), dict):
+            save_search_history(payload["search_history"])
+        return {"ok": True, "signature_verified": sig_verified}
+
+
+    def get_uploads(self, query="", page=1, page_size=12, use_regex=False):
+        q_raw = str(query or "").strip()
+        rx = None
+        if q_raw and use_regex:
+            try:
+                rx = re.compile(q_raw, re.IGNORECASE)
+            except re.error as e:
+                return {"ok": False, "error": f"Invalid regex: {e}", "items": [], "total": 0, "page": 1, "total_pages": 1}
+        pg = max(1, int(page or 1))
+        ps = max(5, min(100, int(page_size or 12)))
+        items = load_uploads()
+        filtered = []
+        for it in items:
+            hay = f"{it.get('name','')} {it.get('info_hash','')} {it.get('source_path','')}"
+            if rx is not None:
+                if not (rx.search(str(it.get("name") or "")) or rx.search(str(it.get("info_hash") or "")) or rx.search(str(it.get("source_path") or ""))):
+                    continue
+            elif q_raw and not self._keyword_match(hay, q_raw):
+                continue
+            filtered.append(it)
+        total = len(filtered)
+        start = (pg - 1) * ps
+        return {
+            "ok": True,
+            "items": filtered[start:start + ps],
+            "total": total,
+            "page": pg,
+            "page_size": ps,
+            "total_pages": max(1, (total + ps - 1) // ps),
+            "uploads_dir": CONFIG.get("UPLOADS_DIR") or os.path.join(CONFIG["STATE_DIR"], "uploads"),
+            "torrents_dir": os.path.join(CONFIG["STATE_DIR"], "created"),
+        }
+
+    def delete_upload(self, upload_id, delete_file=True):
+        uid = str(upload_id or "").strip()
+        if not uid:
+            return {"ok": False, "error": "Missing upload_id"}
+        items = load_uploads()
+        target = None
+        kept = []
+        for it in items:
+            if str(it.get("id")) == uid:
+                target = it
+            else:
+                kept.append(it)
+        if not target:
+            return {"ok": False, "error": "Upload record not found"}
+        if delete_file:
+            tp = target.get("torrent_path") or ""
+            if tp and os.path.isfile(tp):
+                try:
+                    os.remove(tp)
+                except OSError:
+                    pass
+            sp = target.get("source_path") or ""
+            up_base = os.path.realpath(CONFIG.get("UPLOADS_DIR") or os.path.join(CONFIG["STATE_DIR"], "uploads"))
+            if sp and os.path.exists(sp) and os.path.realpath(sp).startswith(up_base + os.sep):
+                try:
+                    if os.path.isdir(sp):
+                        shutil.rmtree(sp, ignore_errors=True)
+                    else:
+                        os.remove(sp)
+                except OSError:
+                    pass
+        save_uploads(kept)
+        with self.lock:
+            self.history = [h for h in self.history if str(h.get("id")) != uid]
+            save_history(self.history)
+        return {"ok": True}
+
+    def bulk_delete_uploads(self, upload_ids, delete_files=True):
+        removed = 0
+        for uid in (upload_ids or []):
+            if self.delete_upload(uid, delete_file=delete_files).get("ok"):
+                removed += 1
+        return {"ok": True, "removed": removed}
+
+
+    # --------------------------------------------------------------------------
+    # ROBUST CUSTOM URL TORRENT SEARCH ENGINE (AUTO-DETECT + SSRF GUARD)
+    # --------------------------------------------------------------------------
+    def search_custom_url(self, url, query="", save_source=False, source_name=""):
+        """Search a custom torrent website, API template ({q}), RSS feed, HTML page, or direct .torrent/magnet URL."""
+        ok_url, clean_url, err = validate_safe_external_url(url)
+        if not ok_url:
+            return {"ok": False, "error": err, "results": []}
+
+        q = str(query or "").strip()
+        enc = urllib.parse.quote(q)
+
+        # Case 1: Direct magnet:? or .torrent URL
+        if clean_url.lower().startswith("magnet:?") or clean_url.lower().endswith(".torrent"):
+            dn_m = re.search(r"[?&]dn=([^&]+)", clean_url, re.IGNORECASE)
+            title = urllib.parse.unquote_plus(dn_m.group(1)) if dn_m else os.path.basename(urllib.parse.urlparse(clean_url).path) or "Direct Torrent"
+            return {
+                "ok": True,
+                "detected_type": "direct_link",
+                "results": [{"name": title, "magnet": clean_url, "size": 0, "seeders": 0, "leechers": 0, "source": "Direct URL"}],
+                "total": 1,
+            }
+
+        parsed = urllib.parse.urlparse(clean_url)
+        host = (parsed.hostname or "").lower()
+        label = (source_name or host or "Custom URL").strip()
+
+        # Optional persistence into custom_search_urls
+        if save_source:
+            try:
+                self.add_custom_search_url(label, clean_url)
+            except Exception:
+                pass
+
+        # Case 2: Known torrent index auto-detection (Internet Archive, APIBay, Nyaa)
+        target_urls = []
+        if "{q}" in clean_url or "{query}" in clean_url:
+            target_urls.append(clean_url.replace("{q}", enc).replace("{query}", enc))
+        elif "archive.org" in host and q:
+            target_urls.append(
+                f"https://archive.org/advancedsearch.php?q={enc}+AND+format%3A%22Archive+BitTorrent%22"
+                "&fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=downloads&rows=25&page=1&output=json"
+            )
+        elif "nyaa.si" in host and q:
+            target_urls.append(f"https://nyaa.si/?page=rss&q={enc}")
+        elif "apibay.org" in host and q:
+            target_urls.append(f"https://apibay.org/q.php?q={enc}")
+        else:
+            target_urls.append(clean_url)
+            if q and not parsed.query:
+                base_root = f"{parsed.scheme}://{parsed.netloc}"
+                target_urls.append(f"{base_root}/search?q={enc}")
+                target_urls.append(f"{base_root}/?q={enc}")
+
+        ua = {"User-Agent": "KYOKO/2.5"}
+        results = []
+        detected = "unknown"
+        seen = set()
+
+        def _add(name, mag, size=0, seeders=0, leechers=0):
+            if not mag or mag in seen:
+                return
+            seen.add(mag)
+            results.append({
+                "name": str(name or "Torrent").strip()[:220],
+                "magnet": mag,
+                "size": int(size or 0),
+                "seeders": int(seeders or 0),
+                "leechers": int(leechers or 0),
+                "source": label,
+            })
+
+        for turl in target_urls[:3]:
+            ok_t, safe_t, _ = validate_safe_external_url(turl)
+            if not ok_t:
+                continue
+            try:
+                req = urllib.request.Request(safe_t, headers=ua)
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    ctype = (resp.headers.get("Content-Type") or "").lower()
+                    raw = resp.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
+            except Exception:
+                continue
+
+            # Try JSON parsing (APIBay, Internet Archive, Torznab JSON, generic arrays)
+            stripped = raw.lstrip()
+            if "json" in ctype or stripped.startswith("{") or stripped.startswith("["):
+                try:
+                    data = json.loads(raw)
+                    if isinstance(data, dict) and isinstance((data.get("response") or {}).get("docs"), list):
+                        detected = "internet_archive_json"
+                        for d in data["response"]["docs"][:30]:
+                            ident = str(d.get("identifier") or "").strip()
+                            if ident:
+                                _add(
+                                    d.get("title") or ident,
+                                    f"https://archive.org/download/{urllib.parse.quote(ident)}/{urllib.parse.quote(ident)}_archive.torrent",
+                                    size=d.get("item_size") or 0,
+                                    seeders=max(1, int(d.get("downloads") or 1) // 50),
+                                )
+                    else:
+                        rows = data if isinstance(data, list) else (data.get("results") or data.get("items") or data.get("data") or [])
+                        if isinstance(rows, list):
+                            detected = "json_index"
+                            for row in rows[:40]:
+                                if not isinstance(row, dict):
+                                    continue
+                                ih = str(row.get("info_hash") or row.get("hash") or "").strip()
+                                mag = str(row.get("magnet") or row.get("torrent") or row.get("link") or "").strip()
+                                name = str(row.get("name") or row.get("title") or ih or "Torrent").strip()
+                                if not mag and ih and ih != "0" * 40:
+                                    mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}"
+                                if mag:
+                                    _add(name, mag, row.get("size") or 0, row.get("seeders") or 0, row.get("leechers") or 0)
+                    if results:
+                        break
+                except Exception:
+                    pass
+
+            # Try RSS / Atom XML parsing
+            if "xml" in ctype or "rss" in ctype or stripped.startswith("<?xml") or "<rss" in stripped[:300].lower():
+                try:
+                    root = ET.fromstring(raw)
+                    detected = "rss_feed"
+                    for it in root.findall(".//item")[:40]:
+                        title = (it.findtext("title") or "").strip()
+                        link = (it.findtext("link") or "").strip()
+                        enc_el = it.find("enclosure")
+                        encl = enc_el.attrib.get("url", "") if enc_el is not None else ""
+                        mag = encl if (encl.startswith("magnet:?") or encl.endswith(".torrent")) else link
+                        if title and mag:
+                            _add(title, mag)
+                    if results:
+                        break
+                except Exception:
+                    pass
+
+            # Fallback HTML parser: extract magnet:? links and .torrent hrefs
+            mags = re.findall(r'magnet:\?xt=urn:btih:[a-zA-Z0-9]{32,64}[^"\x27<>\s]*', raw, re.IGNORECASE)
+            tors = re.findall(r'href=["\x27]([^"\x27]+\.torrent(?:\?[^"\x27]*)?)["\x27]', raw, re.IGNORECASE)
+            if mags or tors:
+                detected = "html_torrent_page"
+                for m in mags[:40]:
+                    m_clean = m.replace("&amp;", "&")
+                    dn_m = re.search(r"[?&]dn=([^&]+)", m_clean, re.IGNORECASE)
+                    title = urllib.parse.unquote_plus(dn_m.group(1)) if dn_m else m_clean[:56]
+                    if not q or self._keyword_match(title, q):
+                        _add(title, m_clean)
+                for th in tors[:30]:
+                    abs_t = urllib.parse.urljoin(safe_t, th.replace("&amp;", "&"))
+                    title = urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(abs_t).path)) or "Torrent file"
+                    if not q or self._keyword_match(title, q):
+                        _add(title, abs_t)
+                if results:
+                    break
+
+        return {
+            "ok": True,
+            "detected_type": detected,
+            "source": label,
+            "results": results[:40],
+            "total": len(results[:40]),
+        }
+
+    def panic_wipe(self):
+        with self.lock:
+            self.history = []
+        res = panic_wipe_traces()
+        return res
+
+    def delete_all_user_data(self):
+        """Permanently delete KYOKO history, search history, saved uploads, temp zips, and logs."""
+        with self.lock:
+            self.history = []
+            self.logs.clear()
+        save_history([])
+        save_search_history({})
+        save_uploads([])
+        wiped = ["history", "search_history", "uploads", "logs"]
+        for dkey in ("UPLOADS_DIR", "TORRENTS_DIR", "TMP_ZIPS_DIR"):
+            dpath = CONFIG.get(dkey)
+            if dpath and os.path.isdir(dpath):
+                try:
+                    for fn in os.listdir(dpath):
+                        fp = os.path.join(dpath, fn)
+                        if os.path.isfile(fp) or os.path.islink(fp):
+                            os.unlink(fp)
+                        elif os.path.isdir(fp):
+                            shutil.rmtree(fp, ignore_errors=True)
+                    wiped.append(dkey.lower())
+                except OSError:
+                    pass
+        panic_wipe_traces()
+        return {"ok": True, "wiped": wiped, "message": "All KYOKO user data (history, search logs, saved uploads, and temp archives) has been deleted."}
+
+    def export_e2ee_backup(self, passphrase):
+        payload = {
+            "version": "KYOKO-2.5",
+            "exported_at": time.time(),
+            "settings": dict(self.settings),
+            "shortcuts": load_shortcuts(),
+            "history": list(self.history),
+            "uploads": load_uploads(),
+        }
+        return encrypt_e2ee_vault(payload, passphrase)
+
+    def import_e2ee_backup(self, vault, passphrase):
+        dec = decrypt_e2ee_vault(vault, passphrase)
+        if not dec.get("ok"):
+            return dec
+        data = dec["data"]
+        if isinstance(data.get("settings"), dict):
+            self.update_settings(data["settings"])
+        if isinstance(data.get("shortcuts"), dict):
+            save_shortcuts(data["shortcuts"])
+        if isinstance(data.get("history"), list):
+            with self.lock:
+                self.history = data["history"][:500]
+            save_history(self.history)
+        if isinstance(data.get("uploads"), list):
+            save_uploads(data["uploads"][:300])
+        return {"ok": True, "decrypted": True}
+
+
 def dispatch_api(manager, endpoint, payload):
     payload = payload or {}
     if endpoint in ("poll", "api/poll"):
@@ -1969,7 +3101,60 @@ def dispatch_api(manager, endpoint, payload):
             elif act == "poll_rss":
                 res = manager.poll_rss_feeds()
             elif act == "search":
-                res = manager.search_torrents(payload.get("query", ""))
+                res = manager.search_torrents_paged(
+                    payload.get("query", ""),
+                    source=payload.get("source", "all"),
+                    page=payload.get("page", 1),
+                    page_size=payload.get("page_size", 12),
+                    min_seeders=payload.get("min_seeders", 0),
+                    use_regex=bool(payload.get("regex", False)),
+                )
+            elif act == "get_history":
+                res = manager.get_history(
+                    query=payload.get("query", ""),
+                    category=payload.get("category", "all"),
+                    status=payload.get("status", "all"),
+                    page=payload.get("page", 1),
+                    page_size=payload.get("page_size", 15),
+                    use_regex=bool(payload.get("regex", False)),
+                )
+            elif act == "delete_history":
+                res = manager.delete_history_entry(payload.get("entry_id", ""))
+            elif act == "delete_history_range":
+                res = manager.delete_history_range(payload.get("start_ts"), payload.get("end_ts"))
+            elif act == "clear_history":
+                res = manager.clear_history()
+            elif act == "open_in_folder":
+                res = manager.open_in_folder(path=payload.get("path"), job_id=jid)
+            elif act == "create_torrent":
+                res = manager.create_torrent(
+                    target_path=payload.get("path", ""),
+                    uploaded_files=payload.get("files"),
+                    name=payload.get("name", ""),
+                    trackers=payload.get("trackers", ""),
+                    comment=payload.get("comment", ""),
+                    piece_length=payload.get("piece_length", 0),
+                    private=bool(payload.get("private", False)),
+                    web_seeds=payload.get("web_seeds", ""),
+                    auto_seed=bool(payload.get("auto_seed", True)),
+                )
+            elif act == "browse_dir":
+                res = manager.browse_dir(payload.get("path"), include_files=bool(payload.get("include_files", False)))
+            elif act == "create_dir":
+                res = manager.create_dir(payload.get("parent"), payload.get("name"))
+            elif act == "bulk_action":
+                res = manager.bulk_action(
+                    payload.get("sub_action", ""),
+                    payload.get("job_ids") or [],
+                    category=payload.get("category"),
+                    delete_files=payload.get("delete_files", True),
+                )
+            elif act == "reset_settings":
+                res = manager.reset_settings()
+            elif act == "add_custom_search":
+                res = manager.add_custom_search_url(payload.get("name", ""), payload.get("url", ""))
+            elif act == "remove_custom_search":
+                res = manager.remove_custom_search_url(payload.get("id", ""))
             elif act == "set_auto_drive":
                 enabled = bool(payload.get("enabled", False))
                 if IN_COLAB and enabled and not is_drive_mounted():
@@ -2012,6 +3197,66 @@ def dispatch_api(manager, endpoint, payload):
                 res = manager.export_settings_json()
             elif act == "import_settings":
                 res = manager.import_settings_json(payload.get("config") or {})
+            elif act == "get_shortcuts":
+                res = manager.get_shortcuts()
+            elif act == "save_shortcuts":
+                res = manager.save_shortcuts_map(payload.get("shortcuts") or {})
+            elif act == "reset_shortcuts":
+                res = manager.reset_shortcuts_map()
+            elif act == "get_search_history":
+                res = manager.get_search_history(payload.get("scope", "all"))
+            elif act == "add_search_history":
+                res = manager.add_search_history(payload.get("scope", "global"), payload.get("query", ""))
+            elif act == "delete_search_history":
+                res = manager.delete_search_history(payload.get("scope", "global"), payload.get("query", ""))
+            elif act == "clear_search_history":
+                res = manager.clear_search_history(payload.get("scope", "all"))
+            elif act == "bulk_delete_history":
+                res = manager.bulk_delete_history(payload.get("entry_ids") or [])
+            elif act == "zip_items":
+                res = manager.zip_items(
+                    paths=payload.get("paths"),
+                    job_ids=payload.get("job_ids"),
+                    history_ids=payload.get("history_ids"),
+                    archive_name=payload.get("archive_name", "kyoko_bundle.zip"),
+                    force_zip=bool(payload.get("force_zip", False)),
+                )
+            elif act == "scan_item":
+                res = manager.scan_item(
+                    job_id=jid,
+                    history_id=payload.get("history_id"),
+                    path=payload.get("path"),
+                )
+            elif act == "export_backup":
+                res = manager.export_signed_backup()
+            elif act == "import_backup":
+                res = manager.import_signed_backup(payload.get("bundle") or {})
+            elif act == "get_uploads":
+                res = manager.get_uploads(
+                    query=payload.get("query", ""),
+                    page=payload.get("page", 1),
+                    page_size=payload.get("page_size", 12),
+                    use_regex=bool(payload.get("regex", False)),
+                )
+            elif act == "delete_upload":
+                res = manager.delete_upload(payload.get("upload_id", ""), delete_file=bool(payload.get("delete_file", True)))
+            elif act == "bulk_delete_uploads":
+                res = manager.bulk_delete_uploads(payload.get("upload_ids") or [], delete_files=bool(payload.get("delete_files", True)))
+            elif act == "search_custom_url":
+                res = manager.search_custom_url(
+                    url=payload.get("url", ""),
+                    query=payload.get("query", ""),
+                    save_source=bool(payload.get("save_source", False)),
+                    source_name=payload.get("source_name", ""),
+                )
+            elif act == "panic_wipe":
+                res = manager.panic_wipe()
+            elif act == "delete_all_user_data":
+                res = manager.delete_all_user_data()
+            elif act == "export_e2ee_backup":
+                res = manager.export_e2ee_backup(payload.get("passphrase", ""))
+            elif act == "import_e2ee_backup":
+                res = manager.import_e2ee_backup(payload.get("vault") or {}, payload.get("passphrase", ""))
         except Exception as e:
             res = {"ok": False, "error": str(e)}
         res["state"] = manager.snapshot()

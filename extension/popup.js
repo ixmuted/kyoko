@@ -1,216 +1,215 @@
 const DEFAULT_PORT = 6888;
-const statusDot = document.getElementById("statusDot");
-const subStats = document.getElementById("subStats");
-const countsMeta = document.getElementById("countsMeta");
-const settingsPanel = document.getElementById("settingsPanel");
-const portInput = document.getElementById("portInput");
-const tokenInput = document.getElementById("tokenInput");
-const interceptInput = document.getElementById("interceptInput");
-const uriInput = document.getElementById("uriInput");
-const catSelect = document.getElementById("catSelect");
-const altSpeedBtn = document.getElementById("altSpeedBtn");
-const jobsList = document.getElementById("jobsList");
-const toastEl = document.getElementById("toast");
+const SVG_PAUSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
+const SVG_PLAY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+const SVG_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>';
 
-let cfg = { port: DEFAULT_PORT, token: "", autoIntercept: false };
-let activeFilter = "all";
+const ALLOWED_PAGES = ["/", "/upload", "/history", "/settings"];
+let cfg = { port: DEFAULT_PORT, token: "", autoIntercept: false, landingPage: "/" };
 let lastState = null;
 
-function fmtBytes(n) {
-  n = Math.max(0, Number(n) || 0);
-  const u = ["B", "KB", "MB", "GB", "TB"];
-  let i = 0;
-  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return (i >= 3 ? n.toFixed(2) : n.toFixed(1)) + " " + u[i];
-}
-
 function esc(s) {
-  return String(s || "").replace(/[&<>"']/g, (m) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  }[m]));
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
 function showToast(msg) {
-  toastEl.textContent = msg;
-  toastEl.classList.remove("hidden");
-  clearTimeout(window.__t);
-  window.__t = setTimeout(() => toastEl.classList.add("hidden"), 3000);
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(window._t);
+  window._t = setTimeout(() => el.classList.remove("show"), 2200);
 }
 
-async function api(endpoint, payload = {}) {
-  const res = await fetch(`http://127.0.0.1:${cfg.port}/api/${endpoint}?token=${encodeURIComponent(cfg.token)}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+function showView(name) {
+  ["main", "guide", "settings"].forEach((v) => {
+    document.getElementById("view-" + v).classList.toggle("hidden", v !== name);
   });
+}
+
+async function loadCfg() {
+  const data = await chrome.storage.local.get(["port", "token", "autoIntercept", "landingPage"]);
+  cfg = {
+    port: Number(data.port) || DEFAULT_PORT,
+    token: String(data.token || "").trim(),
+    autoIntercept: Boolean(data.autoIntercept),
+    landingPage: ALLOWED_PAGES.includes(data.landingPage) ? data.landingPage : "/",
+  };
+  document.getElementById("cfg-port").value = cfg.port;
+  document.getElementById("cfg-token").value = cfg.token;
+  document.getElementById("cfg-intercept").checked = cfg.autoIntercept;
+  document.getElementById("cfg-landing").value = cfg.landingPage;
+}
+
+async function api(endpoint, body) {
+  const url = `http://127.0.0.1:${cfg.port}/api/${endpoint}?token=${encodeURIComponent(cfg.token)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Kyoko-Token": cfg.token },
+    body: JSON.stringify(body || {}),
+  });
+  if (!res.ok) throw new Error("HTTP " + res.status);
   return await res.json();
+}
+
+function setOnline(ok) {
+  const dot = document.getElementById("status-dot");
+  dot.classList.toggle("offline", !ok);
+  dot.title = ok ? "Connected to KYOKO" : "Offline — click ? for daemon setup";
+}
+
+function fmtBytes(n) {
+  n = Number(n || 0);
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return n.toFixed(i === 0 ? 0 : (n < 10 ? 2 : 1)) + " " + u[i];
 }
 
 function renderState(st) {
   lastState = st;
-  statusDot.classList.remove("offline");
-  subStats.textContent = `DL ${fmtBytes(st.agg_dl)}/s · UL ${fmtBytes(st.agg_ul)}/s`;
-  countsMeta.textContent = `${st.active_cnt} active · ${st.done_cnt} ready`;
-  altSpeedBtn.classList.toggle("active", Boolean(st.alt_speed_enabled));
+  document.getElementById("st-dl").textContent = fmtBytes(st.agg_dl || 0) + "/s";
+  document.getElementById("st-ul").textContent = fmtBytes(st.agg_ul || 0) + "/s";
 
-  const cats = Array.isArray(st.categories) && st.categories.length ? st.categories : ["Default"];
-  const sig = cats.join("|");
-  if (catSelect.dataset.sig !== sig) {
-    const prev = catSelect.value || "Default";
-    catSelect.dataset.sig = sig;
-    catSelect.innerHTML = cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
-    catSelect.value = cats.includes(prev) ? prev : "Default";
-  }
+  const jobs = st.jobs || [];
+  const actN = jobs.filter((j) => ["downloading", "metadata", "seeding", "queued", "checking"].includes(j.status)).length;
+  const pausedN = jobs.filter((j) => j.status === "paused").length;
 
-  const allJobs = st.jobs || [];
-  const jobs = allJobs.filter((j) => {
-    if (activeFilter === "active") return ["resolving", "downloading", "queued"].includes(j.status);
-    if (activeFilter === "complete") return j.status === "complete";
-    return true;
-  });
+  document.getElementById("st-act").textContent = String(actN);
+  document.getElementById("btn-pause-all").classList.toggle("hidden", actN === 0);
+  document.getElementById("btn-resume-all").classList.toggle("hidden", pausedN === 0);
+  document.getElementById("btn-alt").classList.toggle("active", Boolean(st.alt_speed_enabled));
 
+  const box = document.getElementById("jobs");
   if (!jobs.length) {
-    jobsList.innerHTML = `<div class="empty">${allJobs.length ? "No transfers in this view." : "Queue empty. Paste a magnet above or right-click any magnet link."}</div>`;
+    box.innerHTML = '<div class="empty"><strong>Queue is empty</strong>Paste a magnet URI above or right-click any link to send it to KYOKO.</div>';
     return;
   }
 
-  jobsList.innerHTML = jobs.map((j) => {
-    const done = j.status === "complete";
-    const paused = j.status === "paused";
-    const active = ["downloading", "resolving", "queued"].includes(j.status);
+  box.innerHTML = jobs.map((j) => {
+    const pct = Math.max(0, Math.min(100, Number(j.progress || 0)));
+    const isPaused = j.status === "paused" || j.status === "error";
+    const fillCls = j.status === "complete" || j.status === "seeding" ? "done" : (j.status === "paused" ? "paused" : "");
     return `
       <div class="job">
-        <div class="job-head">
-          <span class="job-name" title="${esc(j.name)}">${esc(j.name)}</span>
-          <span class="job-status">${esc(j.status)}</span>
-        </div>
-        <div class="bar-bg"><div class="bar-fill ${done ? "done" : ""}" style="width:${Math.min(100, j.pct || 0)}%"></div></div>
-        <div class="job-foot mono">
-          <span>${Number(j.pct || 0).toFixed(1)}% · ${fmtBytes(j.dl_speed)}/s</span>
+        <div class="job-top">
+          <div class="job-name">${esc(j.name)}</div>
           <div class="job-btns">
-            ${active ? `<button class="mini-btn" data-act="pause" data-id="${esc(j.id)}">Pause</button>` : ""}
-            ${paused ? `<button class="mini-btn" data-act="resume" data-id="${esc(j.id)}">Resume</button>` : ""}
-            <button class="mini-btn" data-act="remove" data-id="${esc(j.id)}">Remove</button>
+            <button class="ico-btn sm" data-act="${isPaused ? "resume" : "pause"}" data-id="${esc(j.id)}" title="${isPaused ? "Resume" : "Pause"}" aria-label="${isPaused ? "Resume" : "Pause"}">${isPaused ? SVG_PLAY : SVG_PAUSE}</button>
+            <button class="ico-btn sm danger" data-act="remove" data-id="${esc(j.id)}" title="Remove" aria-label="Remove">${SVG_TRASH}</button>
           </div>
         </div>
-      </div>
-    `;
+        <div class="bar"><div class="bar-fill ${fillCls}" style="width:${pct}%"></div></div>
+        <div class="job-meta mono">
+          <span>${pct.toFixed(1)}% · ${esc(j.dl_speed_h || "0 B/s")}</span>
+          <span>ETA ${esc(j.eta_h || "--")}</span>
+        </div>
+      </div>`;
   }).join("");
 }
 
 async function poll() {
   if (!cfg.token) {
-    statusDot.classList.add("offline");
-    subStats.textContent = "Open Settings to pair token";
-    countsMeta.textContent = "";
+    setOnline(false);
+    document.getElementById("jobs").innerHTML = '<div class="empty"><strong>Not paired yet</strong>Click the ? button for the 3-step daemon guide, then paste your token in Settings.</div>';
     return;
   }
   try {
-    const st = await api("poll");
-    if (st && st.jobs) {
-      renderState(st);
-      chrome.runtime.sendMessage({ type: "REFRESH_BADGE" });
-    } else if (st && st.error) {
-      statusDot.classList.add("offline");
-      subStats.textContent = st.error;
-    }
+    const st = await api("poll", {});
+    setOnline(true);
+    renderState(st);
+    chrome.runtime.sendMessage({ type: "REFRESH_BADGE" });
   } catch (_e) {
-    statusDot.classList.add("offline");
-    subStats.textContent = `Offline on :${cfg.port}`;
-    countsMeta.textContent = "";
+    setOnline(false);
+    document.getElementById("jobs").innerHTML = '<div class="empty"><strong>Daemon unreachable</strong>Start KYOKO on port ' + cfg.port + ' or click ? for setup steps.</div>';
   }
 }
 
-document.getElementById("settingsBtn").addEventListener("click", () => {
-  settingsPanel.classList.toggle("hidden");
-});
-
-document.getElementById("openWebBtn").addEventListener("click", () => {
-  chrome.tabs.create({ url: `http://127.0.0.1:${cfg.port}/` });
-});
-
-document.getElementById("openSettingsPageBtn").addEventListener("click", () => {
-  chrome.tabs.create({ url: `http://127.0.0.1:${cfg.port}/settings` });
-});
-
-altSpeedBtn.addEventListener("click", async () => {
-  try {
-    const res = await api("action", { action: "toggle_alt_speed" });
-    if (res.state) renderState(res.state);
-    showToast(res.state && res.state.alt_speed_enabled ? "Alt-Speed enabled." : "Standard speed restored.");
-  } catch (_e) {
-    showToast("KYOKO engine is offline.");
-  }
-});
-
-document.getElementById("pauseAllBtn").addEventListener("click", async () => {
-  try {
-    const res = await api("action", { action: "pause_all" });
-    if (res.state) renderState(res.state);
-  } catch (_e) {}
-});
-
-document.getElementById("resumeAllBtn").addEventListener("click", async () => {
-  try {
-    const res = await api("action", { action: "resume_all" });
-    if (res.state) renderState(res.state);
-  } catch (_e) {}
-});
-
-document.querySelector(".tabs").addEventListener("click", (e) => {
-  const btn = e.target.closest(".tab[data-filter]");
-  if (!btn) return;
-  activeFilter = btn.dataset.filter;
-  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
-  if (lastState) renderState(lastState);
-});
-
-document.getElementById("saveSettingsBtn").addEventListener("click", async () => {
-  cfg.port = Number(portInput.value) || DEFAULT_PORT;
-  cfg.token = tokenInput.value.trim();
-  cfg.autoIntercept = interceptInput.checked;
-  await chrome.storage.local.set(cfg);
-  settingsPanel.classList.add("hidden");
-  showToast("Settings saved.");
-  poll();
-});
-
-document.getElementById("addBtn").addEventListener("click", async () => {
-  const text = uriInput.value.trim();
-  if (!text) return;
-  try {
-    const res = await api("add", { text, files: [], category: catSelect.value });
-    if (res.ok) {
-      uriInput.value = "";
-      showToast(`Added ${res.added} item(s).`);
-      if (res.state) renderState(res.state);
-    } else {
-      showToast(res.error || "Failed to add.");
-    }
-  } catch (_e) {
-    showToast("KYOKO engine is offline.");
-  }
-});
-
-jobsList.addEventListener("click", async (e) => {
+document.getElementById("jobs").addEventListener("click", async (e) => {
   const btn = e.target.closest("button[data-act]");
   if (!btn) return;
   try {
     const res = await api("action", { action: btn.dataset.act, job_id: btn.dataset.id });
     if (res.state) renderState(res.state);
-  } catch (_e) {}
+  } catch (_e) {
+    showToast("Action failed");
+  }
 });
 
-chrome.storage.local.get(["port", "token", "autoIntercept"], (saved) => {
-  cfg = {
-    port: Number(saved.port) || DEFAULT_PORT,
-    token: String(saved.token || "").trim(),
-    autoIntercept: Boolean(saved.autoIntercept),
-  };
-  portInput.value = cfg.port;
-  tokenInput.value = cfg.token;
-  interceptInput.checked = cfg.autoIntercept;
-  if (!cfg.token) settingsPanel.classList.remove("hidden");
-  poll();
-  setInterval(poll, 1200);
+document.getElementById("btn-add").addEventListener("click", async () => {
+  const inp = document.getElementById("magnet-in");
+  const text = inp.value.trim();
+  if (!text) return;
+  try {
+    const res = await api("add", { text });
+    if (res.state) renderState(res.state);
+    if (res.ok) { inp.value = ""; showToast("Added to queue"); }
+    else showToast(res.error || "Could not add");
+  } catch (_e) {
+    showToast("Cannot reach KYOKO");
+  }
 });
+
+document.getElementById("magnet-in").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") document.getElementById("btn-add").click();
+});
+
+document.getElementById("btn-pause-all").addEventListener("click", async () => {
+  const res = await api("action", { action: "pause_all" });
+  if (res.state) renderState(res.state);
+});
+
+document.getElementById("btn-resume-all").addEventListener("click", async () => {
+  const res = await api("action", { action: "resume_all" });
+  if (res.state) renderState(res.state);
+});
+
+document.getElementById("btn-alt").addEventListener("click", async () => {
+  const cur = Boolean(lastState && lastState.alt_speed_enabled);
+  const res = await api("action", { action: "toggle_alt_speed", enabled: !cur });
+  if (res.state) renderState(res.state);
+  showToast(!cur ? "Alt-Speed enabled" : "Alt-Speed disabled");
+});
+
+document.getElementById("btn-open-web").addEventListener("click", () => {
+  const safePath = ALLOWED_PAGES.includes(cfg.landingPage) ? cfg.landingPage : "/";
+  chrome.tabs.create({ url: `http://127.0.0.1:${cfg.port}${safePath}` });
+});
+
+document.getElementById("btn-guide").addEventListener("click", () => {
+  const visible = !document.getElementById("view-guide").classList.contains("hidden");
+  showView(visible ? "main" : "guide");
+});
+document.getElementById("btn-guide-close").addEventListener("click", () => showView("main"));
+
+document.getElementById("btn-settings").addEventListener("click", () => {
+  const visible = !document.getElementById("view-settings").classList.contains("hidden");
+  showView(visible ? "main" : "settings");
+});
+document.getElementById("btn-set-close").addEventListener("click", () => showView("main"));
+
+document.getElementById("btn-copy-cmd").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(document.getElementById("daemon-cmd").textContent);
+    showToast("Command copied");
+  } catch (_e) {
+    showToast("Copy failed");
+  }
+});
+
+document.getElementById("btn-save-cfg").addEventListener("click", async () => {
+  cfg.port = Number(document.getElementById("cfg-port").value) || DEFAULT_PORT;
+  cfg.token = document.getElementById("cfg-token").value.trim();
+  cfg.autoIntercept = document.getElementById("cfg-intercept").checked;
+  const lp = document.getElementById("cfg-landing").value;
+  cfg.landingPage = ALLOWED_PAGES.includes(lp) ? lp : "/";
+  await chrome.storage.local.set(cfg);
+  showToast("Saved");
+  showView("main");
+  poll();
+});
+
+loadCfg().then(() => {
+  poll();
+  setInterval(poll, 2200);
+});
+
+;(() => { const b = document.getElementById('btn-chrome-ws'); if (b) b.addEventListener('click', () => { const url = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL) ? chrome.runtime.getURL('workspace.html') : 'workspace.html'; if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) chrome.tabs.create({ url }); else window.open(url, '_blank'); }); })();

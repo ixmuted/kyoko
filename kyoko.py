@@ -16,6 +16,8 @@ from kyoko.server import KyokoHttpServer
 from kyoko.engine import Aria2Engine, ParallelTorrentManager, dispatch_api
 from kyoko.web_ui import build_ui_html
 from kyoko.ui_pages import (
+    render_upload_page,
+    render_history_page,
     render_settings_page,
     render_help_page,
     render_privacy_page,
@@ -54,6 +56,11 @@ def _bootstrap_services(max_parallel=None, speed_limit=None, standalone_web=Fals
 
     def page_provider(route):
         theme = manager.settings.get("theme", "dark")
+        tf = manager.settings.get("time_format", "12h")
+        if route == "/upload":
+            return render_upload_page(manager, http_srv.port, http_srv.token)
+        if route == "/history":
+            return render_history_page(http_srv.port, http_srv.token, default_theme=theme, time_format=tf)
         if route == "/settings":
             return render_settings_page(manager, http_srv.port, http_srv.token)
         if route == "/help":
@@ -66,12 +73,14 @@ def _bootstrap_services(max_parallel=None, speed_limit=None, standalone_web=Fals
             return render_not_found_page(route[len("__404__:"):], default_theme=theme)
         return build_ui_html(http_srv.port, http_srv.token, standalone=True, default_theme=theme)
 
+    effective_port = port if port is not None else int(settings.get("lan_port") or CONFIG["DEFAULT_PORT"])
     http_srv = KyokoHttpServer(
         CONFIG["WORK_DIR"],
         api_handler=(lambda ep, pl: dispatch_api(manager, ep, pl)) if standalone_web else None,
         page_provider=page_provider if standalone_web else None,
-        port=port,
+        port=effective_port,
         token=token,
+        settings_provider=lambda: manager.settings,
     )
     http_srv.start()
 
@@ -100,7 +109,7 @@ def main_cli():
     parser.add_argument("--dir", "-d", default=saved.get("download_dir", CONFIG["WORK_DIR"]), help="Download directory")
     parser.add_argument("--parallel", "-p", type=int, default=None, help="Concurrent downloads (1-16)")
     parser.add_argument("--limit", "-l", default=None, help="Global download speed limit (e.g., 0, 5M, 10M)")
-    parser.add_argument("--port", type=int, default=CONFIG["DEFAULT_PORT"], help="Preferred local HTTP/API port (default: 6888)")
+    parser.add_argument("--port", type=int, default=None, help="Preferred local HTTP/API port (default: 6888)")
     parser.add_argument("--token", default=None, help="Fixed API auth token (for persistent Browser Extension pairing)")
     parser.add_argument("--web", action="store_true", help="Launch KYOKO Web Workspace in your browser")
     parser.add_argument("--daemon", action="store_true", help="Run headless background server for the Browser Extension")
@@ -126,9 +135,11 @@ def main_cli():
         if args.web or args.daemon:
             mode_label = "Headless Extension Daemon" if args.daemon else "Web Workspace"
             print(f"\n  * KYOKO — {mode_label}")
-            print(f"    Dashboard: {web_url}")
+            print(f"    Bind:      {http_srv.bind_host}:{http_srv.port}")
+            print(f"    Home:      {web_url}")
+            print(f"    Upload:    {web_url}upload")
+            print(f"    History:   {web_url}history")
             print(f"    Settings:  {web_url}settings")
-            print(f"    API Port:  {http_srv.port}")
             print(f"    Ext Token: {http_srv.token}")
             print(f"    Directory: {CONFIG['WORK_DIR']}")
             print("    Press Ctrl+C to stop.\n")
