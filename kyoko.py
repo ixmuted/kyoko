@@ -1,0 +1,152 @@
+# @title KYOKO
+# Google Colab (2 lines):
+#   !rm -rf kyoko && git clone -q https://github.com/ixmuted/kyoko.git kyoko
+#   %run kyoko/kyoko.py
+# Terminal:     python3 kyoko.py [magnet_or_torrent ...] [--web] [--daemon] [--port 6888] [--token TOKEN] [--dir PATH]
+
+import os
+import time
+import argparse
+import webbrowser
+
+from kyoko.config import (
+    IN_COLAB, CONFIG, display, HTML, JSON, colab_output, fetch_live_trackers, load_settings, save_settings
+)
+from kyoko.server import KyokoHttpServer
+from kyoko.engine import Aria2Engine, ParallelTorrentManager, dispatch_api
+from kyoko.web_ui import build_ui_html
+from kyoko.ui_pages import (
+    render_settings_page,
+    render_help_page,
+    render_privacy_page,
+    render_terms_page,
+    render_not_found_page,
+)
+from kyoko.tui import run_terminal_tui
+
+
+def _bootstrap_services(max_parallel=None, speed_limit=None, standalone_web=False, port=None, token=None, log_fn=None):
+    for gname, smethod in (
+        ("_KYOKO_MANAGER", "shutdown"),
+        ("_KYOKO_ENGINE", "stop"),
+        ("_KYOKO_HTTP", "stop"),
+    ):
+        if gname in globals() and globals()[gname] is not None:
+            try:
+                getattr(globals()[gname], smethod)()
+            except Exception:
+                pass
+
+    settings = load_settings()
+    if max_parallel is not None:
+        settings["max_parallel"] = max(1, min(16, int(max_parallel)))
+    if speed_limit is not None:
+        settings["dl_limit"] = str(speed_limit)
+    settings["download_dir"] = CONFIG["WORK_DIR"]
+    save_settings(settings)
+
+    engine = Aria2Engine()
+    engine.start(settings=settings, log_fn=log_fn)
+    trackers = fetch_live_trackers()
+    manager = ParallelTorrentManager(engine, trackers, settings=settings)
+
+    http_srv = None
+
+    def page_provider(route):
+        theme = manager.settings.get("theme", "dark")
+        if route == "/settings":
+            return render_settings_page(manager, http_srv.port, http_srv.token)
+        if route == "/help":
+            return render_help_page(default_theme=theme)
+        if route == "/privacy":
+            return render_privacy_page(default_theme=theme)
+        if route == "/terms":
+            return render_terms_page(default_theme=theme)
+        if route.startswith("__404__:"):
+            return render_not_found_page(route[len("__404__:"):], default_theme=theme)
+        return build_ui_html(http_srv.port, http_srv.token, standalone=True, default_theme=theme)
+
+    http_srv = KyokoHttpServer(
+        CONFIG["WORK_DIR"],
+        api_handler=(lambda ep, pl: dispatch_api(manager, ep, pl)) if standalone_web else None,
+        page_provider=page_provider if standalone_web else None,
+        port=port,
+        token=token,
+    )
+    http_srv.start()
+
+    globals()["_KYOKO_ENGINE"] = engine
+    globals()["_KYOKO_MANAGER"] = manager
+    globals()["_KYOKO_HTTP"] = http_srv
+    return engine, manager, http_srv
+
+
+def main_colab():
+    _, manager, http_srv = _bootstrap_services(standalone_web=False)
+    colab_output.register_callback("kyoko.poll", lambda: JSON(dispatch_api(manager, "poll", {})))
+    colab_output.register_callback("kyoko.add", lambda payload: JSON(dispatch_api(manager, "add", payload)))
+    colab_output.register_callback("kyoko.action", lambda payload: JSON(dispatch_api(manager, "action", payload)))
+    colab_output.register_callback("kyoko.settings", lambda payload: JSON(dispatch_api(manager, "settings", payload)))
+    display(HTML(build_ui_html(http_srv.port, http_srv.token, standalone=False, default_theme=manager.settings.get("theme", "dark"))))
+
+
+def main_cli():
+    saved = load_settings()
+    parser = argparse.ArgumentParser(
+        prog="kyoko",
+        description="KYOKO — Local-First BitTorrent Workspace (Terminal TUI, Web UI & Browser Extension)",
+    )
+    parser.add_argument("sources", nargs="*", help="Magnet URIs, info hashes, .torrent URLs, or .torrent files")
+    parser.add_argument("--dir", "-d", default=saved.get("download_dir", CONFIG["WORK_DIR"]), help="Download directory")
+    parser.add_argument("--parallel", "-p", type=int, default=None, help="Concurrent downloads (1-16)")
+    parser.add_argument("--limit", "-l", default=None, help="Global download speed limit (e.g., 0, 5M, 10M)")
+    parser.add_argument("--port", type=int, default=CONFIG["DEFAULT_PORT"], help="Preferred local HTTP/API port (default: 6888)")
+    parser.add_argument("--token", default=None, help="Fixed API auth token (for persistent Browser Extension pairing)")
+    parser.add_argument("--web", action="store_true", help="Launch KYOKO Web Workspace in your browser")
+    parser.add_argument("--daemon", action="store_true", help="Run headless background server for the Browser Extension")
+    parser.add_argument("--no-browser", action="store_true", help="With --web, do not auto-open browser")
+    args = parser.parse_args()
+
+    CONFIG["WORK_DIR"] = os.path.abspath(os.path.expanduser(args.dir))
+    os.makedirs(CONFIG["WORK_DIR"], exist_ok=True)
+
+    engine, manager, http_srv = _bootstrap_services(
+        max_parallel=args.parallel,
+        speed_limit=args.limit,
+        standalone_web=True,
+        port=args.port,
+        token=args.token,
+    )
+    web_url = f"http://127.0.0.1:{http_srv.port}/"
+
+    if args.sources:
+        manager.add_batch(raw_text="\n".join(args.sources))
+
+    try:
+        if args.web or args.daemon:
+            mode_label = "Headless Extension Daemon" if args.daemon else "Web Workspace"
+            print(f"\n  * KYOKO — {mode_label}")
+            print(f"    Dashboard: {web_url}")
+            print(f"    Settings:  {web_url}settings")
+            print(f"    API Port:  {http_srv.port}")
+            print(f"    Ext Token: {http_srv.token}")
+            print(f"    Directory: {CONFIG['WORK_DIR']}")
+            print("    Press Ctrl+C to stop.\n")
+            if args.web and not args.no_browser:
+                webbrowser.open(web_url)
+            while True:
+                time.sleep(1)
+        else:
+            run_terminal_tui(manager, web_url=web_url, api_port=http_srv.port, api_token=http_srv.token)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        manager.shutdown()
+        engine.stop()
+        http_srv.stop()
+
+
+if IN_COLAB:
+    main_colab()
+elif __name__ == "__main__":
+    main_cli()
