@@ -16,9 +16,10 @@ CSS_PAGES = r"""
 .hero-title { font-family: var(--font-serif); font-size: clamp(28px, 4.2vw, 40px); font-weight: 400; letter-spacing: -0.02em; line-height: 1.18; }
 .hero-sub { font-size: 15px; color: var(--fg-3); max-width: 52ch; }
 
-.stats, .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 18px; }
-@media (max-width: 1020px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.stats, .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.kpis { margin-bottom: 18px; }
+.upload-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+@media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .upload-stats { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .stats, .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .stat {
   background: var(--bg-surface-0); border: 1px solid var(--border-subtle);
