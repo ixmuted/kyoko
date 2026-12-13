@@ -6,8 +6,9 @@ import json
 import html as html_lib
 import urllib.parse
 
+from kyoko.assets import KYOKO_LOGO_DATA_URI
 from kyoko.config import CONFIG, IN_COLAB
-from kyoko.ui_icons import icon, icon_json_map, LUCIDE
+from kyoko.ui_icons import icon, icon_json_map
 from kyoko.ui_css import CSS
 from kyoko.ui_js import CORE_JS
 
@@ -24,16 +25,8 @@ JS_ICON_NAMES = [
     "shield-alert",
 ]
 
-_MAGNET = LUCIDE["magnet"]
-BRAND_SVG = (
-    '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#d97757"/>'
-    f'<g transform="translate(4 4)" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{_MAGNET}</g></svg>'
-)
-FAVICON_TAG = (
-    '<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,'
-    + urllib.parse.quote(BRAND_SVG.replace('aria-hidden="true"', 'xmlns="http://www.w3.org/2000/svg"'))
-    + '">'
-)
+BRAND_SVG = f'<img class="brand-avatar" src="{KYOKO_LOGO_DATA_URI}" alt="KYOKO">'
+FAVICON_TAG = f'<link rel="icon" type="image/jpeg" href="{KYOKO_LOGO_DATA_URI}">'
 
 NAV_ITEMS = [
     ("home", "/", "Home", "home"),
@@ -65,9 +58,9 @@ def render_header(active, standalone=True, right_html=""):
         )
     return f"""
 <aside class="sidebar" id="appSidebar" aria-label="Primary"><nav class="sb-nav">{links}</nav></aside>
-<div class="scrim" onclick="toggleNav(false)"></div>
+<div class="scrim" id="navScrim"></div>
 <header class="topbar">
-  <div class="tb-side"><button type="button" id="navToggle" class="icon-btn topbar-menu-btn" onclick="toggleNav()" aria-label="Open menu" aria-expanded="false" aria-controls="appSidebar"><span class="icon-menu">{icon("menu", 28)}</span><span class="icon-close">{icon("x", 24)}</span></button></div>
+  <div class="tb-side"><button type="button" id="navToggle" class="icon-btn topbar-menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="appSidebar"><span class="icon-menu">{icon("menu", 24)}</span><span class="icon-close">{icon("x", 22)}</span></button></div>
   <a href="/" class="sb-brand">{BRAND_SVG}<span>KYOKO</span></a>
   <div class="tb-side right">{right_html}</div>
 </header>"""

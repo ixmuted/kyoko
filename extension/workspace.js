@@ -186,6 +186,34 @@
   });
   $("qSearch").addEventListener("input", render);
 
+
+  function localBase() { return "http://" + ["127", "0", "0", "1"].join(".") + ":" + cfg.port; }
+  function toggleNav(force) {
+    const open = typeof force === "boolean" ? force : !document.body.classList.contains("nav-open");
+    document.body.classList.toggle("nav-open", open);
+    const btn = $("navToggle");
+    if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  const navBtn = $("navToggle");
+  if (navBtn) navBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleNav(); });
+  const navScrim = $("navScrim");
+  if (navScrim) navScrim.addEventListener("click", () => toggleNav(false));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") toggleNav(false); });
+  document.querySelectorAll("#sbNav a[data-route]").forEach((a) => {
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      toggleNav(false);
+      const route = a.getAttribute("data-route");
+      if (route === "/dashboard") return;
+      window.open(localBase() + route, "_blank", "noopener");
+    });
+  });
+  const brandLink = $("brandLink");
+  if (brandLink) brandLink.addEventListener("click", (e) => {
+    e.preventDefault();
+    window.open(localBase() + "/", "_blank", "noopener");
+  });
+
   initConfig().then(() => {
     poll();
     setInterval(poll, 2200);

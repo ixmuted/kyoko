@@ -199,6 +199,12 @@ CORE_JS_PART2 = r"""
     document.body.classList.toggle('nav-open', open);
     var b = $('#navToggle'); if (b) { b.setAttribute('aria-expanded', open ? 'true' : 'false'); b.setAttribute('aria-label', open ? 'Close menu' : 'Open menu'); }
   };
+  document.addEventListener('DOMContentLoaded', function () {
+    var nb = $('#navToggle');
+    if (nb) nb.addEventListener('click', function (e) { e.stopPropagation(); toggleNav(); });
+    var ns = $('#navScrim');
+    if (ns) ns.addEventListener('click', function () { toggleNav(false); });
+  });
   document.addEventListener('click', function (e) {
     if (document.body.classList.contains('nav-open') && !e.target.closest('#appSidebar') && !e.target.closest('#navToggle')) toggleNav(false);
   });

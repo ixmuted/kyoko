@@ -27,20 +27,51 @@
       min-height: 100%;
       background: var(--bg);
       color: var(--fg);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       font-size: 14px;
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
     }
     body { display: flex; flex-direction: column; min-height: 100vh; }
     .topbar {
-      position: sticky; top: 0; z-index: 50; height: 56px;
+      position: sticky; top: 0; z-index: 460; height: 66px;
       background: var(--black); border-bottom: 1px solid var(--border);
-      padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 0 22px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: 0.08em; font-size: 15px; text-decoration: none; color: var(--fg); }
-    .brand svg { width: 26px; height: 26px; }
-    .right { display: flex; align-items: center; gap: 8px; }
+    .tb-left { display: flex; align-items: center; gap: 8px; }
+    .brand {
+      display: inline-flex; align-items: center; gap: 11px; justify-self: center;
+      font-family: ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, Cambria, "Times New Roman", serif;
+      font-weight: 600; letter-spacing: 0.04em; font-size: 22px; text-decoration: none; color: var(--fg);
+    }
+    .brand-avatar { width: 32px; height: 32px; border-radius: 8px; object-fit: cover; display: block; }
+    .right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+    .menu-btn {
+      width: 44px; height: 44px; border-radius: 50%; cursor: pointer;
+      background: #1b1b19; border: 1px solid rgba(255,255,255,0.1); color: #f4f3ef;
+      display: inline-flex; align-items: center; justify-content: center; transition: background .12s, border-color .12s;
+    }
+    .menu-btn:hover { background: #262623; border-color: rgba(255,255,255,0.18); }
+    .menu-btn .ic-close { display: none; }
+    body.nav-open .menu-btn .ic-menu { display: none; }
+    body.nav-open .menu-btn .ic-close { display: inline-flex; }
+    .sidebar {
+      position: fixed; top: 76px; left: 20px; z-index: 470; width: 244px; padding: 8px;
+      background: #181817; border: 1px solid rgba(255,255,255,0.11); border-radius: 16px;
+      box-shadow: 0 20px 52px rgba(0,0,0,0.44);
+      opacity: 0; transform: translateY(-8px) scale(0.98); pointer-events: none;
+      transition: opacity .16s ease, transform .18s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    body.nav-open .sidebar { opacity: 1; transform: none; pointer-events: auto; }
+    .sb-nav { display: flex; flex-direction: column; gap: 3px; }
+    .sb-link {
+      display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 10px;
+      font-size: 14px; font-weight: 500; color: #cbc9c2; text-decoration: none; transition: background .12s, color .12s;
+    }
+    .sb-link:hover { background: rgba(255,255,255,0.06); color: #f4f3ef; }
+    .sb-link.active { background: rgba(255,255,255,0.1); color: #f4f3ef; }
+    .scrim { position: fixed; inset: 0; z-index: 440; background: rgba(0,0,0,0.65); opacity: 0; pointer-events: none; transition: opacity .16s; }
+    body.nav-open .scrim { opacity: 1; pointer-events: auto; }
     .badge {
       display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
       font-size: 12px; font-weight: 500; background: var(--surf-1); border: 1px solid var(--border); color: var(--fg-2);
@@ -106,17 +137,28 @@
   </style>
 </head>
 <body>
+  <aside class="sidebar" id="appSidebar" aria-label="Primary">
+    <nav class="sb-nav" id="sbNav">
+      <a class="sb-link" data-route="/" href="#">Home</a>
+      <a class="sb-link active" data-route="/dashboard" href="#">Hub</a>
+      <a class="sb-link" data-route="/upload" href="#">Upload</a>
+      <a class="sb-link" data-route="/history" href="#">History</a>
+      <a class="sb-link" data-route="/settings" href="#">Settings</a>
+      <a class="sb-link" data-route="/help" href="#">Help</a>
+    </nav>
+  </aside>
+  <div class="scrim" id="navScrim"></div>
   <header class="topbar">
-    <div class="brand">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
-        <rect width="32" height="32" rx="8" fill="#d97757"/>
-        <g transform="translate(4 4)" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15"/>
-          <path d="m5 8 4 4"/><path d="m12 15 4 4"/>
-        </g>
-      </svg>
-      <span>KYOKO</span>
+    <div class="tb-left">
+      <button type="button" id="navToggle" class="menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="appSidebar">
+        <span class="ic-menu"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg></span>
+        <span class="ic-close"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span>
+      </button>
     </div>
+    <a href="#" class="brand" id="brandLink">
+      <img src="icons/icon48.png" alt="KYOKO" class="brand-avatar">
+      <span>KYOKO</span>
+    </a>
     <div class="right">
       <span class="badge"><i class="dot" id="modeDot"></i><span id="modeTxt">Connecting</span></span>
       <a class="btn sm hidden" id="openLocalBtn" target="_blank" rel="noopener">Open local UI</a>

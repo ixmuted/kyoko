@@ -31,9 +31,9 @@ CSS_BASE = r"""
   --bad-soft: rgba(207, 70, 56, 0.14);
   --info: #3b82f6;
   --info-soft: rgba(59, 130, 246, 0.14);
-  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-  --font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, Cambria, "Times New Roman", serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --radius-sm: 8px;
   --radius-md: 11px;
   --radius-lg: 15px;
@@ -42,9 +42,9 @@ CSS_BASE = r"""
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.12);
   --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.24);
   --shadow-lg: 0 20px 52px rgba(0, 0, 0, 0.44);
-  --topbar-h: 64px;
-  --z-topbar: 400;
-  --z-nav: 450;
+  --topbar-h: 66px;
+  --z-topbar: 460;
+  --z-nav: 470;
   --z-drawer: 600;
   --z-modal: 900;
   --z-pop: 950;
@@ -126,23 +126,26 @@ code, kbd, pre, samp { font-family: var(--font-mono); }
 .tb-side.right { justify-content: flex-end; }
 .sb-brand {
   display: inline-flex; align-items: center; gap: 11px; justify-self: center;
-  font-family: var(--font-sans); font-size: 18.5px; font-weight: 700;
-  letter-spacing: 0.14em; color: #f4f3ef;
+  font-family: var(--font-serif); font-size: 22px; font-weight: 600;
+  letter-spacing: 0.04em; color: #f4f3ef;
   transition: opacity .15s;
 }
 .sb-brand:hover { opacity: 0.88; }
-.sb-brand svg { width: 31px; height: 31px; flex-shrink: 0; }
+.sb-brand .brand-avatar, .sb-brand svg {
+  width: 32px; height: 32px; border-radius: 8px; object-fit: cover; flex-shrink: 0; display: block;
+}
 
-/* Larger circular Claude hamburger button */
-.topbar-menu-btn {
+/* Larger circular Claude hamburger button (higher specificity than .icon-btn) */
+.topbar .topbar-menu-btn {
   width: 44px; height: 44px; border-radius: 50%;
-  background: #1b1b19; border: 1px solid rgba(255, 255, 255, 0.09);
+  background: #1b1b19; border: 1px solid rgba(255, 255, 255, 0.1);
   color: #f4f3ef;
 }
-.topbar-menu-btn:hover { background: #262623; border-color: rgba(255, 255, 255, 0.16); }
-.topbar-menu-btn .icon-close { display: none; }
-body.nav-open .topbar-menu-btn .icon-menu { display: none; }
-body.nav-open .topbar-menu-btn .icon-close { display: inline-flex; }
+.topbar .topbar-menu-btn:hover { background: #262623; border-color: rgba(255, 255, 255, 0.18); color: #fff; }
+.topbar .topbar-menu-btn .icon-menu { display: inline-flex; }
+.topbar .topbar-menu-btn .icon-close { display: none; }
+body.nav-open .topbar .topbar-menu-btn .icon-menu { display: none; }
+body.nav-open .topbar .topbar-menu-btn .icon-close { display: inline-flex; }
 
 .topbar .icon-btn:not(.topbar-menu-btn) {
   width: 38px; height: 38px; border-radius: 50%;
@@ -175,7 +178,7 @@ body.nav-open .sidebar { opacity: 1; transform: none; pointer-events: auto; }
 .sb-link svg { color: #8e8c84; }
 .sb-link.active svg { color: var(--accent); }
 .scrim {
-  position: fixed; inset: 0; z-index: calc(var(--z-nav) - 1);
+  position: fixed; inset: 0; z-index: 440;
   background: rgba(0, 0, 0, 0.45); opacity: 0; pointer-events: none; transition: opacity .16s;
 }
 body.nav-open .scrim { opacity: 1; pointer-events: auto; }

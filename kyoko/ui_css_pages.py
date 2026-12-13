@@ -7,9 +7,12 @@ CSS_PAGES = r"""
 .hero-greeting-row { display: flex; align-items: center; justify-content: center; }
 .hero-brand-display {
   display: inline-flex; align-items: center; gap: 14px;
-  font-size: clamp(32px, 5vw, 44px); font-weight: 700; letter-spacing: 0.16em; color: var(--fg);
+  font-family: var(--font-serif); font-size: clamp(32px, 5vw, 44px); font-weight: 600;
+  letter-spacing: 0.04em; color: var(--fg);
 }
-.hero-brand-icon svg { width: 46px; height: 46px; display: block; }
+.hero-brand-icon img, .hero-brand-icon svg {
+  width: 46px; height: 46px; border-radius: 12px; object-fit: cover; display: block;
+}
 .hero-title { font-family: var(--font-serif); font-size: clamp(28px, 4.2vw, 40px); font-weight: 400; letter-spacing: -0.02em; line-height: 1.18; }
 .hero-sub { font-size: 15px; color: var(--fg-3); max-width: 52ch; }
 

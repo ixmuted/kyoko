@@ -172,6 +172,43 @@
     poll();
   });
 
+  let lastTab = "hub";
+  document.querySelectorAll(".tab").forEach((b) => {
+    b.addEventListener("click", () => {
+      lastTab = b.dataset.tab;
+      $("guideBtn").classList.remove("active");
+    });
+  });
+
+  function showGuide(open) {
+    const isOpen = typeof open === "boolean" ? open : !$("view-guide").classList.contains("active");
+    if (isOpen) {
+      $("daemonCmd").textContent = `python3 kyoko.py --daemon --port ${cfg.port}`;
+      document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-guide"));
+      document.querySelectorAll(".tab").forEach((t) => { t.classList.remove("active"); t.setAttribute("aria-selected", "false"); });
+      $("guideBtn").classList.add("active");
+    } else {
+      $("guideBtn").classList.remove("active");
+      document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + lastTab));
+      document.querySelectorAll(".tab").forEach((t) => {
+        const on = t.dataset.tab === lastTab;
+        t.classList.toggle("active", on);
+        t.setAttribute("aria-selected", on ? "true" : "false");
+      });
+    }
+  }
+
+  $("guideBtn").addEventListener("click", () => showGuide());
+  $("guideCloseBtn").addEventListener("click", () => showGuide(false));
+  $("copyCmdBtn").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("daemonCmd").textContent);
+      showMsg("guideMsg", "Command copied", "ok");
+    } catch (_e) {
+      showMsg("guideMsg", "Could not copy command", "err");
+    }
+  });
+
   loadConfig().then(() => {
     poll();
     setInterval(poll, 2200);
