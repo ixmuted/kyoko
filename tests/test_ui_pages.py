@@ -42,19 +42,43 @@ class TestUiPages(unittest.TestCase):
             self.assertIn(title_tag, html, f"{label} wrong title")
             self.assertIn("KYOKO", html, f"{label} missing brand")
 
-    def test_hub_has_webrtc_fallback_and_shimmer_search(self):
+    def test_chrome_separation_sidebar_and_homepage_only_footer(self):
+        home_html = render_home_page(self.mgr, 6888, self.tok)
+        self.assertIn("page-foot", home_html)
+        self.assertNotIn('id="appSidebar"', home_html)
+
+        for label, html in [
+            ("Hub", build_ui_html(6888, self.tok, settings=self.mgr.settings)),
+            ("Upload", render_upload_page(self.mgr, 6888, self.tok)),
+            ("History", render_history_page(self.mgr, 6888, self.tok)),
+            ("Settings", render_settings_page(self.mgr, 6888, self.tok)),
+        ]:
+            self.assertIn('id="appSidebar"', html, f"{label} missing persistent left sidebar")
+            self.assertNotIn("page-foot", html, f"{label} should not render homepage footer")
+
+    def test_hub_is_clean_and_has_webrtc_fallback_and_search_history_clear(self):
         html = build_ui_html(6888, self.tok, settings=self.mgr.settings)
         self.assertIn("webrtcBanner", html)
         self.assertIn("WebRTC Hub", html)
         self.assertIn("sr-progress", html)
-        self.assertIn("addWebRtc", html)
+        self.assertIn("hub-composer", html)
+        self.assertIn("data-shist-del", html)
+        self.assertNotIn('id="enginePill"', html)
 
-    def test_settings_has_theme_picker_and_bottom_adv_button(self):
+    def test_upload_uses_stacked_layout_without_drive_slop(self):
+        html = render_upload_page(self.mgr, 6888, self.tok)
+        self.assertNotIn("up-grid", html)
+        self.assertIn("accordion-body", html)
+
+    def test_settings_has_claude_layout_search_popover_shortcuts_and_relocated_toggles(self):
         html = render_settings_page(self.mgr, 6888, self.tok)
         self.assertIn("themePicker", html)
         self.assertIn("Switch to Advanced settings", html)
         self.assertIn("btnAddSound", html)
         self.assertIn("btnTestSound", html)
+        self.assertIn("addWebRtc", html)
+        self.assertIn("settingsSearchPopover", html)
+        self.assertIn("Shortcuts", html)
 
 
 if __name__ == "__main__":

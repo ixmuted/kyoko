@@ -7,119 +7,127 @@
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
-  <header class="topbar">
+  <header class="ext-head">
     <div class="brand">
-      <img src="icons/icon48.png" alt="KYOKO" class="brand-logo" width="26" height="26" />
-      <div class="brand-copy">
-        <span class="brand-name">KYOKO</span>
-        <span class="status-pill" id="statusPill">
-          <span class="status-dot" id="statusDot"></span>
-          <span id="statusText">Checking…</span>
-        </span>
-      </div>
+      <img src="icons/icon48.png" alt="KYOKO" class="brand-logo" width="20" height="20" />
+      <span class="brand-name">KYOKO</span>
+      <span class="status-pill" id="statusPill">
+        <span class="status-dot" id="statusDot"></span>
+        <span id="statusText">Checking…</span>
+      </span>
     </div>
-    <button type="button" class="btn btn-primary btn-sm" id="btnOpenHub" title="Open local KYOKO Hub">
+    <button type="button" class="btn-ghost-link" id="btnOpenHub" title="Open local KYOKO Hub">
       <span>Open Hub</span>
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-        <polyline points="15 3 21 3 21 9" />
-        <line x1="10" y1="14" x2="21" y2="3" />
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M15 4h5v5M10 14 20 4M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" />
       </svg>
     </button>
   </header>
 
-  <nav class="tabs" role="tablist" aria-label="KYOKO sections">
+  <nav class="ext-tabs" role="tablist" aria-label="KYOKO sections">
     <button type="button" class="tab is-active" role="tab" aria-selected="true" data-tab="queue">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <path d="M12.005 0C5.383 0 0 5.383 0 12.005 0 18.627 5.383 24 12.005 24c4.777 0 8.9-2.803 10.824-6.854h-2.444c-1.71 2.753-4.763 4.59-8.38 4.59-5.43 0-9.74-4.31-9.74-9.731 0-5.42 4.31-9.74 9.74-9.74 4.185 0 7.752 2.63 9.138 6.32h2.364C21.976 3.59 17.41 0 12.005 0zm0 3.748c-4.558 0-8.257 3.699-8.257 8.257 0 4.558 3.699 8.248 8.257 8.248 3.164 0 5.908-1.787 7.287-4.407h-2.555c-1.08 1.32-2.724 2.164-4.732 2.164-3.32 0-6.014-2.694-6.014-6.005 0-3.31 2.694-6.014 6.014-6.014 2.69 0 4.962 1.768 5.735 4.205h2.297C19.173 6.462 15.908 3.748 12.005 3.748zm0 3.748a4.51 4.51 0 0 0-4.509 4.509 4.51 4.51 0 0 0 4.509 4.5 4.502 4.502 0 0 0 4.307-3.173h-2.388a2.26 2.26 0 0 1-1.919 1.076 2.263 2.263 0 0 1-2.262-2.263 2.263 2.263 0 0 1 2.262-2.262c.937 0 1.737.57 2.08 1.384h2.318A4.505 4.505 0 0 0 12.005 7.496z"/>
-      </svg>
       <span>Queue</span>
       <span class="tab-count" id="queueCount">0</span>
     </button>
     <button type="button" class="tab" role="tab" aria-selected="false" data-tab="search">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="11" cy="11" r="8" />
-        <line x1="21" y1="21" x2="16.65" y2="16.65" />
-      </svg>
       <span>Search</span>
     </button>
     <button type="button" class="tab" role="tab" aria-selected="false" data-tab="settings">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="3" />
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-      </svg>
       <span>Settings</span>
     </button>
   </nav>
 
-  <main class="panels">
+  <main class="panels" id="panels">
     <!-- QUEUE PANEL -->
     <section class="panel is-active" id="panel-queue" role="tabpanel">
-      <form class="add-bar" id="addForm">
-        <input type="text" id="addInput" class="input" placeholder="Paste magnet link, infohash, or .torrent URL…" autocomplete="off" />
-        <button type="submit" class="btn btn-primary" id="btnAdd">Add</button>
+      <form class="quick-add" id="addForm" autocomplete="off">
+        <input
+          type="text"
+          id="addInput"
+          class="quick-input"
+          placeholder="Paste magnet, hash, or .torrent URL"
+          aria-label="Paste magnet link, infohash, or .torrent URL"
+          spellcheck="false"
+        />
+        <button type="submit" class="add-submit" id="btnAdd" aria-label="Add transfer" title="Add transfer (Enter)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 19V5M6 11l6-6 6 6" />
+          </svg>
+        </button>
       </form>
       <div class="list" id="queueList" aria-live="polite"></div>
     </section>
 
     <!-- SEARCH PANEL -->
     <section class="panel" id="panel-search" role="tabpanel" hidden>
-      <form class="search-form" id="searchForm">
-        <div class="search-row">
-          <input type="search" id="searchQuery" class="input" placeholder="Search torrents (e.g. ubuntu, blender)…" autocomplete="off" />
-          <button type="submit" class="btn btn-primary" id="btnSearch">Go</button>
+      <form class="search-form" id="searchForm" role="search" autocomplete="off">
+        <div class="search-bar">
+          <svg class="search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.5" />
+            <path d="m20 20-4.1-4.1" />
+          </svg>
+          <input
+            type="search"
+            id="searchQuery"
+            class="search-input"
+            placeholder=""
+            aria-label="Search torrents or paste custom index URL"
+            spellcheck="false"
+          />
+          <button type="button" class="search-clear" id="btnSearchClear" aria-label="Clear search" hidden>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17 7 7 17M7 7l10 10" />
+            </svg>
+          </button>
+          <kbd class="enter-hint" aria-hidden="true">↵</kbd>
         </div>
         <div class="source-row">
           <label class="sr-only" for="searchSource">Search source</label>
-          <select id="searchSource" class="select" aria-label="Torrent search source">
-            <option value="all">All Indexes</option>
+          <select id="searchSource" class="source-select" aria-label="Torrent search source">
+            <option value="all">All indexes</option>
             <option value="archive">Internet Archive</option>
             <option value="apibay">APIBay</option>
             <option value="yts">YTS Movies</option>
-            <option value="custom">Custom URL…</option>
           </select>
-        </div>
-        <div class="custom-url-row" id="customUrlRow" hidden>
-          <input type="url" id="customUrlInput" class="input" placeholder="https://index.example/search?q={q}" autocomplete="off" />
         </div>
       </form>
       <div class="list" id="searchList" aria-live="polite">
         <div class="empty">
-          <p class="empty-title">Search public or custom indexes</p>
-          <p class="empty-sub">Choose a source above, then copy any hash/magnet or add directly to KYOKO.</p>
+          <p class="empty-title">Search public indexes</p>
+          <p class="empty-sub">Enter a query or paste a custom index URL and press Enter.</p>
         </div>
       </div>
     </section>
 
     <!-- SETTINGS PANEL -->
     <section class="panel" id="panel-settings" role="tabpanel" hidden>
-      <div class="card">
-        <div class="card-head">
-          <span class="card-title">Local Hub Sync</span>
-          <button type="button" class="btn btn-accent btn-sm" id="btnAutoSync">Auto-Sync</button>
+      <div class="sec">
+        <div class="sec-head">
+          <span class="sec-title">Local Hub Sync</span>
+          <button type="button" class="btn btn-sm" id="btnAutoSync">Auto-Sync</button>
         </div>
         <div class="field-grid">
           <label class="field">
             <span class="field-label">Port</span>
-            <input type="number" id="cfgPort" class="input" min="1024" max="65535" value="6888" />
+            <input type="number" id="cfgPort" class="input mono" min="1024" max="65535" value="6888" />
           </label>
           <label class="field">
             <span class="field-label">Auth Token</span>
             <div class="input-eye">
-              <input type="password" id="cfgToken" class="input" placeholder="Auto-filled on sync" autocomplete="off" />
+              <input type="password" id="cfgToken" class="input mono" placeholder="Auto-filled on sync" autocomplete="off" />
               <button type="button" class="eye-btn" id="btnToggleToken" aria-label="Show token">Show</button>
             </div>
           </label>
         </div>
-        <div class="card-actions">
-          <button type="button" class="btn btn-primary btn-sm" id="btnSaveConn">Save Connection</button>
+        <div class="sec-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btnSaveConn">Save</button>
           <span class="hint" id="syncHint"></span>
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-head">
-          <span class="card-title">Engine Mode</span>
+      <div class="sec">
+        <div class="sec-head">
+          <span class="sec-title">Engine Mode</span>
           <span class="hint" id="modeHint">Synced with Hub</span>
         </div>
         <div class="mode-grid" id="modeGrid" role="radiogroup" aria-label="Torrent engine mode">
@@ -142,22 +150,23 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="sec">
         <div class="toggle-row">
           <div>
-            <div class="card-title">Auto-intercept magnet links</div>
+            <div class="sec-title">Auto-intercept magnet links</div>
             <div class="hint">Send clicked magnet: links straight to KYOKO</div>
           </div>
-          <label class="switch">
-            <input type="checkbox" id="cfgIntercept" />
-            <span class="slider"></span>
+          <label class="sw">
+            <input type="checkbox" id="cfgIntercept" role="switch" />
+            <span class="sw-track"></span>
+            <span class="sw-thumb"></span>
           </label>
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-head">
-          <span class="card-title">Appearance</span>
+      <div class="sec">
+        <div class="sec-head">
+          <span class="sec-title">Appearance</span>
         </div>
         <div class="theme-grid" id="themeGrid" role="radiogroup" aria-label="Theme">
           <button type="button" class="theme-btn" data-theme-val="light">Light</button>
@@ -167,9 +176,9 @@
     </section>
   </main>
 
-  <footer class="foot">
+  <footer class="ext-foot">
     <span class="foot-mode" id="footMode">Mode: Auto</span>
-    <span class="foot-speed" id="footSpeed">↓ 0 B/s · ↑ 0 B/s</span>
+    <span class="foot-speed mono" id="footSpeed">↓ 0 B/s · ↑ 0 B/s</span>
   </footer>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

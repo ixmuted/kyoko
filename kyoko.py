@@ -10,7 +10,8 @@ import argparse
 import webbrowser
 
 from kyoko.config import (
-    IN_COLAB, CONFIG, display, HTML, JSON, colab_output, fetch_live_trackers, load_settings, save_settings
+    IN_COLAB, CONFIG, display, HTML, JSON, colab_output, fetch_live_trackers,
+    load_settings, save_settings, bootstrap_local_venv, is_externally_managed,
 )
 from kyoko.server import KyokoHttpServer
 from kyoko.engine import Aria2Engine, ParallelTorrentManager, dispatch_api
@@ -132,7 +133,15 @@ def main_cli():
     parser.add_argument("--web", action="store_true", help="Launch KYOKO Web Workspace in your browser")
     parser.add_argument("--daemon", action="store_true", help="Run headless background server for the Browser Extension")
     parser.add_argument("--no-browser", action="store_true", help="With --web, do not auto-open browser")
+    parser.add_argument("--install-deps", action="store_true", help="Install optional TUI dependencies safely into .venv")
     args = parser.parse_args()
+
+    if args.install_deps:
+        if is_externally_managed():
+            bootstrap_local_venv()
+            return
+        bootstrap_local_venv()
+        return
 
     CONFIG["WORK_DIR"] = os.path.abspath(os.path.expanduser(args.dir))
     os.makedirs(CONFIG["WORK_DIR"], exist_ok=True)
@@ -155,6 +164,7 @@ def main_cli():
             print(f"\n  * KYOKO — {mode_label}")
             print(f"    Bind:      {http_srv.bind_host}:{http_srv.port}")
             print(f"    Home:      {web_url}")
+            print(f"    Hub:       {web_url}dashboard")
             print(f"    Upload:    {web_url}upload")
             print(f"    History:   {web_url}history")
             print(f"    Settings:  {web_url}settings")

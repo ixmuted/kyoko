@@ -1,205 +1,254 @@
-# kyoko/page_history.py — History page with pinning, CSV/JSON export, Copy Infohash/Magnet/QR,
-# and mobile-visible dates.
+# kyoko/page_history.py — Claude "Your library"-inspired History page:
+# editorial serif heading, empty magnifying-glass search with Ctrl F hint,
+# underlined status tabs, date-grouped flat borderless list, and hover-reveal actions.
 
 from kyoko.ui_icons import icon
 from kyoko.ui_tokens import page_shell
 
+HISTORY_CSS = """<style>
+.lib-page{max-width:860px;margin:0 auto;padding:36px 24px 72px}
+.lib-top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.lib-title{font-family:var(--font-serif);font-size:26px;font-weight:500;line-height:1.22;letter-spacing:-.015em;color:var(--ink-primary,var(--fg))}
+.lib-search{position:relative;display:flex;align-items:center;gap:8px;width:240px;height:36px;padding:0 10px;border-radius:8px;background:var(--bg-surface,var(--bg-surface-0));border:1px solid var(--border-hairline,var(--border-subtle));transition:border-color .15s ease,box-shadow .15s ease}
+.lib-search:focus-within{border-color:var(--border-strong,var(--border-medium));box-shadow:0 0 0 3px rgba(255,255,255,.03)}
+.lib-search > span{display:inline-flex;color:var(--ink-muted,var(--fg-3));flex-shrink:0}
+.lib-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--ink-primary,var(--fg));font-size:13.5px}
+.lib-search .lib-kbd{transition:opacity .12s ease}
+.lib-search:focus-within .lib-kbd,.lib-search.has-value .lib-kbd{opacity:0;pointer-events:none;display:none}
+.lib-search .clear{display:none;width:22px;height:22px;border-radius:99px;align-items:center;justify-content:center;color:var(--ink-muted,var(--fg-3))}
+.lib-search.has-value .clear{display:inline-flex}
+.lib-search .clear:hover{background:var(--hover);color:var(--ink-primary,var(--fg))}
+.lib-subbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--border-hairline,var(--border-subtle));margin-bottom:8px}
+.lib-tabs{display:flex;align-items:center;gap:20px;overflow-x:auto}
+.lib-tab{position:relative;padding:10px 2px;font-size:13.5px;font-weight:500;color:var(--ink-secondary,var(--fg-3));white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-1px;transition:color .14s ease,border-color .14s ease}
+.lib-tab:hover{color:var(--ink-primary,var(--fg))}
+.lib-tab.active{color:var(--ink-primary,var(--fg));border-bottom-color:var(--ink-primary,var(--fg))}
+.lib-tools{display:flex;align-items:center;gap:8px;padding-bottom:6px}
+.lib-group-hd{font-size:12px;font-weight:500;color:var(--ink-muted,var(--fg-3));margin:26px 0 8px;padding-left:14px}
+.lib-group:first-child .lib-group-hd{margin-top:16px}
+.lib-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;border-radius:10px;transition:background-color .14s ease}
+.lib-row:hover,.lib-row:focus-within{background:var(--bg-surface,var(--bg-surface-0))}
+.lib-row-main{min-width:0;flex:1}
+.lib-row-title{font-size:14px;font-weight:500;color:var(--ink-primary,var(--fg));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lib-row-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:3px;font-size:12.5px;color:var(--ink-muted,var(--fg-3));font-variant-numeric:tabular-nums}
+.lib-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;background:var(--ink-muted,var(--fg-3))}
+.lib-dot.complete{background:var(--status-ok,var(--ok))}
+.lib-dot.error{background:var(--status-danger,var(--bad))}
+.lib-dot.uploaded{background:var(--accent-brand,var(--accent))}
+.lib-row-acts{display:flex;align-items:center;gap:4px;flex-shrink:0;opacity:0;transform:translateX(4px);transition:opacity .14s ease,transform .14s ease}
+.lib-row:hover .lib-row-acts,.lib-row:focus-within .lib-row-acts{opacity:1;transform:none}
+@media (hover:none){.lib-row-acts{opacity:1;transform:none}}
+.lib-empty{padding:48px 14px;font-size:13.5px;color:var(--ink-muted,var(--fg-3))}
+.lib-pager{margin-top:16px;border-top:1px solid var(--border-hairline,var(--border-subtle))}
+@media (max-width:640px){.lib-page{padding:24px 16px 56px}.lib-search{width:100%}}
+</style>"""
+
 HISTORY_JS = r"""
 (function () {
   var el = function (id) { return document.getElementById(id); }, K = window.KYOKO;
-  var PIN_KEY = 'kyoko_pinned_history_v1';
-  var hp = 1, q = '', sel = new Set(), selecting = false, lastSelId = null, items = [], loading = false;
-  var LABEL = { complete: ['Completed', 'success'], added: ['Added', 'info'], removed: ['Removed', ''], error: ['Error', 'bad'], uploaded: ['Uploaded', 'acc'] };
+  var hp = 1, q = '', statusFilter = 'all', items = [], loading = false;
+  var STATUS_LABEL = {
+    complete: 'Completed',
+    added: 'Added',
+    removed: 'Removed',
+    error: 'Failed',
+    uploaded: 'Uploaded'
+  };
 
-  function getPinned() { try { return JSON.parse(localStorage.getItem(PIN_KEY) || '[]'); } catch (e) { return []; } }
-  function savePinned(arr) { try { localStorage.setItem(PIN_KEY, JSON.stringify(arr)); } catch (e) {} }
-  function isPinned(id) { return getPinned().indexOf(id) >= 0; }
-  function togglePin(id) {
-    var list = getPinned(), ix = list.indexOf(id);
-    if (ix >= 0) { list.splice(ix, 1); toast('Unpinned', 'info'); }
-    else { list.unshift(id); toast('Pinned', 'success'); }
-    savePinned(list); renderLists();
+  function source(h) { return h.source_uri || h.magnet || ''; }
+  function itemHash(h) { return h.info_hash || extractInfoHash(source(h)); }
+  function itemTs(h) {
+    var raw = h.finished_at || h.ts || 0;
+    if (!raw) return 0;
+    var n = Number(raw);
+    if (!isNaN(n) && n > 0) return n < 1e12 ? n * 1000 : n;
+    var d = Date.parse(raw);
+    return isNaN(d) ? 0 : d;
   }
-  function dl(url) {
-    var a = document.createElement('a');
-    a.href = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(K.token);
-    a.download = ''; document.body.appendChild(a); a.click(); a.remove();
+  function dateGroupLabel(ms) {
+    if (!ms) return 'Earlier';
+    var d = new Date(ms), now = new Date();
+    var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var target = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    var diffDays = Math.round((today - target) / 86400000);
+    if (diffDays === 0) return 'Today';
+    if (diffDays === 1) return 'Yesterday';
+    var opts = { weekday: 'long', day: 'numeric', month: 'short' };
+    if (d.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
+    return d.toLocaleDateString(undefined, opts);
+  }
+  function fmtTimeOnly(ms) {
+    if (!ms) return '';
+    var d = new Date(ms), h24 = (K.timeFormat === '24h');
+    return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: !h24 });
   }
   function dlBlob(name, mime, text) {
     var b = new Blob([text], { type: mime }), u = URL.createObjectURL(b), a = document.createElement('a');
     a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(u); }, 2000);
   }
-  function when(h) { return h.finished_at ? fmtShortDate(h.finished_at) : (h.ts ? fmtShortDate(h.ts) : '--'); }
-  function source(h) { return h.source_uri || h.magnet || ''; }
-  function itemHash(h) { return h.info_hash || extractInfoHash(source(h)); }
 
-  function syncSelUi() {
-    var shell = document.querySelector('.hist-shell');
-    if (shell) shell.classList.toggle('selecting', selecting);
-    if (el('hSelect')) {
-      el('hSelect').classList.toggle('hidden', !items.length);
-      el('hSelect').classList.toggle('active', selecting);
+  function typedConfirm(opts) {
+    var phrase = opts.phrase || 'DELETE';
+    return new Promise(function (resolve) {
+      var inpId = 'tc_' + Math.random().toString(36).slice(2, 7);
+      dialog({
+        title: opts.title,
+        text: opts.text,
+        danger: true,
+        confirm: opts.confirm || 'Confirm',
+        html: '<div class="field"><label for="' + inpId + '">Type <span class="inline-code">' + esc(phrase) + '</span> to confirm</label>' +
+          '<input id="' + inpId + '" class="input mono" type="text" autocomplete="off" spellcheck="false"></div>',
+        onOpen: function (card) {
+          var inp = card.querySelector('#' + inpId);
+          var btns = card.querySelectorAll('.modal-actions button');
+          var okBtn = btns[btns.length - 1];
+          okBtn.disabled = true;
+          inp.addEventListener('input', function () {
+            okBtn.disabled = inp.value.trim() !== phrase;
+          });
+        }
+      }).then(resolve);
+    });
+  }
+
+  function renderGroups() {
+    var box = el('libList');
+    if (!items.length) {
+      box.innerHTML = '<div class="lib-empty">' + (q ? 'No matching items.' : 'No history yet.') + '</div>';
+      return;
     }
-    el('hBulk').classList.toggle('hidden', !selecting);
-    el('hBulkN').textContent = sel.size + ' selected';
-    el('hBulkDel').disabled = !sel.size;
-    el('hBulkPin').disabled = !sel.size;
-  }
-  function setSelecting(on) {
-    selecting = !!on;
-    if (!selecting) { sel.clear(); lastSelId = null; }
-    renderLists(); syncSelUi();
-  }
-  function toggleSel(id, shift) {
-    if (shift && lastSelId) {
-      var ids = items.map(function (h) { return h.id; });
-      var a = ids.indexOf(lastSelId), b = ids.indexOf(id);
-      if (a > -1 && b > -1) {
-        var lo = Math.min(a, b), hi = Math.max(a, b);
-        for (var i = lo; i <= hi; i++) sel.add(ids[i]);
-        lastSelId = id; renderLists(); syncSelUi(); return;
-      }
-    }
-    if (sel.has(id)) sel.delete(id); else sel.add(id);
-    lastSelId = id; renderLists(); syncSelUi();
-  }
-  function rowHtml(h) {
-    var s = LABEL[h.status] || [h.status || 'Unknown', ''];
-    var pinned = isPinned(h.id), isSel = sel.has(h.id), src = source(h), ih = itemHash(h);
-    return '<div class="proj-row' + (isSel ? ' selected' : '') + '" data-hid="' + esc(h.id) + '">' +
-      '<div class="proj-row-left">' +
-        '<input type="checkbox" data-hsel="' + esc(h.id) + '"' + (isSel ? ' checked' : '') + ' aria-label="Select item">' +
-        '<span class="logo-tile" style="width:32px;height:32px">' + I(h.status === 'uploaded' ? 'upload' : 'bittorrent', 16) + '</span>' +
-        '<div style="min-width:0;flex:1">' +
-          '<div class="list-name">' + (pinned ? I('pin', 12) + ' ' : '') + esc(h.name) + '</div>' +
-          '<div class="list-meta"><span class="badge ' + s[1] + '">' + esc(s[0]) + '</span><span>' + esc(h.category || 'Default') + '</span>' +
-            (h.size ? '<span class="mono">' + fmtBytes(h.size) + '</span>' : '') +
-            '<span class="proj-date">' + esc(when(h)) + '</span>' +
+    var groups = [], byKey = {};
+    items.forEach(function (h) {
+      var ms = itemTs(h), lbl = dateGroupLabel(ms);
+      if (!byKey[lbl]) { byKey[lbl] = { label: lbl, rows: [] }; groups.push(byKey[lbl]); }
+      byKey[lbl].rows.push({ h: h, ms: ms });
+    });
+    box.innerHTML = groups.map(function (g) {
+      var rowsHtml = g.rows.map(function (entry) {
+        var h = entry.h, src = source(h), st = h.status || 'unknown';
+        var parts = [];
+        var tm = fmtTimeOnly(entry.ms);
+        if (tm) parts.push('<span class="mono">' + esc(tm) + '</span>');
+        if (h.size) parts.push('<span class="mono">' + fmtBytes(h.size) + '</span>');
+        parts.push('<span>' + esc(STATUS_LABEL[st] || st) + '</span>');
+        var acts = '';
+        if (src) {
+          acts += '<button class="icon-btn sm" type="button" data-hreadd="' + esc(h.id) + '" title="Re-add magnet" aria-label="Re-add magnet">' + I('magnet', 15) + '</button>';
+        }
+        if (h.save_path && !K.inColab) {
+          acts += '<button class="icon-btn sm" type="button" data-hopen="' + esc(h.id) + '" title="Open folder" aria-label="Open folder">' + I('folder-open', 15) + '</button>';
+        }
+        acts += '<button class="icon-btn sm" type="button" data-hdel="' + esc(h.id) + '" title="Delete" aria-label="Delete">' + I('trash-2', 15) + '</button>';
+        return '<div class="lib-row" data-hid="' + esc(h.id) + '">' +
+          '<div class="lib-row-main">' +
+            '<div class="lib-row-title" title="' + esc(h.name) + '">' + esc(h.name) + '</div>' +
+            '<div class="lib-row-meta"><span class="lib-dot ' + esc(st) + '" aria-hidden="true"></span>' + parts.join('<span>·</span>') + '</div>' +
           '</div>' +
-        '</div>' +
-      '</div>' +
-      '<div class="proj-row-right">' +
-        (ih ? '<button class="icon-btn sm hide-sm" type="button" data-copy="' + esc(ih) + '" title="Copy Infohash" aria-label="Copy Infohash">' + I('hash', 14) + '</button>' : '') +
-        (src ? '<button class="icon-btn sm hide-sm" type="button" data-copy="' + esc(src) + '" title="Copy Magnet URL" aria-label="Copy Magnet">' + I('magnet', 14) + '</button>' : '') +
-        '<button class="icon-btn sm" type="button" data-hk="' + esc(h.id) + '" aria-label="More actions">' + I('ellipsis-vertical', 17) + '</button>' +
-      '</div>' +
-    '</div>';
+          '<div class="lib-row-acts">' + acts + '</div>' +
+        '</div>';
+      }).join('');
+      return '<section class="lib-group"><div class="lib-group-hd">' + esc(g.label) + '</div>' + rowsHtml + '</section>';
+    }).join('');
   }
-  function renderLists() {
-    var pinBox = el('pinBox'), allBox = el('allBox');
-    var pinnedIds = getPinned();
-    var pinnedItems = items.filter(function (h) { return pinnedIds.indexOf(h.id) >= 0; });
-    pinBox.innerHTML = pinnedItems.length
-      ? '<div class="proj-list">' + pinnedItems.map(rowHtml).join('') + '</div>'
-      : '<div class="proj-pin-empty">Pin transfers you use often. They\'ll show here.</div>';
-    allBox.innerHTML = items.length
-      ? '<div class="proj-list">' + items.map(rowHtml).join('') + '</div>'
-      : '<div class="proj-pin-empty">' + (q ? 'No matching items.' : 'No history yet.') + '</div>';
-  }
+
   async function load(p) {
     if (loading) return; loading = true; hp = Math.max(1, p || 1);
     var r = await act('get_history', {
-      query: q, category: el('cat').value, status: el('status').value,
-      sort: el('hSort').value, page: hp, page_size: 16
+      query: q, category: 'all', status: statusFilter,
+      sort: el('hSort').value, page: hp, page_size: 24
     });
     loading = false;
     var pager = el('hPager');
-    if (!r.ok) { el('allBox').innerHTML = '<div class="empty">' + esc(r.error || 'Could not load history') + '</div>'; return; }
+    if (!r.ok) { el('libList').innerHTML = '<div class="lib-empty">' + esc(r.error || 'Could not load library.') + '</div>'; return; }
     items = r.items || [];
-    el('total').textContent = (r.total || 0) + ' items';
-    if (!items.length && selecting) { selecting = false; sel.clear(); }
-    renderLists(); syncSelUi();
+    renderGroups();
     if ((r.total_pages || 1) > 1) {
       pager.classList.remove('hidden');
       el('hInfo').textContent = 'Page ' + hp + ' of ' + r.total_pages;
       el('hPrev').disabled = hp <= 1; el('hNext').disabled = hp >= r.total_pages;
     } else pager.classList.add('hidden');
   }
-  function find(id) { return items.filter(function (h) { return h.id === id; })[0]; }
-  async function redo(h) {
-    var s = source(h);
-    if (!s) { toast('No source link saved for this item', 'error'); return; }
-    var r = await api('add', { text: s, category: h.category || 'Default' });
-    toast(r.ok ? 'Added to queue' : (r.error || 'Could not add'), r.ok ? 'success' : 'error');
-  }
 
-  window.__escStack.push(function () { if (selecting) { setSelecting(false); return true; } return false; });
-  document.addEventListener('click', function (e) {
-    var k = e.target.closest('[data-hk]');
-    if (k) {
-      var h2 = find(k.dataset.hk); if (!h2) return;
-      var pinned = isPinned(h2.id), src = source(h2), ih = itemHash(h2);
-      KMenu.open(k, [
-        { label: sel.has(h2.id) ? 'Deselect' : 'Select', icon: 'check-square', onClick: function () { selecting = true; toggleSel(h2.id, false); } },
-        { label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onClick: function () { togglePin(h2.id); } },
-        { label: 'Re-download', icon: 'download', onClick: function () { redo(h2); } },
-        { label: 'Copy Infohash', icon: 'hash', hidden: !ih, onClick: function () { copyText(ih).then(function (ok) { toast(ok ? 'Infohash copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
-        { label: 'Copy Magnet URL', icon: 'magnet', hidden: !src, onClick: function () { copyText(src).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
-        { label: 'Share QR', icon: 'qr-code', hidden: !src && !ih, onClick: function () { openQrModal(h2.name, src, ih); } },
-        { label: 'Download .torrent', icon: 'download', hidden: !h2.torrent_path, onClick: function () {
-          var b = btoa(unescape(encodeURIComponent(h2.torrent_path))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-          dl('/download?p=' + encodeURIComponent(b));
-        } },
-        { label: 'Open folder', icon: 'folder-open', hidden: !h2.save_path || !!K.inColab, onClick: async function () {
-          var r = await act('open_in_folder', { path: h2.save_path });
-          toast(r.ok ? (r.opened ? 'Opened ' + r.folder : 'Saved in ' + r.folder) : (r.error || 'Could not open'), r.ok ? 'success' : 'error');
-        } },
-        { sep: true },
-        { label: 'Delete', icon: 'trash-2', danger: true, onClick: async function () {
-          var ok = await dialog({ title: 'Delete entry?', text: h2.name, danger: true, confirm: 'Delete' });
-          if (!ok) return;
-          var r = await act('delete_history', { entry_id: h2.id });
-          toast(r.ok ? 'Deleted' : (r.error || 'Failed'), r.ok ? 'success' : 'error');
-          sel.delete(h2.id); load(hp);
-        } }
-      ]);
+  function find(id) { return items.filter(function (h) { return h.id === id; })[0]; }
+
+  document.addEventListener('click', async function (e) {
+    var tab = e.target.closest('[data-ltab]');
+    if (tab) {
+      statusFilter = tab.dataset.ltab;
+      $$('[data-ltab]').forEach(function (t) {
+        var on = t === tab;
+        t.classList.toggle('active', on);
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      load(1); return;
+    }
+    var readd = e.target.closest('[data-hreadd]');
+    if (readd) {
+      var h1 = find(readd.dataset.hreadd); if (!h1) return;
+      var src = source(h1);
+      if (!src) { toast('No magnet link saved for this item', 'error'); return; }
+      var r1 = await api('add', { text: src, category: h1.category || 'Default' });
+      toast(r1.ok ? 'Added to transfers' : (r1.error || 'Could not add'), r1.ok ? 'success' : 'error');
       return;
     }
-    if (selecting && !e.target.closest('button, a, input, select, .menu-pop')) {
-      var row = e.target.closest('.proj-row[data-hid]');
-      if (row) toggleSel(row.dataset.hid, e.shiftKey);
+    var opn = e.target.closest('[data-hopen]');
+    if (opn) {
+      var h2 = find(opn.dataset.hopen); if (!h2 || !h2.save_path) return;
+      var r2 = await act('open_in_folder', { path: h2.save_path });
+      toast(r2.ok ? (r2.opened ? 'Opened ' + r2.folder : 'Saved in ' + r2.folder) : (r2.error || 'Could not open'), r2.ok ? 'success' : 'error');
+      return;
+    }
+    var del = e.target.closest('[data-hdel]');
+    if (del) {
+      var h3 = find(del.dataset.hdel); if (!h3) return;
+      var ok = await dialog({ title: 'Delete entry?', text: h3.name, danger: true, confirm: 'Delete' });
+      if (!ok) return;
+      var r3 = await act('delete_history', { entry_id: h3.id });
+      toast(r3.ok ? 'Deleted' : (r3.error || 'Delete failed'), r3.ok ? 'success' : 'error');
+      load(hp);
     }
   });
-  document.addEventListener('change', function (e) {
-    var id = e.target.getAttribute && e.target.getAttribute('data-hsel'); if (!id) return;
-    toggleSel(id, false);
+
+  el('hClearAll').addEventListener('click', async function () {
+    var ok = await typedConfirm({
+      title: 'Clear history?',
+      text: 'This permanently removes all transfer history from this device. Downloaded files stay on disk.',
+      phrase: 'DELETE',
+      confirm: 'Clear history'
+    });
+    if (!ok) return;
+    var r = await act('clear_history');
+    toast(r.ok ? 'History cleared' : (r.error || 'Could not clear history'), r.ok ? 'success' : 'error');
+    load(1);
   });
+
   el('hExport').addEventListener('click', function () {
     KMenu.open(this, [
-      { label: 'Export as JSON', icon: 'file-text', onClick: function () { dlBlob('kyoko-history.json', 'application/json', JSON.stringify(items, null, 2)); toast('Exported JSON', 'success'); } },
-      { label: 'Export as CSV', icon: 'download', onClick: function () {
-        var hdr = 'Name,Status,Category,Size,Date,Infohash,Magnet\n';
+      { label: 'Export JSON', icon: 'file-text', onClick: function () { dlBlob('kyoko-library.json', 'application/json', JSON.stringify(items, null, 2)); toast('Exported JSON', 'success'); } },
+      { label: 'Export CSV', icon: 'download', onClick: function () {
+        var hdr = 'Name,Status,Size,Date,Infohash,Magnet\n';
         var rows = items.map(function (h) {
-          return [h.name, h.status, h.category || 'Default', h.size || 0, when(h), itemHash(h), source(h)]
+          return [h.name, h.status, h.size || 0, dateGroupLabel(itemTs(h)), itemHash(h), source(h)]
             .map(function (v) { return '"' + String(v || '').replace(/"/g, '""') + '"'; }).join(',');
         }).join('\n');
-        dlBlob('kyoko-history.csv', 'text/csv', hdr + rows); toast('Exported CSV', 'success');
+        dlBlob('kyoko-library.csv', 'text/csv', hdr + rows); toast('Exported CSV', 'success');
       } }
     ]);
   });
-  el('hSelect').addEventListener('click', function () { setSelecting(!selecting); });
-  el('hBulkAll').addEventListener('click', function () { items.forEach(function (h) { sel.add(h.id); }); renderLists(); syncSelUi(); });
-  el('hBulkNone').addEventListener('click', function () { sel.clear(); lastSelId = null; renderLists(); syncSelUi(); });
-  el('hBulkDone').addEventListener('click', function () { setSelecting(false); });
-  el('hBulkPin').addEventListener('click', function () {
-    var list = getPinned();
-    Array.from(sel).forEach(function (id) { if (list.indexOf(id) < 0) list.unshift(id); });
-    savePinned(list); toast('Pinned ' + sel.size + ' item(s)', 'success'); setSelecting(false);
-  });
-  el('hBulkDel').addEventListener('click', async function () {
-    var ok = await dialog({ title: 'Delete ' + sel.size + ' item(s)?', danger: true, confirm: 'Delete' });
-    if (!ok) return;
-    var r = await act('bulk_delete_history', { entry_ids: Array.from(sel) });
-    toast('Deleted ' + (r.removed != null ? r.removed : sel.size), 'success');
-    setSelecting(false); load(1);
-  });
-  bindSearch(el('hSearch'), function (v) { q = v; load(1); }, 220);
-  ['cat', 'status', 'hSort'].forEach(function (id) { el(id).addEventListener('change', function () { load(1); }); });
+
+  bindSearch(el('hSearch'), function (v) { q = v; load(1); }, 200);
+  el('hSort').addEventListener('change', function () { load(1); });
   el('hPrev').addEventListener('click', function () { load(hp - 1); });
   el('hNext').addEventListener('click', function () { load(hp + 1); });
-  var cats = (K.settings || {}).categories || ['Default'];
-  el('cat').innerHTML = '<option value="all">Categories</option>' + cats.concat(['Uploads']).filter(function (c, i, a) { return a.indexOf(c) === i; }).map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join('');
+
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      var inp = el('hQ');
+      if (inp) { e.preventDefault(); inp.focus(); inp.select(); }
+    }
+  });
+
   load(1);
 })();
 """
@@ -208,56 +257,37 @@ HISTORY_JS = r"""
 def render_history_page(manager, port, token, search_box_fn, pager_fn):
     s = dict(manager.settings)
     body = f"""
-<div class="page wide">
-  <div class="hist-shell">
-    <div class="hist-head">
-      <div class="hist-bar-top">
-        <div class="hist-filters">
-          <select id="cat" class="sm" aria-label="Categories" data-w="140px"></select>
-          <select id="status" class="sm" aria-label="Statuses" data-w="136px">
-            <option value="all">Statuses</option>
-            <option value="complete">Completed</option>
-            <option value="added">Added</option>
-            <option value="removed">Removed</option>
-            <option value="error">Error</option>
-            <option value="uploaded">Uploaded</option>
-          </select>
-          <select id="hSort" class="sm" aria-label="Sort" data-w="132px">
-            <option value="newest">Sort: Newest</option>
-            <option value="oldest">Sort: Oldest</option>
-            <option value="largest">Sort: Largest</option>
-            <option value="name">Sort: Name</option>
-          </select>
-        </div>
-        <div class="cluster">
-          <button class="btn sm" id="hExport" type="button">{icon("download", 14)}<span>Export</span></button>
-          <button class="btn sm hidden" id="hSelect" type="button">{icon("check-square", 14)}<span>Select</span></button>
-          <span class="badge" id="total">0 items</span>
-        </div>
-      </div>
-      <div class="hist-bar-search">
-        {search_box_fn("hSearch", "hQ", "Search history", "block")}
-      </div>
+<div class="lib-page">
+  <header class="lib-top">
+    <h1 class="lib-title">Library</h1>
+    <div class="lib-search" id="hSearch">
+      <span>{icon("search", 15)}</span>
+      <input id="hQ" type="text" placeholder="" aria-label="Filter library" autocomplete="off">
+      <kbd class="lib-kbd" aria-hidden="true">Ctrl F</kbd>
+      <button type="button" class="clear" aria-label="Clear search">{icon("x", 13)}</button>
     </div>
-    <div class="hist-body">
-      <div class="bulk hidden" id="hBulk" style="margin-bottom:0">
-        <div class="cluster"><strong id="hBulkN">0 selected</strong><button class="btn sm ghost" id="hBulkAll" type="button">Select all</button><button class="btn sm ghost" id="hBulkNone" type="button">Clear</button></div>
-        <div class="cluster">
-          <button class="btn sm" id="hBulkPin" type="button">{icon("pin", 14)}<span>Pin</span></button>
-          <button class="btn sm danger" id="hBulkDel" type="button">{icon("trash-2", 14)}<span>Delete</span></button>
-          <button class="btn sm ghost" id="hBulkDone" type="button">Done</button>
-        </div>
-      </div>
-      <div>
-        <div class="proj-sec-label">Pinned</div>
-        <div id="pinBox"><div class="proj-pin-empty">Pin transfers you use often. They'll show here.</div></div>
-      </div>
-      <div>
-        <div class="proj-sec-label">All</div>
-        <div id="allBox"><div class="sr-skel"><div class="sr-skel-card"><div class="sr-skel-bar" style="width:55%"></div><div class="sr-skel-bar" style="width:30%;height:10px"></div></div></div></div>
-      </div>
-      {pager_fn("hPager", "hPrev", "hNext", "hInfo")}
+  </header>
+
+  <div class="lib-subbar">
+    <div class="lib-tabs" role="tablist" aria-label="Filter by status">
+      <button type="button" class="lib-tab active" role="tab" aria-selected="true" data-ltab="all">All</button>
+      <button type="button" class="lib-tab" role="tab" aria-selected="false" data-ltab="complete">Completed</button>
+      <button type="button" class="lib-tab" role="tab" aria-selected="false" data-ltab="removed">Removed</button>
+      <button type="button" class="lib-tab" role="tab" aria-selected="false" data-ltab="error">Failed</button>
+    </div>
+    <div class="lib-tools">
+      <select id="hSort" class="sm" aria-label="Sort" data-w="120px">
+        <option value="newest">Newest</option>
+        <option value="oldest">Oldest</option>
+        <option value="largest">Largest</option>
+        <option value="name">Name</option>
+      </select>
+      <button class="btn sm ghost" id="hExport" type="button" title="Export library">{icon("download", 14)}<span>Export</span></button>
+      <button class="btn sm ghost" id="hClearAll" type="button"><span>Clear history</span></button>
     </div>
   </div>
+
+  <div id="libList"><div class="lib-empty">Loading…</div></div>
+  <div class="lib-pager">{pager_fn("hPager", "hPrev", "hNext", "hInfo")}</div>
 </div>"""
-    return page_shell("History", "history", body, HISTORY_JS, settings=s, token=token)
+    return page_shell("History", "history", body, HISTORY_JS, settings=s, token=token, head_extra=HISTORY_CSS)

@@ -1,227 +1,207 @@
-# kyoko/page_home.py — Krix-parity editorial homepage with live telemetry, quick-add composer,
-# 3-step onboarding, capability rows, security card, quickstart snippets, and smooth WAAPI FAQs.
+# kyoko/page_home.py — Editorial Anthropic + Claude Explore homepage for KYOKO.
+# Uses page_shell(..., surface_app=False) so homepage nav & dark multi-column footer render cleanly.
 
 import html as html_lib
 
-from kyoko.config import CONFIG, IN_COLAB
 from kyoko.ui_icons import icon
-from kyoko.ui_tokens import BRAND_SVG, page_shell
+from kyoko.ui_tokens import page_shell
+
+HOME_CSS = """<style>
+.hm-wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px 72px; }
+@media (max-width: 640px) { .hm-wrap { padding: 0 16px 56px; } }
+.hm-hero-ed {
+  max-width: 960px; margin: 0 auto; padding: 84px 0 60px; text-align: center;
+}
+@media (max-width: 640px) { .hm-hero-ed { padding: 52px 0 40px; } }
+.hm-h1-ed {
+  font-size: clamp(2.15rem, 4.5vw, 3.45rem); line-height: 1.1; letter-spacing: -0.025em;
+  color: var(--ink-primary, var(--fg)); font-weight: 400; margin: 0 auto 20px; max-width: 19ch;
+}
+.hm-h1-brand { font-family: var(--font-sans); font-weight: 600; letter-spacing: -0.03em; }
+.hm-h1-serif { font-family: var(--font-serif); font-weight: 400; font-style: italic; }
+.hm-sub-ed {
+  font-size: 16.5px; line-height: 1.58; color: var(--ink-secondary, var(--fg-2));
+  max-width: 560px; margin: 0 auto 30px;
+}
+.hm-actions {
+  display: inline-flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap;
+}
+.hm-pill-primary, .hm-pill-ghost {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 42px; padding: 0 22px; border-radius: var(--rad-pill, var(--radius-full, 9999px));
+  font-size: 14px; font-weight: 500; text-decoration: none;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease;
+}
+.hm-pill-primary {
+  background: var(--btn-primary-bg, #faf9f5); color: var(--btn-primary-ink, var(--btn-primary-fg, #141413));
+  border: 1px solid transparent;
+}
+.hm-pill-primary:hover { background: var(--btn-primary-hover, #e6e4dc); }
+.hm-pill-ghost {
+  background: transparent; color: var(--ink-primary, var(--fg));
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14));
+}
+.hm-pill-ghost:hover {
+  background: var(--bg-surface-2, var(--hover)); border-color: var(--border-strong, var(--border-medium));
+}
+.hm-bento {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px;
+  max-width: 1020px; margin: 12px auto 0;
+}
+@media (max-width: 820px) { .hm-bento { grid-template-columns: 1fr; gap: 14px; } }
+.hm-card {
+  background: var(--bg-surface, var(--bg-surface-0));
+  border: 1px solid var(--border-hairline, var(--border-subtle));
+  border-radius: var(--rad-xl, var(--radius-xl, 16px));
+  padding: 28px; display: flex; flex-direction: column; gap: 12px;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+.hm-card:hover { border-color: var(--border-strong, var(--border-medium)); }
+.hm-card-ico {
+  width: 34px; height: 34px; border-radius: var(--rad-md, 8px);
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg-surface-2, var(--bg-surface-1));
+  border: 1px solid var(--border-hairline, var(--border-subtle));
+  color: var(--ink-secondary, var(--fg-2));
+}
+.hm-card h2 {
+  font-family: var(--font-serif); font-size: 20px; font-weight: 500;
+  letter-spacing: -0.015em; color: var(--ink-primary, var(--fg)); margin: 2px 0 0;
+}
+.hm-card p {
+  font-size: 14px; line-height: 1.6; color: var(--ink-secondary, var(--fg-2)); margin: 0;
+}
+.hm-strip {
+  max-width: 1020px; margin: 48px auto 0; padding-top: 22px;
+  border-top: 1px solid var(--border-hairline, var(--border-subtle));
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+}
+.hm-status {
+  display: inline-flex; align-items: center; gap: 9px;
+  font-family: var(--font-mono); font-size: 12.5px; color: var(--ink-secondary, var(--fg-2));
+  font-variant-numeric: tabular-nums;
+}
+.hm-dot {
+  width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+  background: var(--status-ok, var(--ok, #5cb88a));
+  transition: background-color 180ms ease;
+}
+.hm-dot[data-state="warn"] { background: var(--status-warn, var(--warn, #e0a653)); }
+.hm-links {
+  display: inline-flex; align-items: center; gap: 20px; flex-wrap: wrap;
+  font-size: 13.5px; color: var(--ink-secondary, var(--fg-2));
+}
+.hm-links a { text-decoration: none; transition: color 140ms ease; }
+.hm-links a:hover { color: var(--ink-primary, var(--fg)); }
+</style>"""
 
 HOME_JS = r"""
 (function () {
-  var el = function (id) { return document.getElementById(id); }, fails = 0, K = window.KYOKO;
+  var dot = document.getElementById('hmStatusDot');
+  var txt = document.getElementById('hmStatusText');
+  if (!dot || !txt || typeof api !== 'function') return;
+  var base = txt.getAttribute('data-base') || 'Local Hub';
+  var fails = 0;
   async function poll() {
-    if (!el('hOffline')) return;
     var r = await api('poll', {});
     if (!r || !Array.isArray(r.jobs)) {
       fails++;
       if (fails >= 2) {
-        el('hOffline').classList.remove('hidden');
-        ['hDl', 'hUl', 'hCnt', 'hFree'].forEach(function (i) { var x = el(i); if (x) x.textContent = '--'; });
+        dot.setAttribute('data-state', 'warn');
+        txt.textContent = base + ' · Offline (WebRTC fallback ready)';
       }
       return;
     }
-    fails = 0; el('hOffline').classList.add('hidden');
-    if (el('hDl')) el('hDl').textContent = fmtRate(r.agg_dl);
-    if (el('hUl')) el('hUl').textContent = fmtRate(r.agg_ul);
-    if (el('hCnt')) el('hCnt').textContent = (r.active_cnt || 0) + ' / ' + (r.done_cnt || 0);
-    if (el('hFree')) el('hFree').textContent = r.vm_free ? fmtBytes(r.vm_free) : '--';
+    fails = 0;
+    dot.setAttribute('data-state', 'ok');
+    var active = Number(r.active_cnt || 0);
+    var rate = (Number(r.agg_dl || 0) > 0 && typeof fmtRate === 'function')
+      ? ' · ' + fmtRate(r.agg_dl) : '';
+    txt.textContent = base + ' · ' + active + ' active' + rate;
   }
-  var addBtn = el('hAdd'), mag = el('hMagnet'), pasteBtn = el('hPaste');
-  if (addBtn && mag) {
-    addBtn.addEventListener('click', async function () {
-      var t = mag.value.trim();
-      if (!t) { toast('Paste a magnet URL, info hash, or .torrent URL first', 'error'); mag.focus(); return; }
-      var r = await api('add', { text: t, category: 'Default', start_paused: !!(K.settings || {}).start_paused });
-      if (r.ok) { mag.value = ''; toast('Added ' + (r.added || 1) + ' transfer(s) — open Hub to watch', 'success'); poll(); }
-      else toast(r.error || 'Could not add transfer', 'error');
-    });
-    mag.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) addBtn.click(); });
-  }
-  if (pasteBtn && mag) {
-    pasteBtn.addEventListener('click', async function () {
-      try {
-        var t = await navigator.clipboard.readText();
-        if (!t.trim()) { toast('Clipboard is empty', 'error'); return; }
-        mag.value = t.trim(); mag.focus();
-      } catch (e) {
-        toast('Clipboard blocked — press Ctrl+V in the box instead', 'error'); mag.focus();
-      }
-    });
-  }
-  poll(); setInterval(poll, 2500);
+  poll();
+  setInterval(poll, 4000);
 })();
 """
 
 
-def _ws_card(href, ico, title, desc):
-    return (
-        f'<a class="ws-card" href="{href}"><span class="tile">{icon(ico, 19)}</span>'
-        f'<div><div class="ws-title">{title}</div><div class="ws-desc">{desc}</div></div>'
-        f'<span class="ws-go">{icon("chevron-right", 17)}</span></a>'
-    )
-
-
 def render_home_page(manager, port, token):
     s = dict(manager.settings)
-    dl_dir = html_lib.escape(str(s.get("download_dir", CONFIG["WORK_DIR"])))
-    daemon_cmd = f"python3 kyoko.py --daemon --port {port}"
-    colab_cmd = "!rm -rf kyoko && git clone -q https://github.com/ixmuted/kyoko.git kyoko\n%run kyoko/kyoko.py"
     mode = str(s.get("torrent_engine_mode", "auto")).lower()
-    mode_label = {"auto": "Auto (Normal + WebRTC)", "normal": "Normal BitTorrent", "webtorrent": "WebRTC Only", "both": "Normal + WebRTC"}.get(mode, "Auto")
+    mode_label = {
+        "auto": "Auto",
+        "normal": "Normal",
+        "webtorrent": "WebRTC",
+        "both": "Normal + WebRTC",
+    }.get(mode, "Auto")
+    status_base = f"127.0.0.1:{int(port)} · {mode_label}"
 
-    feats = [
-        ("bittorrent", "Dual-Engine Routing", "Use native aria2c BitTorrent when your terminal is online, WebRTC in the browser when offline, or run both together."),
-        ("search", "Multi-Index & Custom Search", "Pick Internet Archive, APIBay, YTS, or your own RSS/JSON/HTML search URLs from one dropdown."),
-        ("upload-logo", "Create & Publish Torrents", "Package local files or folders into a .torrent and magnet URI with one-click hash copy and QR sharing."),
-        ("scan-search", "SHA-512 Safety Verification", "Hash completed downloads automatically and flag risky extensions or executable headers before opening."),
-        ("file-archive", "Smart ZIP & Colab Export", "Stream single files directly to your browser, bundle multi-file transfers into ZIPs, or sync straight to Google Drive."),
-        ("keyboard", "Command Palette & Shortcuts", "Press Ctrl+K anywhere to jump pages, switch themes, change engine modes, or inspect custom keybindings."),
+    cards = [
+        (
+            "cpu",
+            "Parallel Local Engine",
+            "Loopback-bound aria2c orchestration with real-time telemetry, selective file downloads, and predictable queue control.",
+        ),
+        (
+            "globe",
+            "Browser Extension &amp; WebRTC",
+            "Seamless magnet interception from any tab with automatic offline browser fallback whenever your local daemon is paused.",
+        ),
+        (
+            "shield-check",
+            "Zero Telemetry, Local Control",
+            "Token-authenticated localhost API, SHA-512 safety verification, and open-source transparency with zero cloud accounts.",
+        ),
     ]
-    feats_html = "".join(
-        f'<div class="feature-card"><span class="tile sm">{icon(i, 17)}</span>'
-        f'<div class="feature-title">{t}</div><div class="feature-desc">{d}</div></div>'
-        for i, t, d in feats
-    )
-
-    faqs = [
-        ("How does Normal BitTorrent vs. WebRTC mode work?",
-         "In Auto mode (default), Kyoko uses the local aria2c daemon whenever your terminal is running, and seamlessly routes browser or extension additions through WebRTC when the terminal is offline. You can also lock it to Normal only, WebRTC only, or Both in Settings."),
-        ("Where are my downloaded files and state stored?",
-         f'Downloads go to <code class="inline-code">{dl_dir}</code> unless changed in Settings. Configuration, history, and created torrents stay locally in <code class="inline-code">~/.kyoko</code>.'),
-        ("Does Kyoko collect telemetry or require an account?",
-         "No. Kyoko binds to loopback 127.0.0.1 by default, guards every API call with a rotating session token and Origin check, and sends zero analytics or background pings."),
-        ("How does the browser extension connect to Kyoko?",
-         "Install the unpacked extension from the extension/ folder. Opening your local Hub automatically pairs the session token, syncs your engine mode, and lets you intercept magnets or search torrents from any tab."),
-    ]
-    faq_html = "".join(
-        f'<details data-smooth><summary><span>{q}</span>{icon("chevron-down", 16)}</summary>'
-        f'<div class="faq-body">{a}</div></details>'
-        for q, a in faqs
+    bento_html = "".join(
+        f'<article class="hm-card">'
+        f'<span class="hm-card-ico">{icon(ico, 18)}</span>'
+        f'<h2>{title}</h2>'
+        f'<p>{desc}</p>'
+        f'</article>'
+        for ico, title, desc in cards
     )
 
     body = f"""
-<div class="hm">
-  <div class="banner err hidden" id="hOffline" role="alert" style="margin-top:18px">
-    <div class="b-l">{icon("triangle-alert", 17)}<span><strong>Local terminal engine offline.</strong> Open <a href="/dashboard" style="text-decoration:underline">Hub</a> for WebRTC mode, or run <code class="inline-code">{html_lib.escape(daemon_cmd)}</code></span></div>
-  </div>
-
-  <section class="hm-hero">
-    <div>
-      <div class="hm-brand-lockup">{BRAND_SVG}<span class="hm-eyebrow">{icon("bittorrent", 13)}<span>Local-First BitTorrent &amp; WebRTC</span></span></div>
-      <h1 class="hm-h1">Fast, quiet torrent transfers under your control.</h1>
-      <p class="hm-lead">Paste magnets, search public or custom indexes, create torrents, and switch smoothly between native aria2c and browser WebRTC — all from one local workspace.</p>
-      <div class="hm-cta">
-        <a class="btn primary lg" href="/dashboard">{icon("activity", 16)}<span>Open Transfer Hub</span></a>
-        <a class="btn lg" href="/dashboard?search=1">{icon("search", 16)}<span>Search Torrents</span></a>
-        <a class="btn ghost lg" href="/help">{icon("book", 16)}<span>Read Docs</span></a>
-      </div>
-    </div>
-    <div class="hm-term" aria-label="Kyoko CLI preview">
-      <div class="hm-term-bar"><span class="hm-dots"><i></i><i></i><i></i></span><span>kyoko --daemon --port {port}</span></div>
-      <div class="hm-term-body">
-        <div><span class="t-acc">$</span> python3 kyoko.py --daemon --port {port}</div>
-        <div class="t-dim">Engine: aria2c RPC + WebRTC Bridge ({html_lib.escape(mode_label)})</div>
-        <div><span class="t-ok">ready</span>  Hub       http://127.0.0.1:{port}/dashboard</div>
-        <div><span class="t-ok">ready</span>  Upload    http://127.0.0.1:{port}/upload</div>
-        <div><span class="t-ok">ready</span>  Extension Auto-pair token armed (127.0.0.1)</div>
-        <div class="t-dim">Tip: Press Ctrl+K in any view for Command Palette</div>
-      </div>
+<div class="hm-wrap">
+  <section class="hm-hero-ed" aria-labelledby="hmTitle">
+    <h1 class="hm-h1-ed" id="hmTitle">
+      <span class="hm-h1-brand">KYOKO</span>
+      <span class="hm-h1-serif"> &mdash; A quiet, local-first BitTorrent workspace.</span>
+    </h1>
+    <p class="hm-sub-ed">Manage native aria2c transfers, create torrents, and bridge seamlessly to browser WebRTC from one calm, private interface on your own machine.</p>
+    <div class="hm-actions">
+      <a class="hm-pill-primary" href="/dashboard">Launch Hub</a>
+      <a class="hm-pill-ghost" href="/help">Read documentation</a>
     </div>
   </section>
 
-  <section class="composer" aria-label="Quick add">
-    <textarea id="hMagnet" rows="2" maxlength="12000" aria-label="Magnet URLs, info hashes or torrents" placeholder="Paste magnet URLs, info hashes, or .torrent URLs (comma or newline separated)..."></textarea>
-    <div class="composer-bar">
-      <div class="cluster">
-        <button class="btn sm" id="hPaste" type="button">{icon("clipboard-paste", 15)}<span>Paste</span></button>
-        <a class="btn sm" href="/dashboard?search=1">{icon("search", 15)}<span>Search indexes</span></a>
-        <a class="btn sm" href="/upload">{icon("upload", 15)}<span>Create .torrent</span></a>
-      </div>
-      <button class="btn primary" id="hAdd" type="button">{icon("plus", 15)}<span>Add to queue</span></button>
-    </div>
+  <section class="hm-bento" aria-label="Core capabilities">
+    {bento_html}
   </section>
 
-  <section class="hm-stats" aria-label="Live telemetry">
-    <div><div class="hm-stat-k" id="hDl">--</div><div class="hm-stat-l">Download speed</div></div>
-    <div><div class="hm-stat-k" id="hUl">--</div><div class="hm-stat-l">Upload speed</div></div>
-    <div><div class="hm-stat-k" id="hCnt">--</div><div class="hm-stat-l">Active / completed</div></div>
-    <div><div class="hm-stat-k" id="hFree">--</div><div class="hm-stat-l">Available disk space</div></div>
-  </section>
-
-  <div class="hm-compat">
-    <span class="hm-compat-label">Works with:</span>
-    <span class="badge">{icon("bittorrent", 13)}BitTorrent v1 &amp; v2</span>
-    <span class="badge">{icon("globe", 13)}WebRTC / WebTorrent</span>
-    <span class="badge">{icon("colab", 13)}Google Colab</span>
-    <span class="badge">{icon("google-drive", 13)}Google Drive Sync</span>
-    <span class="badge">{icon("shield-check", 13)}Loopback CSRF Guard</span>
-  </div>
-
-  <section class="hm-sec">
-    <div class="hm-sec-head">
-      <h2 class="hm-sec-title">Jump into your workspace</h2>
-      <p class="hm-sec-sub">Every tool is one click or shortcut away.</p>
+  <section class="hm-strip" aria-label="Local hub status and quick links">
+    <div class="hm-status">
+      <span class="hm-dot" id="hmStatusDot" data-state="ok" aria-hidden="true"></span>
+      <span id="hmStatusText" data-base="{html_lib.escape(status_base)}">{html_lib.escape(status_base)} · Ready</span>
     </div>
-    <div class="ws-grid">
-      {_ws_card("/dashboard", "activity", "Transfer Hub", "Live queue, inspector, copy hash/magnet, and engine mode.")}
-      {_ws_card("/dashboard?search=1", "bittorrent", "Torrent Search", "Select Internet Archive, APIBay, YTS, or custom URLs.")}
-      {_ws_card("/upload", "upload", "Create & Publish", "Build .torrent files and magnets from local files or folders.")}
-      {_ws_card("/history", "history", "Transfer History", "Pin frequent items, export CSV/JSON, and re-download.")}
-      {_ws_card("/settings", "settings", "Settings", "Engine routing, folders, themes, notifications, and keys.")}
-      {_ws_card("/help", "circle-help", "Help & Guides", "Setup for CLI, browser extension, Colab, and WebRTC.")}
-    </div>
-  </section>
-
-  <section class="hm-sec">
-    <div class="hm-sec-head">
-      <h2 class="hm-sec-title">How Kyoko works in three steps</h2>
-    </div>
-    <div class="hm-steps">
-      <div class="hm-step"><span class="hm-step-n">01 / CONNECT</span><h3>Start locally or in Colab</h3><p>Launch the Python daemon on your machine, run the terminal TUI, or open a Google Colab cell with Drive sync.</p></div>
-      <div class="hm-step"><span class="hm-step-n">02 / DISCOVER</span><h3>Search or paste any magnet</h3><p>Pick a specific index from the source dropdown, query custom RSS/JSON feeds, or copy any infohash or magnet link.</p></div>
-      <div class="hm-step"><span class="hm-step-n">03 / TRANSFER</span><h3>Native speed with WebRTC resilience</h3><p>aria2c handles high-speed swarming when online; WebRTC keeps your browser and extension working when offline.</p></div>
-    </div>
-  </section>
-
-  <section class="hm-sec">
-    <div class="hm-sec-head">
-      <h2 class="hm-sec-title">Built for clarity and speed</h2>
-      <p class="hm-sec-sub">Practical tools without clutter, popups, or cloud lock-in.</p>
-    </div>
-    <div class="features-grid">{feats_html}</div>
-  </section>
-
-  <section class="hm-sec">
-    <div class="hm-sec-card">
-      <div>
-        <h3>Local-first security by design</h3>
-        <p>Your downloads, search queries, and torrent metadata never pass through a Kyoko cloud server. Every API endpoint enforces loopback binding, session token verification, and origin checks.</p>
-        <div style="margin-top:16px"><a class="btn sm" style="background:#faf9f5;color:#141413;border-color:transparent" href="/security">{icon("shield-check", 14)}<span>Read security architecture</span></a></div>
-      </div>
-      <ul class="hm-sec-list">
-        <li>{icon("check", 16)}<span>Bound to 127.0.0.1:{port} by default</span></li>
-        <li>{icon("check", 16)}<span>Rotating X-Kyoko-Token + CSRF Origin validation</span></li>
-        <li>{icon("check", 16)}<span>Built-in SHA-512 verification &amp; risky file alerts</span></li>
-        <li>{icon("check", 16)}<span>One-click Panic Wipe in Settings</span></li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="hm-sec" id="quickstart">
-    <div class="hm-sec-head">
-      <h2 class="hm-sec-title">Run it anywhere</h2>
-      <p class="hm-sec-sub">Copy a single command to launch on desktop, Linux, or Google Colab.</p>
-    </div>
-    <div class="stack">
-      <div class="codeblock"><div class="codeblock-head"><span>Local terminal daemon</span><button class="btn sm ghost" type="button" data-copy-target="qsTerm">{icon("copy", 14)}<span>Copy</span></button></div><pre id="qsTerm">{html_lib.escape(daemon_cmd)}</pre></div>
-      <div class="codeblock"><div class="codeblock-head"><span>Google Colab notebook cell</span><button class="btn sm ghost" type="button" data-copy-target="qsColab">{icon("copy", 14)}<span>Copy</span></button></div><pre id="qsColab">{html_lib.escape(colab_cmd)}</pre></div>
-    </div>
-  </section>
-
-  <section class="hm-sec" id="faq">
-    <div class="hm-sec-head"><h2 class="hm-sec-title">Frequently asked questions</h2></div>
-    <div class="faq">{faq_html}</div>
+    <nav class="hm-links" aria-label="Workspace quick links">
+      <a href="/dashboard">Transfer Hub</a>
+      <a href="/upload">Upload</a>
+      <a href="/history">Library</a>
+      <a href="/settings">Settings</a>
+      <a href="/security">Security</a>
+    </nav>
   </section>
 </div>"""
-    return page_shell("", "home", body, HOME_JS, settings=s, token=token, surface_app=False)
+
+    return page_shell(
+        "Home",
+        "home",
+        body,
+        HOME_JS,
+        settings=s,
+        token=token,
+        surface_app=False,
+        head_extra=HOME_CSS,
+    )

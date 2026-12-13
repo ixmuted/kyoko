@@ -10,6 +10,7 @@ import shutil
 import socket
 import hashlib
 import platform
+import sysconfig
 import subprocess
 import urllib.parse
 import urllib.request
@@ -220,6 +221,36 @@ def list_job_files(job_dir):
 # ==============================================================================
 # 3. AUTOMATIC PACKAGE & DEPENDENCY INSTALLER (TERMINAL & COLAB)
 # ==============================================================================
+def is_externally_managed():
+    """Return True if the active Python environment is PEP 668 externally managed."""
+    try:
+        stdlib = sysconfig.get_path("stdlib")
+        return bool(stdlib and os.path.exists(os.path.join(stdlib, "EXTERNALLY-MANAGED")))
+    except Exception:
+        return False
+
+
+def bootstrap_local_venv(venv_dir=".venv", requirements_path="requirements.txt"):
+    """Create a local virtualenv and install optional dependencies safely without PEP 668 errors."""
+    import venv
+
+    venv_path = os.path.abspath(venv_dir)
+    if not os.path.isdir(venv_path):
+        venv.create(venv_path, with_pip=True)
+    pip_bin = os.path.join(venv_path, "Scripts" if os.name == "nt" else "bin", "pip")
+    if os.path.isfile(requirements_path):
+        cmd = [pip_bin, "install", "--quiet", "--disable-pip-version-check", "-r", requirements_path]
+    else:
+        cmd = [pip_bin, "install", "--quiet", "--disable-pip-version-check", "rich"]
+    try:
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(f"[KYOKO] Optional dependencies installed in {venv_path}. Run with `{venv_dir}/bin/python kyoko.py`.")
+        return True
+    except Exception:
+        print("[KYOKO] Could not install optional TUI packages into .venv. You can still run `python3 kyoko.py --web`.")
+        return False
+
+
 def ensure_rich_installed(silent=False):
     """Check for `rich` for the terminal dashboard without noisy PEP 668 errors."""
     try:
@@ -227,12 +258,11 @@ def ensure_rich_installed(silent=False):
         return True
     except ImportError:
         pass
-    # Only attempt automatic pip install inside a virtualenv/conda env to respect PEP 668.
     in_venv = (
         getattr(sys, "base_prefix", sys.prefix) != sys.prefix
         or bool(os.environ.get("VIRTUAL_ENV") or os.environ.get("CONDA_PREFIX"))
     )
-    if in_venv:
+    if in_venv and not is_externally_managed():
         try:
             subprocess.run(
                 [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "rich"],
@@ -245,7 +275,10 @@ def ensure_rich_installed(silent=False):
         except Exception:
             pass
     if not silent:
-        print("[KYOKO] Rich TUI optional dependency not installed (falling back to clean CLI). Install via `apt install python3-rich` or a venv.")
+        print(
+            "[KYOKO] Optional `rich` TUI not installed (using clean CLI). "
+            "Install via `sudo apt install -y python3-rich` or `python3 -m venv .venv`."
+        )
     return False
 
 
@@ -308,5 +341,3 @@ def list_network_interfaces():
         return sorted(set(names))
     except Exception:
         return []
-
-
