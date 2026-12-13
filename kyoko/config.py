@@ -89,7 +89,7 @@ DEFAULT_SETTINGS = {
     # Display & UX preferences
     "time_format": "12h",
     "ext_landing_page": "/",
-    "regex_search_default": True,
+    "regex_search_default": False,
     "min_seeders_default": 0,
     # 10-Tier Security & Local/LAN Access Controls
     "lan_enabled": False,
@@ -128,7 +128,7 @@ DEFAULT_SETTINGS = {
     "https_trackers_only": False,
     # Speed & Seeder Optimization (30+ Advanced Settings)
     "enable_dht6": True,
-    "file_allocation": "falloc",
+    "file_allocation": "trunc",
     "max_connections_per_server": 16,
     "split_count": 16,
     "min_split_size": "1M",
@@ -500,7 +500,7 @@ def list_job_files(job_dir):
 # 3. AUTOMATIC PACKAGE & DEPENDENCY INSTALLER (TERMINAL & COLAB)
 # ==============================================================================
 def ensure_rich_installed(silent=False):
-    """Auto-install `rich` for the terminal hub when running outside Colab."""
+    """Auto-install `rich` for the terminal dashboard when running outside Colab."""
     try:
         import rich  # noqa: F401
         return True

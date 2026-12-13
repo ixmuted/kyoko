@@ -56,27 +56,27 @@ def _bootstrap_services(max_parallel=None, speed_limit=None, standalone_web=Fals
     http_srv = None
 
     def page_provider(route):
-        theme = manager.settings.get("theme", "dark")
-        tf = manager.settings.get("time_format", "12h")
+        st = dict(manager.settings)
+        port_, tok_ = http_srv.port, http_srv.token
         if route in ("/", "/home"):
-            return render_home_page(manager, http_srv.port, http_srv.token)
-        if route == "/hub":
-            return build_ui_html(http_srv.port, http_srv.token, default_theme=theme, time_format=tf)
+            return render_home_page(manager, port_, tok_)
+        if route == "/dashboard":
+            return build_ui_html(port_, tok_, settings=st)
         if route == "/upload":
-            return render_upload_page(manager, http_srv.port, http_srv.token)
+            return render_upload_page(manager, port_, tok_)
         if route == "/history":
-            return render_history_page(http_srv.port, http_srv.token, default_theme=theme, time_format=tf)
+            return render_history_page(manager, port_, tok_)
         if route == "/settings":
-            return render_settings_page(manager, http_srv.port, http_srv.token)
+            return render_settings_page(manager, port_, tok_)
         if route == "/help":
-            return render_help_page(default_theme=theme)
+            return render_help_page(st, port_, tok_)
         if route == "/privacy":
-            return render_privacy_page(default_theme=theme)
+            return render_privacy_page(st, port_, tok_)
         if route == "/terms":
-            return render_terms_page(default_theme=theme)
+            return render_terms_page(st, port_, tok_)
         if route.startswith("__404__:"):
-            return render_not_found_page(route[len("__404__:"):], default_theme=theme)
-        return build_ui_html(http_srv.port, http_srv.token, standalone=True, default_theme=theme, time_format=tf)
+            return render_not_found_page(route[len("__404__:"):], st)
+        return build_ui_html(port_, tok_, standalone=True, settings=st)
 
     effective_port = port if port is not None else int(settings.get("lan_port") or CONFIG["DEFAULT_PORT"])
     http_srv = KyokoHttpServer(
@@ -101,7 +101,7 @@ def main_colab():
     colab_output.register_callback("kyoko.add", lambda payload: JSON(dispatch_api(manager, "add", payload)))
     colab_output.register_callback("kyoko.action", lambda payload: JSON(dispatch_api(manager, "action", payload)))
     colab_output.register_callback("kyoko.settings", lambda payload: JSON(dispatch_api(manager, "settings", payload)))
-    display(HTML(build_ui_html(http_srv.port, http_srv.token, standalone=False, default_theme=manager.settings.get("theme", "dark"))))
+    display(HTML(build_ui_html(http_srv.port, http_srv.token, standalone=False, settings=dict(manager.settings))))
 
 
 def main_cli():

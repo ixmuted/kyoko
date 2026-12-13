@@ -97,7 +97,7 @@ def run_terminal_tui(manager, web_url=None, api_port=None, api_token=None):
     selected_idx = 0
     show_inspector = False
 
-    def build_hub():
+    def build_dashboard():
         nonlocal selected_idx
         st = manager.snapshot()
         jobs = st["jobs"]
@@ -333,9 +333,9 @@ def run_terminal_tui(manager, web_url=None, api_port=None, api_token=None):
             open_prompt = False
             should_quit = False
             try:
-                with Live(build_hub(), console=console, refresh_per_second=2, screen=True) as live:
+                with Live(build_dashboard(), console=console, refresh_per_second=2, screen=True) as live:
                     while True:
-                        live.update(build_hub())
+                        live.update(build_dashboard())
                         ev = poll_key_event()
                         if not ev:
                             continue
