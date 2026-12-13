@@ -79,8 +79,6 @@ DASH_JS_QUEUE = r"""
     el('kDl').textContent = '0 B/s'; el('kDlSub').textContent = 'Browser WebRTC';
     el('kUl').textContent = '0 B/s'; el('kUlSub').textContent = 'Peer bridge';
     el('kAct').textContent = actCnt + ' active'; el('kActSub').textContent = wr.length + ' in browser';
-    el('kDone').textContent = wr.filter(function (j) { return j.status === 'complete'; }).length + ' ready';
-    el('kDoneSub').textContent = 'Browser memory';
     el('kDisk').textContent = 'Browser'; el('kDiskSub').textContent = 'Local daemon offline';
     drawSpark([0, 0]);
     st = { jobs: wr, categories: ['Default', 'WebRTC'] };
@@ -92,9 +90,8 @@ DASH_JS_QUEUE = r"""
     var c = { all: jobs.length, active: 0, paused: 0, done: 0, error: 0 };
     jobs.forEach(function (j) { c[groupOf(j)]++; });
     Object.keys(c).forEach(function (k) { var n = el('n-' + k); if (n) n.textContent = c[k]; });
-    el('btnPauseAll').classList.toggle('hidden', engineMode !== 'live' || c.active === 0);
-    el('btnResumeAll').classList.toggle('hidden', engineMode !== 'live' || c.paused === 0);
-    el('btnClear').classList.toggle('hidden', engineMode !== 'live' || c.done === 0);
+    var qm = el('btnQueueMenu');
+    if (qm) qm.classList.toggle('hidden', engineMode !== 'live' || (c.active + c.paused + c.done) === 0);
   }
   function apply(r) {
     var wr = loadWr();
@@ -117,8 +114,7 @@ DASH_JS_QUEUE = r"""
     el('kDl').textContent = fmtRate(r.agg_dl); el('kDlSub').textContent = 'Peak ' + fmtRate(r.peak_dl);
     el('kUl').textContent = fmtRate(r.agg_ul);
     el('kUlSub').textContent = 'Limit ' + (r.alt_speed_enabled ? 'alt active' : (r.ul_limit && r.ul_limit !== '0' ? r.ul_limit : 'none'));
-    el('kAct').textContent = actCnt + ' active'; el('kActSub').textContent = q + ' queued';
-    el('kDone').textContent = done + ' ready'; el('kDoneSub').textContent = fmtBytes(r.session_bytes) + ' this session';
+    el('kAct').textContent = actCnt + ' active'; el('kActSub').textContent = done + ' ready · ' + q + ' queued';
     el('kDisk').textContent = r.vm_free ? fmtBytes(r.vm_free) : '--';
     el('kDiskSub').textContent = fmtBytes(r.storage_used) + ' used · ' + (r.tracker_count || 0) + ' trackers';
     drawSpark(r.sparkline || []);
@@ -183,17 +179,24 @@ DASH_JS_QUEUE = r"""
       var pct = Math.max(0, Math.min(100, Number(j.pct || 0))), s = STATUS[j.status] || [j.status || 'Queued', ''];
       var paused = j.status === 'paused' || j.status === 'error';
       var cls = j.status === 'complete' ? 'ok' : (j.status === 'paused' ? 'warn' : (j.status === 'error' ? 'bad' : ''));
-      var meta = '<span class="badge ' + s[1] + '">' + esc(s[0]) + '</span>';
-      if (j.is_webrtc) meta += '<span class="badge info">Browser WebRTC</span>';
-      else if (level !== 'minimal') meta += '<span class="hide-sm">' + I('tag', 13) + ' ' + esc(j.category || 'Default') + '</span>';
-      meta += '<span class="mono">' + (j.indeterminate ? '--' : pct.toFixed(1) + '%') + '</span><span class="mono">' + fmtBytes(j.done_bytes) + ' / ' + (j.total_bytes ? fmtBytes(j.total_bytes) : '--') + '</span>';
+      var parts = ['<span class="badge ' + s[1] + '">' + esc(s[0]) + '</span>'];
+      if (j.is_webrtc) parts.push('<span class="badge info">Browser WebRTC</span>');
+      else if (level !== 'minimal') parts.push('<span class="hide-sm job-cat">' + I('tag', 12) + ' ' + esc(j.category || 'Default') + '</span>');
+      parts.push('<span class="mono">' + (j.indeterminate ? '--' : pct.toFixed(1) + '%') + '</span>');
+      parts.push('<span class="mono">' + fmtBytes(j.done_bytes) + ' / ' + (j.total_bytes ? fmtBytes(j.total_bytes) : '--') + '</span>');
+      var meta = parts.join('<span class="meta-dot">·</span>');
       var note = j.note && j.status !== 'complete' ? '<div class="job-note">' + esc(j.note) + '</div>' : '';
       var path = !j.is_webrtc && (S.show_saved_path_on_cards || level === 'detailed') && j.job_dir ? '<div class="job-note mono">' + esc(j.job_dir) + '</div>' : '';
-      var foot = level === 'minimal' ? '' : '<div class="job-foot"><span>DL ' + fmtRate(j.dl_speed) + ' · UL ' + fmtRate(j.ul_speed) + ' · Peers ' + (j.peers || 0) + ' · Seeds ' + (j.seeders || 0) + '</span><span>ETA ' + fmtEta(j.eta) + '</span></div>';
+      var foot = level === 'minimal' ? '' : '<div class="job-foot"><span>DL ' + fmtRate(j.dl_speed) + ' · UL ' + fmtRate(j.ul_speed) + ' · ' + (j.peers || 0) + ' peers · ' + (j.seeders || 0) + ' seeds</span><span>' + (j.status === 'complete' ? 'Finished' : 'ETA ' + fmtEta(j.eta)) + '</span></div>';
+      var actBtn = j.status === 'complete'
+        ? '<button class="btn sm" type="button" data-job="save" data-id="' + esc(j.id) + '">' + I('hard-drive-download', 14) + '<span class="hide-sm">Save</span></button>'
+        : (j.status === 'error'
+          ? '<button class="btn sm" type="button" data-job="resume" data-id="' + esc(j.id) + '">' + I('refresh-cw', 14) + '<span class="hide-sm">Retry</span></button>'
+          : '<button class="btn sm" type="button" data-job="' + (paused ? 'resume' : 'pause') + '" data-id="' + esc(j.id) + '">' + I(paused ? 'play' : 'pause', 14) + '<span class="hide-sm">' + (paused ? 'Resume' : 'Pause') + '</span></button>');
       return '<div class="job' + (selected.has(j.id) ? ' selected' : '') + '" data-id="' + esc(j.id) + '"><div class="job-top">' +
         (j.is_webrtc ? '' : '<input type="checkbox" data-sel="' + esc(j.id) + '"' + (selected.has(j.id) ? ' checked' : '') + ' aria-label="Select transfer">') +
         '<span class="logo-tile">' + I(thumbIcon(j), 18) + '</span><div class="job-info"><div class="job-name">' + esc(j.name) + '</div><div class="job-meta">' + meta + '</div>' + note + path + '</div>' +
-        '<div class="job-actions"><button class="btn sm" type="button" data-job="' + (paused ? 'resume' : 'pause') + '" data-id="' + esc(j.id) + '">' + I(paused ? 'play' : 'pause', 14) + '<span class="hide-sm">' + (paused ? 'Resume' : 'Pause') + '</span></button>' +
+        '<div class="job-actions">' + actBtn +
         '<button class="icon-btn sm" type="button" data-kebab="' + esc(j.id) + '" aria-label="More actions">' + I('ellipsis-vertical', 17) + '</button></div></div>' +
         '<div class="progress ' + cls + '"><span style="width:' + pct + '%"></span></div>' + foot + '</div>';
     }).join('');
