@@ -242,13 +242,13 @@ kbd {
 .toast-close:hover { color: #f4f3ef; }
 
 .cookie-bar {
-  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 820;
-  width: min(720px, calc(100vw - 28px)); padding: 12px 16px;
+  position: fixed; right: 20px; bottom: 20px; z-index: 820;
+  width: min(370px, calc(100vw - 28px)); padding: 13px 15px;
   background: var(--bg-chrome); border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 16px; box-shadow: var(--shadow-lg);
-  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  border-radius: 15px; box-shadow: var(--shadow-lg);
+  display: flex; flex-direction: column; gap: 10px;
 }
 .cookie-bar-main { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #cbc9c2; flex: 1; min-width: 220px; }
 .cookie-bar-main svg { color: var(--accent); flex-shrink: 0; }
-.cookie-bar-acts { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.cookie-bar-acts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-shrink: 0; }
 """
