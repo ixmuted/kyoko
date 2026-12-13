@@ -174,7 +174,7 @@ DASH_JS_DRAWERS = r"""
     var t = e.target.closest('[data-job],[data-kebab],[data-add-idx],[data-use-src],[data-rm-src],[data-i],[data-tab]'); if (!t) return;
     if (t.dataset.rmSrc) { e.stopPropagation(); act('remove_custom_search', { id: t.dataset.rmSrc }).then(function (r) { if (r.state) apply(r.state); toast('Source removed', 'success'); }); return; }
     if (t.dataset.useSrc) { el('sUrl').value = t.dataset.useSrc; return; }
-    if (t.dataset.job) return run(t.dataset.job, t.dataset.id);
+    if (t.dataset.job) return t.dataset.job === 'save' ? saveToDevice([t.dataset.id], 'kyoko_' + t.dataset.id + '.zip') : run(t.dataset.job, t.dataset.id);
     if (t.dataset.kebab) return kebab(t, t.dataset.kebab);
     if (t.dataset.i) return inspAction(t.dataset.i);
     if (t.dataset.tab) { tab = t.dataset.tab; page = 1; $$('[data-tab]').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === tab); }); renderQueue(); return; }
@@ -220,8 +220,18 @@ DASH_JS_DRAWERS = r"""
   el('magnetIn').addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) addFromBox(); });
   bindSearch(el('qSearchWrap'), function () { page = 1; renderQueue(); }, 120);
   ['catFilter', 'sortBy'].forEach(function (id) { el(id).addEventListener('change', function () { page = 1; renderQueue(); }); });
-  el('btnPauseAll').onclick = function () { run('pause_all'); }; el('btnResumeAll').onclick = function () { run('resume_all'); };
-  el('btnClear').onclick = async function () { if (await dialog({ title: 'Clear completed?', text: 'Files stay on disk.', confirm: 'Clear' })) run('clear_finished'); };
+  if (el('btnQueueMenu')) el('btnQueueMenu').onclick = function () {
+    KMenu.open(this, [
+      { label: 'Pause all', icon: 'pause', onClick: function () { run('pause_all'); toast('Paused all'); } },
+      { label: 'Resume all', icon: 'play', onClick: function () { run('resume_all'); toast('Resumed all'); } },
+      { sep: true },
+      { label: 'Clear completed', icon: 'trash-2', danger: true, onClick: async function () { if (await dialog({ title: 'Clear completed?', text: 'Files stay on disk.', confirm: 'Clear' })) run('clear_finished'); } }
+    ]);
+  };
+  el('magnetIn').addEventListener('input', function () {
+    this.style.height = 'auto';
+    this.style.height = Math.min(112, Math.max(44, this.scrollHeight)) + 'px';
+  });
   el('qPrev').onclick = function () { page = Math.max(1, page - 1); renderQueue(); }; el('qNext').onclick = function () { page++; renderQueue(); };
   el('bAll').onclick = function () { filtered().forEach(function (j) { if (!j.is_webrtc) selected.add(j.id); }); renderQueue(); };
   el('bNone').onclick = function () { selected.clear(); lastSelId = null; renderQueue(); };
