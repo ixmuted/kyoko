@@ -74,17 +74,20 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
   </div>
 
   <section class="kpis" aria-label="Live telemetry">
-    {_kpi_card("Download", "download", "kDl", "Peak 0 B/s")}
+    <div class="stat stat-dl">
+      <div class="stat-label"><span>Download</span>{icon("download", 15)}</div>
+      <div class="stat-dl-row">
+        <div><div class="stat-value acc" id="kDl">--</div><div class="stat-sub" id="kDlSub">Peak 0 B/s</div></div>
+        <svg class="kpi-spark" viewBox="0 0 120 34" preserveAspectRatio="none" aria-hidden="true"><path id="sparkFill" fill="var(--accent-soft)" d="M0 34H120V34Z"/><path id="sparkLine" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round" vector-effect="non-scaling-stroke" d="M0 34H120"/></svg>
+      </div>
+    </div>
     {_kpi_card("Upload", "upload", "kUl", "No limit")}
-    {_kpi_card("Queue", "layers", "kAct", "0 queued")}
-    {_kpi_card("Completed", "circle-check", "kDone", "0 B this session")}
-    {_kpi_card("Free space", "hard-drive", "kDisk", "")}
-    <div class="stat"><div class="stat-label"><span>Throughput</span>{icon("zap", 15)}</div>
-      <svg class="kpi-spark" viewBox="0 0 120 34" preserveAspectRatio="none" aria-hidden="true"><path id="sparkFill" fill="var(--accent-soft)" d="M0 34H120V34Z"/><path id="sparkLine" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round" vector-effect="non-scaling-stroke" d="M0 34H120"/></svg></div>
+    {_kpi_card("Queue", "layers", "kAct", "0 ready · 0 queued")}
+    {_kpi_card("Storage", "hard-drive", "kDisk", "0 B used")}
   </section>
 
   <section class="composer" id="composer">
-    <textarea id="magnetIn" rows="2" maxlength="12000" aria-label="Magnet URLs, info hashes or torrents" placeholder="Paste magnet urls or info hashes or drop torrents (comma separated for multiple)"></textarea>
+    <textarea id="magnetIn" rows="1" maxlength="12000" aria-label="Magnet URLs, info hashes or torrents" placeholder="Paste magnet urls or info hashes or drop torrents (comma separated for multiple)"></textarea>
     <input type="file" id="torrentFile" accept=".torrent" multiple class="hidden">
     <div class="composer-bar">
       <div class="cluster">
@@ -114,13 +117,8 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
       <select id="sortBy" aria-label="Sort transfers" class="sm" data-w="136px"><option value="newest">Sort: Newest</option><option value="speed">Sort: Speed</option><option value="progress">Sort: Progress</option><option value="size">Sort: Size</option><option value="name">Sort: Name</option></select>
       <div class="search" id="qSearchWrap" style="min-width:190px;flex:0 1 240px"><span>{icon("search", 16)}</span><input id="qSearch" type="text" placeholder="" aria-label="Search transfers" autocomplete="off"><button type="button" class="clear" aria-label="Clear search">{icon("x", 14)}</button></div>
       <button class="btn sm hidden" id="btnSelect" type="button">{icon("check-square", 14)}<span>Select</span></button>
+      <button class="icon-btn sm hidden" id="btnQueueMenu" type="button" aria-label="Queue actions" title="Queue actions">{icon("ellipsis-vertical", 17)}</button>
     </div>
-  </div>
-
-  <div class="cluster" style="margin-bottom:12px">
-    <button class="btn sm hidden" id="btnPauseAll" type="button">{icon("pause", 14)}<span>Pause all</span></button>
-    <button class="btn sm hidden" id="btnResumeAll" type="button">{icon("play", 14)}<span>Resume all</span></button>
-    <button class="btn sm hidden" id="btnClear" type="button">{icon("trash-2", 14)}<span>Clear completed</span></button>
   </div>
 
   <div class="bulk hidden" id="bulk">
