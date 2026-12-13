@@ -1,60 +1,10 @@
-"""HTTP/Colab API route dispatcher for ParallelTorrentManager."""
+# kyoko/engine_parts/dispatch.py — Unified JSON API dispatcher.
 
 import os
-import re
-import json
 import time
-import uuid
-import shutil
-import base64
-import hashlib
-import zipfile
-import threading
-import subprocess
 import urllib.parse
-import urllib.request
-import http.client
-import urllib.error
-import xml.etree.ElementTree as ET
-from collections import deque, OrderedDict
-from concurrent.futures import ThreadPoolExecutor
 
-from kyoko.security import (
-    scan_path_security,
-    create_safe_zip,
-    get_crypto,
-    encrypt_e2ee_vault,
-    decrypt_e2ee_vault,
-    validate_safe_external_url,
-    panic_wipe_traces,
-)
-from kyoko.config import (
-    DEFAULT_SHORTCUTS,
-    load_shortcuts,
-    save_shortcuts,
-    load_search_history,
-    save_search_history,
-    load_uploads,
-    save_uploads,
-    IN_COLAB,
-    CONFIG,
-    colab_drive,
-    fmt_bytes,
-    sanitize_filename,
-    get_free_space,
-    is_drive_mounted,
-    find_free_port,
-    parse_batch_text_inputs,
-    canonical_uri_key,
-    list_job_files,
-    ensure_aria2_installed,
-    load_settings,
-    save_settings,
-    list_network_interfaces,
-    load_history,
-    save_history,
-    reset_settings_to_defaults,
-)
+from kyoko.config import CONFIG, IN_COLAB, colab_drive, is_drive_mounted, list_network_interfaces
 
 
 def dispatch_api(manager, endpoint, payload):
@@ -75,9 +25,7 @@ def dispatch_api(manager, endpoint, payload):
         auto_drive = payload.get("auto_drive")
         category = payload.get("category", "Default")
         tags = payload.get("tags") or []
-        start_paused = payload.get("start_paused")
-        if start_paused is not None:
-            start_paused = bool(start_paused)
+        start_paused = bool(payload.get("start_paused", False))
         if IN_COLAB and auto_drive and not is_drive_mounted():
             try:
                 colab_drive.mount(CONFIG["DRIVE_MOUNT"], force_remount=False)
@@ -159,7 +107,7 @@ def dispatch_api(manager, endpoint, payload):
                     page=payload.get("page", 1),
                     page_size=payload.get("page_size", 12),
                     min_seeders=payload.get("min_seeders", 0),
-                    use_regex=bool(payload.get("regex", True)),
+                    use_regex=bool(payload.get("regex", False)),
                 )
             elif act == "get_history":
                 res = manager.get_history(
@@ -168,7 +116,8 @@ def dispatch_api(manager, endpoint, payload):
                     status=payload.get("status", "all"),
                     page=payload.get("page", 1),
                     page_size=payload.get("page_size", 15),
-                    use_regex=bool(payload.get("regex", True)),
+                    use_regex=bool(payload.get("regex", False)),
+                    sort=payload.get("sort", "newest"),
                 )
             elif act == "delete_history":
                 res = manager.delete_history_entry(payload.get("entry_id", ""))
@@ -288,7 +237,7 @@ def dispatch_api(manager, endpoint, payload):
                     query=payload.get("query", ""),
                     page=payload.get("page", 1),
                     page_size=payload.get("page_size", 12),
-                    use_regex=bool(payload.get("regex", True)),
+                    use_regex=bool(payload.get("regex", False)),
                 )
             elif act == "delete_upload":
                 res = manager.delete_upload(payload.get("upload_id", ""), delete_file=bool(payload.get("delete_file", True)))
@@ -315,4 +264,3 @@ def dispatch_api(manager, endpoint, payload):
         return res
 
     return {"ok": False, "error": "Unknown endpoint"}
-

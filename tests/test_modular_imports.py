@@ -1,74 +1,45 @@
-"""Verify modular package structure and backward-compatible top-level facades."""
-
-from __future__ import annotations
-
+import os
 import unittest
 
 
-class TestModularImports(unittest.TestCase):
-    def test_core_facade_matches_package(self) -> None:
-        from kyoko import engine
-        from kyoko.core import Aria2Engine, ParallelTorrentManager, dispatch_api
+class TestModularArchitecture(unittest.TestCase):
+    def test_all_modules_import_cleanly(self):
+        from kyoko import config, engine, security, server, tui, ui_pages, web_ui
+        self.assertTrue(hasattr(config, "DEFAULT_SETTINGS"))
+        self.assertTrue(hasattr(config, "COLAB_UNSUPPORTED_SETTINGS"))
+        self.assertTrue(hasattr(engine, "Aria2Engine"))
+        self.assertTrue(hasattr(engine, "ParallelTorrentManager"))
+        self.assertTrue(hasattr(engine, "dispatch_api"))
+        self.assertTrue(hasattr(security, "KyokoCrypto"))
+        self.assertTrue(hasattr(server, "KyokoHttpServer"))
+        self.assertTrue(hasattr(ui_pages, "render_home_page"))
+        self.assertTrue(hasattr(web_ui, "build_ui_html"))
+        self.assertTrue(hasattr(tui, "run_terminal_tui"))
 
-        self.assertIs(engine.Aria2Engine, Aria2Engine)
-        self.assertIs(engine.ParallelTorrentManager, ParallelTorrentManager)
-        self.assertIs(engine.dispatch_api, dispatch_api)
+    def test_manager_mixin_methods_present(self):
+        from kyoko.engine import ParallelTorrentManager
+        expected = [
+            "update_settings", "add_batch", "get_job_details", "select_files",
+            "search_torrents_paged", "search_custom_url", "get_history",
+            "create_torrent", "browse_dir", "scan_item", "zip_items",
+            "snapshot", "open_in_folder", "panic_wipe",
+        ]
+        for name in expected:
+            self.assertTrue(hasattr(ParallelTorrentManager, name), f"Missing {name}")
 
-    def test_http_facade_matches_package(self) -> None:
-        from kyoko import server
-        from kyoko.http import KyokoHttpServer
-
-        self.assertIs(server.KyokoHttpServer, KyokoHttpServer)
-
-    def test_ui_facades_match_package(self) -> None:
-        from kyoko import ui_pages, ui_tokens, web_ui
-        from kyoko.ui import BASE_CSS, HUB_CSS, ICONS, PAGES_CSS, icon, render_shell
-        from kyoko.ui.pages import (
-            build_ui_html,
-            render_help_page,
-            render_history_page,
-            render_home_page,
-            render_not_found_page,
-            render_privacy_page,
-            render_settings_page,
-            render_terms_page,
-            render_upload_page,
-        )
-
-        self.assertIs(ui_tokens.ICONS, ICONS)
-        self.assertIs(ui_tokens.icon, icon)
-        self.assertIs(ui_tokens.BASE_CSS, BASE_CSS)
-        self.assertIs(ui_pages.PAGES_CSS, PAGES_CSS)
-        self.assertIs(ui_pages._shell, render_shell)
-        self.assertIs(web_ui.build_ui_html, build_ui_html)
-        self.assertIs(web_ui.HUB_CSS, HUB_CSS)
-        self.assertIs(ui_pages.render_home_page, render_home_page)
-        self.assertIs(ui_pages.render_upload_page, render_upload_page)
-        self.assertIs(ui_pages.render_history_page, render_history_page)
-        self.assertIs(ui_pages.render_settings_page, render_settings_page)
-        self.assertIs(ui_pages.render_help_page, render_help_page)
-        self.assertIs(ui_pages.render_privacy_page, render_privacy_page)
-        self.assertIs(ui_pages.render_terms_page, render_terms_page)
-        self.assertIs(ui_pages.render_not_found_page, render_not_found_page)
-
-    def test_manager_mixin_composition(self) -> None:
-        from kyoko.core.manager import ParallelTorrentManager
-
-        expected_methods = (
-            "add_batch",
-            "update_settings",
-            "get_history",
-            "get_shortcuts",
-            "get_uploads",
-            "create_torrent",
-            "consume_zip_ready",
-            "shutdown",
-        )
-        for name in expected_methods:
-            self.assertTrue(
-                callable(getattr(ParallelTorrentManager, name, None)),
-                f"ParallelTorrentManager missing method: {name}",
-            )
+    def test_no_code_file_exceeds_500_lines(self):
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        over = []
+        for root, dirs, files in os.walk(root_dir):
+            dirs[:] = [d for d in dirs if d not in (".git", "__pycache__", ".pytest_cache")]
+            for fn in files:
+                if fn.endswith((".py", ".js", ".css", ".html")):
+                    p = os.path.join(root, fn)
+                    with open(p, "r", encoding="utf-8", errors="ignore") as fh:
+                        n = sum(1 for _ in fh)
+                    if n > 500:
+                        over.append((n, os.path.relpath(p, root_dir)))
+        self.assertEqual(over, [], f"Code files exceeding 500 lines: {over}")
 
 
 if __name__ == "__main__":

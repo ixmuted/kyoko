@@ -1,4 +1,4 @@
-"""Isolated aria2c JSON-RPC daemon lifecycle manager."""
+# kyoko/engine_parts/aria2.py — Isolated aria2c JSON-RPC daemon wrapper.
 
 import os
 import re
@@ -20,39 +20,18 @@ from collections import deque, OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
 from kyoko.security import (
-    scan_path_security,
-    create_safe_zip,
-    get_crypto,
-    encrypt_e2ee_vault,
-    decrypt_e2ee_vault,
-    validate_safe_external_url,
-    panic_wipe_traces,
+    scan_path_security, create_safe_zip, get_crypto,
+    encrypt_e2ee_vault, decrypt_e2ee_vault,
+    validate_safe_external_url, panic_wipe_traces,
 )
 from kyoko.config import (
-    DEFAULT_SHORTCUTS,
-    load_shortcuts,
-    save_shortcuts,
-    load_search_history,
-    save_search_history,
-    load_uploads,
-    save_uploads,
-    IN_COLAB,
-    CONFIG,
-    colab_drive,
-    fmt_bytes,
-    sanitize_filename,
-    get_free_space,
-    is_drive_mounted,
-    find_free_port,
-    parse_batch_text_inputs,
-    canonical_uri_key,
-    list_job_files,
-    ensure_aria2_installed,
-    load_settings,
-    save_settings,
-    list_network_interfaces,
-    load_history,
-    save_history,
+    DEFAULT_SETTINGS, DEFAULT_SHORTCUTS, load_shortcuts, save_shortcuts,
+    load_search_history, save_search_history, load_uploads, save_uploads,
+    IN_COLAB, CONFIG, colab_drive, fmt_bytes, sanitize_filename,
+    get_free_space, is_drive_mounted, find_free_port,
+    parse_batch_text_inputs, canonical_uri_key, list_job_files,
+    ensure_aria2_installed, load_settings, save_settings,
+    list_network_interfaces, load_history, save_history,
     reset_settings_to_defaults,
 )
 
@@ -99,38 +78,45 @@ class Aria2Engine:
             f"--max-concurrent-downloads={max(1, min(16, int(cfg.get('max_parallel', 4))))}",
             f"--max-overall-download-limit={active_dl or '0'}",
             f"--max-overall-upload-limit={active_ul or '0'}",
-            "--max-connection-per-server=16",
-            "--split=16",
-            "--min-split-size=1M",
+            f"--max-connection-per-server={max(1, min(16, int(cfg.get('max_connections_per_server', 16) or 16)))}",
+            f"--split={max(1, min(64, int(cfg.get('split_count', 16) or 16)))}",
+            f"--min-split-size={cfg.get('min_split_size') or '1M'}",
             f"--listen-port={bt_port}",
             f"--bt-max-peers={max_peers}",
-            "--bt-max-open-files=256",
+            f"--bt-max-open-files={max(16, min(2048, int(cfg.get('bt_max_open_files', 256) or 256)))}",
             f"--disk-cache={max(16, min(256, int(cfg.get('disk_cache_mb', 64) or 64)))}M",
-            "--optimize-concurrent-downloads=true",
+            f"--optimize-concurrent-downloads={'true' if cfg.get('optimize_concurrent_downloads', True) else 'false'}",
             "--async-dns=true",
             "--enable-mmap=false",
-            "--bt-request-peer-speed-limit=200K",
-            "--bt-tracker-connect-timeout=10",
-            "--bt-tracker-timeout=10",
+            f"--bt-request-peer-speed-limit={cfg.get('bt_request_peer_speed_limit') or '200K'}",
+            f"--bt-tracker-connect-timeout={max(3, min(120, int(cfg.get('tracker_timeout', 15) or 15)))}",
+            f"--bt-tracker-timeout={max(3, min(120, int(cfg.get('tracker_timeout', 15) or 15)))}",
             "--bt-min-crypto-level=arc4",
             f"--bt-require-crypto={'true' if cfg.get('require_crypto') else 'false'}",
             f"--enable-dht={'true' if cfg.get('enable_dht', True) else 'false'}",
-            f"--enable-dht6={'true' if cfg.get('enable_dht', True) else 'false'}",
+            f"--enable-dht6={'true' if (cfg.get('enable_dht', True) and cfg.get('enable_dht6', True)) else 'false'}",
             f"--bt-enable-lpd={'true' if cfg.get('enable_lpd', True) else 'false'}",
             f"--enable-peer-exchange={'true' if cfg.get('enable_pex', True) else 'false'}",
             "--follow-torrent=true",
-            "--bt-save-metadata=true",
+            f"--bt-save-metadata={'true' if cfg.get('save_metadata', True) else 'false'}",
             "--rpc-save-upload-metadata=true",
             f"--seed-time={seed_time}",
             f"--seed-ratio={seed_ratio:.2f}",
             "--bt-detach-seed-only=true",
-            "--file-allocation=trunc",
+            f"--file-allocation={cfg.get('file_allocation') if cfg.get('file_allocation') in ('none', 'prealloc', 'trunc', 'falloc') else 'trunc'}",
             "--continue=true",
-            "--allow-overwrite=true",
+            f"--allow-overwrite={'true' if cfg.get('allow_overwrite', True) else 'false'}",
             "--auto-file-renaming=false",
             f"--bt-stop-timeout={CONFIG['STALL_TIMEOUT_SEC']}",
             "--console-log-level=error",
         ]
+        cmd.append(f"--max-tries={max(0, min(30, int(cfg.get('max_tries', 8) or 0)))}")
+        cmd.append(f"--retry-wait={max(0, min(60, int(cfg.get('piece_retry_wait', 2) or 0)))}")
+        cmd.append(f"--connect-timeout={max(3, min(120, int(cfg.get('connect_timeout', 15) or 15)))}")
+        cmd.append(f"--reuse-uri={'true' if cfg.get('reuse_uri', True) else 'false'}")
+        cmd.append(f"--check-integrity={'true' if cfg.get('check_integrity') else 'false'}")
+        if cfg.get("user_agent"):
+            cmd.append(f"--user-agent={str(cfg['user_agent'])[:120]}")
         if cfg.get("first_last_piece"):
             cmd.append("--bt-prioritize-piece=head=2M,tail=2M")
         if cfg.get("proxy_url"):
@@ -234,4 +220,3 @@ class Aria2Engine:
             else:
                 out.append(None)
         return out
-

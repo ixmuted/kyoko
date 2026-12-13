@@ -1,4 +1,4 @@
-"""Queue persistence, restoration, background telemetry monitor loop, and state snapshots."""
+# kyoko/engine_parts/monitor_drive.py — MonitorDriveMixin for ParallelTorrentManager.
 
 import os
 import re
@@ -20,185 +20,26 @@ from collections import deque, OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
 from kyoko.security import (
-    scan_path_security,
-    create_safe_zip,
-    get_crypto,
-    encrypt_e2ee_vault,
-    decrypt_e2ee_vault,
-    validate_safe_external_url,
-    panic_wipe_traces,
+    scan_path_security, create_safe_zip, get_crypto,
+    encrypt_e2ee_vault, decrypt_e2ee_vault,
+    validate_safe_external_url, panic_wipe_traces,
 )
 from kyoko.config import (
-    DEFAULT_SHORTCUTS,
-    load_shortcuts,
-    save_shortcuts,
-    load_search_history,
-    save_search_history,
-    load_uploads,
-    save_uploads,
-    IN_COLAB,
-    CONFIG,
-    colab_drive,
-    fmt_bytes,
-    sanitize_filename,
-    get_free_space,
-    is_drive_mounted,
-    find_free_port,
-    parse_batch_text_inputs,
-    canonical_uri_key,
-    list_job_files,
-    ensure_aria2_installed,
-    load_settings,
-    save_settings,
-    list_network_interfaces,
-    load_history,
-    save_history,
+    DEFAULT_SETTINGS, DEFAULT_SHORTCUTS, load_shortcuts, save_shortcuts,
+    load_search_history, save_search_history, load_uploads, save_uploads,
+    IN_COLAB, CONFIG, colab_drive, fmt_bytes, sanitize_filename,
+    get_free_space, is_drive_mounted, find_free_port,
+    parse_batch_text_inputs, canonical_uri_key, list_job_files,
+    ensure_aria2_installed, load_settings, save_settings,
+    list_network_interfaces, load_history, save_history,
     reset_settings_to_defaults,
+)
+from kyoko.engine_parts.helpers import (
+    ENGINE_RESTART_KEYS, SERVER_RESTART_KEYS, _regex_or_words, _plain_query,
 )
 
 
 class MonitorMixin:
-    """Queue persistence, restoration, background telemetry monitor loop, and state snapshots."""
-
-    def _persist_queue(self, force=False):
-        now = time.time()
-        if not force and (now - self._last_queue_save) < 4.0:
-            return
-        self._last_queue_save = now
-        try:
-            os.makedirs(CONFIG["STATE_DIR"], exist_ok=True)
-            with self.lock:
-                data = []
-                for j in self.jobs.values():
-                    data.append({
-                        "id": j["id"],
-                        "source_uri": j.get("source_uri") or "",
-                        "dedupe_key": j.get("dedupe_key") or "",
-                        "job_dir": j.get("job_dir") or "",
-                        "name": j.get("name") or "",
-                        "category": j.get("category") or "Default",
-                        "tags": list(j.get("tags") or []),
-                        "status": j.get("status") or "queued",
-                        "dl_limit": j.get("dl_limit") or "0",
-                        "ul_limit": j.get("ul_limit") or "0",
-                        "sequential": bool(j.get("sequential", False)),
-                        "drive_path": j.get("drive_path"),
-                        "zip_path": j.get("zip_path"),
-                        "created_at": j.get("created_at", now),
-                    })
-            tmp = CONFIG["QUEUE_FILE"] + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(data, fh, indent=2)
-            os.replace(tmp, CONFIG["QUEUE_FILE"])
-        except Exception:
-            pass
-
-    def _restore_queue(self):
-        if not os.path.isfile(CONFIG["QUEUE_FILE"]):
-            return
-        try:
-            with open(CONFIG["QUEUE_FILE"], "r", encoding="utf-8") as fh:
-                saved = json.load(fh)
-            if not isinstance(saved, list):
-                return
-        except Exception:
-            return
-
-        for rec in saved:
-            jid = rec.get("id") or uuid.uuid4().hex[:8]
-            jdir = rec.get("job_dir") or os.path.join(CONFIG["WORK_DIR"], f"job_{jid}")
-            st = rec.get("status", "complete")
-            src_uri = rec.get("source_uri") or ""
-            cat = rec.get("category") or "Default"
-            tags = list(rec.get("tags") or [])
-
-            if st == "complete" and os.path.isdir(jdir):
-                files_list = list_job_files(jdir)
-                if not files_list:
-                    continue
-                total_b = sum(f["size"] for f in files_list)
-                self.jobs[jid] = {
-                    "id": jid,
-                    "gid": None,
-                    "source_uri": src_uri,
-                    "dedupe_key": rec.get("dedupe_key") or f"restored:{jid}",
-                    "job_dir": jdir,
-                    "name": rec.get("name") or os.path.basename(files_list[0]["rel"]),
-                    "category": self._auto_category_for(label, cat),
-                    "tags": tags,
-                    "status": "complete",
-                    "done_bytes": total_b,
-                    "total_bytes": total_b,
-                    "pct": 100.0,
-                    "dl_speed": 0,
-                    "ul_speed": 0,
-                    "dl_limit": rec.get("dl_limit", "0"),
-                    "ul_limit": rec.get("ul_limit", "0"),
-                    "sequential": bool(rec.get("sequential", False)),
-                    "peers": 0,
-                    "seeders": 0,
-                    "ratio": 0.0,
-                    "eta": 0,
-                    "indeterminate": False,
-                    "disk_checked": True,
-                    "files": files_list,
-                    "zip_path": rec.get("zip_path") if (rec.get("zip_path") and os.path.isfile(rec.get("zip_path"))) else None,
-                    "zip_just_ready": False,
-                    "drive_path": rec.get("drive_path"),
-                    "note": f"Restored from session ({fmt_bytes(total_b)})",
-                    "note_level": "ok",
-                    "io_cancel": threading.Event(),
-                    "created_at": rec.get("created_at", time.time()),
-                }
-            elif st in ("resolving", "downloading", "queued", "paused") and src_uri:
-                os.makedirs(jdir, exist_ok=True)
-                opts = {"dir": jdir, "bt-tracker": self.trackers_csv}
-                if rec.get("sequential"):
-                    opts["bt-prioritize-piece"] = "head=5M,tail=5M"
-                if rec.get("dl_limit") and rec["dl_limit"] != "0":
-                    opts["max-download-limit"] = rec["dl_limit"]
-                if rec.get("ul_limit") and rec["ul_limit"] != "0":
-                    opts["max-upload-limit"] = rec["ul_limit"]
-                if st == "paused":
-                    opts["pause"] = "true"
-                try:
-                    gid = self.engine.rpc("aria2.addUri", [[src_uri], opts])
-                except Exception:
-                    continue
-                self.jobs[jid] = {
-                    "id": jid,
-                    "gid": gid,
-                    "source_uri": src_uri,
-                    "dedupe_key": rec.get("dedupe_key") or f"restored:{jid}",
-                    "job_dir": jdir,
-                    "name": rec.get("name") or "Restored Torrent",
-                    "category": cat,
-                    "tags": tags,
-                    "status": "paused" if st == "paused" else "resolving",
-                    "done_bytes": 0,
-                    "total_bytes": 0,
-                    "pct": 0.0,
-                    "dl_speed": 0,
-                    "ul_speed": 0,
-                    "dl_limit": rec.get("dl_limit", "0"),
-                    "ul_limit": rec.get("ul_limit", "0"),
-                    "sequential": bool(rec.get("sequential", False)),
-                    "peers": 0,
-                    "seeders": 0,
-                    "ratio": 0.0,
-                    "eta": None,
-                    "indeterminate": st != "paused",
-                    "disk_checked": False,
-                    "files": [],
-                    "zip_path": None,
-                    "zip_just_ready": False,
-                    "drive_path": None,
-                    "note": "Resuming from saved session...",
-                    "note_level": "info",
-                    "io_cancel": threading.Event(),
-                    "created_at": rec.get("created_at", time.time()),
-                }
-
     def _monitor_loop(self):
         while not self.stop_event.is_set():
             agg_dl = 0
@@ -449,6 +290,8 @@ class MonitorMixin:
                     "eta": j["eta"],
                     "indeterminate": j["indeterminate"],
                     "files": j["files"],
+                    "job_dir": j.get("job_dir") or "",
+                    "source_uri": j.get("source_uri") or "",
                     "zip_path": j["zip_path"],
                     "zip_just_ready": j["zip_just_ready"],
                     "drive_path": j["drive_path"],
@@ -488,4 +331,38 @@ class MonitorMixin:
                 "ul_sparkline": list(self.ul_history),
                 "jobs": jobs_out,
             }
+
+    def _compute_storage_used(self):
+        now = time.time()
+        if (now - self._last_storage_scan) < 12.0:
+            return self._storage_used
+        self._last_storage_scan = now
+        total = 0
+        try:
+            root = CONFIG["WORK_DIR"]
+            if os.path.isdir(root):
+                for dp, _, fns in os.walk(root):
+                    for fn in fns:
+                        try:
+                            total += os.path.getsize(os.path.join(dp, fn))
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+        self._storage_used = total
+        return total
+
+    def _auto_category_for(self, name, requested_cat):
+        if requested_cat and requested_cat != "Default":
+            return requested_cat
+        low = str(name or "").lower()
+        for rule in (self.settings.get("auto_cat_rules") or []):
+            exts = [e.strip().lower().lstrip(".") for e in str(rule.get("ext") or "").split(",") if e.strip()]
+            cat = str(rule.get("category") or "").strip()
+            if not cat:
+                continue
+            for ext in exts:
+                if low.endswith("." + ext) or f".{ext}" in low or (len(ext) >= 3 and ext in low):
+                    return cat
+        return requested_cat or "Default"
 

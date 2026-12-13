@@ -1,4 +1,4 @@
-"""Storage calculation, ZIP packaging, Google Drive sync, and SHA-512 safety scanning."""
+# kyoko/engine_parts/monitor_drive.py — MonitorDriveMixin for ParallelTorrentManager.
 
 import os
 import re
@@ -20,66 +20,26 @@ from collections import deque, OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
 from kyoko.security import (
-    scan_path_security,
-    create_safe_zip,
-    get_crypto,
-    encrypt_e2ee_vault,
-    decrypt_e2ee_vault,
-    validate_safe_external_url,
-    panic_wipe_traces,
+    scan_path_security, create_safe_zip, get_crypto,
+    encrypt_e2ee_vault, decrypt_e2ee_vault,
+    validate_safe_external_url, panic_wipe_traces,
 )
 from kyoko.config import (
-    DEFAULT_SHORTCUTS,
-    load_shortcuts,
-    save_shortcuts,
-    load_search_history,
-    save_search_history,
-    load_uploads,
-    save_uploads,
-    IN_COLAB,
-    CONFIG,
-    colab_drive,
-    fmt_bytes,
-    sanitize_filename,
-    get_free_space,
-    is_drive_mounted,
-    find_free_port,
-    parse_batch_text_inputs,
-    canonical_uri_key,
-    list_job_files,
-    ensure_aria2_installed,
-    load_settings,
-    save_settings,
-    list_network_interfaces,
-    load_history,
-    save_history,
+    DEFAULT_SETTINGS, DEFAULT_SHORTCUTS, load_shortcuts, save_shortcuts,
+    load_search_history, save_search_history, load_uploads, save_uploads,
+    IN_COLAB, CONFIG, colab_drive, fmt_bytes, sanitize_filename,
+    get_free_space, is_drive_mounted, find_free_port,
+    parse_batch_text_inputs, canonical_uri_key, list_job_files,
+    ensure_aria2_installed, load_settings, save_settings,
+    list_network_interfaces, load_history, save_history,
     reset_settings_to_defaults,
+)
+from kyoko.engine_parts.helpers import (
+    ENGINE_RESTART_KEYS, SERVER_RESTART_KEYS, _regex_or_words, _plain_query,
 )
 
 
-class PackagingOpsMixin:
-    """Storage calculation, ZIP packaging, Google Drive sync, and SHA-512 safety scanning."""
-
-    def _compute_storage_used(self):
-        now = time.time()
-        if (now - self._last_storage_scan) < 12.0:
-            return self._storage_used
-        self._last_storage_scan = now
-        total = 0
-        try:
-            root = CONFIG["WORK_DIR"]
-            if os.path.isdir(root):
-                for dp, _, fns in os.walk(root):
-                    for fn in fns:
-                        try:
-                            total += os.path.getsize(os.path.join(dp, fn))
-                        except Exception:
-                            pass
-        except Exception:
-            pass
-        self._storage_used = total
-        return total
-
+class DriveZipMixin:
     def start_drive_sync(self, job_id, selected_path=None):
         if not IN_COLAB:
             return {"ok": False, "error": "Google Drive integration is available in Google Colab."}
@@ -193,6 +153,20 @@ class PackagingOpsMixin:
                     j["note"] = f"Drive upload failed: {e}"
                     j["note_level"] = "err"
 
+    def sync_all_unsynced(self):
+        if not is_drive_mounted():
+            return {"ok": False, "started": 0, "error": "Google Drive is not connected."}
+        with self.lock:
+            targets = [
+                jid for jid, j in self.jobs.items()
+                if j["status"] == "complete" and j["files"] and not j.get("drive_path")
+            ]
+        started = 0
+        for jid in targets:
+            if self.start_drive_sync(jid).get("ok"):
+                started += 1
+        return {"ok": True, "started": started}
+
     def prepare_zip(self, job_id):
         with self.lock:
             job = self.jobs.get(job_id)
@@ -296,101 +270,4 @@ class PackagingOpsMixin:
                 return None
             job["zip_just_ready"] = False
             return job.get("zip_path")
-
-    def _collect_paths_for_zip(self, paths=None, job_ids=None, history_ids=None):
-        collected = []
-        for p in (paths or []):
-            if p and os.path.exists(p):
-                collected.append(str(p))
-        with self.lock:
-            for jid in (job_ids or []):
-                j = self.jobs.get(jid)
-                if not j:
-                    continue
-                if j.get("files"):
-                    for f in j["files"]:
-                        fp = f.get("path") if isinstance(f, dict) else str(f)
-                        if fp and os.path.exists(fp):
-                            collected.append(fp)
-                elif j.get("job_dir") and os.path.exists(j["job_dir"]):
-                    collected.append(j["job_dir"])
-            if history_ids:
-                hset = set(str(x) for x in history_ids)
-                for h in self.history:
-                    if str(h.get("id")) in hset:
-                        sp = h.get("save_path") or h.get("path") or ""
-                        if sp and os.path.exists(sp):
-                            collected.append(sp)
-        return collected
-
-    def zip_items(self, paths=None, job_ids=None, history_ids=None, archive_name="kyoko_bundle.zip", force_zip=False):
-        targets = self._collect_paths_for_zip(paths=paths, job_ids=job_ids, history_ids=history_ids)
-        if not targets:
-            return {"ok": False, "error": "No existing files found on disk for the selected items."}
-        roots = [
-            self.settings.get("download_dir", CONFIG["WORK_DIR"]),
-            CONFIG["WORK_DIR"],
-            CONFIG["STATE_DIR"],
-        ]
-        zip_mode = "always_zip" if force_zip else str(self.settings.get("save_device_zip_mode", "multi_only")).lower()
-        comp_lvl = str(self.settings.get("zip_compression_level", "store")).lower()
-
-        # Zero-duplication direct streaming for a single file unless Always ZIP is chosen
-        if len(targets) == 1 and os.path.isfile(targets[0]) and zip_mode != "always_zip":
-            real_f = os.path.realpath(targets[0])
-            norm_roots = [os.path.realpath(os.path.abspath(r)) for r in roots if r]
-            if any(real_f == r or real_f.startswith(r + os.sep) for r in norm_roots):
-                return {
-                    "ok": True,
-                    "mode": "direct",
-                    "zipped": False,
-                    "filename": os.path.basename(real_f),
-                    "size_bytes": os.path.getsize(real_f),
-                    "url": f"/download_file?path={urllib.parse.quote(real_f, safe='')}",
-                }
-
-        if zip_mode == "never_zip":
-            return {
-                "ok": False,
-                "open_inspector": True,
-                "error": "ZIP packaging is disabled (Never ZIP mode). Use Inspect & Files or Open in Folder to access individual files directly.",
-            }
-
-        res = create_safe_zip(targets, roots, archive_name=archive_name, compression_level=comp_lvl)
-        if res.get("ok"):
-            res["mode"] = "zip"
-            res["zipped"] = True
-            res["url"] = f"/download_zip?id={res['zip_id']}"
-        return res
-
-    def scan_item(self, job_id=None, history_id=None, path=None):
-        target = None
-        if path and os.path.exists(path):
-            target = path
-        elif job_id:
-            with self.lock:
-                j = self.jobs.get(job_id)
-                if j:
-                    if j.get("files"):
-                        f0 = j["files"][0]
-                        cand = f0.get("path") if isinstance(f0, dict) else str(f0)
-                        if cand and os.path.exists(cand):
-                            target = cand
-                    if not target and j.get("job_dir") and os.path.exists(j["job_dir"]):
-                        target = j["job_dir"]
-        elif history_id:
-            with self.lock:
-                for h in self.history:
-                    if str(h.get("id")) == str(history_id):
-                        sp = h.get("save_path") or h.get("path") or ""
-                        if sp and os.path.exists(sp):
-                            target = sp
-                        break
-        if not target:
-            return {"ok": False, "error": "File or folder not found on disk."}
-        return scan_path_security(
-            target,
-            blocked_exts=self.settings.get("blocked_extensions", ""),
-            magic_scan=bool(self.settings.get("malware_magic_scan", True)),
-        )
 

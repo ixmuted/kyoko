@@ -1,0 +1,375 @@
+# kyoko/engine_parts/search_core.py — SearchCoreMixin for ParallelTorrentManager.
+
+import os
+import re
+import json
+import time
+import uuid
+import shutil
+import base64
+import hashlib
+import zipfile
+import threading
+import subprocess
+import urllib.parse
+import urllib.request
+import http.client
+import urllib.error
+import xml.etree.ElementTree as ET
+from collections import deque, OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+
+from kyoko.security import (
+    scan_path_security, create_safe_zip, get_crypto,
+    encrypt_e2ee_vault, decrypt_e2ee_vault,
+    validate_safe_external_url, panic_wipe_traces,
+)
+from kyoko.config import (
+    DEFAULT_SETTINGS, DEFAULT_SHORTCUTS, load_shortcuts, save_shortcuts,
+    load_search_history, save_search_history, load_uploads, save_uploads,
+    IN_COLAB, CONFIG, colab_drive, fmt_bytes, sanitize_filename,
+    get_free_space, is_drive_mounted, find_free_port,
+    parse_batch_text_inputs, canonical_uri_key, list_job_files,
+    ensure_aria2_installed, load_settings, save_settings,
+    list_network_interfaces, load_history, save_history,
+    reset_settings_to_defaults,
+)
+from kyoko.engine_parts.helpers import (
+    ENGINE_RESTART_KEYS, SERVER_RESTART_KEYS, _regex_or_words, _plain_query,
+)
+
+
+class SearchCoreMixin:
+    def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, use_regex=False):
+        """Multi-source parallel search across APIBay, Internet Archive, YTS, and Custom URLs."""
+        q = str(query or "").strip()
+        if not q:
+            return {"ok": True, "results": [], "sources": [], "total": 0, "page": 1, "page_size": page_size, "has_more": False}
+        pg = max(1, int(page or 1))
+        ps = max(6, min(40, int(page_size or 12)))
+        q_raw_search = q
+        q = _plain_query(q)
+        cache_key = q.lower()
+        cached = self._search_cache.get(cache_key)
+        if cached and (time.time() - cached["ts"]) < 180:
+            all_items = list(cached["items"])
+        else:
+            all_items = []
+            enc = urllib.parse.quote(q)
+            ua = {"User-Agent": "KYOKO/2.0"}
+
+            def _fetch_apibay():
+                out = []
+                try:
+                    req = urllib.request.Request(f"https://apibay.org/q.php?q={enc}", headers=ua)
+                    with urllib.request.urlopen(req, timeout=7) as r:
+                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    if isinstance(data, list):
+                        for row in data[:40]:
+                            ih = str(row.get("info_hash") or "").strip()
+                            name = str(row.get("name") or "").strip()
+                            if not ih or ih == "0" * 40 or not name:
+                                continue
+                            mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}"
+                            out.append({
+                                "name": name,
+                                "magnet": mag,
+                                "size": int(row.get("size") or 0),
+                                "seeders": int(row.get("seeders") or 0),
+                                "leechers": int(row.get("leechers") or 0),
+                                "source": "APIBay",
+                            })
+                except Exception:
+                    pass
+                return out
+
+            def _fetch_archive():
+                out = []
+                try:
+                    url = (
+                        f"https://archive.org/advancedsearch.php?q={enc}+AND+format%3A%22Archive+BitTorrent%22"
+                        "&fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=downloads&rows=25&page=1&output=json"
+                    )
+                    req = urllib.request.Request(url, headers=ua)
+                    with urllib.request.urlopen(req, timeout=7) as r:
+                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    docs = (data.get("response") or {}).get("docs") or []
+                    for d in docs:
+                        ident = str(d.get("identifier") or "").strip()
+                        title = str(d.get("title") or ident).strip()
+                        if not ident:
+                            continue
+                        tor_url = f"https://archive.org/download/{urllib.parse.quote(ident)}/{urllib.parse.quote(ident)}_archive.torrent"
+                        out.append({
+                            "name": title,
+                            "magnet": tor_url,
+                            "size": int(d.get("item_size") or 0),
+                            "seeders": max(1, int(d.get("downloads") or 1) // 50),
+                            "leechers": 0,
+                            "source": "Internet Archive",
+                        })
+                except Exception:
+                    pass
+                return out
+
+            def _fetch_yts():
+                out = []
+                try:
+                    req = urllib.request.Request(f"https://yts.mx/api/v2/list_movies.json?query_term={enc}&limit=15", headers=ua)
+                    with urllib.request.urlopen(req, timeout=6) as r:
+                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    movies = ((data.get("data") or {}).get("movies")) or []
+                    for mv in movies:
+                        title = f"{mv.get('title', '')} ({mv.get('year', '')})".strip()
+                        for t in (mv.get("torrents") or [])[:2]:
+                            h = str(t.get("hash") or "").strip()
+                            if not h:
+                                continue
+                            qlabel = f"{title} [{t.get('quality', '')} {t.get('type', '')}]".strip()
+                            mag = f"magnet:?xt=urn:btih:{h}&dn={urllib.parse.quote(qlabel)}"
+                            out.append({
+                                "name": qlabel,
+                                "magnet": mag,
+                                "size": int(t.get("size_bytes") or 0),
+                                "seeders": int(t.get("seeds") or 0),
+                                "leechers": int(t.get("peers") or 0),
+                                "source": "YTS",
+                            })
+                except Exception:
+                    pass
+                return out
+
+            def _fetch_custom(entry):
+                out = []
+                try:
+                    u = str(entry.get("url") or "").replace("{query}", enc)
+                    src_name = str(entry.get("name") or "Custom")
+                    req = urllib.request.Request(u, headers=ua)
+                    with urllib.request.urlopen(req, timeout=7) as r:
+                        raw = r.read().decode("utf-8", errors="ignore")
+                    if raw.lstrip().startswith(("{", "[")):
+                        parsed = json.loads(raw)
+                        rows = parsed if isinstance(parsed, list) else (parsed.get("results") or parsed.get("items") or [])
+                        for row in rows[:25]:
+                            if not isinstance(row, dict):
+                                continue
+                            name = str(row.get("name") or row.get("title") or "").strip()
+                            mag = str(row.get("magnet") or row.get("link") or row.get("url") or "").strip()
+                            if not mag and row.get("info_hash"):
+                                mag = f"magnet:?xt=urn:btih:{row['info_hash']}&dn={urllib.parse.quote(name)}"
+                            if name and mag:
+                                out.append({
+                                    "name": name,
+                                    "magnet": mag,
+                                    "size": int(row.get("size") or 0),
+                                    "seeders": int(row.get("seeders") or row.get("seeds") or 0),
+                                    "leechers": int(row.get("leechers") or row.get("peers") or 0),
+                                    "source": src_name,
+                                })
+                    else:
+                        root = ET.fromstring(raw)
+                        for item in root.findall(".//item")[:25]:
+                            name = (item.findtext("title") or "").strip()
+                            link = (item.findtext("link") or "").strip()
+                            enc_el = item.find("enclosure")
+                            if enc_el is not None and enc_el.attrib.get("url"):
+                                link = enc_el.attrib["url"]
+                            if name and link:
+                                out.append({
+                                    "name": name,
+                                    "magnet": link,
+                                    "size": int((enc_el.attrib.get("length") if enc_el is not None else 0) or 0),
+                                    "seeders": 0,
+                                    "leechers": 0,
+                                    "source": src_name,
+                                })
+                except Exception:
+                    pass
+                return out
+
+            customs = list(self.settings.get("custom_search_urls") or [])
+            futs = [
+                self.io_pool.submit(_fetch_apibay),
+                self.io_pool.submit(_fetch_archive),
+                self.io_pool.submit(_fetch_yts),
+            ] + [self.io_pool.submit(_fetch_custom, c) for c in customs[:4]]
+
+            seen_mags = set()
+            for fut in futs:
+                try:
+                    for item in fut.result(timeout=9):
+                        key = item["magnet"][:120]
+                        if key not in seen_mags:
+                            seen_mags.add(key)
+                            all_items.append(item)
+                except Exception:
+                    pass
+
+            all_items.sort(key=lambda x: (x.get("seeders", 0), x.get("size", 0)), reverse=True)
+            self._search_cache[cache_key] = {"ts": time.time(), "items": all_items}
+
+        sources = sorted({it.get("source", "Other") for it in all_items})
+        src_low = str(source or "all").lower()
+        src_aliases = {"apibay": "apibay", "archive": "internet archive", "yts": "yts"}
+        want_src = src_aliases.get(src_low, src_low)
+        min_s = max(0, int(min_seeders or 0))
+        match = _regex_or_words(q_raw_search)
+
+        filtered = []
+        for it in all_items:
+            it_src = str(it.get("source") or "Other").lower()
+            if want_src != "all":
+                if want_src.startswith("custom:"):
+                    cid = want_src.split(":", 1)[1]
+                    if cid not in it_src and want_src != it_src:
+                        continue
+                elif want_src not in it_src:
+                    continue
+            if int(it.get("seeders") or 0) < min_s:
+                continue
+            if q and not match(it.get("name") or ""):
+                continue
+            filtered.append(it)
+
+        total = len(filtered)
+        total_pages = max(1, (total + ps - 1) // ps) if total > 0 else 1
+        start = (pg - 1) * ps
+        chunk = filtered[start:start + ps]
+        return {
+            "ok": True,
+            "results": chunk,
+            "sources": sources,
+            "total": total,
+            "page": pg,
+            "page_size": ps,
+            "total_pages": total_pages,
+            "has_more": (start + ps) < total,
+        }
+
+    def search_torrents(self, query):
+        """Search public open-index torrent APIs (APIBay / Nyaa RSS) for real results."""
+        q = str(query or "").strip()
+        if not q:
+            return {"ok": False, "error": "Enter a search term.", "results": []}
+
+        results = []
+        # 1. APIBay JSON index
+        try:
+            url = f"https://apibay.org/q.php?q={urllib.parse.quote(q)}"
+            req = urllib.request.Request(url, headers={"User-Agent": "KYOKO-Search/1.0"})
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            if isinstance(data, list):
+                for row in data[:25]:
+                    ih = str(row.get("info_hash") or "").strip()
+                    name = str(row.get("name") or "").strip()
+                    if not ih or ih == "0" * 40 or not name:
+                        continue
+                    magnet = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}"
+                    results.append({
+                        "name": name,
+                        "size": int(row.get("size") or 0),
+                        "seeders": int(row.get("seeders") or 0),
+                        "leechers": int(row.get("leechers") or 0),
+                        "source": "APIBay",
+                        "magnet": magnet,
+                    })
+        except Exception:
+            pass
+
+        # 2. Fallback: Nyaa public RSS search
+        if len(results) < 10:
+            try:
+                url = f"https://nyaa.si/?page=rss&q={urllib.parse.quote(q)}"
+                req = urllib.request.Request(url, headers={"User-Agent": "KYOKO-Search/1.0"})
+                with urllib.request.urlopen(req, timeout=6) as resp:
+                    root = ET.fromstring(resp.read())
+                ns = {"nyaa": "https://nyaa.si/xmlns/nyaa"}
+                for it in root.findall(".//item")[:20]:
+                    title = (it.findtext("title") or "").strip()
+                    ih = (it.findtext("nyaa:infoHash", default="", namespaces=ns) or "").strip()
+                    seeders = int(it.findtext("nyaa:seeders", default="0", namespaces=ns) or 0)
+                    leechers = int(it.findtext("nyaa:leechers", default="0", namespaces=ns) or 0)
+                    link = (it.findtext("link") or "").strip()
+                    magnet = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(title)}" if ih else link
+                    if title and magnet:
+                        results.append({
+                            "name": title,
+                            "size": 0,
+                            "size_label": (it.findtext("nyaa:size", default="", namespaces=ns) or "").strip(),
+                            "seeders": seeders,
+                            "leechers": leechers,
+                            "source": "Nyaa",
+                            "magnet": magnet,
+                        })
+            except Exception:
+                pass
+
+        results.sort(key=lambda r: r.get("seeders", 0), reverse=True)
+        return {"ok": True, "results": results[:30]}
+
+    def add_custom_search_url(self, name, url):
+        nm = str(name or "").strip()[:60]
+        u = str(url or "").strip()
+        if not nm or not u or "{query}" not in u or not u.startswith(("http://", "https://")):
+            return {"ok": False, "error": "Provide a name and an http(s) URL containing {query}."}
+        cur = list(self.settings.get("custom_search_urls") or [])
+        item = {"id": uuid.uuid4().hex[:8], "name": nm, "url": u}
+        cur.append(item)
+        self.settings["custom_search_urls"] = cur
+        save_settings(self.settings)
+        return {"ok": True, "item": item, "custom_search_urls": cur}
+
+    def remove_custom_search_url(self, sid):
+        cur = [x for x in (self.settings.get("custom_search_urls") or []) if x.get("id") != sid]
+        self.settings["custom_search_urls"] = cur
+        save_settings(self.settings)
+        return {"ok": True, "custom_search_urls": cur}
+
+    def get_search_history(self, scope="all"):
+        data = load_search_history()
+        if scope and scope != "all":
+            return {"ok": True, "items": list(data.get(scope, []))}
+        return {"ok": True, "buckets": data}
+
+    def add_search_history(self, scope, query):
+        if self.settings.get("ephemeral_mode", False):
+            return {"ok": True, "ephemeral": True, "items": []}
+        q = str(query or "").strip()
+        sc = re.sub(r"[^a-zA-Z0-9_-]", "", str(scope or "global")) or "global"
+        if not q or len(q) > 200:
+            return {"ok": False}
+        data = load_search_history()
+        items = [x for x in data.get(sc, []) if x.lower() != q.lower()]
+        items.insert(0, q)
+        data[sc] = items[:20]
+        save_search_history(data)
+        return {"ok": True, "items": data[sc]}
+
+    def delete_search_history(self, scope, query):
+        q = str(query or "").strip()
+        sc = re.sub(r"[^a-zA-Z0-9_-]", "", str(scope or "global")) or "global"
+        data = load_search_history()
+        items = [x for x in data.get(sc, []) if x != q]
+        data[sc] = items
+        save_search_history(data)
+        return {"ok": True, "items": items}
+
+    def clear_search_history(self, scope="all"):
+        data = load_search_history()
+        if scope and scope != "all":
+            data[scope] = []
+        else:
+            data = {}
+        save_search_history(data)
+        return {"ok": True}
+
+    def _keyword_match(text, query):
+        """Fast tokenized multi-keyword AND matcher (order-independent)."""
+        q = str(query or "").strip().lower()
+        if not q:
+            return True
+        hay = str(text or "").lower()
+        tokens = [t for t in re.split(r"[\s._\-/]+", q) if t]
+        return all(tok in hay for tok in tokens)
+

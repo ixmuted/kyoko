@@ -1,150 +1,193 @@
-// KYOKO — Chrome-Native Workspace Controller (Browser-Only / WebTorrent + Daemon Detection)
-(() => {
-  const modePill = document.getElementById('mode-pill');
-  const modeText = document.getElementById('mode-text');
-  const openLocal = document.getElementById('btn-open-local');
-  const chkWt = document.getElementById('chk-wt');
-  const wtInput = document.getElementById('wt-magnet');
-  const wtList = document.getElementById('wt-list');
-  const toastEl = document.getElementById('toast');
+(function () {
+  const $ = (id) => document.getElementById(id);
+  let cfg = { port: 6888, token: "" };
+  let mode = "offline";
+  let jobs = [];
+  let webRtcQueue = [];
+  let activeTab = "all";
 
-  let daemonOnline = false;
-  let daemonPort = 6888;
-  let wtQueue = [];
-  let toastTimer = null;
-
-  function showToast(msg, isErr) {
-    toastEl.textContent = msg;
-    toastEl.className = 'toast show' + (isErr ? ' err' : '');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 4000);
+  function fmtBytes(n) {
+    n = Number(n || 0);
+    if (!isFinite(n) || n <= 0) return "0 B";
+    const u = ["B", "KB", "MB", "GB", "TB"];
+    let i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return n.toFixed(i === 0 ? 0 : 1) + " " + u[i];
+  }
+  function fmtRate(n) { return fmtBytes(n) + "/s"; }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
 
-  function storageGet(keys, cb) {
-    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-      chrome.storage.local.get(keys, cb);
-    } else {
-      const out = {};
-      keys.forEach((k) => {
-        try { out[k] = JSON.parse(localStorage.getItem('kyoko_ext_' + k)); } catch (e) {}
-      });
-      cb(out);
+  async function initConfig() {
+    if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
+      const data = await chrome.storage.local.get(["port", "token", "webRtcQueue"]);
+      cfg.port = Number(data.port) || 6888;
+      cfg.token = String(data.token || "").trim();
+      webRtcQueue = Array.isArray(data.webRtcQueue) ? data.webRtcQueue : [];
+      if (!cfg.token && chrome.runtime && chrome.runtime.sendMessage) {
+        const paired = await chrome.runtime.sendMessage({ type: "AUTO_PAIR", port: cfg.port }).catch(() => null);
+        if (paired && paired.ok && paired.token) {
+          cfg.port = paired.port;
+          cfg.token = paired.token;
+        }
+      }
     }
   }
 
-  function storageSet(obj) {
-    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-      chrome.storage.local.set(obj);
-    } else {
-      Object.keys(obj).forEach((k) => {
-        try { localStorage.setItem('kyoko_ext_' + k, JSON.stringify(obj[k])); } catch (e) {}
-      });
-    }
-  }
-
-  async function checkDaemon() {
-    modePill.className = 'pill warn';
-    modeText.textContent = 'Checking local daemon...';
+  async function api(ep, payload) {
+    if (!cfg.token) return { ok: false, offline: true };
     try {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 1600);
-      const res = await fetch(`http://127.0.0.1:${daemonPort}/health`, { signal: ctrl.signal });
-      clearTimeout(t);
-      const data = res.ok ? await res.json().catch(() => null) : null;
-      if (res.ok && data && data.ok === true && data.app === 'KYOKO') {
-        daemonOnline = true;
-        modePill.className = 'pill ok';
-        modeText.textContent = `Local Daemon Online (127.0.0.1:${daemonPort})`;
-        openLocal.href = `http://127.0.0.1:${daemonPort}/`;
-        openLocal.style.display = 'inline-flex';
-        document.querySelectorAll('[data-term-only]').forEach((b) => {
-          b.classList.remove('disabled');
-          b.textContent = 'Available in Local UI';
-        });
-        return;
-      }
-    } catch (e) {}
-    daemonOnline = false;
-    modePill.className = 'pill warn';
-    modeText.textContent = 'Browser-Only Mode (Terminal Offline)';
-    openLocal.style.display = 'none';
-    document.querySelectorAll('[data-term-only]').forEach((b) => {
-      b.classList.add('disabled');
-      b.textContent = 'Terminal Required';
-    });
-  }
-
-  function renderWtQueue() {
-    if (!wtQueue.length) {
-      wtList.innerHTML = '<div style="color:var(--fg3);font-size:13px">No browser WebTorrent magnets queued yet.</div>';
-      return;
-    }
-    wtList.innerHTML = wtQueue.map((item, idx) => `
-      <div class="feat">
-        <div style="min-width:0;overflow:hidden">
-          <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.name}</div>
-          <div style="font-size:11.5px;color:var(--fg3);font-family:var(--mono)">${item.hasWss ? 'WebRTC WSS tracker detected' : 'UDP-only magnet (needs terminal daemon)'}</div>
-        </div>
-        <button class="btn" type="button" data-del="${idx}">Remove</button>
-      </div>`).join('');
-    wtList.querySelectorAll('[data-del]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        wtQueue.splice(Number(btn.getAttribute('data-del')), 1);
-        storageSet({ wtQueue });
-        renderWtQueue();
-        showToast('Removed from browser queue');
+      const res = await fetch(`http://127.0.0.1:${cfg.port}/api/${ep}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Kyoko-Token": cfg.token },
+        body: JSON.stringify(payload || {}),
       });
-    });
+      if (!res.ok) return { ok: false, offline: res.status >= 500 };
+      return await res.json();
+    } catch (_e) {
+      return { ok: false, offline: true };
+    }
   }
 
-  document.getElementById('btn-recheck').addEventListener('click', checkDaemon);
+  function groupOf(j) {
+    if (j.status === "paused" || j.status === "error") return "paused";
+    if (j.status === "complete") return "done";
+    return "active";
+  }
 
-  document.querySelectorAll('[data-term-only]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const feat = btn.getAttribute('data-term-only') || 'This feature';
-      if (daemonOnline) {
-        window.open(`http://127.0.0.1:${daemonPort}/`, '_blank', 'noopener');
+  function render() {
+    const q = $("qSearch").value.trim().toLowerCase();
+    const src = mode === "daemon" ? jobs : webRtcQueue;
+    const filtered = src.filter((j) => {
+      if (activeTab !== "all" && groupOf(j) !== activeTab) return false;
+      if (q && String(j.name || "").toLowerCase().indexOf(q) === -1) return false;
+      return true;
+    });
+    const box = $("queue");
+    if (!filtered.length) {
+      box.innerHTML =
+        '<div class="empty"><div class="empty-ic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v7"/><path d="m8.5 11.5 3.5 3.5 3.5-3.5"/><path d="M8 17h8"/></svg></div>' +
+        `<h3>${src.length ? "No matching transfers" : "Queue is empty"}</h3></div>`;
+      return;
+    }
+    box.innerHTML = filtered.map((j) => {
+      const pct = Math.max(0, Math.min(100, Number(j.pct || 0)));
+      const paused = j.status === "paused" || j.status === "error";
+      const ok = j.status === "complete";
+      return (
+        `<div class="job">` +
+          `<div class="job-top"><div class="job-name">${esc(j.name)}</div>` +
+          `<div class="cluster">` +
+            (mode === "daemon" ? `<button type="button" class="btn sm" data-act="${paused ? "resume" : "pause"}" data-id="${esc(j.id)}">${paused ? "Resume" : "Pause"}</button>` : "") +
+            `<button type="button" class="btn sm danger" data-rm="${esc(j.id)}">Remove</button>` +
+          `</div></div>` +
+          `<div class="prog${ok ? " ok" : ""}"><i style="width:${pct}%"></i></div>` +
+          `<div class="job-meta"><span>${esc(j.status || "queued")} · ${pct.toFixed(1)}% · ${fmtBytes(j.done_bytes)} / ${j.total_bytes ? fmtBytes(j.total_bytes) : "--"}</span><span>DL ${fmtRate(j.dl_speed)} · UL ${fmtRate(j.ul_speed)}</span></div>` +
+        `</div>`
+      );
+    }).join("");
+  }
+
+  async function poll() {
+    const r = await api("poll", {});
+    if (r && Array.isArray(r.jobs)) {
+      mode = "daemon";
+      jobs = r.jobs;
+      $("modeDot").className = "dot";
+      $("modeTxt").textContent = "Live";
+      const openBtn = $("openLocalBtn");
+      openBtn.href = `http://127.0.0.1:${cfg.port}/dashboard`;
+      openBtn.classList.remove("hidden");
+      $("kDl").textContent = fmtRate(r.agg_dl);
+      $("kUl").textContent = fmtRate(r.agg_ul);
+      $("kAct").textContent = String(r.active_cnt || 0);
+      $("kDone").textContent = String(r.done_cnt || 0);
+    } else {
+      mode = "webrtc";
+      $("modeDot").className = "dot webrtc";
+      $("modeTxt").textContent = "WebRTC";
+      $("openLocalBtn").classList.add("hidden");
+      $("kDl").textContent = "0 B/s";
+      $("kUl").textContent = "0 B/s";
+      $("kAct").textContent = String(webRtcQueue.length);
+      $("kDone").textContent = "0";
+    }
+    render();
+  }
+
+  async function addInputs(text) {
+    const parts = String(text || "").split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+    if (!parts.length) return;
+    if (mode === "daemon") {
+      const r = await api("add", { text: parts.join("\n"), category: "Default" });
+      if (r && r.ok) { $("magnetIn").value = ""; poll(); }
+      return;
+    }
+    for (const p of parts) {
+      const m = p.match(/dn=([^&]+)/i);
+      const name = m ? decodeURIComponent(m[1].replace(/\+/g, " ")) : p.slice(0, 64);
+      webRtcQueue.unshift({ id: "wr_" + Math.random().toString(36).slice(2, 9), name, status: "queued", pct: 0, done_bytes: 0, total_bytes: 0, dl_speed: 0, ul_speed: 0, source: p });
+    }
+    if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ webRtcQueue });
+    }
+    $("magnetIn").value = "";
+    render();
+  }
+
+  $("btnAdd").addEventListener("click", () => addInputs($("magnetIn").value));
+  $("btnPaste").addEventListener("click", async () => {
+    try { const t = await navigator.clipboard.readText(); if (t && t.trim()) $("magnetIn").value = t.trim(); } catch (_e) {}
+  });
+  $("btnImport").addEventListener("click", () => $("torrentFile").click());
+  $("torrentFile").addEventListener("change", async (e) => {
+    const files = Array.from(e.target.files || []).filter((f) => /\.torrent$/i.test(f.name));
+    e.target.value = "";
+    if (!files.length || mode !== "daemon") return;
+    const ups = [];
+    for (const f of files) {
+      const b64 = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result || "").split(",")[1] || ""); fr.readAsDataURL(f); });
+      ups.push({ name: f.name, b64 });
+    }
+    await api("add", { files: ups, category: "Default" });
+    poll();
+  });
+
+  $("queue").addEventListener("click", async (e) => {
+    const actBtn = e.target.closest("[data-act]");
+    if (actBtn && mode === "daemon") {
+      await api("action", { action: actBtn.dataset.act, job_id: actBtn.dataset.id });
+      poll();
+      return;
+    }
+    const rmBtn = e.target.closest("[data-rm]");
+    if (rmBtn) {
+      const id = rmBtn.dataset.rm;
+      if (mode === "daemon") {
+        await api("action", { action: "remove", job_id: id, delete_files: false });
+        poll();
       } else {
-        showToast(`Not possible in Browser-Only Mode: "${feat}" requires the KYOKO terminal daemon (python3 kyoko.py --daemon).`, true);
+        webRtcQueue = webRtcQueue.filter((x) => x.id !== id);
+        if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ webRtcQueue });
+        }
+        render();
       }
+    }
+  });
+
+  document.querySelectorAll("[data-tab]").forEach((b) => {
+    b.addEventListener("click", () => {
+      activeTab = b.dataset.tab;
+      document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
+      render();
     });
   });
+  $("qSearch").addEventListener("input", render);
 
-  chkWt.addEventListener('change', () => {
-    storageSet({ webtorrentEnabled: chkWt.checked });
-    showToast(chkWt.checked ? 'WebTorrent (WebRTC) enabled in browser' : 'WebTorrent disabled');
-  });
-
-  document.getElementById('btn-wt-add').addEventListener('click', () => {
-    if (!chkWt.checked) {
-      showToast('Enable WebTorrent (WebRTC) above first, or start the terminal daemon for classic BitTorrent.', true);
-      return;
-    }
-    const mag = (wtInput.value || '').trim();
-    if (!mag.startsWith('magnet:?')) {
-      showToast('Enter a valid magnet:? URI.', true);
-      return;
-    }
-    const hasWss = /tr=wss(%3A|:)/i.test(mag);
-    if (!hasWss) {
-      showToast('Warning: This magnet has no wss:// WebRTC tracker. Pure UDP/TCP torrents require the KYOKO terminal daemon.', true);
-    }
-    const dnMatch = mag.match(/[?&]dn=([^&]+)/i);
-    const name = dnMatch ? decodeURIComponent(dnMatch[1].replace(/\+/g, ' ')) : mag.slice(0, 48);
-    wtQueue.unshift({ magnet: mag, name, hasWss, addedAt: Date.now() });
-    wtQueue = wtQueue.slice(0, 50);
-    storageSet({ wtQueue });
-    wtInput.value = '';
-    renderWtQueue();
-    if (hasWss) showToast('Queued WebTorrent magnet in Chrome storage');
-  });
-
-  storageGet(['port', 'webtorrentEnabled', 'wtQueue'], (res) => {
-    if (res && res.port) daemonPort = Number(res.port) || 6888;
-    chkWt.checked = !!(res && res.webtorrentEnabled);
-    wtQueue = Array.isArray(res && res.wtQueue) ? res.wtQueue : [];
-    renderWtQueue();
-    checkDaemon();
-    setInterval(checkDaemon, 4000);
+  initConfig().then(() => {
+    poll();
+    setInterval(poll, 2200);
   });
 })();

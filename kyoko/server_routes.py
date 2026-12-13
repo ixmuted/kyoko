@@ -1,231 +1,35 @@
-"""HTTP request handler factory for the KYOKO local/LAN server."""
+# kyoko/server_routes.py — HTTP POST API and GET/HEAD page, asset, and download routes.
 
-from __future__ import annotations
-
-import base64
-import gzip
-import hmac
-import json
-import mimetypes
 import os
 import re
+import json
+import time
+import base64
 import urllib.parse
-from http.cookies import SimpleCookie
-from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
 
 from kyoko.config import CONFIG
-
-if TYPE_CHECKING:
-    from kyoko.http.server import KyokoHttpServer
-
-_VALID_PAGE_ROUTES = frozenset(
-    {
-        "/",
-        "/home",
-        "/hub",
-        "/index.html",
-        "/upload",
-        "/history",
-        "/settings",
-        "/help",
-        "/privacy",
-        "/terms",
-        "/tos",
-    }
-)
-
-_THUMB_MIME_MAP = {
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".webp": "image/webp",
-    ".gif": "image/gif",
-}
+from kyoko.server_middleware import KyokoHandlerBase
 
 
-def build_request_handler(server_ref: KyokoHttpServer) -> type[BaseHTTPRequestHandler]:
-    """Build a ``BaseHTTPRequestHandler`` subclass bound to *server_ref*."""
+def build_handler_class(server_ref_obj):
+    class Handler(KyokoHandlerBase):
+        server_ref = server_ref_obj
 
-    class Handler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
-
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
-            pass
-
-        def _client_ip(self) -> str:
-            return (self.client_address[0] if self.client_address else "") or ""
-
-        def _send_security_headers(self) -> None:
-            st = server_ref._get_settings()
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("X-Frame-Options", "SAMEORIGIN")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-            self.send_header("Permissions-Policy", "geolocation=(), microphone=(), camera=(), usb=()")
-            if st.get("csp_strict", True):
-                self.send_header(
-                    "Content-Security-Policy",
-                    "default-src 'self' data: blob: https://fonts.googleapis.com https://fonts.gstatic.com; "
-                    "script-src 'self' 'unsafe-inline'; "
-                    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-                    "img-src 'self' data: blob:; "
-                    "connect-src 'self'; "
-                    "frame-ancestors 'self';",
-                )
-
-        def _send_cors(self) -> None:
-            origin = self.headers.get("Origin", "")
-            if origin and self._is_valid_origin():
-                self.send_header("Access-Control-Allow-Origin", origin)
-                self.send_header("Access-Control-Allow-Credentials", "true")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Kyoko-Token")
-            self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
-            self._send_security_headers()
-
-        def _is_valid_origin(self) -> bool:
-            st = server_ref._get_settings()
-            if not st.get("strict_origin_guard", True):
-                return True
-            origin = self.headers.get("Origin", "").strip()
-            if not origin:
-                return True
-            if (
-                origin.startswith("http://127.0.0.1")
-                or origin.startswith("http://localhost")
-                or origin.startswith("chrome-extension://")
-                or origin.startswith("moz-extension://")
-            ):
-                return True
-            if st.get("lan_enabled", False):
-                try:
-                    host = urllib.parse.urlparse(origin).hostname or ""
-                    return server_ref._is_ip_allowed(host)
-                except Exception:
-                    return False
-            return False
-
-        def _cookie_token(self) -> str:
-            raw = self.headers.get("Cookie", "")
-            if not raw:
-                return ""
-            try:
-                cookie = SimpleCookie()
-                cookie.load(raw)
-                morsel = cookie.get("kyoko_session")
-                return morsel.value if morsel else ""
-            except Exception:
-                return ""
-
-        def _is_authorized(self, qs: dict[str, list[str]]) -> bool:
-            tok = (
-                (qs.get("token") or [""])[0]
-                or self.headers.get("X-Kyoko-Token", "")
-                or self._cookie_token()
-            )
-            return bool(tok) and hmac.compare_digest(str(tok), str(server_ref.token))
-
-        def _maybe_gzip(self, raw_bytes: bytes) -> tuple[bytes, bool]:
-            ae = self.headers.get("Accept-Encoding", "")
-            if len(raw_bytes) > 512 and "gzip" in ae.lower():
-                return gzip.compress(raw_bytes, compresslevel=5), True
-            return raw_bytes, False
-
-        def _send_json(self, obj: Any, code: int = 200, set_cookie: bool = False) -> None:
-            raw = json.dumps(obj, separators=(",", ":")).encode("utf-8")
-            body, gz = self._maybe_gzip(raw)
-            self.send_response(code)
-            self._send_cors()
-            if set_cookie:
-                self.send_header(
-                    "Set-Cookie",
-                    f"kyoko_session={server_ref.token}; HttpOnly; SameSite=Strict; Path=/",
-                )
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            if server_ref._get_settings().get("rsa_sign_responses", True):
-                try:
-                    sig = server_ref.crypto.sign_sha512(raw)
-                    self.send_header("X-Kyoko-Signature-SHA512", sig)
-                    self.send_header(
-                        "X-Kyoko-Key-FP",
-                        server_ref.crypto.get_public_info().get("fingerprint_short", ""),
-                    )
-                except Exception:
-                    pass
-            if gz:
-                self.send_header("Content-Encoding", "gzip")
-                self.send_header("Vary", "Accept-Encoding")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def _send_html(
-            self,
-            html_text: str,
-            code: int = 200,
-            head_only: bool = False,
-            set_cookie: bool = False,
-        ) -> None:
-            raw = html_text.encode("utf-8")
-            body, gz = self._maybe_gzip(raw)
-            self.send_response(code)
-            self._send_cors()
-            if set_cookie:
-                self.send_header(
-                    "Set-Cookie",
-                    f"kyoko_session={server_ref.token}; HttpOnly; SameSite=Strict; Path=/",
-                )
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            if gz:
-                self.send_header("Content-Encoding", "gzip")
-                self.send_header("Vary", "Accept-Encoding")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            if not head_only:
-                self.wfile.write(body)
-
-        def _enforce_ip(self) -> bool:
-            cip = self._client_ip()
-            if not server_ref._is_ip_allowed(cip):
-                server_ref.audit("BLOCKED_IP", f"Denied {cip} on {self.path}")
-                self._send_json(
-                    {"ok": False, "error": "Access denied: device IP is not allowlisted."},
-                    code=403,
-                )
-                return False
-            return True
-
-        def do_OPTIONS(self) -> None:
-            if not self._enforce_ip():
-                return
-            self.send_response(204)
-            self._send_cors()
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-
-        def do_POST(self) -> None:
+        def do_POST(self):
             if not self._enforce_ip():
                 return
             parsed = urllib.parse.urlparse(self.path)
             qs = urllib.parse.parse_qs(parsed.query)
 
             if not self._is_valid_origin():
-                server_ref.audit(
-                    "BLOCKED_ORIGIN",
-                    f"Origin={self.headers.get('Origin', '')} from {self._client_ip()}",
-                )
+                self.server_ref.audit("BLOCKED_ORIGIN", f"Origin={self.headers.get('Origin','')} from {self._client_ip()}")
                 self._send_json({"ok": False, "error": "Forbidden origin."}, code=403)
                 return
 
             if not self._is_authorized(qs):
-                server_ref.audit("UNAUTHORIZED_API", f"{self._client_ip()} -> {parsed.path}")
-                self._send_json(
-                    {"ok": False, "error": "Unauthorized. Check your KYOKO API token."},
-                    code=401,
-                )
+                self.server_ref.audit("UNAUTHORIZED_API", f"{self._client_ip()} -> {parsed.path}")
+                self._send_json({"ok": False, "error": "Unauthorized. Check your KYOKO API token."}, code=401)
                 return
 
             clen = int(self.headers.get("Content-Length") or 0)
@@ -242,65 +46,58 @@ def build_request_handler(server_ref: KyokoHttpServer) -> type[BaseHTTPRequestHa
 
             endpoint = parsed.path.lstrip("/")
             is_search = endpoint in ("api/action", "action") and (payload or {}).get("action") == "search"
-            ok_rate, retry_s = server_ref._check_rate(self._client_ip(), is_search=is_search)
+            ok_rate, retry_s = self.server_ref._check_rate(self._client_ip(), is_search=is_search)
             if not ok_rate:
-                server_ref.audit("RATE_LIMIT", f"{self._client_ip()} ({'search' if is_search else 'api'})")
+                self.server_ref.audit("RATE_LIMIT", f"{self._client_ip()} ({'search' if is_search else 'api'})")
                 self._send_json(
-                    {
-                        "ok": False,
-                        "error": f"Rate limit reached. Please wait {retry_s}s and try again.",
-                        "retry_after": retry_s,
-                    },
+                    {"ok": False, "error": f"Rate limit reached. Please wait {retry_s}s and try again.", "retry_after": retry_s},
                     code=429,
                 )
                 return
 
             if endpoint in ("api/rotate_token", "rotate_token"):
-                new_tok = server_ref.rotate_token()
+                new_tok = self.server_ref.rotate_token()
                 self._send_json({"ok": True, "token": new_tok}, code=200, set_cookie=True)
                 return
 
             if endpoint in ("api/security_logs", "security_logs"):
-                logs = server_ref.get_security_logs()
+                logs = self.server_ref.get_security_logs()
                 self._send_json({"ok": True, "logs": logs, "entries": logs}, code=200)
                 return
 
             if endpoint in ("api/security_info", "security_info"):
-                st = server_ref._get_settings()
-                pub = server_ref.crypto.get_public_info()
-                self._send_json(
-                    {
-                        "ok": True,
-                        "token_length": len(server_ref.token),
-                        "token_preview": server_ref.token[:8] + "..." + server_ref.token[-8:],
-                        "token_full": server_ref.token,
-                        "bind_host": server_ref.bind_host,
-                        "port": server_ref.port,
-                        "lan_enabled": bool(st.get("lan_enabled", False)),
-                        "search_rate_limit": int(st.get("search_rate_limit", 1000)),
-                        "api_rate_limit": int(st.get("api_rate_limit", 5000)),
-                        "crypto": pub,
-                    },
-                    code=200,
-                )
+                st = self.server_ref._get_settings()
+                pub = self.server_ref.crypto.get_public_info()
+                self._send_json({
+                    "ok": True,
+                    "token_length": len(self.server_ref.token),
+                    "token_preview": self.server_ref.token[:8] + "..." + self.server_ref.token[-8:],
+                    "token_full": self.server_ref.token,
+                    "bind_host": self.server_ref.bind_host,
+                    "port": self.server_ref.port,
+                    "lan_enabled": bool(st.get("lan_enabled", False)),
+                    "search_rate_limit": int(st.get("search_rate_limit", 1000)),
+                    "api_rate_limit": int(st.get("api_rate_limit", 5000)),
+                    "crypto": pub,
+                }, code=200)
                 return
 
             if endpoint in ("api/rotate_rsa", "rotate_rsa"):
-                info = server_ref.rotate_rsa()
+                info = self.server_ref.rotate_rsa()
                 self._send_json({"ok": True, "crypto": info}, code=200)
                 return
 
-            if not server_ref.api_handler:
+            if not self.server_ref.api_handler:
                 self._send_json({"ok": False, "error": "API disabled."}, code=503)
                 return
 
             try:
-                res = server_ref.api_handler(endpoint, payload)
-            except Exception as exc:
-                res = {"ok": False, "error": str(exc)}
+                res = self.server_ref.api_handler(endpoint, payload)
+            except Exception as e:
+                res = {"ok": False, "error": str(e)}
             self._send_json(res, code=200)
 
-        def _resolve_download(self) -> tuple[str, str | None]:
+        def _resolve_download(self):
             parsed = urllib.parse.urlparse(self.path)
             qs = urllib.parse.parse_qs(parsed.query)
             if not self._is_authorized(qs):
@@ -316,23 +113,34 @@ def build_request_handler(server_ref: KyokoHttpServer) -> type[BaseHTTPRequestHa
 
             # Tier 7: Realpath symlink & traversal jail
             real_target = os.path.realpath(raw_path)
-            work_prefix = os.path.realpath(str(server_ref.work_dir or CONFIG["WORK_DIR"])) + os.sep
+            work_prefix = os.path.realpath(str(self.server_ref.work_dir or CONFIG["WORK_DIR"])) + os.sep
             state_prefix = os.path.realpath(str(CONFIG["STATE_DIR"])) + os.sep
             if not (real_target.startswith(work_prefix) or real_target.startswith(state_prefix)):
-                server_ref.audit("PATH_TRAVERSAL_BLOCKED", f"{self._client_ip()} tried {raw_path}")
+                self.server_ref.audit("PATH_TRAVERSAL_BLOCKED", f"{self._client_ip()} tried {raw_path}")
                 return ("forbidden", None)
             if not os.path.isfile(real_target):
                 return ("not_found", None)
             return ("ok", real_target)
 
-        def _serve_get_or_head(self, head_only: bool = False) -> None:
+        def _serve_get_or_head(self, head_only=False):
             if not self._enforce_ip():
                 return
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
 
+            if path == "/api/ext_pair":
+                cip = self._client_ip()
+                origin = self.headers.get("Origin", "").strip()
+                is_loop = cip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+                is_ext = origin.startswith("chrome-extension://") or origin.startswith("moz-extension://")
+                if is_loop and (is_ext or not origin):
+                    self._send_json({"ok": True, "app": "KYOKO", "port": self.server_ref.port, "token": self.server_ref.token}, code=200)
+                else:
+                    self._send_json({"ok": False, "error": "Forbidden"}, code=403)
+                return
+
             if path == "/health":
-                payload = {"ok": True, "app": "KYOKO", "port": server_ref.port}
+                payload = {"ok": True, "app": "KYOKO", "port": self.server_ref.port}
                 raw = json.dumps(payload).encode("utf-8")
                 self.send_response(200)
                 self._send_cors()
@@ -343,16 +151,18 @@ def build_request_handler(server_ref: KyokoHttpServer) -> type[BaseHTTPRequestHa
                     self.wfile.write(raw)
                 return
 
-            if path in _VALID_PAGE_ROUTES and server_ref.page_provider:
-                route = "/terms" if path == "/tos" else ("/" if path in ("/index.html", "/home") else path)
-                html_text = server_ref.page_provider(route)
+            valid_routes = ("/", "/home", "/dashboard", "/hub", "/index.html", "/upload", "/history", "/settings", "/help", "/privacy", "/terms", "/tos")
+            if path in valid_routes and self.server_ref.page_provider:
+                route = "/terms" if path == "/tos" else ("/dashboard" if path == "/hub" else ("/" if path in ("/index.html", "/home") else path))
+                html_text = self.server_ref.page_provider(route)
                 self._send_html(html_text, 200, head_only=head_only, set_cookie=True)
                 return
 
             if path == "/thumb":
                 status, target = self._resolve_download()
                 ext = os.path.splitext(target or "")[1].lower()
-                if status != "ok" or not target or ext not in _THUMB_MIME_MAP or os.path.getsize(target) > 12 * 1024 * 1024:
+                mime_map = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
+                if status != "ok" or ext not in mime_map or os.path.getsize(target) > 12 * 1024 * 1024:
                     self.send_response(404)
                     self._send_cors()
                     self.send_header("Content-Length", "0")
@@ -361,7 +171,7 @@ def build_request_handler(server_ref: KyokoHttpServer) -> type[BaseHTTPRequestHa
                 data = Path(target).read_bytes()
                 self.send_response(200)
                 self._send_cors()
-                self.send_header("Content-Type", _THUMB_MIME_MAP[ext])
+                self.send_header("Content-Type", mime_map[ext])
                 self.send_header("Cache-Control", "private, max-age=300")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
@@ -379,17 +189,17 @@ def build_request_handler(server_ref: KyokoHttpServer) -> type[BaseHTTPRequestHa
                     self._send_json({"ok": False, "error": "Missing file path."}, code=400)
                     return
                 cand = os.path.realpath(os.path.abspath(raw_path))
-                st = server_ref._get_settings()
                 allowed_roots = [
-                    os.path.realpath(os.path.abspath(st.get("download_dir", CONFIG["WORK_DIR"]))),
+                    os.path.realpath(os.path.abspath(self.server_ref._get_settings().get("download_dir", CONFIG["WORK_DIR"]))),
                     os.path.realpath(os.path.abspath(CONFIG["WORK_DIR"])),
                     os.path.realpath(os.path.abspath(CONFIG["STATE_DIR"])),
                 ]
                 if not any(cand == r or cand.startswith(r + os.sep) for r in allowed_roots) or not os.path.isfile(cand):
                     self._send_json({"ok": False, "error": "File not found or outside allowed workspace."}, code=404)
                     return
-                ctype = mimetypes.guess_type(cand)[0] or "application/octet-stream"
-                dl_name = re.sub(r'[\r\n"\\]+', "_", os.path.basename(cand)) or "download.bin"
+                import mimetypes as _mt
+                ctype = _mt.guess_type(cand)[0] or "application/octet-stream"
+                dl_name = re.sub(r'[\r\n"\\]+', '_', os.path.basename(cand)) or "download.bin"
                 fsize = os.path.getsize(cand)
                 self.send_response(200)
                 self._send_cors()
@@ -449,7 +259,7 @@ def build_request_handler(server_ref: KyokoHttpServer) -> type[BaseHTTPRequestHa
                                 except (BrokenPipeError, ConnectionResetError):
                                     break
                     finally:
-                        if server_ref._get_settings().get("auto_cleanup_temp_zips", True):
+                        if self.server_ref._get_settings().get("auto_cleanup_temp_zips", True):
                             try:
                                 os.remove(target_zip)
                             except OSError:
@@ -457,9 +267,9 @@ def build_request_handler(server_ref: KyokoHttpServer) -> type[BaseHTTPRequestHa
                 return
 
             if path != "/download":
-                if server_ref.page_provider and not path.startswith("/api/"):
+                if self.server_ref.page_provider and not path.startswith("/api/"):
                     try:
-                        html_404 = server_ref.page_provider(f"__404__:{path}")
+                        html_404 = self.server_ref.page_provider(f"__404__:{path}")
                         if html_404:
                             self._send_html(html_404, 404, head_only=head_only)
                             return
@@ -476,7 +286,7 @@ def build_request_handler(server_ref: KyokoHttpServer) -> type[BaseHTTPRequestHa
                 return
 
             status, target = self._resolve_download()
-            if status != "ok" or not target:
+            if status != "ok":
                 code = {"forbidden": 403, "bad_request": 400, "not_found": 404}.get(status, 404)
                 msg = status.encode("utf-8")
                 self.send_response(code)
@@ -536,11 +346,11 @@ def build_request_handler(server_ref: KyokoHttpServer) -> type[BaseHTTPRequestHa
                 return
 
             chunk_size = CONFIG["HTTP_CHUNK_BYTES"]
-            with open(target, "rb") as fh:
-                fh.seek(start)
+            with open(target, "rb") as f:
+                f.seek(start)
                 remaining = length
                 while remaining > 0:
-                    data = fh.read(min(chunk_size, remaining))
+                    data = f.read(min(chunk_size, remaining))
                     if not data:
                         break
                     try:
@@ -549,10 +359,10 @@ def build_request_handler(server_ref: KyokoHttpServer) -> type[BaseHTTPRequestHa
                         break
                     remaining -= len(data)
 
-        def do_GET(self) -> None:
+        def do_GET(self):
             self._serve_get_or_head(head_only=False)
 
-        def do_HEAD(self) -> None:
+        def do_HEAD(self):
             self._serve_get_or_head(head_only=True)
 
     return Handler

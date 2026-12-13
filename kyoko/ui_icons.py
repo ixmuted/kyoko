@@ -2,6 +2,13 @@
 # Generated once; each entry is the inner SVG markup on a 24x24 stroke grid.
 
 LUCIDE = {
+    'arrow-up-custom': '<path d="M9 14 4 9l5-5" /> <path d="M20 20v-7a4 4 0 0 0-4-4H4" />',
+    'cookie': '<path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5" /> <path d="M8.5 8.5v.01" /> <path d="M16 15.5v.01" /> <path d="M12 12v.01" /> <path d="M11 17v.01" /> <path d="M7 14v.01" />',
+    'folder-page': '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" /> <path d="M9 12h6" /> <path d="M9 16h4" />',
+    'music': '<path d="M9 18V5l12-2v13" /> <circle cx="6" cy="18" r="3" /> <circle cx="18" cy="16" r="3" />',
+    'pin': '<path d="M12 17v5" /> <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />',
+    'torrent': '<circle cx="12" cy="12" r="9" /> <path d="M12 7v7" /> <path d="m8.5 11.5 3.5 3.5 3.5-3.5" /> <path d="M8 17h8" />',
+    'wifi-off': '<path d="M12 20h.01" /> <path d="M8.5 16.429a5 5 0 0 1 7 0" /> <path d="M5 12.859a10 10 0 0 1 5.17-2.69" /> <path d="M19 12.859a10 10 0 0 0-2.007-1.523" /> <path d="M2 8.82a15 15 0 0 1 4.177-2.643" /> <path d="M22 8.82a15 15 0 0 0-11.288-3.764" /> <path d="m2 2 20 20" />',
     'activity': '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />',
     'archive': '<rect width="20" height="5" x="2" y="3" rx="1" /> <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /> <path d="M10 12h4" />',
     'arrow-down': '<path d="M12 5v14" /> <path d="m19 12-7 7-7-7" />',
@@ -17,6 +24,7 @@ LUCIDE = {
     'cable': '<path d="M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z" /> <path d="M17 21v-2" /> <path d="M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10" /> <path d="M21 21v-2" /> <path d="M3 5V3" /> <path d="M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z" /> <path d="M7 5V3" />',
     'calendar': '<path d="M8 2v3" /> <path d="M16 2v3" /> <rect x="3" y="3" width="18" height="18" rx="2" /> <path d="M3 9h18" />',
     'check': '<path d="M20 6 9 17l-5-5" />',
+    'check-square': '<rect width="18" height="18" x="3" y="3" rx="2" /> <path d="m9 12 2 2 4-4" />',
     'check-check': '<path d="M18 6 7 17l-5-5" /> <path d="m22 10-7.5 7.5L13 16" />',
     'chevron-down': '<path d="m6 9 6 6 6-6" />',
     'chevron-left': '<path d="m15 18-6-6 6-6" />',
@@ -143,6 +151,7 @@ LUCIDE = {
 
 # Filled brand marks (not part of Lucide).
 BRANDS = {
+    "google-drive": '<path d="M7.71 3.5 1.15 15l3.43 6 6.55-11.5L7.71 3.5zm1.72 0 6.55 11.5h6.87L16.29 3.5H9.43zm-.57 12.5-3.43 6h13.14l3.43-6H8.86z"/>',
     "github": '<path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.49 0-.24-.01-.88-.01-1.72-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.9 1.57 2.36 1.12 2.94.85.09-.67.35-1.12.63-1.38-2.22-.26-4.55-1.14-4.55-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.38 9.38 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.02 10.02 0 0 0 22 12.26C22 6.58 17.52 2 12 2Z"/>',
     "colab": '<path d="M16.9414 4.9757a7.033 7.033 0 0 0-4.9308 2.0646 7.033 7.033 0 0 0-.1232 9.8068l2.395-2.395a3.6455 3.6455 0 0 1 5.1497-5.1478l2.397-2.3989a7.033 7.033 0 0 0-4.8877-1.9297zM7.07 4.9855a7.033 7.033 0 0 0-4.8878 1.9316l2.3911 2.3911a3.6434 3.6434 0 0 1 5.0227.1271l1.7341-2.9737-.0997-.0802A7.033 7.033 0 0 0 7.07 4.9855zm15.0093 2.1721l-2.3892 2.3911a3.6455 3.6455 0 0 1-5.1497 5.1497l-2.4067 2.4068a7.0362 7.0362 0 0 0 9.9456-9.9476zM1.932 7.1674a7.033 7.033 0 0 0-.002 9.6816l2.397-2.397a3.6434 3.6434 0 0 1-.004-4.8916zm7.664 7.4235c-1.38 1.3816-3.5863 1.411-5.0168.1134l-2.397 2.395c2.4693 2.3328 6.263 2.5753 9.0072.5455l.1368-.1115z"/>',
 }
@@ -164,3 +173,37 @@ def icon(name, size=18, cls=""):
 def icon_json_map(names):
     """name -> inline SVG string (size 16) for use from client-side JS templates."""
     return {n: icon(n, 16) for n in names}
+
+
+def theme_preview_svg(mode):
+    """Claude-style mini UI preview SVG for Light, Dark, and System theme options."""
+    if mode == "light":
+        return (
+            '<svg viewBox="0 0 64 44" width="64" height="44" aria-hidden="true">'
+            '<rect x="1" y="1" width="62" height="42" rx="8" fill="#faf9f5" stroke="rgba(20,20,19,0.16)" stroke-width="1.5"/>'
+            '<rect x="9" y="10" width="26" height="3.5" rx="1.75" fill="#73726c"/>'
+            '<rect x="9" y="17" width="18" height="3" rx="1.5" fill="#b4b2a9"/>'
+            '<circle cx="49" cy="31" r="4.5" fill="#d97757"/>'
+            '</svg>'
+        )
+    if mode == "dark":
+        return (
+            '<svg viewBox="0 0 64 44" width="64" height="44" aria-hidden="true">'
+            '<rect x="1" y="1" width="62" height="42" rx="8" fill="#181817" stroke="rgba(255,255,255,0.14)" stroke-width="1.5"/>'
+            '<rect x="9" y="10" width="26" height="3.5" rx="1.75" fill="#8f8d85"/>'
+            '<rect x="9" y="17" width="18" height="3" rx="1.5" fill="#4b4a46"/>'
+            '<circle cx="49" cy="31" r="4.5" fill="#d97757"/>'
+            '</svg>'
+        )
+    # system: diagonal split light / dark
+    return (
+        '<svg viewBox="0 0 64 44" width="64" height="44" aria-hidden="true">'
+        '<defs><clipPath id="sysDarkClip"><polygon points="64,0 64,44 0,44"/></clipPath></defs>'
+        '<rect x="1" y="1" width="62" height="42" rx="8" fill="#faf9f5"/>'
+        '<rect x="1" y="1" width="62" height="42" rx="8" fill="#181817" clip-path="url(#sysDarkClip)"/>'
+        '<rect x="1" y="1" width="62" height="42" rx="8" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1.5"/>'
+        '<rect x="9" y="10" width="24" height="3.5" rx="1.75" fill="#73726c"/>'
+        '<rect x="9" y="17" width="16" height="3" rx="1.5" fill="#b4b2a9"/>'
+        '<circle cx="49" cy="31" r="4.5" fill="#d97757"/>'
+        '</svg>'
+    )
