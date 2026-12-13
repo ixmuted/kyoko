@@ -1,20 +1,36 @@
-# kyoko/web_ui_js_queue.py — Hub queue state, WebRTC fallback/hybrid engine, and transfer actions.
+# kyoko/web_ui_js_queue.py — Hub queue state, 4-mode engine routing (Auto/Normal/WebRTC/Both),
+# Copy Hash/Magnet/QR actions, and Colab-safe transfer controls.
 
 DASH_JS_QUEUE = r"""
   var K = window.KYOKO, S = K.settings || {};
   var WR_KEY = 'kyoko_webrtc_queue_v1';
   var st = null, tab = 'all', page = 1, PS = 20, selected = new Set(), selecting = false, lastSelId = null, prevStatus = {}, fails = 0, firstPoll = true;
-  var engineMode = 'connecting'; // 'live' | 'webrtc'
+  var connState = 'connecting'; // 'live' | 'offline'
   var ACTIVE = ['downloading', 'resolving', 'syncing_drive', 'packaging'];
   var STATUS = {
     downloading: ['Downloading', 'acc'], resolving: ['Fetching metadata', 'info'], queued: ['Queued', ''], paused: ['Paused', 'warn'],
     complete: ['Completed', 'success'], error: ['Error', 'bad'], syncing_drive: ['Syncing to Drive', 'info'], packaging: ['Packaging', 'info'],
     webrtc: ['WebRTC', 'acc']
   };
+  var MODE_ORDER = ['auto', 'normal', 'webtorrent', 'both'];
+  var MODE_META = {
+    auto: ['Auto', ''],
+    normal: ['Normal', ''],
+    webtorrent: ['WebRTC', 'webrtc'],
+    both: ['Normal + WebRTC', 'both']
+  };
   var el = function (id) { return document.getElementById(id); };
 
+  function getEnginePref() { return String((S && S.torrent_engine_mode) || 'auto').toLowerCase(); }
   function loadWr() { try { return JSON.parse(localStorage.getItem(WR_KEY) || '[]'); } catch (e) { return []; } }
   function saveWr(arr) { try { localStorage.setItem(WR_KEY, JSON.stringify(arr)); } catch (e) {} }
+
+  function updateEnginePill() {
+    var pref = getEnginePref(), meta = MODE_META[pref] || MODE_META.auto;
+    var dot = el('engineDot'), txt = el('engineTxt');
+    if (dot) dot.className = 'live-dot ' + (connState === 'offline' ? (pref === 'normal' ? 'off' : 'webrtc') : meta[1]);
+    if (txt) txt.textContent = connState === 'offline' && pref === 'auto' ? 'WebRTC (Offline)' : meta[0];
+  }
 
   function groupOf(j) {
     if (ACTIVE.indexOf(j.status) > -1 || j.status === 'queued' || j.status === 'webrtc') return 'active';
@@ -29,7 +45,7 @@ DASH_JS_QUEUE = r"""
     if (/\.(mp3|flac|wav|ogg|m4a)$/.test(n) || /music|audio/.test(c)) return 'file-audio';
     if (/\.(zip|rar|7z|tar|gz|iso)$/.test(n) || /software|game/.test(c)) return 'file-archive';
     if (/\.(png|jpe?g|webp|gif)$/.test(n)) return 'file-image';
-    return 'torrent';
+    return 'bittorrent';
   }
   function setOptions(sel, items, keep) {
     if (!sel) return;
@@ -40,7 +56,8 @@ DASH_JS_QUEUE = r"""
     var has = items.some(function (o) { return o[0] === cur; });
     sel.value = has ? cur : (keep || items[0][0]);
   }
-  function download(url) {
+  function download(url, path) {
+    if (!K.standalone && K.inColab && path && window.colabDownload) { window.colabDownload(path); return; }
     var a = document.createElement('a');
     a.href = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(K.token);
     a.download = ''; document.body.appendChild(a); a.click(); a.remove();
@@ -51,8 +68,23 @@ DASH_JS_QUEUE = r"""
     o.unshift(['all', 'All categories']);
     return o;
   }
+  function jobHash(j) { return j.info_hash || extractInfoHash(j.magnet || j.source || ''); }
+  function jobMagnet(j) { return j.magnet || (j.source && /^magnet:/i.test(j.source) ? j.source : buildMagnet(jobHash(j), j.name)); }
 
-  /* ---------- state & automatic WebRTC Hub fallback ---------- */
+  function announceActiveWr(list) {
+    if (!window.KyokoWebRTC) return;
+    (list || []).forEach(function (w) {
+      if (w.status === 'webrtc') {
+        window.KyokoWebRTC.announce(w, function (updated) {
+          var cur = loadWr();
+          cur.forEach(function (x) { if (x.id === updated.id) { x.seeders = updated.seeders; x.peers = updated.peers; x.note = updated.note; } });
+          saveWr(cur);
+        });
+      }
+    });
+  }
+
+  /* ---------- Polling & 4-Mode Engine Routing ---------- */
   async function poll() {
     if (!el('webrtcBanner')) return;
     var r = await api('poll', {});
@@ -61,25 +93,23 @@ DASH_JS_QUEUE = r"""
       if (fails >= 1) enterWebRtcFallback();
       return;
     }
-    fails = 0; engineMode = 'live';
-    el('webrtcBanner').classList.add('hidden');
-    var d = el('liveDot'), t = el('liveTxt');
-    if (d) { d.className = 'live-dot'; }
-    if (t) { t.textContent = (S.webtorrent_enabled !== false) ? 'Live · Hybrid' : 'Live'; }
+    fails = 0; connState = 'live';
+    if (r.settings) { K.settings = S = r.settings; }
+    el('webrtcBanner').classList.toggle('hidden', getEnginePref() !== 'webtorrent');
+    updateEnginePill();
     apply(r);
   }
   function enterWebRtcFallback() {
-    engineMode = 'webrtc';
+    connState = 'offline';
     el('webrtcBanner').classList.remove('hidden');
-    var d = el('liveDot'), t = el('liveTxt');
-    if (d) { d.className = 'live-dot webrtc'; }
-    if (t) { t.textContent = 'WebRTC Hub'; }
+    updateEnginePill();
     var wr = loadWr();
+    announceActiveWr(wr);
     var actCnt = wr.filter(function (j) { return j.status !== 'paused' && j.status !== 'complete'; }).length;
     el('kDl').textContent = '0 B/s'; el('kDlSub').textContent = 'Browser WebRTC';
     el('kUl').textContent = '0 B/s'; el('kUlSub').textContent = 'Peer bridge';
     el('kAct').textContent = actCnt + ' active'; el('kActSub').textContent = wr.length + ' in browser';
-    el('kDisk').textContent = 'Browser'; el('kDiskSub').textContent = 'Local daemon offline';
+    el('kDisk').textContent = 'Browser'; el('kDiskSub').textContent = 'Local terminal offline';
     drawSpark([0, 0]);
     st = { jobs: wr, categories: ['Default', 'WebRTC'] };
     setOptions(el('catFilter'), catOpts(), 'all');
@@ -91,16 +121,16 @@ DASH_JS_QUEUE = r"""
     jobs.forEach(function (j) { c[groupOf(j)]++; });
     Object.keys(c).forEach(function (k) { var n = el('n-' + k); if (n) n.textContent = c[k]; });
     var qm = el('btnQueueMenu');
-    if (qm) qm.classList.toggle('hidden', engineMode !== 'live' || (c.active + c.paused + c.done) === 0);
+    if (qm) qm.classList.toggle('hidden', connState !== 'live' || (c.active + c.paused + c.done) === 0);
   }
   function apply(r) {
-    var wr = loadWr();
-    var merged = r.jobs.slice();
-    if (S.webtorrent_enabled !== false && wr.length) {
+    var wr = loadWr(), pref = getEnginePref();
+    var merged = pref === 'webtorrent' ? [] : r.jobs.slice();
+    if (pref !== 'normal' && wr.length) {
+      announceActiveWr(wr);
       wr.forEach(function (w) { merged.push(Object.assign({ is_webrtc: true }, w)); });
     }
     st = Object.assign({}, r, { jobs: merged });
-    if (r.settings) { K.settings = S = r.settings; }
     r.jobs.forEach(function (j) {
       var p = prevStatus[j.id];
       if (!firstPoll && p && p !== 'complete' && j.status === 'complete') notifyEvent('Download complete', j.name, 'success');
@@ -120,11 +150,12 @@ DASH_JS_QUEUE = r"""
     drawSpark(r.sparkline || []);
     updateTabCounts(merged);
     if (el('btnAlt')) el('btnAlt').classList.toggle('active', !!r.alt_speed_enabled);
+    if (el('colabStatus')) el('colabStatus').textContent = r.drive_mounted ? 'Google Drive mounted · ready to sync' : 'Cloud runtime active · mount Drive to persist files';
     setOptions(el('catFilter'), catOpts(), 'all');
-    if (el('addSeq').dataset.init !== '1') {
+    if (el('addSeq') && el('addSeq').dataset.init !== '1') {
       el('addSeq').checked = !!S.sequential;
       el('addPaused').checked = !!S.start_paused;
-      if (el('addWebRtc')) el('addWebRtc').checked = S.webtorrent_enabled !== false;
+      if (el('addWebRtc')) el('addWebRtc').checked = (pref === 'webtorrent' || pref === 'both');
       el('addSeq').dataset.init = '1';
     }
     renderSources(); renderQueue();
@@ -132,17 +163,18 @@ DASH_JS_QUEUE = r"""
   function drawSpark(pts) {
     var w = 120, h = 34, a = pts.length ? pts : [0, 0], max = Math.max.apply(null, a.concat([1])), d = '';
     a.forEach(function (v, i) { var x = (i / Math.max(1, a.length - 1)) * w, y = h - 3 - (v / max) * (h - 8); d += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1); });
-    el('sparkLine').setAttribute('d', d); el('sparkFill').setAttribute('d', d + 'L' + w + ' ' + h + 'L0 ' + h + 'Z');
+    if (el('sparkLine')) el('sparkLine').setAttribute('d', d);
+    if (el('sparkFill')) el('sparkFill').setAttribute('d', d + 'L' + w + ' ' + h + 'L0 ' + h + 'Z');
   }
 
-  /* ---------- queue rendering ---------- */
+  /* ---------- Queue Rendering ---------- */
   function filtered() {
     var jobs = (st && st.jobs) ? st.jobs.slice() : [];
     var cat = el('catFilter').value, m = makeMatcher(el('qSearch').value), sort = el('sortBy').value;
     var out = jobs.filter(function (j) {
       if (tab !== 'all' && groupOf(j) !== tab) return false;
       if (cat && cat !== 'all' && (j.category || 'Default') !== cat) return false;
-      return m((j.name || '') + ' ' + (j.category || ''));
+      return m((j.name || '') + ' ' + (j.category || '') + ' ' + jobHash(j));
     });
     out.sort(function (a, b) {
       if (sort === 'speed') return (b.dl_speed || 0) - (a.dl_speed || 0);
@@ -159,16 +191,16 @@ DASH_JS_QUEUE = r"""
     selected.forEach(function (id) { if (!valid.has(id)) selected.delete(id); });
     var hasLive = all.some(function (j) { return !j.is_webrtc; });
     if (!hasLive && selecting) { selecting = false; selected.clear(); }
-    box.classList.toggle('selecting', selecting && engineMode === 'live');
+    box.classList.toggle('selecting', selecting && connState === 'live');
     if (el('btnSelect')) {
-      el('btnSelect').classList.toggle('hidden', !hasLive || engineMode !== 'live');
+      el('btnSelect').classList.toggle('hidden', !hasLive || connState !== 'live');
       el('btnSelect').classList.toggle('active', selecting);
     }
-    el('bulk').classList.toggle('hidden', !selecting || engineMode !== 'live');
+    el('bulk').classList.toggle('hidden', !selecting || connState !== 'live');
     el('bulkN').textContent = selected.size + ' selected';
     if (!all.length) {
       pager.classList.add('hidden');
-      box.innerHTML = '<div class="empty"><span class="tile lg">' + I('torrent', 24) + '</span><h3>Queue is empty</h3></div>';
+      box.innerHTML = '<div class="empty"><span class="tile lg">' + I('bittorrent', 24) + '</span><h3>Queue is empty</h3><p>Paste a magnet link, drop a .torrent file, or open Search to add transfers.</p></div>';
       return;
     }
     var list = filtered();
@@ -179,11 +211,13 @@ DASH_JS_QUEUE = r"""
       var pct = Math.max(0, Math.min(100, Number(j.pct || 0))), s = STATUS[j.status] || [j.status || 'Queued', ''];
       var paused = j.status === 'paused' || j.status === 'error';
       var cls = j.status === 'complete' ? 'ok' : (j.status === 'paused' ? 'warn' : (j.status === 'error' ? 'bad' : ''));
+      var h = jobHash(j), mag = jobMagnet(j);
       var parts = ['<span class="badge ' + s[1] + '">' + esc(s[0]) + '</span>'];
-      if (j.is_webrtc) parts.push('<span class="badge info">Browser WebRTC</span>');
+      if (j.is_webrtc) parts.push('<span class="badge info">WebRTC</span>');
       else if (level !== 'minimal') parts.push('<span class="hide-sm job-cat">' + I('tag', 12) + ' ' + esc(j.category || 'Default') + '</span>');
       parts.push('<span class="mono">' + (j.indeterminate ? '--' : pct.toFixed(1) + '%') + '</span>');
       parts.push('<span class="mono">' + fmtBytes(j.done_bytes) + ' / ' + (j.total_bytes ? fmtBytes(j.total_bytes) : '--') + '</span>');
+      if (h && level !== 'minimal') parts.push('<span class="mono hide-sm" title="Infohash">' + esc(h.slice(0, 10)) + '…</span>');
       var meta = parts.join('<span class="meta-dot">·</span>');
       var note = j.note && j.status !== 'complete' ? '<div class="job-note">' + esc(j.note) + '</div>' : '';
       var path = !j.is_webrtc && (S.show_saved_path_on_cards || level === 'detailed') && j.job_dir ? '<div class="job-note mono">' + esc(j.job_dir) + '</div>' : '';
@@ -193,10 +227,11 @@ DASH_JS_QUEUE = r"""
         : (j.status === 'error'
           ? '<button class="btn sm" type="button" data-job="resume" data-id="' + esc(j.id) + '">' + I('refresh-cw', 14) + '<span class="hide-sm">Retry</span></button>'
           : '<button class="btn sm" type="button" data-job="' + (paused ? 'resume' : 'pause') + '" data-id="' + esc(j.id) + '">' + I(paused ? 'play' : 'pause', 14) + '<span class="hide-sm">' + (paused ? 'Resume' : 'Pause') + '</span></button>');
+      var copyMagBtn = mag ? '<button class="icon-btn sm hide-sm" type="button" data-copy="' + esc(mag) + '" title="Copy magnet URI" aria-label="Copy magnet">' + I('magnet', 15) + '</button>' : '';
       return '<div class="job' + (selected.has(j.id) ? ' selected' : '') + '" data-id="' + esc(j.id) + '"><div class="job-top">' +
         (j.is_webrtc ? '' : '<input type="checkbox" data-sel="' + esc(j.id) + '"' + (selected.has(j.id) ? ' checked' : '') + ' aria-label="Select transfer">') +
         '<span class="logo-tile">' + I(thumbIcon(j), 18) + '</span><div class="job-info"><div class="job-name">' + esc(j.name) + '</div><div class="job-meta">' + meta + '</div>' + note + path + '</div>' +
-        '<div class="job-actions">' + actBtn +
+        '<div class="job-actions">' + copyMagBtn + actBtn +
         '<button class="icon-btn sm" type="button" data-kebab="' + esc(j.id) + '" aria-label="More actions">' + I('ellipsis-vertical', 17) + '</button></div></div>' +
         '<div class="progress ' + cls + '"><span style="width:' + pct + '%"></span></div>' + foot + '</div>';
     }).join('');
@@ -224,11 +259,10 @@ DASH_JS_QUEUE = r"""
       }
     }
     if (selected.has(id)) selected.delete(id); else selected.add(id);
-    lastSelId = id;
-    renderQueue();
+    lastSelId = id; renderQueue();
   }
 
-  /* ---------- transfer actions (aria2 + WebRTC hybrid) ---------- */
+  /* ---------- Transfer Actions ---------- */
   function jobById(id) { return ((st && st.jobs) || []).filter(function (j) { return j.id === id; })[0]; }
   async function run(action, id, extra) {
     var j = jobById(id);
@@ -237,11 +271,13 @@ DASH_JS_QUEUE = r"""
       if (action === 'pause' || action === 'resume') {
         wr.forEach(function (x) { if (x.id === id) x.status = action === 'pause' ? 'paused' : 'webrtc'; });
         saveWr(wr);
+        if (action === 'pause' && window.KyokoWebRTC) window.KyokoWebRTC.stop(jobHash(j));
       } else if (action === 'remove') {
         wr = wr.filter(function (x) { return x.id !== id; });
         saveWr(wr);
+        if (window.KyokoWebRTC) window.KyokoWebRTC.stop(jobHash(j));
       }
-      if (engineMode === 'webrtc') enterWebRtcFallback(); else poll();
+      if (connState === 'offline') enterWebRtcFallback(); else poll();
       return { ok: true };
     }
     var r = await act(action, Object.assign({ job_id: id }, extra || {}));
@@ -252,7 +288,7 @@ DASH_JS_QUEUE = r"""
   async function saveToDevice(ids, name) {
     toast('Preparing download…');
     var r = await act('zip_items', { job_ids: ids, archive_name: name || 'kyoko_download.zip' });
-    if (r.ok && r.url) { download(r.url); toast('Saving ' + (r.filename || 'file'), 'success'); }
+    if (r.ok && r.url) { download(r.url, r.path); toast('Saving ' + (r.filename || 'file'), 'success'); }
     else if (r.open_inspector) { toast(r.error, 'error'); openInspector(ids[0]); }
     else toast(r.error || 'No finished files found yet', 'error');
   }
@@ -292,13 +328,16 @@ DASH_JS_QUEUE = r"""
   }
   function kebab(btn, id) {
     var j = jobById(id); if (!j) return;
+    var h = jobHash(j), mag = jobMagnet(j);
     if (j.is_webrtc) {
       KMenu.open(btn, [
-        { label: 'Send to local engine', icon: 'zap', hidden: engineMode !== 'live', onClick: async function () {
-          var r = await api('add', { text: j.source || '', category: 'Default' });
+        { label: 'Send to normal engine', icon: 'zap', hidden: connState !== 'live', onClick: async function () {
+          var r = await api('add', { text: mag || j.source || '', category: 'Default' });
           if (r.ok) { await run('remove', id); toast('Moved to local engine', 'success'); poll(); }
         } },
-        { label: 'Copy magnet', icon: 'copy', hidden: !j.source, onClick: function () { copyText(j.source).then(function (ok) { toast(ok ? 'Copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
+        { label: 'Copy Infohash', icon: 'hash', hidden: !h, onClick: function () { copyText(h).then(function (ok) { toast(ok ? 'Infohash copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
+        { label: 'Copy Magnet URL', icon: 'magnet', hidden: !mag, onClick: function () { copyText(mag).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
+        { label: 'Share QR', icon: 'qr-code', hidden: !mag && !h, onClick: function () { openQrModal(j.name, mag, h); } },
         { sep: true },
         { label: 'Remove', icon: 'trash-2', danger: true, onClick: function () { removeJob(id); } }
       ]);
@@ -308,6 +347,10 @@ DASH_JS_QUEUE = r"""
     KMenu.open(btn, [
       { label: selected.has(id) ? 'Deselect' : 'Select', icon: 'check-square', onClick: function () { selecting = true; toggleJobSel(id, false); } },
       { label: 'Inspect & files', icon: 'sliders-horizontal', onClick: function () { openInspector(id); } },
+      { label: 'Copy Infohash', icon: 'hash', hidden: !h, onClick: function () { copyText(h).then(function (ok) { toast(ok ? 'Infohash copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
+      { label: 'Copy Magnet URL', icon: 'magnet', hidden: !mag, onClick: function () { copyText(mag).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
+      { label: 'Share QR', icon: 'qr-code', hidden: !mag && !h, onClick: function () { openQrModal(j.name, mag, h); } },
+      { sep: true },
       { label: 'Move up', icon: 'arrow-up', onClick: function () { run('move_job', id, { direction: 'up' }); } },
       { label: 'Move down', icon: 'arrow-down', onClick: function () { run('move_job', id, { direction: 'down' }); } },
       { sep: true },

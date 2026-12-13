@@ -146,7 +146,7 @@ CORE_JS_PART2 = r"""
       if (o.flushHead) {
         back.innerHTML =
           '<div class="' + cls + '">' +
-            '<div class="modal-head-black"><h3 class="modal-title" style="margin:0"></h3><button type="button" class="icon-btn sm" data-dlg-close aria-label="Close">' + I('x', 16) + '</button></div>' +
+            '<div class="modal-head-bar"><h3 class="modal-title" style="margin:0"></h3><button type="button" class="icon-btn sm" data-dlg-close aria-label="Close">' + I('x', 16) + '</button></div>' +
             '<div class="modal-inner"><p class="modal-text"></p><div class="modal-body"></div><div class="modal-actions"></div></div>' +
           '</div>';
       } else {
@@ -221,6 +221,8 @@ CORE_JS_PART2 = r"""
   window.applyTheme = function (mode) {
     var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.classList.toggle('dark', !!dark);
+    var mc = document.querySelector('meta[name="theme-color"]');
+    if (mc) mc.setAttribute('content', dark ? '#262624' : '#faf9f5');
     K.theme = mode;
   };
   if (window.matchMedia) {

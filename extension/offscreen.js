@@ -1,0 +1,73 @@
+// extension/offscreen.js — Background WebRTC / WebTorrent WSS tracker signaling worker.
+const TRACKERS = [
+  "wss://tracker.openwebtorrent.com",
+  "wss://tracker.btorrent.xyz",
+];
+const PEER_ID = "-KY0200-" + Math.random().toString(36).slice(2, 14).padEnd(12, "0");
+const sockets = new Map();
+
+function hexToBin(hex) {
+  let out = "";
+  for (let i = 0; i + 1 < hex.length; i += 2) {
+    out += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16));
+  }
+  return out;
+}
+
+async function createOffer() {
+  if (typeof RTCPeerConnection === "undefined") return null;
+  try {
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+    pc.createDataChannel("kyoko-bt");
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    setTimeout(() => { try { pc.close(); } catch (_e) {} }, 12000);
+    return { offer_id: Math.random().toString(36).slice(2, 14), offer: { type: offer.type, sdp: offer.sdp } };
+  } catch (_e) {
+    return null;
+  }
+}
+
+async function announceHash(hash) {
+  if (!hash || hash.length !== 40) return;
+  const binHash = hexToBin(hash);
+  const sdp = await createOffer();
+  for (const url of TRACKERS) {
+    const key = `${hash}@${url}`;
+    const prev = sockets.get(key);
+    if (prev && prev.readyState <= 1) continue;
+    try {
+      const ws = new WebSocket(url);
+      sockets.set(key, ws);
+      ws.onopen = () => {
+        const msg = { action: "announce", info_hash: binHash, peer_id: PEER_ID, numwant: 8, uploaded: 0, downloaded: 0, left: 1024 };
+        if (sdp) msg.offers = [sdp];
+        try { ws.send(JSON.stringify(msg)); } catch (_e) {}
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          const seeders = Number(data.complete || 0);
+          const peers = Number(data.incomplete || 0);
+          if (seeders || peers) {
+            chrome.runtime.sendMessage({ type: "WEBRTC_PEER_UPDATE", hash, seeders, peers }).catch(() => {});
+          }
+        } catch (_e) {}
+      };
+      ws.onerror = () => { try { ws.close(); } catch (_e) {} };
+    } catch (_e) {}
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg) return;
+  if (msg.type === "OFFSCREEN_ANNOUNCE" && msg.hash) announceHash(msg.hash);
+  if (msg.type === "OFFSCREEN_STOP") {
+    for (const [k, ws] of sockets.entries()) {
+      if (!msg.hash || k.startsWith(`${msg.hash}@`)) {
+        try { ws.close(); } catch (_e) {}
+        sockets.delete(k);
+      }
+    }
+  }
+});

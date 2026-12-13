@@ -28,9 +28,9 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         if st.get("csp_strict", True):
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'self' data: blob: https://fonts.googleapis.com https://fonts.gstatic.com; "
+                "default-src 'self' data: blob: https://cdn.jsdelivr.net; "
                 "script-src 'self' 'unsafe-inline'; "
-                "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' data: https://cdn.jsdelivr.net; "
                 "img-src 'self' data: blob:; media-src 'self' data: blob:; "
                 "connect-src 'self'; "
                 "frame-ancestors 'self';"

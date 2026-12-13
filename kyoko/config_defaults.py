@@ -112,6 +112,8 @@ DEFAULT_SETTINGS = {
     "tor_socks5_proxy": "",
     "strip_peer_agent": True,
     "webtorrent_enabled": False,
+    "torrent_engine_mode": "auto",
+    "search_source_default": "all",
     "privacy_kill_switch": False,
     "disable_lpd_pex_anon": True,
     "disable_dht_anon": True,
@@ -322,6 +324,7 @@ def save_uploads(items):
 COLAB_UNSUPPORTED_SETTINGS = frozenset({
     "lan_enabled", "lan_allowed_ips", "lan_port", "bt_port",
     "enable_lpd", "net_interface", "notify_browser_desktop",
+    "enable_dht6",
 })
 
 def load_history():

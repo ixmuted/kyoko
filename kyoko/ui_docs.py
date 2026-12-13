@@ -1,4 +1,6 @@
-# kyoko/ui_docs.py — Help, Privacy, and Terms pages (clean layout without Documentation/Read-next clutter).
+# kyoko/ui_docs.py — Krix-grade Help hub, Privacy, Terms, and Security pages
+# with clearable search, sticky desktop TOC + mobile collapsible TOC,
+# 4-card plain-English summary strips, and print-friendly layout.
 
 import html as html_lib
 
@@ -14,16 +16,16 @@ DOCS_JS = r"""
     links.forEach(function (a) { a.classList.toggle('on', cur && a.getAttribute('href') === '#' + cur.id); });
   }
   if (secs.length) { window.addEventListener('scroll', spy, { passive: true }); spy(); }
-  var q = document.getElementById('docQ');
-  if (q) {
+  var wrap = document.getElementById('docSearch');
+  if (wrap) {
     var cards = $$('[data-search]'), empty = document.getElementById('docEmpty');
-    q.addEventListener('input', function () {
-      var m = makeMatcher(q.value), shown = 0;
+    bindSearch(wrap, function (val) {
+      var m = makeMatcher(val), shown = 0;
       secs.forEach(function (s) { var ok = m(s.textContent); s.style.display = ok ? '' : 'none'; if (ok) shown++; });
       links.forEach(function (a) { var s = document.querySelector(a.getAttribute('href')); a.style.display = s && s.style.display === 'none' ? 'none' : ''; });
       cards.forEach(function (c) { c.style.display = m(c.getAttribute('data-search')) ? '' : 'none'; });
       if (empty) empty.classList.toggle('hidden', shown > 0);
-    });
+    }, 100);
   }
 })();
 """
@@ -32,28 +34,41 @@ DOCS_JS = r"""
 def _code(label, text, cid):
     return (
         f'<div class="doc-code"><div class="doc-code-head"><span>{html_lib.escape(label)}</span>'
-        f'<button class="btn sm" type="button" data-copy-target="{cid}">{icon("copy", 14)}<span>Copy</span></button></div>'
+        f'<button class="btn sm ghost" type="button" data-copy-target="{cid}">{icon("copy", 14)}<span>Copy</span></button></div>'
         f'<pre id="{cid}">{html_lib.escape(text)}</pre></div>'
     )
 
 
-def _call(tint, ico, title, text):
+def _call(ico, title, text):
     return (
-        f'<div class="doc-callout" data-tint="{tint}">{icon(ico, 18)}<div><div class="doc-callout-title">{title}</div>'
+        f'<div class="doc-callout">{icon(ico, 18)}<div><div class="doc-callout-title">{title}</div>'
         f'<div class="doc-callout-text">{text}</div></div></div>'
     )
 
 
-def _doc_page(sections, extra_top="", tabs=""):
+def _doc_page(sections, extra_top="", tabs="", lead_title="", lead_sub=""):
     toc = "".join(f'<a href="#{sid}">{html_lib.escape(st)}</a>' for sid, st, _ in sections)
+    mobile_toc = (
+        '<div class="toc-mobile"><div class="faq"><details data-smooth>'
+        f'<summary><span>On this page</span>{icon("chevron-down", 16)}</summary>'
+        f'<div class="faq-body"><div class="stack" style="gap:6px">{toc}</div></div>'
+        '</details></div></div>'
+    )
     secs = "".join(f'<section id="{sid}"><h2>{html_lib.escape(st)}</h2>{body}</section>' for sid, st, body in sections)
+    hdr = (
+        f'<div style="margin-bottom:22px"><h1 style="font-family:var(--font-serif);font-size:clamp(28px,3.8vw,36px);font-weight:400;letter-spacing:-0.02em">{html_lib.escape(lead_title)}</h1>'
+        f'<p style="font-size:14.5px;color:var(--fg-3);margin-top:6px">{html_lib.escape(lead_sub)}</p></div>'
+        if lead_title else ""
+    )
     return f"""
 <div class="page docs-page">
   {tabs}
+  {hdr}
   {extra_top}
+  {mobile_toc}
   <div class="docs-layout">
     <nav class="toc" aria-label="On this page"><div class="toc-title">On this page</div>{toc}</nav>
-    <article class="doc">{secs}<div class="empty hidden" id="docEmpty"><h3>Nothing matches</h3><p>Try fewer words.</p></div></article>
+    <article class="doc">{secs}<div class="empty hidden" id="docEmpty"><h3>Nothing matches</h3><p>Try fewer keywords or clear the search bar.</p></div></article>
   </div>
 </div>"""
 
@@ -61,112 +76,161 @@ def _doc_page(sections, extra_top="", tabs=""):
 def _legal_tabs(active):
     def t(href, label, key):
         return f'<a class="nav-pill{" active" if active == key else ""}" href="{href}">{label}</a>'
-    return f'<div class="tabs legal-tabs" style="margin-bottom:24px">{t("/privacy", "Privacy", "privacy")}{t("/terms", "Terms", "terms")}</div>'
+    return (
+        '<div class="tabs legal-tabs" style="margin-bottom:24px">'
+        + t("/privacy", "Privacy", "privacy")
+        + t("/terms", "Terms", "terms")
+        + t("/security", "Security", "security")
+        + '</div>'
+    )
 
 
 def render_help_page(settings=None, port=8080, token=""):
     port = int(port or 8080)
     sections = [
-        ("start", "Getting started",
-         '<p>Kyoko is a lightweight local Python server that manages downloads and serves this interface.</p>'
-         + _code("terminal", f"python3 kyoko.py --daemon --port {port}", "c1")
-         + f'<p>Open <code>http://127.0.0.1:{port}</code> once started. In Google Colab, run the notebook cell and open the generated URL.</p>'
-         + _call("sky", "info", "Engine unreachable?", "If Hub shows an offline banner, restart the Python process with the command above.")),
-        ("adding", "Adding downloads",
-         '<p>In <a href="/dashboard">Hub</a>, paste one or more magnet URLs, 40-character info hashes, or .torrent URLs (separated by commas or new lines) and click <strong>Add to queue</strong>. You can also drag and drop .torrent files or click <strong>Import .torrent</strong>.</p>'
-         '<ul><li><strong>Sequential</strong> downloads pieces in order for media playback.</li><li><strong>Start paused</strong> queues transfers without starting them immediately.</li><li><strong>WebRTC</strong> enables browser WebTorrent hybrid support.</li></ul>'),
-        ("search", "Searching for torrents",
-         '<p>Open the search icon in the top bar (or press <kbd>Ctrl+K</kbd>). Kyoko searches APIBay, Internet Archive, and YTS alongside your saved custom sources.</p>'
-         '<ul><li><strong>Seeders</strong> filters out low-seeder results.</li><li><strong>Custom URL</strong> searches any site using <code>{query}</code> or scrapes a page listing magnet links.</li></ul>'
-         '<h3>Regex patterns</h3><p>Every search input supports regular expressions with automatic plain-word fallback.</p>'
-         + _code("examples", "1080p|720p        either quality\n^ubuntu.*24\\.04  starts with ubuntu, mentions 24.04\ns0[1-3]e\\d+      season 1 to 3 episodes", "c2")),
-        ("manage", "Managing transfers",
-         '<p>Each transfer card includes pause/resume and a <strong>⋮</strong> kebab menu for inspecting files, reordering, saving to device, opening folders, renaming, rechecking, SHA-512 safety scans, and removal.</p>'
-         '<p>Use checkboxes for bulk pause, resume, ZIP download, or removal. Toggle alternative speed limits using the gauge button in the top bar.</p>'),
-        ("saving", "Saving files to your device",
-         '<p><strong>Save to device</strong> sends finished files to your browser. Single files stream directly; multi-file folders are zipped automatically. Configure ZIP behavior in Settings.</p>'
-         + _call("olive", "hard-drive-download", "Files stay on disk", "Saving to your device copies files through the browser while keeping originals in your download folder.")),
-        ("create", "Creating a torrent",
-         '<p>Open <a href="/upload">Upload</a>, drag files (up to 24 MB via browser) or browse a local file/folder path. Kyoko builds a .torrent file and magnet link and can seed it immediately.</p>'),
-        ("settings", "Settings & shortcuts",
-         '<ul><li><strong>Appearance</strong> — choose Light, Dark, or System theme.</li><li><strong>Keyboard shortcuts</strong> — click any shortcut in Settings to rebind it.</li><li><strong>Notifications</strong> — enable browser notifications, upload custom audio, and test playback.</li><li><strong>Advanced settings</strong> — reveal network, aria2 tuning, RSS, and security controls from the button at the bottom of Settings.</li></ul>'),
-        ("drive", "Google Colab and Drive",
-         '<p>In Google Colab, click <strong>Mount Drive</strong> to connect Google Drive and optionally sync completed downloads automatically.</p>'),
-        ("extension", "Browser extension",
-         '<p>Load the <code>extension</code> folder in your browser. When Kyoko is running locally, the extension pairs automatically without manual token entry. The extension workspace hosts the same Hub interface.</p>'),
-        ("trouble", "Troubleshooting",
-         '<h3>Stuck on “Fetching metadata”</h3><p>The magnet has no reachable peers yet. Check that DHT is enabled in Settings or try another source.</p>'
-         '<h3>Slow downloads</h3><p>Increase parallel downloads, clear speed limits, and verify your BitTorrent port is reachable.</p>'
-         '<h3>Port already in use</h3><p>Launch Kyoko on another port: <code>python3 kyoko.py --daemon --port 8090</code>.</p>'),
+        ("quickstart", "Quickstart",
+         '<p>Kyoko is a local-first Python server that orchestrates native <code class="inline-code">aria2c</code> BitTorrent transfers alongside a browser WebRTC swarm.</p>'
+         + _code("Local web workspace", f"python3 kyoko.py --daemon --port {port}", "c1")
+         + _code("Interactive Terminal TUI", "python3 kyoko.py", "c1b")
+         + f'<p>Once running, open <code class="inline-code">http://127.0.0.1:{port}</code>. Press <kbd>Ctrl+K</kbd> on any page to open the Command Palette or <kbd>?</kbd> to view all keyboard shortcuts.</p>'),
+        ("webrtc", "Normal BitTorrent vs. WebRTC mode",
+         '<p>You can choose how Kyoko and the browser extension route transfers in <a href="/settings#sec-transfers">Settings → Transfers &amp; Engine Mode</a> (or by clicking the engine pill in the Hub topbar):</p>'
+         '<ul>'
+         '<li><strong>Auto (Default)</strong> — uses Normal BitTorrent (<code class="inline-code">aria2c</code>) whenever your local terminal is connected, and seamlessly falls back to WebRTC in the browser/extension when the terminal is offline.</li>'
+         '<li><strong>Normal only</strong> — routes transfers strictly to the local <code class="inline-code">aria2c</code> daemon.</li>'
+         '<li><strong>WebRTC only</strong> — runs browser/extension WebRTC swarming without requiring the local daemon.</li>'
+         '<li><strong>Both</strong> — enables Normal BitTorrent and WebRTC simultaneously.</li>'
+         '</ul>'),
+        ("search", "Searching torrents & custom URLs",
+         '<p>Open the Search drawer in <a href="/dashboard?search=1">Hub</a> or the Extension popup. Use the <strong>Source dropdown</strong> to query <em>All Indexes</em>, <em>Internet Archive</em>, <em>APIBay</em>, <em>YTS Movies</em>, or any saved custom source.</p>'
+         '<ul>'
+         '<li><strong>Sort &amp; Filter</strong> — sort by seeders, size, or name, and set a minimum seeder floor.</li>'
+         '<li><strong>Custom URL</strong> — paste any JSON API, RSS/Atom feed, or HTML page listing magnets. Use <code class="inline-code">{query}</code> or <code class="inline-code">{q}</code> where search terms should be inserted.</li>'
+         '<li><strong>Copy Hash, Magnet &amp; QR</strong> — every result card, queue row, history entry, and upload result supports one-click Infohash (<code class="inline-code">BTIH</code>), Magnet URI copy, and QR sharing.</li>'
+         '</ul>'),
+        ("upload", "Creating & publishing torrents",
+         '<p>Open <a href="/upload">Upload</a> to package local files or entire folders into a standard <code class="inline-code">.torrent</code> and magnet URI. Browser uploads support up to 24 MB per batch; use the local path browser for arbitrarily large files.</p>'
+         '<p>Pick a tracker preset (<em>Public</em>, <em>WebRTC WSS</em>, or <em>Hybrid</em>), optionally mark as Private, and enable immediate seeding.</p>'),
+        ("extension", "Browser extension & auto-sync",
+         '<p>Load the <code class="inline-code">extension/</code> folder as an unpacked extension in Chrome, Edge, or Brave. Clicking <strong>Open Hub</strong> always opens your normal locally hosted Kyoko Hub (<code class="inline-code">http://127.0.0.1:' + str(port) + '/dashboard</code>) — there is no separate extension web page.</p>'
+         '<ul>'
+         '<li><strong>Auto-Sync</strong> — automatically discovers your local daemon on localhost and pairs your session token and engine mode.</li>'
+         '<li><strong>Magnet Interception</strong> — optionally intercept clicked <code class="inline-code">magnet:</code> links on any page and send them straight to Kyoko.</li>'
+         '<li><strong>Offline WebRTC</strong> — when the terminal is offline (and mode is Auto or WebRTC), the extension keeps WebRTC peer signaling active in the background.</li>'
+         '</ul>'),
+        ("colab", "Google Colab & Google Drive",
+         '<p>Run Kyoko inside Google Colab to download directly into the cloud VM and sync completed files to Google Drive:</p>'
+         + _code("Google Colab cell", "!rm -rf kyoko && git clone -q https://github.com/ixmuted/kyoko.git kyoko\n%run kyoko/kyoko.py", "c2")
+         + '<p>Desktop-only controls (LAN binding, OS folder opening, IPv6 DHT, desktop notifications) are automatically disabled in Colab. Use the inline <strong>Mount Drive</strong>, <strong>Auto-sync Drive</strong>, and <strong>Save</strong> buttons instead.</p>'),
+        ("troubleshooting", "Troubleshooting",
+         '<h3>Stuck on “Fetching metadata”</h3><p>The magnet has no reachable peers yet. Verify DHT is enabled in Settings or switch to a higher-seeder source.</p>'
+         '<h3>Extension shows “Terminal offline”</h3><p>Ensure <code class="inline-code">python3 kyoko.py --daemon --port ' + str(port) + '</code> is running, verify the port in the extension popup, and click <strong>Auto-Sync</strong>.</p>'
+         '<h3>PEP 668 externally-managed-environment on Debian/Ubuntu</h3><p>Kyoko automatically skips system-wide pip installs outside virtual environments and falls back cleanly if <code class="inline-code">rich</code> is not installed.</p>'
+         + _call("info", "Port already in use?", f"Start Kyoko on another port with python3 kyoko.py --daemon --port {port + 1} and update the port in the extension popup.")),
     ]
     cards = [
-        ("start", "rocket", "Get started", "Run Kyoko and open Hub.", "clay"),
-        ("adding", "plus", "Add downloads", "Magnets, hashes, .torrent files.", "sky"),
-        ("search", "search", "Search", "Indexes, filters, and regex.", "olive"),
-        ("manage", "sliders-horizontal", "Manage", "Pause, reorder, inspect.", "kraft"),
-        ("create", "torrent", "Create torrents", "Package your own files.", "fig"),
-        ("trouble", "triangle-alert", "Troubleshoot", "Resolve common issues.", "cactus"),
+        ("quickstart", "zap", "Quickstart", "Launch daemon, TUI, or Colab."),
+        ("webrtc", "globe", "Engine modes", "Auto, Normal, WebRTC, and Both."),
+        ("search", "search", "Search & URLs", "Indexes, custom feeds, copy hash."),
+        ("upload", "upload", "Create torrents", "Package files, presets, and QR."),
+        ("extension", "bittorrent", "Extension", "Auto-sync, popup search, offline WebRTC."),
+        ("troubleshooting", "triangle-alert", "Troubleshoot", "Fix common connection issues."),
     ]
     cards_html = "".join(
-        f'<a class="docs-card" href="#{sid}" data-tint="{tint}" data-search="{html_lib.escape(t + " " + d)}"><span class="tile">{icon(ic, 20)}</span><h3>{t}</h3><p>{d}</p></a>'
-        for sid, ic, t, d, tint in cards
+        f'<a class="docs-card" href="#{sid}" data-search="{html_lib.escape(t + " " + d)}"><span class="tile sm">{icon(ic, 18)}</span><h3>{t}</h3><p>{d}</p></a>'
+        for sid, ic, t, d in cards
     )
     top = (
-        f'<div style="margin-bottom:24px"><div class="search block" id="docSearch">'
+        f'<div style="margin-bottom:20px"><div class="search block" id="docSearch">'
         f'<span>{icon("search", 16)}</span>'
-        f'<input id="docQ" type="text" placeholder="" aria-label="Search help" autocomplete="off">'
+        f'<input id="docQ" type="text" placeholder="Search documentation..." aria-label="Search help" autocomplete="off">'
         f'<button type="button" class="clear" aria-label="Clear search">{icon("x", 14)}</button></div></div>'
-        f'<div class="docs-cards" style="margin-bottom:32px">{cards_html}</div>'
+        f'<div class="docs-cards" style="margin-bottom:28px">{cards_html}</div>'
     )
-    body = _doc_page(sections, extra_top=top)
+    body = _doc_page(sections, extra_top=top, lead_title="Help & Documentation",
+                     lead_sub="Everything you need to run Kyoko locally, in Google Colab, or from your browser extension.")
     return page_shell("Help", "help", body, DOCS_JS, settings=settings or {}, token=token, surface_app=False)
 
 
 def render_privacy_page(settings=None, port=8080, token=""):
     facts = [
-        ("clay", "hard-drive", "Stored on your device", "Settings, history, and created torrents stay in your local state folder."),
-        ("olive", "shield-check", "No telemetry", "Zero analytics, ads, or external accounts."),
-        ("sky", "globe", "Network only on demand", "Searches, public tracker lists, and peers you connect to."),
+        ("hard-drive", "100% local state", "Settings, history, and created torrents stay in ~/.kyoko on your device."),
+        ("shield-check", "Zero telemetry", "No analytics, no tracking pixels, and no Kyoko cloud accounts."),
+        ("globe", "On-demand network", "Outbound requests happen only when you search, sync trackers, or transfer."),
+        ("trash-2", "Instant wipe", "Clear history, rotate tokens, or run Panic Wipe anytime in Settings."),
     ]
-    facts_html = '<div class="doc-facts" style="margin-bottom:28px">' + "".join(
-        f'<div class="doc-fact" data-tint="{t}"><span class="tile sm">{icon(i, 18)}</span><h3>{h}</h3><p>{p}</p></div>'
-        for t, i, h, p in facts
+    facts_html = '<div class="doc-facts">' + "".join(
+        f'<div class="doc-fact"><span class="tile sm">{icon(i, 17)}</span><h3>{h}</h3><p>{p}</p></div>'
+        for i, h, p in facts
     ) + "</div>"
     sections = [
-        ("stores", "What Kyoko stores",
-         '<p>All state is stored locally inside your state folder (default <code>~/.kyoko</code>):</p>'
-         '<ul><li>Settings, categories, RSS feeds, keyboard shortcuts, and custom search sources.</li><li>Transfer history and published torrents.</li><li>Created .torrent files and temporary ZIP archives.</li><li>Engine log and optional security audit log.</li><li>Search history unless ephemeral mode is enabled.</li></ul>'
-         '<p>Downloaded files are saved in your chosen download folder.</p>'),
+        ("stores", "What Kyoko stores locally",
+         '<p>All application state is kept on your own disk under <code class="inline-code">~/.kyoko</code>:</p>'
+         '<ul><li>Settings, engine mode, categories, RSS rules, custom search sources, and keyboard shortcuts.</li>'
+         '<li>Transfer history, published torrent metadata, and temporary ZIP archives.</li>'
+         '<li>Local engine log and optional security audit log.</li></ul>'),
         ("network", "What leaves your device",
-         '<p>Kyoko only makes network requests when you search, refresh trackers, or run transfers:</p>'
-         '<ul><li><strong>Searches</strong> query APIBay, Internet Archive, YTS, and any custom sources you added.</li><li><strong>Tracker lists</strong> refresh from public lists on GitHub and jsDelivr.</li><li><strong>BitTorrent peers and trackers</strong> see your IP address and active swarm info. Use a VPN or SOCKS5 proxy if needed.</li><li><strong>RSS feeds</strong> are fetched on your configured interval.</li><li><strong>Google Drive</strong> is used only if you run in Colab and enable Drive sync.</li></ul>'
-         + _call("kraft", "triangle-alert", "Public by nature", "BitTorrent is a public peer-to-peer protocol. Peers in a swarm can see participating IP addresses.")),
-        ("cookie", "Cookies & local storage",
-         '<p>Kyoko sets one HttpOnly, SameSite=Strict cookie (<code>kyoko_session</code>) to authenticate your browser session with the local engine. Local storage holds UI preferences such as pinned history items and cookie consent. There are no third-party cookies.</p>'),
-        ("access", "Who can reach Kyoko",
-         '<p>By default Kyoko binds to <code>127.0.0.1</code> and checks your access token and request origin on every call. If you enable LAN access in Settings, restrict allowed IP ranges and protect your token.</p>'),
-        ("control", "Your controls",
-         '<ul><li>Delete individual items or selections in <a href="/history">History</a>.</li><li>Clear transfer history, clear search history, delete all data, or run a panic wipe in <a href="/settings">Settings</a>.</li><li>Export or restore passphrase-encrypted vaults at any time.</li></ul>'),
+         '<p>Kyoko never phones home. Network traffic occurs strictly for actions you initiate:</p>'
+         '<ul><li><strong>Torrent searches</strong> query your selected index (Internet Archive, APIBay, YTS, or your custom URL).</li>'
+         '<li><strong>BitTorrent &amp; WebRTC swarms</strong> connect directly to trackers and peers, who can see your IP address unless you use a VPN or SOCKS5 proxy.</li>'
+         '<li><strong>Google Drive</strong> is accessed only when you explicitly mount Drive inside Google Colab.</li></ul>'
+         + _call("triangle-alert", "Peer-to-peer visibility", "BitTorrent and WebRTC are public peer-to-peer protocols. Use a VPN or SOCKS5 proxy in Settings if you want to mask your IP.")),
+        ("storage", "Cookies & browser storage",
+         '<p>Kyoko uses one HttpOnly, <code class="inline-code">SameSite=Strict</code> session cookie (<code class="inline-code">kyoko_session</code>) for local authentication. Browser <code class="inline-code">localStorage</code> stores pinned history items, recent search chips, WebRTC queue state, and cookie preferences. Zero third-party cookies are set.</p>'),
+        ("control", "Your data controls",
+         '<p>You have full ownership of your data: export/import JSON settings, create passphrase-encrypted backups, clear individual history rows, or erase all local traces with Panic Wipe in <a href="/settings#sec-danger">Settings</a>.</p>'),
     ]
-    body = _doc_page(sections, extra_top=facts_html, tabs=_legal_tabs("privacy"))
+    body = _doc_page(sections, extra_top=facts_html, tabs=_legal_tabs("privacy"),
+                     lead_title="Privacy Policy", lead_sub="In plain English: Kyoko runs locally on your hardware and collects nothing.")
     return page_shell("Privacy", "privacy", body, DOCS_JS, settings=settings or {}, token=token, surface_app=False)
 
 
 def render_terms_page(settings=None, port=8080, token=""):
+    facts = [
+        ("book", "Open source", "Published on GitHub under ixmuted/kyoko for inspection and local execution."),
+        ("shield-check", "User-controlled", "You choose every magnet, torrent, search source, and destination folder."),
+        ("scan-search", "Best-effort scan", "Built-in SHA-512 & header checks assist safety but don't replace antivirus."),
+        ("info", "Provided as-is", "No warranty or liability for third-party indexes, trackers, or content."),
+    ]
+    facts_html = '<div class="doc-facts">' + "".join(
+        f'<div class="doc-fact"><span class="tile sm">{icon(i, 17)}</span><h3>{h}</h3><p>{p}</p></div>'
+        for i, h, p in facts
+    ) + "</div>"
     sections = [
         ("use", "Using Kyoko",
-         '<p>Kyoko is open-source software that manages BitTorrent and WebRTC transfers on your own device. By using it, you agree to these terms.</p>'),
-        ("content", "Your responsibility for content",
-         '<p>Kyoko does not host, index, or curate third-party content. Search results come from external sources. You are solely responsible for what you search, download, create, or share, and for complying with applicable laws.</p>'
-         + _call("clay", "triangle-alert", "Share responsibly", "Only download and distribute content you have the right to access or share.")),
+         '<p>Kyoko is local, open-source software for managing BitTorrent and WebRTC transfers on your own machine or cloud notebook. By running Kyoko, you agree to these terms.</p>'),
+        ("content", "Responsibility for content",
+         '<p>Kyoko does not host, store, or curate third-party files. Search results come directly from external indexes or custom URLs you configure. You are solely responsible for ensuring you have the legal right to download, create, or share any content.</p>'
+         + _call("triangle-alert", "Share responsibly", "Only download and distribute files you are authorized to access.")),
         ("third", "Third-party services",
-         '<p>Search indexes, trackers, peers, and Google Drive are external services outside Kyoko’s control and may change or become unavailable at any time.</p>'),
-        ("safety", "Downloaded files",
-         '<p>The built-in SHA-512 and header safety scan flags common risks, but it is not a replacement for antivirus software.</p>'),
-        ("warranty", "No warranty",
-         '<p>Kyoko is provided “as is” without warranty of any kind. The authors are not liable for data loss, damages, or consequences arising from use of the software.</p>'),
-        ("license", "Licence",
-         '<p>Source code is published at <a href="https://github.com/ixmuted/kyoko" target="_blank" rel="noopener noreferrer">github.com/ixmuted/kyoko</a>.</p>'),
+         '<p>Public indexes, BitTorrent trackers, WebRTC signaling relays, and Google Drive are independent external services outside Kyoko’s control and may change or become unavailable without notice.</p>'),
+        ("warranty", "No warranty & licence",
+         '<p>Kyoko is provided “as is”, without warranty of any kind. The authors are not liable for data loss, bandwidth usage, or damages arising from use of the software. Source code is maintained at <a href="https://github.com/ixmuted/kyoko" target="_blank" rel="noopener noreferrer">github.com/ixmuted/kyoko</a>.</p>'),
     ]
-    body = _doc_page(sections, tabs=_legal_tabs("terms"))
+    body = _doc_page(sections, extra_top=facts_html, tabs=_legal_tabs("terms"),
+                     lead_title="Terms of Service", lead_sub="Clear, straightforward terms for local open-source software.")
     return page_shell("Terms", "terms", body, DOCS_JS, settings=settings or {}, token=token, surface_app=False)
+
+
+def render_security_page(settings=None, port=8080, token=""):
+    facts = [
+        ("shield-check", "Loopback default", "Binds strictly to 127.0.0.1 unless you explicitly opt in to LAN access."),
+        ("key-round", "Rotating token", "Every API request verifies X-Kyoko-Token and same-origin headers."),
+        ("fingerprint", "RSA signatures", "Optional RSA-signed API responses and security audit logging."),
+        ("scan-search", "SHA-512 checks", "Flags disguised executable headers and risky extensions on completion."),
+    ]
+    facts_html = '<div class="doc-facts">' + "".join(
+        f'<div class="doc-fact"><span class="tile sm">{icon(i, 17)}</span><h3>{h}</h3><p>{p}</p></div>'
+        for i, h, p in facts
+    ) + "</div>"
+    sections = [
+        ("loopback", "Loopback & origin isolation",
+         '<p>By default, Kyoko listens only on <code class="inline-code">127.0.0.1</code>. All mutating endpoints validate the session token (<code class="inline-code">X-Kyoko-Token</code> or <code class="inline-code">kyoko_session</code>) and reject cross-site <code class="inline-code">Origin</code> headers to prevent browser CSRF attacks.</p>'),
+        ("extension-pair", "Extension pairing model",
+         '<p>The browser extension only reads the local token from loopback origins (<code class="inline-code">127.0.0.1</code> / <code class="inline-code">localhost</code>) or <code class="inline-code">/api/ext_pair</code> on localhost. Rotating your token in Settings immediately invalidates older credentials.</p>'),
+        ("scans", "Post-download safety checks",
+         '<p>Running <strong>Safety scan</strong> on any transfer computes a SHA-512 digest and inspects file magic bytes for disguised binaries alongside configurable blocked extensions.</p>'),
+    ]
+    body = _doc_page(sections, extra_top=facts_html, tabs=_legal_tabs("security"),
+                     lead_title="Security Architecture", lead_sub="How Kyoko protects your local daemon, browser session, and downloaded files.")
+    return page_shell("Security", "security", body, DOCS_JS, settings=settings or {}, token=token, surface_app=False)

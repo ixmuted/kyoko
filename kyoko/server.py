@@ -1,4 +1,3 @@
-from pathlib import Path
 # kyoko/server.py — Hardened 10-Tier Local/LAN HTTP & JSON API Server
 
 import os
@@ -16,8 +15,6 @@ from collections import defaultdict, deque
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from kyoko.config import CONFIG
-from kyoko.security import load_or_create_api_token, rotate_api_token, get_crypto
 from kyoko.config import CONFIG, IN_COLAB
 from kyoko.security import load_or_create_api_token, rotate_api_token, get_crypto
 from kyoko.server_routes import build_handler_class
@@ -140,8 +137,6 @@ class KyokoHttpServer:
             bucket.append(now)
         return True, 0
 
-    def start(self):
-        server_ref = self
     def start(self):
         s = self._get_settings()
         lan_ok = bool(s.get("lan_enabled", False)) and not IN_COLAB

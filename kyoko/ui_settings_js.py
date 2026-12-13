@@ -115,6 +115,7 @@ SETTINGS_JS = r"""
     serverSettings = r.settings || serverSettings;
     K.settings = Object.assign(K.settings || {}, serverSettings);
     K.timeFormat = serverSettings.time_format || K.timeFormat;
+    if (window.postExtToken) window.postExtToken();
     snapshotBase(); refreshBar();
     toast(r.restart_needed ? 'Saved. Restart Kyoko for engine/network changes.' : 'Settings saved', 'success');
     return true;

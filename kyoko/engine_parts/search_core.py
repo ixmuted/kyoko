@@ -40,7 +40,7 @@ from kyoko.engine_parts.helpers import (
 
 
 class SearchCoreMixin:
-    def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, use_regex=False):
+    def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, use_regex=False, sort_by="seeders"):
         """Multi-source parallel search across APIBay, Internet Archive, YTS, and Custom URLs."""
         q = str(query or "").strip()
         if not q:
@@ -74,6 +74,7 @@ class SearchCoreMixin:
                             out.append({
                                 "name": name,
                                 "magnet": mag,
+                                "info_hash": ih.lower(),
                                 "size": int(row.get("size") or 0),
                                 "seeders": int(row.get("seeders") or 0),
                                 "leechers": int(row.get("leechers") or 0),
@@ -130,6 +131,7 @@ class SearchCoreMixin:
                             out.append({
                                 "name": qlabel,
                                 "magnet": mag,
+                                "info_hash": h.lower(),
                                 "size": int(t.get("size_bytes") or 0),
                                 "seeders": int(t.get("seeds") or 0),
                                 "leechers": int(t.get("peers") or 0),
@@ -142,7 +144,7 @@ class SearchCoreMixin:
             def _fetch_custom(entry):
                 out = []
                 try:
-                    u = str(entry.get("url") or "").replace("{query}", enc)
+                    u = str(entry.get("url") or "").replace("{query}", enc).replace("{q}", enc)
                     src_name = str(entry.get("name") or "Custom")
                     req = urllib.request.Request(u, headers=ua)
                     with urllib.request.urlopen(req, timeout=7) as r:

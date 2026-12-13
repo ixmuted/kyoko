@@ -134,7 +134,8 @@ def build_handler_class(server_ref_obj):
                 is_loop = cip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
                 is_ext = origin.startswith("chrome-extension://") or origin.startswith("moz-extension://")
                 if is_loop and (is_ext or not origin):
-                    self._send_json({"ok": True, "app": "KYOKO", "port": self.server_ref.port, "token": self.server_ref.token}, code=200)
+                    st = self.server_ref._get_settings()
+                    self._send_json({"ok": True, "app": "KYOKO", "port": self.server_ref.port, "token": self.server_ref.token, "torrent_engine_mode": st.get("torrent_engine_mode", "auto")}, code=200)
                 else:
                     self._send_json({"ok": False, "error": "Forbidden"}, code=403)
                 return
@@ -151,7 +152,7 @@ def build_handler_class(server_ref_obj):
                     self.wfile.write(raw)
                 return
 
-            valid_routes = ("/", "/home", "/dashboard", "/hub", "/index.html", "/upload", "/history", "/settings", "/help", "/privacy", "/terms", "/tos")
+            valid_routes = ("/", "/home", "/dashboard", "/hub", "/index.html", "/upload", "/history", "/settings", "/help", "/privacy", "/terms", "/tos", "/security")
             if path in valid_routes and self.server_ref.page_provider:
                 route = "/terms" if path == "/tos" else ("/dashboard" if path == "/hub" else ("/" if path in ("/index.html", "/home") else path))
                 html_text = self.server_ref.page_provider(route)

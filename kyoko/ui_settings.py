@@ -46,7 +46,7 @@ def render_settings_page(manager, port, token):
         '</div></section>'
     )
     colab_banner = (
-        f'<div class="banner info" style="margin-bottom:16px"><div class="b-l">{icon("google-drive", 18)}'
+        f'<div class="banner info" style="margin-bottom:16px"><div class="b-l">{icon("colab", 18)}'
         '<span><strong>Google Colab mode active.</strong> Local LAN binding, desktop notifications, and OS folder actions are disabled automatically; use Google Drive sync or Save to device.</span></div></div>'
     ) if IN_COLAB else ""
 
@@ -54,7 +54,7 @@ def render_settings_page(manager, port, token):
 <div class="page">
   {colab_banner}
   <div style="margin-bottom:16px">
-    <div class="search block" id="setSearch"><span>{icon("search", 16)}</span><input id="setQ" type="text" placeholder="" aria-label="Search settings" autocomplete="off"><button type="button" class="clear" aria-label="Clear search">{icon("x", 14)}</button></div>
+    <div class="search block" id="setSearch"><span>{icon("search", 16)}</span><input id="setQ" type="text" placeholder="Filter settings..." aria-label="Search settings" autocomplete="off"><button type="button" class="clear" aria-label="Clear search">{icon("x", 14)}</button></div>
   </div>
   <div class="stack" id="panels">
     {"".join(panels)}

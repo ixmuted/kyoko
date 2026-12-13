@@ -221,23 +221,32 @@ def list_job_files(job_dir):
 # 3. AUTOMATIC PACKAGE & DEPENDENCY INSTALLER (TERMINAL & COLAB)
 # ==============================================================================
 def ensure_rich_installed(silent=False):
-    """Auto-install `rich` for the terminal dashboard when running outside Colab."""
+    """Check for `rich` for the terminal dashboard without noisy PEP 668 errors."""
     try:
         import rich  # noqa: F401
         return True
     except ImportError:
-        if not silent:
-            print("[KYOKO] Installing 'rich' for Terminal UI...")
+        pass
+    # Only attempt automatic pip install inside a virtualenv/conda env to respect PEP 668.
+    in_venv = (
+        getattr(sys, "base_prefix", sys.prefix) != sys.prefix
+        or bool(os.environ.get("VIRTUAL_ENV") or os.environ.get("CONDA_PREFIX"))
+    )
+    if in_venv:
         try:
             subprocess.run(
                 [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "rich"],
                 check=True,
-                stdout=subprocess.DEVNULL if silent else None,
-                stderr=subprocess.DEVNULL if silent else None,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
             )
+            import rich  # noqa: F401
             return True
         except Exception:
-            return False
+            pass
+    if not silent:
+        print("[KYOKO] Rich TUI optional dependency not installed (falling back to clean CLI). Install via `apt install python3-rich` or a venv.")
+    return False
 
 
 def ensure_aria2_installed(log_fn=None):
@@ -257,11 +266,11 @@ def ensure_aria2_installed(log_fn=None):
     candidates = []
     if system == "linux":
         is_root = hasattr(os, "geteuid") and os.geteuid() == 0
-        sudo = [] if is_root else (["sudo"] if shutil.which("sudo") else [])
+        sudo = [] if is_root else (["sudo", "-n"] if shutil.which("sudo") else [])
         if shutil.which("pkg") and "com.termux" in os.environ.get("PREFIX", ""):
             candidates.append(["pkg", "install", "-y", "aria2"])
         elif shutil.which("apt-get"):
-            candidates.append(["bash", "-c", f"{'sudo ' if sudo else ''}apt-get update -qq && {'sudo ' if sudo else ''}apt-get install -y -qq aria2"])
+            candidates.append(["bash", "-c", f"{'sudo -n ' if sudo else ''}apt-get update -qq && {'sudo -n ' if sudo else ''}apt-get install -y -qq aria2"])
         elif shutil.which("dnf"):
             candidates.append(sudo + ["dnf", "install", "-y", "-q", "aria2"])
         elif shutil.which("pacman"):

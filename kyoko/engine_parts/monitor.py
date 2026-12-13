@@ -110,6 +110,9 @@ class MonitorMixin:
 
                     if bt_info.get("name") and not job.get("custom_name"):
                         job["name"] = bt_info["name"]
+                    ih = str(st.get("infoHash") or "").strip().lower()
+                    if ih:
+                        job["info_hash"] = ih
 
                     if not is_metadata and not job["disk_checked"] and total_b > 0:
                         job["disk_checked"] = True
@@ -292,6 +295,8 @@ class MonitorMixin:
                     "files": j["files"],
                     "job_dir": j.get("job_dir") or "",
                     "source_uri": j.get("source_uri") or "",
+                    "info_hash": self._extract_info_hash(j),
+                    "magnet": self._canonical_magnet(j),
                     "zip_path": j["zip_path"],
                     "zip_just_ready": j["zip_just_ready"],
                     "drive_path": j["drive_path"],
@@ -366,3 +371,26 @@ class MonitorMixin:
                     return cat
         return requested_cat or "Default"
 
+    @staticmethod
+    def _extract_info_hash(j):
+        ih = str(j.get("info_hash") or "").strip().lower()
+        if ih:
+            return ih
+        src = str(j.get("source_uri") or "")
+        m = re.search(r"urn:btih:([a-fA-F0-9]{40}|[A-Za-z2-7]{32})", src, re.IGNORECASE)
+        if m:
+            return m.group(1).lower()
+        m2 = re.search(r"urn:btmh:1220([a-fA-F0-9]{64})", src, re.IGNORECASE)
+        if m2:
+            return m2.group(1).lower()
+        return ""
+
+    def _canonical_magnet(self, j):
+        src = str(j.get("source_uri") or "").strip()
+        if src.lower().startswith("magnet:?"):
+            return src
+        ih = self._extract_info_hash(j)
+        if ih:
+            dn = urllib.parse.quote(str(j.get("name") or "Torrent"))
+            return f"magnet:?xt=urn:btih:{ih}&dn={dn}"
+        return src

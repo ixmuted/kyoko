@@ -1,17 +1,27 @@
-// Intercept magnet clicks when enabled in extension settings.
+// extension/content.js — Synchronous magnet click interception & automatic token/mode sync.
+
+let cachedIntercept = false;
+chrome.storage.local.get(["autoIntercept"], (cfg) => {
+  cachedIntercept = Boolean(cfg && cfg.autoIntercept);
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.autoIntercept) {
+    cachedIntercept = Boolean(changes.autoIntercept.newValue);
+  }
+});
+
+// Intercept magnet clicks synchronously so e.preventDefault() always works.
 document.addEventListener("click", (e) => {
+  if (!cachedIntercept) return;
   const anchor = e.target && e.target.closest ? e.target.closest('a[href^="magnet:"]') : null;
   if (!anchor) return;
-  chrome.storage.local.get(["autoIntercept"], (cfg) => {
-    if (!cfg || !cfg.autoIntercept) return;
-    e.preventDefault();
-    e.stopPropagation();
-    chrome.runtime.sendMessage({ type: "ADD_TORRENT", url: anchor.href });
-  });
+  e.preventDefault();
+  e.stopPropagation();
+  chrome.runtime.sendMessage({ type: "ADD_TORRENT", url: anchor.href });
 }, true);
 
-// Auto-pair with a local Kyoko web UI tab when no API token is stored.
-(function autoPairFromLocalPage() {
+// Always sync token, port, engineMode, and customSearchUrls with local Kyoko pages.
+(function syncWithLocalKyoko() {
   if (location.hostname !== "127.0.0.1" && location.hostname !== "localhost") return;
   window.addEventListener("message", (ev) => {
     if (ev.source !== window || !ev.data || ev.data.type !== "KYOKO_EXT_TOKEN") return;
@@ -20,11 +30,9 @@ document.addEventListener("click", (e) => {
       type: "PAIR_TOKEN",
       token: ev.data.token,
       port: ev.data.port || Number(location.port || 6888),
+      engineMode: ev.data.engineMode || "auto",
+      customSearchUrls: ev.data.customSearchUrls || [],
     });
   });
-  chrome.storage.local.get(["token"], (cfg) => {
-    if (!cfg || !cfg.token) {
-      window.postMessage({ type: "KYOKO_EXT_HELLO" }, location.origin);
-    }
-  });
+  window.postMessage({ type: "KYOKO_EXT_HELLO" }, location.origin);
 })();

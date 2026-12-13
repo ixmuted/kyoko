@@ -1,4 +1,5 @@
-# kyoko/ui_settings_schema.py — Settings schema, Colab capability guards, and row/widget renderers.
+# kyoko/ui_settings_schema.py — Settings schema with 4-mode torrent engine routing,
+# default search source selector, equal 3-column theme picker, and Colab guards.
 
 import html as html_lib
 
@@ -13,6 +14,7 @@ COLAB_UNSUPPORTED = frozenset({
     "lan_port",
     "bt_port",
     "enable_lpd",
+    "enable_dht6",
     "net_interface",
     "notify_browser_desktop",
 })
@@ -23,13 +25,21 @@ SECTIONS = [
         ("theme", "theme", "Appearance", "Light, dark, or match your system.", {}),
         ("time_format", "select", "Time format", "Used for timestamps across the app.", {"options": [("12h", "12-hour"), ("24h", "24-hour")]}),
     ]},
-    {"id": "transfers", "icon": "zap", "title": "Transfers", "sub": "Default behavior for new downloads.", "adv": False, "rows": [
+    {"id": "transfers", "icon": "bittorrent", "title": "Transfers & Engine Mode", "sub": "Choose between Normal BitTorrent, WebRTC, or both, and set queue defaults.", "adv": False, "rows": [
+        ("torrent_engine_mode", "select", "Torrent engine mode", "Auto uses Normal BitTorrent when your local terminal is connected and switches to WebRTC when offline. Synced with the extension.", {
+            "options": [
+                ("auto", "Auto (Normal online, WebRTC offline)"),
+                ("normal", "Normal BitTorrent only (aria2c)"),
+                ("webtorrent", "WebRTC / WebTorrent only"),
+                ("both", "Both Normal & WebRTC enabled"),
+            ]
+        }),
         ("max_parallel", "num", "Parallel downloads", "How many transfers run at once (1–16).", {"min": 1, "max": 16}),
         ("dl_limit", "mono", "Download speed limit", "0 means unlimited. Examples: 512K, 2M, 10M.", {"ph": "0"}),
         ("ul_limit", "mono", "Upload speed limit", "0 means unlimited. Examples: 512K, 2M.", {"ph": "0"}),
         ("sequential", "switch", "Sequential download", "Fetch pieces in order so media can play early.", {}),
         ("start_paused", "switch", "Start paused", "Queue new transfers without starting them.", {}),
-        ("webtorrent_enabled", "switch", "WebRTC hybrid mode", "Allow WebTorrent / WebRTC peer support inside Hub.", {}),
+        ("webtorrent_enabled", "switch", "WebRTC browser swarm", "Allow WebTorrent / WebRTC peer support inside Hub.", {}),
         ("first_last_piece", "switch", "Prioritize first and last pieces", "Helps media players read headers sooner.", {"adv": True}),
         ("seed_ratio", "num", "Stop seeding at ratio", "0 keeps seeding until stopped.", {"min": 0, "max": 100, "step": "0.1", "adv": True}),
         ("seed_time", "num", "Stop seeding after (minutes)", "0 keeps seeding until stopped.", {"min": 0, "max": 525600, "adv": True}),
@@ -50,7 +60,8 @@ SECTIONS = [
         ("zip_compression_level", "select", "ZIP compression", "Store is fastest; max makes smallest archives.", {"options": [("store", "Store (no compression)"), ("fast", "Fast"), ("balanced", "Balanced"), ("max", "Maximum")], "adv": True}),
         ("auto_cleanup_temp_zips", "switch", "Delete temporary ZIPs after download", "Frees disk space after download completes.", {"adv": True}),
     ]},
-    {"id": "search", "icon": "search", "title": "Search", "sub": "Defaults and custom torrent search sources.", "adv": False, "rows": [
+    {"id": "search", "icon": "search", "title": "Search", "sub": "Default torrent search index and custom search URLs.", "adv": False, "rows": [
+        ("search_source_default", "select", "Default search index", "Pre-selected in Search torrents and the browser extension.", {"options": [("all", "All Indexes"), ("archive", "Internet Archive"), ("apibay", "APIBay"), ("yts", "YTS Movies")]}),
         ("min_seeders_default", "select", "Minimum seeders", "Pre-selected in Search torrents.", {"options": [("0", "Any"), ("1", "1+"), ("5", "5+"), ("20", "20+"), ("50", "50+")], "int": True}),
     ], "widget": "sources"},
     {"id": "notify", "icon": "bell", "title": "Notifications", "sub": "Alerts when transfers finish or fail.", "adv": False, "rows": [
@@ -61,7 +72,7 @@ SECTIONS = [
         ("notify_sound", "switch", "Notification sound", "Off by default. Play a chime or custom audio.", {}),
     ], "widget": "sound"},
     {"id": "shortcuts", "icon": "keyboard", "title": "Keyboard shortcuts", "sub": "Click any shortcut to record a new key binding.", "adv": False, "rows": [], "widget": "shortcuts"},
-    {"id": "cloud", "icon": "google-drive", "title": "Google Drive", "sub": "Copy finished downloads to Drive when running in Google Colab.", "adv": False, "rows": [
+    {"id": "drive", "icon": "google-drive", "title": "Google Drive", "sub": "Copy finished downloads to Drive when running in Google Colab.", "adv": False, "rows": [
         ("auto_drive", "switch", "Copy finished files to Drive automatically", "Active in Google Colab.", {}),
     ], "widget": "drive"},
     {"id": "categories", "icon": "tag", "title": "Categories and rules", "sub": "Organize transfers and auto-sort by file extension.", "adv": False, "rows": [], "widget": "categories"},
@@ -142,7 +153,7 @@ def render_row(key, kind, title, desc, ex, val):
         ctl = f'<input type="hidden" {data} value="{E(cur)}"><div class="theme-picker" id="themePicker">{cards}</div>'
     elif kind == "select":
         opts = "".join(f'<option value="{E(str(v))}"{" selected" if str(val) == str(v) else ""}>{E(l)}</option>' for v, l in ex["options"])
-        ctl = f'<select {data}{restart}{dis} aria-label="{E(title)}" data-w="200px">{opts}</select>'
+        ctl = f'<select {data}{restart}{dis} aria-label="{E(title)}" data-w="220px">{opts}</select>'
     elif kind == "num":
         step = f' step="{ex["step"]}"' if ex.get("step") else ""
         ctl = f'<input class="input" type="number" {data}{restart}{dis} min="{ex.get("min", 0)}" max="{ex.get("max", 999999)}"{step} value="{E(str(val if val is not None else ""))}" aria-label="{E(title)}">'
@@ -172,10 +183,10 @@ def render_widget(kind, s):
     if kind == "sources":
         return (
             '<div class="row" data-hay="custom search sources url site rss"><div class="row-main"><div class="row-title">Custom sources</div>'
-            '<div class="row-desc">Sites or RSS feeds searched with built-in indexes. Use <span class="inline-code">{query}</span> for search terms.</div></div></div>'
+            '<div class="row-desc">Sites or RSS feeds searched alongside built-in indexes. Use <span class="inline-code">{query}</span> or <span class="inline-code">{q}</span> for search terms.</div></div></div>'
             '<div class="rows" id="srcList" style="margin-top:10px"></div>'
-            '<div class="cluster" style="margin-top:12px;flex-wrap:nowrap"><input class="input" id="srcName" placeholder="Name" aria-label="Source name" style="max-width:170px">'
-            '<input class="input mono" id="srcUrl" placeholder="https://site/search?q={query}" aria-label="Source URL">'
+            '<div class="cluster" style="margin-top:12px;flex-wrap:wrap"><input class="input" id="srcName" placeholder="Name" aria-label="Source name" style="max-width:170px">'
+            '<input class="input mono" id="srcUrl" placeholder="https://site/search?q={query}" aria-label="Source URL" style="flex:1;min-width:200px">'
             '<button class="btn eq" id="srcAdd" type="button">' + icon("plus", 16) + '<span>Add source</span></button></div>'
         )
     if kind == "sound":
@@ -212,15 +223,15 @@ def render_widget(kind, s):
         return (
             '<div class="row" data-hay="categories names tags"><div class="row-main"><div class="row-title">Categories</div><div class="row-desc">Organize transfers into subfolders. “Default” always exists.</div></div></div>'
             '<div class="chips" id="catChips" style="margin:6px 0 10px"></div>'
-            f'<div class="cluster" style="flex-wrap:nowrap"><input class="input" id="catNew" placeholder="New category" aria-label="New category" style="max-width:240px"><button class="btn eq" id="catAdd" type="button">{icon("plus", 16)}<span>Add category</span></button></div>'
+            f'<div class="cluster" style="flex-wrap:wrap"><input class="input" id="catNew" placeholder="New category" aria-label="New category" style="max-width:240px"><button class="btn eq" id="catAdd" type="button">{icon("plus", 16)}<span>Add category</span></button></div>'
             '<div class="row adv-only" style="margin-top:20px;border-top:1px solid var(--border-subtle);padding-top:16px" data-hay="auto category rules file extensions"><div class="row-main"><div class="row-title">Automatic rules</div><div class="row-desc">Move transfers into a category based on file extensions.</div></div></div>'
             f'<div class="stack adv-only" id="ruleList" style="gap:8px;margin-top:8px"></div><div class="adv-only" style="margin-top:10px"><button class="btn sm eq" id="ruleAdd" type="button">{icon("plus", 14)}<span>Add rule</span></button></div>'
         )
     if kind == "rss":
         return (
             '<div class="rows" id="rssList" style="margin-top:12px"></div>'
-            '<div class="stack" style="gap:8px;margin-top:12px"><div class="cluster" style="flex-wrap:nowrap"><input class="input" id="rssName" placeholder="Feed name" aria-label="Feed name" style="max-width:190px"><input class="input mono" id="rssUrl" placeholder="https://example.com/feed.xml" aria-label="Feed URL"></div>'
-            '<div class="cluster" style="flex-wrap:nowrap"><input class="input mono" id="rssPat" placeholder="Match pattern, e.g. 1080p.*x265" aria-label="Match pattern"><select id="rssCat" aria-label="Category" data-w="150px"></select>'
+            '<div class="stack" style="gap:8px;margin-top:12px"><div class="cluster" style="flex-wrap:wrap"><input class="input" id="rssName" placeholder="Feed name" aria-label="Feed name" style="max-width:190px"><input class="input mono" id="rssUrl" placeholder="https://example.com/feed.xml" aria-label="Feed URL" style="flex:1;min-width:200px"></div>'
+            '<div class="cluster" style="flex-wrap:wrap"><input class="input mono" id="rssPat" placeholder="Match pattern, e.g. 1080p.*x265" aria-label="Match pattern" style="flex:1;min-width:180px"><select id="rssCat" aria-label="Category" data-w="150px"></select>'
             f'<button class="btn eq" id="rssAdd" type="button">{icon("plus", 16)}<span>Add feed</span></button><button class="btn eq" id="rssPoll" type="button">{icon("refresh-cw", 16)}<span>Check now</span></button></div></div>'
         )
     if kind == "access":

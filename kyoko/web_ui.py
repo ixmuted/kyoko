@@ -1,4 +1,6 @@
 # kyoko/web_ui.py — Unified Transfer Hub (/dashboard & /hub) HTML builder.
+# Removes the LIVE tag, adds Engine Mode pill, first-class Google Colab bar,
+# and torrent search source/sort dropdowns.
 
 from kyoko.config import IN_COLAB
 from kyoko.ui_icons import icon
@@ -19,17 +21,44 @@ def _search_drawer_html():
 <aside class="drawer" id="searchDrawer" aria-label="Search torrents">
   <div class="sr-top">
     <div class="drawer-head" style="padding:0;border:0;background:transparent">
-      <h2 class="drawer-title">{icon("torrent", 20)}<span>Search torrents</span></h2>
+      <h2 class="drawer-title">{icon("bittorrent", 20)}<span>Search torrents</span></h2>
       <button class="icon-btn sm" type="button" data-close aria-label="Close">{icon("x", 18)}</button>
     </div>
-    <div class="search block" id="sSearchWrap"><span>{icon("search", 16)}</span><input id="sInput" type="text" placeholder="" autocomplete="off" aria-label="Search torrents"><button type="button" class="clear" aria-label="Clear">{icon("x", 14)}</button></div>
-    <div class="sr-split">
-      <button class="btn sm" id="sUrlBtn" type="button">{icon("link", 14)}<span>Custom URL</span></button>
-      <select id="sSeeders" class="sm block" aria-label="Minimum seeders"><option value="0">Seeders: Any</option><option value="1">Seeders: 1+</option><option value="5">Seeders: 5+</option><option value="20">Seeders: 20+</option><option value="50">Seeders: 50+</option></select>
+    <div class="search block" id="sSearchWrap">
+      <span>{icon("search", 16)}</span>
+      <input id="sInput" type="text" placeholder="Search torrents or paste a topic..." autocomplete="off" aria-label="Search torrents">
+      <button type="button" class="clear" aria-label="Clear">{icon("x", 14)}</button>
     </div>
+    <div class="sr-split">
+      <select id="sSource" class="sm block" aria-label="Torrent search source">
+        <option value="all">Source: All Indexes</option>
+        <option value="archive">Internet Archive</option>
+        <option value="apibay">APIBay</option>
+        <option value="yts">YTS Movies</option>
+      </select>
+      <select id="sSort" class="sm block" aria-label="Sort search results">
+        <option value="seeders">Sort: Seeders</option>
+        <option value="size">Sort: Size</option>
+        <option value="name">Sort: Name</option>
+      </select>
+    </div>
+    <div class="sr-split">
+      <select id="sSeeders" class="sm block" aria-label="Minimum seeders">
+        <option value="0">Seeders: Any</option>
+        <option value="1">Seeders: 1+</option>
+        <option value="5">Seeders: 5+</option>
+        <option value="20">Seeders: 20+</option>
+        <option value="50">Seeders: 50+</option>
+      </select>
+      <button class="btn sm" id="sUrlBtn" type="button">{icon("link", 14)}<span>Custom URL</span></button>
+    </div>
+    <div class="chips hidden" id="sHistChips" aria-label="Recent searches"></div>
     <div class="sr-custom hidden" id="sCustom">
-      <div class="cluster" style="flex-wrap:nowrap"><input id="sUrl" class="input mono" type="text" placeholder="https://site/search?q={{query}}" aria-label="Custom URL"><button class="btn sm primary" id="sUrlGo" type="button">{icon("globe", 14)}<span>Go</span></button></div>
-      <label class="sw-label"><span class="sw"><input type="checkbox" id="sSave"><i></i></span><span>Save source (<span class="inline-code">{{query}}</span>)</span></label>
+      <div class="cluster" style="flex-wrap:nowrap">
+        <input id="sUrl" class="input mono" type="text" placeholder="https://site/search?q={{query}}" aria-label="Custom URL">
+        <button class="btn sm primary" id="sUrlGo" type="button">{icon("globe", 14)}<span>Go</span></button>
+      </div>
+      <label class="sw-label"><span class="sw"><input type="checkbox" id="sSave"><i></i></span><span>Save source (<span class="inline-code">{{query}}</span> or <span class="inline-code">{{q}}</span>)</span></label>
       <div class="chips" id="sSaved"></div>
     </div>
     <div class="sr-progress" id="sProgress"></div>
@@ -45,7 +74,10 @@ def _search_drawer_html():
   </div>
 </aside>
 <aside class="drawer" id="insp" aria-label="Transfer details">
-  <div class="drawer-head"><h2 class="drawer-title">{icon("sliders-horizontal", 20)}<span>Transfer details</span></h2><button class="icon-btn sm" type="button" data-close aria-label="Close">{icon("x", 18)}</button></div>
+  <div class="drawer-head">
+    <h2 class="drawer-title">{icon("sliders-horizontal", 20)}<span>Transfer details</span></h2>
+    <button class="icon-btn sm" type="button" data-close aria-label="Close">{icon("x", 18)}</button>
+  </div>
   <div class="drawer-body"></div>
 </aside>"""
 
@@ -54,22 +86,41 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
     s = dict(settings or {})
     s.setdefault("theme", default_theme)
     s.setdefault("time_format", time_format)
-    colab_btn = (
-        f'<button class="btn" id="btnMount" type="button">{icon("google-drive", 16)}<span>Mount Drive</span></button>'
-        if IN_COLAB else ""
-    )
+    mode = str(s.get("torrent_engine_mode", "auto")).lower()
+    mode_txt = {"auto": "Auto", "normal": "Normal", "webtorrent": "WebRTC", "both": "Normal + WebRTC"}.get(mode, "Auto")
+    auto_sync_chk = " checked" if s.get("drive_auto_sync") else ""
+
+    colab_bar = ""
+    if IN_COLAB or not standalone:
+        colab_bar = f"""
+  <div class="colab-bar" id="colabBar">
+    <div class="colab-bar-l">
+      <span class="badge acc">{icon("colab", 14)}Google Colab</span>
+      <span id="colabStatus">Cloud runtime active · desktop folder actions disabled</span>
+    </div>
+    <div class="colab-bar-r">
+      <button class="btn sm" id="btnMount" type="button">{icon("google-drive", 14)}<span>Mount Drive</span></button>
+      <label class="sw-label"><span class="sw"><input type="checkbox" id="colabAutoSync"{auto_sync_chk}><i></i></span><span>Auto-sync Drive</span></label>
+      <button class="btn sm" id="btnSyncNow" type="button">{icon("cloud-sync", 14)}<span>Sync now</span></button>
+      <button class="btn sm" id="btnColabSearch" type="button">{icon("search", 14)}<span>Search</span></button>
+    </div>
+  </div>"""
+
     right = (
-        f'<span class="badge hide-sm" style="margin-right:2px"><span class="live-dot" id="liveDot"></span><span id="liveTxt">Live</span></span>'
+        f'<button type="button" class="engine-pill hide-sm" id="enginePill" title="Torrent engine mode (click to cycle)">'
+        f'<span class="live-dot" id="engineDot"></span><span id="engineTxt">{mode_txt}</span></button>'
         f'<button type="button" class="icon-btn" id="btnAlt" aria-label="Alternative speed limit" title="Alternative speed limit">{icon("gauge", 18)}</button>'
+        f'<button type="button" class="icon-btn" id="cmdBtn" aria-label="Command palette" title="Command palette (Ctrl+K)">{icon("command", 17)}</button>'
         f'<button type="button" class="icon-btn" id="btnSearch" aria-label="Search torrents" title="Search torrents">{icon("search", 18)}</button>'
     )
     if not standalone:
-        right = '<button class="hidden" id="btnAlt"></button><button class="hidden" id="btnSearch"></button>'
+        right = ""
 
     body = f"""
 <div class="page wide">
+  {colab_bar}
   <div class="banner info hidden" id="webrtcBanner" role="status">
-    <div class="b-l">{icon("globe", 17)}<span><strong>WebRTC Hub mode.</strong> Local terminal engine isn't running — browser WebTorrent queue is active.</span></div>
+    <div class="b-l">{icon("globe", 17)}<span><strong>WebRTC Hub mode.</strong> Local terminal engine is offline — browser WebRTC swarm is active.</span></div>
     <button class="btn sm" id="wrReconnect" type="button">Reconnect</button>
   </div>
 
@@ -87,18 +138,17 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
   </section>
 
   <section class="composer" id="composer">
-    <textarea id="magnetIn" rows="1" maxlength="12000" aria-label="Magnet URLs, info hashes or torrents" placeholder="Paste magnet urls or info hashes or drop torrents (comma separated for multiple)"></textarea>
+    <textarea id="magnetIn" rows="1" maxlength="12000" aria-label="Magnet URLs, info hashes or torrents" placeholder="Paste magnet URLs, info hashes, or drop .torrent files (comma or newline separated)"></textarea>
     <input type="file" id="torrentFile" accept=".torrent" multiple class="hidden">
     <div class="composer-bar">
       <div class="cluster">
-        <button class="btn" id="btnImport" type="button">{icon("torrent", 16)}<span>Import .torrent</span></button>
-        <button class="btn" id="btnPaste" type="button">{icon("clipboard-paste", 16)}<span>Paste</span></button>
+        <button class="btn sm" id="btnImport" type="button">{icon("bittorrent", 15)}<span>Import .torrent</span></button>
+        <button class="btn sm" id="btnPaste" type="button">{icon("clipboard-paste", 15)}<span>Paste</span></button>
         <label class="sw-label"><span class="sw"><input type="checkbox" id="addSeq"><i></i></span><span>Sequential</span></label>
         <label class="sw-label"><span class="sw"><input type="checkbox" id="addPaused"><i></i></span><span>Start paused</span></label>
-        <label class="sw-label" title="Use WebTorrent / WebRTC alongside aria2"><span class="sw"><input type="checkbox" id="addWebRtc"><i></i></span><span>WebRTC</span></label>
-        {colab_btn}
+        <label class="sw-label" title="Also route through browser WebRTC"><span class="sw"><input type="checkbox" id="addWebRtc"><i></i></span><span>WebRTC</span></label>
       </div>
-      <button class="btn primary" id="btnAddQ" type="button">{icon("plus", 16)}<span>Add to queue</span></button>
+      <button class="btn primary" id="btnAddQ" type="button">{icon("plus", 15)}<span>Add to queue</span></button>
     </div>
   </section>
 
@@ -114,8 +164,18 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
     </div>
     <div class="cluster" style="flex:1;justify-content:flex-end">
       <select id="catFilter" aria-label="Filter by category" class="sm" data-w="142px"></select>
-      <select id="sortBy" aria-label="Sort transfers" class="sm" data-w="136px"><option value="newest">Sort: Newest</option><option value="speed">Sort: Speed</option><option value="progress">Sort: Progress</option><option value="size">Sort: Size</option><option value="name">Sort: Name</option></select>
-      <div class="search" id="qSearchWrap" style="min-width:190px;flex:0 1 240px"><span>{icon("search", 16)}</span><input id="qSearch" type="text" placeholder="" aria-label="Search transfers" autocomplete="off"><button type="button" class="clear" aria-label="Clear search">{icon("x", 14)}</button></div>
+      <select id="sortBy" aria-label="Sort transfers" class="sm" data-w="136px">
+        <option value="newest">Sort: Newest</option>
+        <option value="speed">Sort: Speed</option>
+        <option value="progress">Sort: Progress</option>
+        <option value="size">Sort: Size</option>
+        <option value="name">Sort: Name</option>
+      </select>
+      <div class="search" id="qSearchWrap" style="min-width:180px;flex:0 1 240px">
+        <span>{icon("search", 15)}</span>
+        <input id="qSearch" type="text" placeholder="Filter queue..." aria-label="Search transfers" autocomplete="off">
+        <button type="button" class="clear" aria-label="Clear search">{icon("x", 14)}</button>
+      </div>
       <button class="btn sm hidden" id="btnSelect" type="button">{icon("check-square", 14)}<span>Select</span></button>
       <button class="icon-btn sm hidden" id="btnQueueMenu" type="button" aria-label="Queue actions" title="Queue actions">{icon("ellipsis-vertical", 17)}</button>
     </div>

@@ -1,13 +1,38 @@
-# kyoko/tui.py — KYOKO Terminal Workspace (Claude 2026 charcoal & true-black TUI).
+# kyoko/tui.py — KYOKO Terminal Workspace with confirmation before delete,
+# magnet/infohash clipboard copy (y), and engine mode command (/mode).
 
 import os
 import sys
 import time
+import shutil
 import platform
+import subprocess
 import webbrowser
 
 from .config import CONFIG, fmt_bytes, ensure_rich_installed
 from .tui_render import C_ACCENT, FILTER_TABS, build_tui_layout, filter_jobs
+
+
+def _copy_clipboard(text):
+    """Best-effort local clipboard copy across Linux, macOS, and Windows."""
+    if not text:
+        return False
+    sys_name = platform.system().lower()
+    cmds = []
+    if sys_name == "darwin":
+        cmds = [["pbcopy"]]
+    elif sys_name == "windows":
+        cmds = [["clip"]]
+    else:
+        cmds = [["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]]
+    for cmd in cmds:
+        if shutil.which(cmd[0]):
+            try:
+                subprocess.run(cmd, input=text.encode("utf-8"), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return True
+            except Exception:
+                continue
+    return False
 
 
 def _poll_key_event():
@@ -59,7 +84,7 @@ def _run_plain_repl(manager, api_port, api_token):
     print(f"\n* KYOKO  ·  {CONFIG['WORK_DIR']}")
     if api_port and api_token:
         print(f"  Hub: http://127.0.0.1:{api_port}/dashboard  ·  Token: {api_token}")
-    print("  Commands: /add <uri>, /pause <id|all>, /resume <id|all>, /remove <id>, /alt, /status, /quit")
+    print("  Commands: /add <uri>, /pause <id|all>, /resume <id|all>, /remove <id>, /mode <auto|normal|webtorrent|both>, /alt, /status, /quit")
     while True:
         try:
             cmd = input("❯ ").strip()
@@ -78,7 +103,10 @@ def _run_plain_repl(manager, api_port, api_token):
             st = manager.snapshot()
             print(f"DL: {fmt_bytes(st['agg_dl'])}/s | UL: {fmt_bytes(st['agg_ul'])}/s | Active: {st['active_cnt']} | Ready: {st['done_cnt']}")
             for j in st["jobs"]:
-                print(f"  [{j['id']}] {j['status']:11s} {j['pct']:5.1f}%  {fmt_bytes(j['dl_speed'])}/s  {j['name']}")
+                ih = f"  [{j['info_hash'][:10]}]" if j.get("info_hash") else ""
+                print(f"  [{j['id']}] {j['status']:11s} {j['pct']:5.1f}%  {fmt_bytes(j['dl_speed'])}/s{ih}  {j['name']}")
+        elif verb == "mode" and arg in ("auto", "normal", "webtorrent", "both"):
+            print(manager.update_settings({"torrent_engine_mode": arg}))
         elif verb == "pause":
             print(manager.pause_all() if arg in ("", "all") else manager.pause_job(arg))
         elif verb == "resume":
@@ -92,7 +120,7 @@ def _run_plain_repl(manager, api_port, api_token):
 def _handle_slash_command(manager, raw, open_prompt, state, web_url, api_port, api_token):
     cleaned = raw.lstrip("/")
     known = ("add ", "pause", "resume", "remove", "rm", "del", "category", "parallel", "limit",
-             "alt", "seq", "rss", "search", "clear", "web", "pair", "info", "quit", "exit", "q")
+             "alt", "seq", "rss", "search", "mode", "clear", "web", "pair", "info", "quit", "exit", "q")
     if open_prompt == "add " and not cleaned.lower().startswith(known):
         cleaned = "add " + raw
 
@@ -105,6 +133,12 @@ def _handle_slash_command(manager, raw, open_prompt, state, web_url, api_port, a
     elif verb == "add" and arg:
         res = manager.add_batch(raw_text=arg)
         state["notice"] = res.get("warning") or res.get("error") or f"Added {res.get('added', 0)} transfer(s)."
+    elif verb == "mode":
+        if arg in ("auto", "normal", "webtorrent", "both"):
+            manager.update_settings({"torrent_engine_mode": arg})
+            state["notice"] = f"Engine mode set to {arg}."
+        else:
+            state["notice"] = "Usage: /mode <auto|normal|webtorrent|both>"
     elif verb == "pause":
         res = manager.pause_all() if arg in ("", "all") else manager.pause_job(arg)
         state["notice"] = "Paused." if res.get("ok") else (res.get("error") or "Pause failed.")
@@ -157,13 +191,13 @@ def _handle_slash_command(manager, raw, open_prompt, state, web_url, api_port, a
         webbrowser.open(web_url)
         state["notice"] = f"Opened KYOKO Hub at {web_url}"
     else:
-        state["notice"] = "Commands: /add /pause /resume /remove /category /limit /alt /rss /search /pair /clear /web /quit"
+        state["notice"] = "Commands: /add /mode /pause /resume /remove /category /limit /alt /rss /search /pair /clear /web /quit"
     return False
 
 
 def run_terminal_tui(manager, web_url=None, api_port=None, api_token=None):
     """Launch the KYOKO Rich terminal workspace."""
-    if not ensure_rich_installed(silent=False):
+    if not ensure_rich_installed(silent=True):
         _run_plain_repl(manager, api_port, api_token)
         return
 
@@ -171,7 +205,11 @@ def run_terminal_tui(manager, web_url=None, api_port=None, api_token=None):
     from rich.live import Live
 
     console = Console()
-    state = {"idx": 0, "tab": "all", "inspector": False, "notice": "Ready. Press a to add or / for commands."}
+    state = {
+        "idx": 0, "tab": "all", "inspector": False,
+        "confirm_del_id": None, "confirm_del_until": 0.0,
+        "notice": "Ready. Press a to add, i to inspect, y to copy magnet, or / for commands.",
+    }
     tab_keys = {num: key for key, num, _ in FILTER_TABS}
     is_posix_tty = platform.system().lower() != "windows" and sys.stdin.isatty()
 
@@ -184,6 +222,7 @@ def run_terminal_tui(manager, web_url=None, api_port=None, api_token=None):
             cmd_notice=state["notice"],
             web_url=web_url,
             api_port=api_port,
+            width=console.size.width,
         )
         state["idx"] = clamped
         return layout
@@ -210,6 +249,8 @@ def run_terminal_tui(manager, web_url=None, api_port=None, api_token=None):
                         ev = _poll_key_event()
                         if not ev:
                             continue
+                        if ev not in ("d", "x"):
+                            state["confirm_del_id"] = None
                         if ev == "prompt":
                             open_prompt = True
                             break
@@ -229,6 +270,16 @@ def run_terminal_tui(manager, web_url=None, api_port=None, api_token=None):
                             break
                         elif ev == "i":
                             state["inspector"] = not state["inspector"]
+                        elif ev == "y":
+                            jobs = filter_jobs(manager.snapshot()["jobs"], state["tab"])
+                            if jobs and state["idx"] < len(jobs):
+                                sj = jobs[state["idx"]]
+                                payload = sj.get("magnet") or sj.get("info_hash") or ""
+                                if payload:
+                                    ok = _copy_clipboard(payload)
+                                    state["notice"] = f"Copied magnet/hash for {sj['id']}." if ok else f"Hash: {sj.get('info_hash') or payload[:48]}"
+                                else:
+                                    state["notice"] = "No magnet or infohash available yet."
                         elif ev == "t":
                             res = manager.toggle_alt_speed()
                             state["notice"] = f"Alt-Speed: {'ON' if res['settings']['alt_speed_enabled'] else 'OFF'}."
@@ -261,8 +312,15 @@ def run_terminal_tui(manager, web_url=None, api_port=None, api_token=None):
                             jobs = filter_jobs(manager.snapshot()["jobs"], state["tab"])
                             if jobs and state["idx"] < len(jobs):
                                 sj = jobs[state["idx"]]
-                                manager.remove_job(sj["id"])
-                                state["notice"] = f"Removed {sj['id']}."
+                                now = time.time()
+                                if state["confirm_del_id"] == sj["id"] and now <= state["confirm_del_until"]:
+                                    manager.remove_job(sj["id"])
+                                    state["confirm_del_id"] = None
+                                    state["notice"] = f"Removed {sj['id']}."
+                                else:
+                                    state["confirm_del_id"] = sj["id"]
+                                    state["confirm_del_until"] = now + 4.0
+                                    state["notice"] = f"Press d again within 4s to remove {sj['id']} ({sj['name'][:32]})."
             finally:
                 if old_term is not None:
                     import termios
@@ -273,7 +331,7 @@ def run_terminal_tui(manager, web_url=None, api_port=None, api_token=None):
             if not open_prompt:
                 continue
 
-            console.print(f"\n[bold {C_ACCENT}]* KYOKO[/bold {C_ACCENT}] [dim](/add /pause /resume /remove /category /limit /alt /seq /rss /search /pair /clear /web /quit)[/dim]")
+            console.print(f"\n[bold {C_ACCENT}]* KYOKO[/bold {C_ACCENT}] [dim](/add /mode /pause /resume /remove /category /limit /alt /seq /rss /search /pair /clear /web /quit)[/dim]")
             if open_prompt == "add ":
                 console.print("[dim]Paste magnet URI, info hash, or .torrent path:[/dim]")
             try:

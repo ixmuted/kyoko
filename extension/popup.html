@@ -1,119 +1,178 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
-  <meta charset="utf-8">
-  <title>Kyoko</title>
-  <link rel="stylesheet" href="popup.css">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>KYOKO</title>
+  <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
-  <header class="top">
+  <header class="topbar">
     <div class="brand">
-      <img src="icons/icon48.png" alt="KYOKO" class="brand-avatar">
-      <span>KYOKO</span>
+      <img src="icons/icon48.png" alt="KYOKO" class="brand-logo" width="26" height="26" />
+      <div class="brand-copy">
+        <span class="brand-name">KYOKO</span>
+        <span class="status-pill" id="statusPill">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">Checking…</span>
+        </span>
+      </div>
     </div>
-    <div class="top-right">
-      <span class="pill" id="statusPill"><i class="dot" id="statusDot"></i><span id="statusTxt">Connecting</span></span>
-      <button type="button" class="icon-btn" id="guideBtn" title="Terminal setup guide" aria-label="Terminal setup guide">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="9.5"/><path d="M9.4 9.3a2.7 2.7 0 0 1 5.2.9c0 1.8-2.6 2.3-2.6 3.8"/><circle cx="12" cy="17.2" r=".7" fill="currentColor" stroke="none"/>
-        </svg>
-      </button>
-      <button type="button" class="icon-btn" id="openHubBtn" title="Open Hub" aria-label="Open Hub">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-        </svg>
-      </button>
-    </div>
+    <button type="button" class="btn btn-primary btn-sm" id="btnOpenHub" title="Open local KYOKO Hub">
+      <span>Open Hub</span>
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+        <polyline points="15 3 21 3 21 9" />
+        <line x1="10" y1="14" x2="21" y2="3" />
+      </svg>
+    </button>
   </header>
 
-  <main class="body">
-    <section class="view active" id="view-hub">
-      <div class="kpi-row">
-        <div class="kpi"><span class="kpi-l">Down</span><strong class="kpi-v acc" id="kDl">0 B/s</strong></div>
-        <div class="kpi"><span class="kpi-l">Up</span><strong class="kpi-v" id="kUl">0 B/s</strong></div>
-        <div class="kpi"><span class="kpi-l">Active</span><strong class="kpi-v" id="kAct">0</strong></div>
-      </div>
-      <div class="list" id="jobList">
-        <div class="empty-box">
-          <div class="empty-ic">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9"/><path d="M12 7v7"/><path d="m8.5 11.5 3.5 3.5 3.5-3.5"/><path d="M8 17h8"/>
-            </svg>
-          </div>
-          <div class="empty-t">No active transfers</div>
-          <div class="empty-s">Add a magnet link or open Hub to manage your queue.</div>
+  <nav class="tabs" role="tablist" aria-label="KYOKO sections">
+    <button type="button" class="tab is-active" role="tab" aria-selected="true" data-tab="queue">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M12.005 0C5.383 0 0 5.383 0 12.005 0 18.627 5.383 24 12.005 24c4.777 0 8.9-2.803 10.824-6.854h-2.444c-1.71 2.753-4.763 4.59-8.38 4.59-5.43 0-9.74-4.31-9.74-9.731 0-5.42 4.31-9.74 9.74-9.74 4.185 0 7.752 2.63 9.138 6.32h2.364C21.976 3.59 17.41 0 12.005 0zm0 3.748c-4.558 0-8.257 3.699-8.257 8.257 0 4.558 3.699 8.248 8.257 8.248 3.164 0 5.908-1.787 7.287-4.407h-2.555c-1.08 1.32-2.724 2.164-4.732 2.164-3.32 0-6.014-2.694-6.014-6.005 0-3.31 2.694-6.014 6.014-6.014 2.69 0 4.962 1.768 5.735 4.205h2.297C19.173 6.462 15.908 3.748 12.005 3.748zm0 3.748a4.51 4.51 0 0 0-4.509 4.509 4.51 4.51 0 0 0 4.509 4.5 4.502 4.502 0 0 0 4.307-3.173h-2.388a2.26 2.26 0 0 1-1.919 1.076 2.263 2.263 0 0 1-2.262-2.263 2.263 2.263 0 0 1 2.262-2.262c.937 0 1.737.57 2.08 1.384h2.318A4.505 4.505 0 0 0 12.005 7.496z"/>
+      </svg>
+      <span>Queue</span>
+      <span class="tab-count" id="queueCount">0</span>
+    </button>
+    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="search">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="8" />
+        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+      </svg>
+      <span>Search</span>
+    </button>
+    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="settings">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+      </svg>
+      <span>Settings</span>
+    </button>
+  </nav>
+
+  <main class="panels">
+    <!-- QUEUE PANEL -->
+    <section class="panel is-active" id="panel-queue" role="tabpanel">
+      <form class="add-bar" id="addForm">
+        <input type="text" id="addInput" class="input" placeholder="Paste magnet link, infohash, or .torrent URL…" autocomplete="off" />
+        <button type="submit" class="btn btn-primary" id="btnAdd">Add</button>
+      </form>
+      <div class="list" id="queueList" aria-live="polite"></div>
+    </section>
+
+    <!-- SEARCH PANEL -->
+    <section class="panel" id="panel-search" role="tabpanel" hidden>
+      <form class="search-form" id="searchForm">
+        <div class="search-row">
+          <input type="search" id="searchQuery" class="input" placeholder="Search torrents (e.g. ubuntu, blender)…" autocomplete="off" />
+          <button type="submit" class="btn btn-primary" id="btnSearch">Go</button>
+        </div>
+        <div class="source-row">
+          <label class="sr-only" for="searchSource">Search source</label>
+          <select id="searchSource" class="select" aria-label="Torrent search source">
+            <option value="all">All Indexes</option>
+            <option value="archive">Internet Archive</option>
+            <option value="apibay">APIBay</option>
+            <option value="yts">YTS Movies</option>
+            <option value="custom">Custom URL…</option>
+          </select>
+        </div>
+        <div class="custom-url-row" id="customUrlRow" hidden>
+          <input type="url" id="customUrlInput" class="input" placeholder="https://index.example/search?q={q}" autocomplete="off" />
+        </div>
+      </form>
+      <div class="list" id="searchList" aria-live="polite">
+        <div class="empty">
+          <p class="empty-title">Search public or custom indexes</p>
+          <p class="empty-sub">Choose a source above, then copy any hash/magnet or add directly to KYOKO.</p>
         </div>
       </div>
     </section>
 
-    <section class="view" id="view-add">
+    <!-- SETTINGS PANEL -->
+    <section class="panel" id="panel-settings" role="tabpanel" hidden>
       <div class="card">
-        <label class="field-label" for="magInput">Magnet URLs or info hashes</label>
-        <textarea id="magInput" class="ta" rows="4" maxlength="8000" placeholder="Paste magnet urls or info hashes (comma separated for multiple)"></textarea>
-        <div class="btn-row">
-          <button type="button" class="btn" id="pasteBtn">Paste</button>
-          <button type="button" class="btn primary" id="addBtn">Add to queue</button>
+        <div class="card-head">
+          <span class="card-title">Local Hub Sync</span>
+          <button type="button" class="btn btn-accent btn-sm" id="btnAutoSync">Auto-Sync</button>
+        </div>
+        <div class="field-grid">
+          <label class="field">
+            <span class="field-label">Port</span>
+            <input type="number" id="cfgPort" class="input" min="1024" max="65535" value="6888" />
+          </label>
+          <label class="field">
+            <span class="field-label">Auth Token</span>
+            <div class="input-eye">
+              <input type="password" id="cfgToken" class="input" placeholder="Auto-filled on sync" autocomplete="off" />
+              <button type="button" class="eye-btn" id="btnToggleToken" aria-label="Show token">Show</button>
+            </div>
+          </label>
+        </div>
+        <div class="card-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btnSaveConn">Save Connection</button>
+          <span class="hint" id="syncHint"></span>
         </div>
       </div>
-      <div class="notice hidden" id="addMsg"></div>
-    </section>
 
-    <section class="view" id="view-settings">
-      <div class="card stack">
-        <div class="field">
-          <label class="field-label" for="portIn">Local port</label>
-          <input id="portIn" class="input mono" type="number" min="1024" max="65535" value="6888">
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">Engine Mode</span>
+          <span class="hint" id="modeHint">Synced with Hub</span>
         </div>
-        <div class="field">
-          <div class="field-head">
-            <label class="field-label" for="tokIn">API token</label>
-            <button type="button" class="link-btn" id="autoPairBtn">Auto-detect</button>
-          </div>
-          <input id="tokIn" class="input mono" type="password" placeholder="Auto-paired when Kyoko is running">
-        </div>
-        <label class="sw-row">
-          <span>Intercept magnet clicks</span>
-          <span class="sw"><input type="checkbox" id="interceptIn"><i></i></span>
-        </label>
-        <div class="btn-row">
-          <button type="button" class="btn primary full" id="saveBtn">Save</button>
-        </div>
-      </div>
-      <div class="notice hidden" id="setMsg"></div>
-    </section>
-
-    <section class="view" id="view-guide">
-      <div class="card stack">
-        <div class="guide-head">
-          <strong class="guide-title">Terminal Daemon Guide</strong>
-          <button type="button" class="icon-btn sm" id="guideCloseBtn" title="Back" aria-label="Back">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        <div class="mode-grid" id="modeGrid" role="radiogroup" aria-label="Torrent engine mode">
+          <button type="button" class="seg-btn" data-mode="auto">
+            <strong>Auto</strong>
+            <span>Normal online, WebRTC offline</span>
+          </button>
+          <button type="button" class="seg-btn" data-mode="normal">
+            <strong>Normal</strong>
+            <span>Local terminal only</span>
+          </button>
+          <button type="button" class="seg-btn" data-mode="webtorrent">
+            <strong>WebRTC</strong>
+            <span>Browser WebRTC only</span>
+          </button>
+          <button type="button" class="seg-btn" data-mode="both">
+            <strong>Both</strong>
+            <span>Local + WebRTC</span>
           </button>
         </div>
-        <div class="guide-step">
-          <div class="guide-k">1. Start the local daemon</div>
-          <div class="cmd-box">
-            <code id="daemonCmd" class="mono">python3 kyoko.py --daemon --port 6888</code>
-            <button type="button" class="icon-btn sm" id="copyCmdBtn" title="Copy command" aria-label="Copy command">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-            </button>
+      </div>
+
+      <div class="card">
+        <div class="toggle-row">
+          <div>
+            <div class="card-title">Auto-intercept magnet links</div>
+            <div class="hint">Send clicked magnet: links straight to KYOKO</div>
           </div>
-        </div>
-        <div class="guide-step">
-          <div class="guide-k">2. Auto-pair or paste token</div>
-          <p class="guide-p">When the local server is running, Kyoko pairs automatically. You can also paste the printed token in Settings.</p>
+          <label class="switch">
+            <input type="checkbox" id="cfgIntercept" />
+            <span class="slider"></span>
+          </label>
         </div>
       </div>
-      <div class="notice hidden" id="guideMsg"></div>
+
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">Appearance</span>
+        </div>
+        <div class="theme-grid" id="themeGrid" role="radiogroup" aria-label="Theme">
+          <button type="button" class="theme-btn" data-theme-val="light">Light</button>
+          <button type="button" class="theme-btn" data-theme-val="dark">Dark</button>
+        </div>
+      </div>
     </section>
   </main>
 
-  <nav class="tabbar" role="tablist">
-    <button type="button" class="tab active" data-tab="hub" role="tab" aria-selected="true">Hub</button>
-    <button type="button" class="tab" data-tab="add" role="tab" aria-selected="false">Add</button>
-    <button type="button" class="tab" data-tab="settings" role="tab" aria-selected="false">Settings</button>
-  </nav>
+  <footer class="foot">
+    <span class="foot-mode" id="footMode">Mode: Auto</span>
+    <span class="foot-speed" id="footSpeed">↓ 0 B/s · ↑ 0 B/s</span>
+  </footer>
 
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="popup.js"></script>
 </body>
 </html>

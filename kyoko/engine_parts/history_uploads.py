@@ -1,6 +1,7 @@
 # kyoko/engine_parts/history_uploads.py — HistoryUploadsMixin for ParallelTorrentManager.
 
 import os
+import sys
 import re
 import json
 import time

@@ -74,6 +74,8 @@ def _bootstrap_services(max_parallel=None, speed_limit=None, standalone_web=Fals
             return render_privacy_page(st, port_, tok_)
         if route == "/terms":
             return render_terms_page(st, port_, tok_)
+        if route == "/security":
+            return render_privacy_page(st, port_, tok_)
         if route.startswith("__404__:"):
             return render_not_found_page(route[len("__404__:"):], st)
         return build_ui_html(port_, tok_, standalone=True, settings=st)
@@ -97,10 +99,21 @@ def _bootstrap_services(max_parallel=None, speed_limit=None, standalone_web=Fals
 
 def main_colab():
     _, manager, http_srv = _bootstrap_services(standalone_web=False)
-    colab_output.register_callback("kyoko.poll", lambda: JSON(dispatch_api(manager, "poll", {})))
+    colab_output.register_callback("kyoko.poll", lambda payload=None: JSON(dispatch_api(manager, "poll", payload or {})))
     colab_output.register_callback("kyoko.add", lambda payload: JSON(dispatch_api(manager, "add", payload)))
     colab_output.register_callback("kyoko.action", lambda payload: JSON(dispatch_api(manager, "action", payload)))
     colab_output.register_callback("kyoko.settings", lambda payload: JSON(dispatch_api(manager, "settings", payload)))
+    def _colab_dl(payload=None):
+        try:
+            from google.colab import files as colab_files  # type: ignore
+            pth = str((payload or {}).get("path") or "").strip()
+            if pth and os.path.isfile(pth):
+                colab_files.download(pth)
+                return JSON({"ok": True})
+            return JSON({"ok": False, "error": "File not found."})
+        except Exception as exc:
+            return JSON({"ok": False, "error": str(exc)})
+    colab_output.register_callback("kyoko.colab_download", _colab_dl)
     display(HTML(build_ui_html(http_srv.port, http_srv.token, standalone=False, settings=dict(manager.settings))))
 
 

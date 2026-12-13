@@ -104,7 +104,7 @@ class SettingsQueueMixin:
                     "dedupe_key": rec.get("dedupe_key") or f"restored:{jid}",
                     "job_dir": jdir,
                     "name": rec.get("name") or os.path.basename(files_list[0]["rel"]),
-                    "category": self._auto_category_for(label, cat),
+                    "category": self._auto_category_for(rec.get("name") or os.path.basename(files_list[0]["rel"]), cat),
                     "tags": tags,
                     "status": "complete",
                     "done_bytes": total_b,

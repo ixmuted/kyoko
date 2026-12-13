@@ -1,4 +1,5 @@
-# kyoko/ui_js_core.py — Shared DOM, API, formatters, toasts, clipboard, and search helpers.
+# kyoko/ui_js_core.py — Shared DOM, API, formatters, toasts, clipboard, hash extraction,
+# Colab download bridge, and extension auto-pair messaging.
 
 CORE_JS_PART1 = r"""
   'use strict';
@@ -50,6 +51,26 @@ CORE_JS_PART1 = r"""
       var d = new Date(Number(ts) * 1000);
       return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
     } catch (e) { return '--'; }
+  };
+
+  /* ---------- Infohash & Magnet helpers ---------- */
+  window.extractInfoHash = function (val) {
+    var s = String(val || '').trim();
+    if (!s) return '';
+    var m = s.match(/urn:btih:([a-fA-F0-9]{40}|[A-Za-z2-7]{32})/i);
+    if (m) return m[1].toLowerCase();
+    var m2 = s.match(/urn:btmh:1220([a-fA-F0-9]{64})/i);
+    if (m2) return m2[1].toLowerCase();
+    if (/^[a-fA-F0-9]{40}$/.test(s)) return s.toLowerCase();
+    return '';
+  };
+  window.buildMagnet = function (hash, name) {
+    var h = extractInfoHash(hash);
+    if (!h) return '';
+    var prefix = h.length === 64 ? 'urn:btmh:1220' : 'urn:btih:';
+    var uri = 'magnet:?xt=' + prefix + h;
+    if (name) uri += '&dn=' + encodeURIComponent(name);
+    return uri;
   };
 
   /* ---------- Regex search is always on ---------- */
@@ -107,18 +128,34 @@ CORE_JS_PART1 = r"""
     }
   };
   window.act = function (action, extra) { return api('action', Object.assign({ action: action }, extra || {})); };
+  window.colabDownload = async function (path) {
+    if (!path) return;
+    if (!K.standalone && window.google && google.colab && google.colab.kernel) {
+      var r = await api('colab_download', { path: path });
+      if (r && r.ok) toast('Browser download triggered', 'success');
+      else toast((r && r.error) || 'Could not download file from Colab', 'error');
+      return;
+    }
+    window.open('/download?path=' + encodeURIComponent(path) + '&token=' + encodeURIComponent(K.token || ''), '_blank', 'noopener');
+  };
 
   /* ---------- Extension auto-pair bridge (loopback only) ---------- */
-  window.addEventListener('message', function (ev) {
-    if (ev.source !== window || !ev.data || ev.data.type !== 'KYOKO_EXT_HELLO') return;
+  function postExtToken() {
     if (location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') return;
     if (!K.token) return;
     window.postMessage({
       type: 'KYOKO_EXT_TOKEN',
       token: K.token,
       port: Number(location.port || 6888),
-      origin: location.origin
+      origin: location.origin,
+      engineMode: (K.settings && K.settings.torrent_engine_mode) || 'auto',
+      customSearchUrls: (K.settings && K.settings.custom_search_urls) || []
     }, location.origin);
+  }
+  window.postExtToken = postExtToken;
+  window.addEventListener('message', function (ev) {
+    if (ev.source !== window || !ev.data) return;
+    if (ev.data.type === 'KYOKO_EXT_HELLO') postExtToken();
   });
 
   /* ---------- Clipboard ---------- */
@@ -135,6 +172,11 @@ CORE_JS_PART1 = r"""
     } catch (e2) { return false; }
   };
   document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[data-open-cookies]')) {
+      e.preventDefault();
+      if (window.openCookiePrefs) window.openCookiePrefs();
+      return;
+    }
     var b = e.target.closest ? e.target.closest('[data-copy],[data-copy-target]') : null;
     if (!b) return;
     var txt = b.getAttribute('data-copy');
@@ -157,5 +199,4 @@ CORE_JS_PART1 = r"""
     sync();
     return { input: input, sync: sync };
   };
-
 """
