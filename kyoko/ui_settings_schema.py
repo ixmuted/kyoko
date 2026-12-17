@@ -433,7 +433,7 @@ def render_widget(kind, s, port=6888):
         )
     if kind == "updates":
         from kyoko.updater import APP_VERSION, RELEASES_URL, detect_platform
-        plat_label = {"windows": "Windows", "linux": "Linux", "android": "Android"}.get(detect_platform(), "Web")
+        plat_label = {"windows": "Windows", "linux": "Linux", "android": "Android", "colab": "Colab"}.get(detect_platform(), "Web")
         return (
             '<div class="row" data-setting-row="version_status" data-cat="updates" data-label="Version and updates" data-hay="version update github release auto check download install">'
             '<div class="row-main">'
