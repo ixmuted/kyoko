@@ -13,7 +13,7 @@ UPLOAD_JS = r"""
   var el = function (id) { return document.getElementById(id); };
   var picked = [], upPage = 1, upQuery = '', loading = false, upSel = new Set(), upSelecting = false;
   var ILL_PUB = __ILL_PUB__;
-  var MAX = 24 * 1024 * 1024;
+  var MAX = 2 * 1024 * 1024 * 1024, MAX_FILES = 200, submitting = false;
   var PRESET_PUBLIC = [
     'udp://tracker.opentrackr.org:1337/announce',
     'udp://open.stealth.si:80/announce',
@@ -44,7 +44,7 @@ UPLOAD_JS = r"""
     var box = el('picked'), tot = totalPickedBytes(), bm = el('batchMeta');
     if (bm) {
       bm.hidden = !picked.length;
-      bm.textContent = picked.length ? ('· ' + picked.length + ' selected (' + fmtBytes(tot) + ' / 24 MB)') : '';
+      bm.textContent = picked.length ? ('· ' + picked.length + ' selected (' + fmtBytes(tot) + ' / 2 GB)') : '';
     }
     box.innerHTML = picked.map(function (f, i) {
       return '<div class="up-chosen">' + I('file', 16) +
@@ -58,8 +58,12 @@ UPLOAD_JS = r"""
   function addFiles(list) {
     var curTotal = totalPickedBytes();
     Array.prototype.forEach.call(list || [], function (f) {
+      if (picked.length >= MAX_FILES) {
+        toast('Up to ' + MAX_FILES + ' files per batch', 'error');
+        return;
+      }
       if (curTotal + f.size > MAX) {
-        toast('Batch exceeds 24 MB — enter a local source path for larger files', 'error');
+        toast('Batch exceeds 2 GB limit', 'error');
         return;
       }
       if (!picked.some(function (p) { return p.name === f.name && p.size === f.size; })) {
@@ -136,39 +140,64 @@ UPLOAD_JS = r"""
     if (p) el('path').value = p;
   });
 
-  function readB64(f) {
-    return new Promise(function (res) {
-      var r = new FileReader();
-      r.onload = function () { res(String(r.result || '').split(',')[1] || ''); };
-      r.readAsDataURL(f);
+  function newBatchId() {
+    return 'b_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+  }
+
+  async function uploadStreamedFile(batchId, f) {
+    var resp = await fetch('/api/upload_file', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'X-Kyoko-Token': (window.KYOKO && window.KYOKO.token) || '',
+        'X-Kyoko-Batch': batchId,
+        'X-Kyoko-Filename': encodeURIComponent(f.name || 'file.bin')
+      },
+      body: f
     });
+    var data = await resp.json().catch(function () { return { ok: false, error: 'Upload failed (' + resp.status + ')' }; });
+    if (!resp.ok || !data.ok) throw new Error(data.error || ('Upload failed (' + resp.status + ')'));
+    return data;
   }
 
   el('create').addEventListener('click', async function () {
+    if (submitting) return;
     var path = el('path').value.trim();
     if (!path && !picked.length) {
       toast('Select files or enter a source path first', 'error');
       return;
     }
     var btn = el('create');
+    submitting = true;
     btn.disabled = true;
-    btn.innerHTML = I('refresh-cw', 16) + '<span>Creating\u2026</span>';
-    var files = [];
-    for (var i = 0; i < picked.length; i++) {
-      files.push({ name: picked[i].name, content_b64: await readB64(picked[i]) });
+    var batchId = '';
+    try {
+      if (picked.length) {
+        batchId = newBatchId();
+        for (var i = 0; i < picked.length; i++) {
+          btn.innerHTML = I('refresh-cw', 16) + '<span>Uploading ' + (i + 1) + '/' + picked.length + '\u2026</span>';
+          await uploadStreamedFile(batchId, picked[i]);
+        }
+      }
+      btn.innerHTML = I('refresh-cw', 16) + '<span>Packaging\u2026</span>';
+      var r = await act('create_torrent', {
+        path: path,
+        upload_batch: batchId,
+        name: el('tname').value.trim(),
+        piece_length: Number(el('piece').value || 0),
+        trackers: el('trackers').value,
+        comment: el('comment').value.trim(),
+        private: el('priv').checked,
+        auto_seed: true
+      });
+    } catch (err) {
+      r = { ok: false, error: (err && err.message) || 'Upload interrupted' };
+    } finally {
+      submitting = false;
+      btn.disabled = false;
+      btn.innerHTML = I('sprout', 16) + '<span>Create &amp; seed</span>';
     }
-    var r = await act('create_torrent', {
-      path: path,
-      files: files.length ? files : null,
-      name: el('tname').value.trim(),
-      piece_length: Number(el('piece').value || 0),
-      trackers: el('trackers').value,
-      comment: el('comment').value.trim(),
-      private: el('priv').checked,
-      auto_seed: true
-    });
-    btn.disabled = false;
-    btn.innerHTML = I('sprout', 16) + '<span>Create &amp; seed</span>';
     if (!r.ok) { toast(r.error || 'Could not create torrent', 'error'); return; }
     toast('Torrent created' + (r.seeding_queued ? ' and seeding' : ''), 'success');
     picked = [];
@@ -329,7 +358,7 @@ def render_upload_page(manager, port, token, search_box_fn, pager_fn):
     <div class="dropzone" id="drop" tabindex="0" role="button" aria-label="Select a file or folder to package">
       {illustration("upload")}
       <div class="dz-title">Drop files here, or choose from your device</div>
-      <div class="dz-sub">Up to 24 MB per browser batch <span id="batchMeta" hidden></span></div>
+      <div class="dz-sub">Up to 2 GB per batch · streamed directly <span id="batchMeta" hidden></span></div>
       <div class="dz-actions">
         <button class="btn" id="pickFileBtn" type="button">{icon("file", 16)}<span>Choose files</span></button>
         <button class="btn desktop-only" id="pickFolderBtn" type="button">{icon("folder", 16)}<span>Choose folder</span></button>
