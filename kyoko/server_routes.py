@@ -101,10 +101,16 @@ def build_handler_class(server_ref_obj):
                 self._send_json({"ok": False, "error": "Forbidden origin."}, code=403)
                 return
 
+            ok_lock, lock_s = self.server_ref._check_auth_lockout(self._client_ip())
+            if not ok_lock:
+                self._send_json({"ok": False, "error": f"Too many failed attempts. Wait {lock_s}s.", "retry_after": lock_s}, code=429)
+                return
             if not self._is_authorized(qs):
+                self.server_ref._record_auth_failure(self._client_ip())
                 self.server_ref.audit("UNAUTHORIZED_API", f"{self._client_ip()} -> {parsed.path}")
                 self._send_json({"ok": False, "error": "Unauthorized. Check your KYOKO API token."}, code=401)
                 return
+            self.server_ref._clear_auth_failures(self._client_ip())
 
             endpoint = parsed.path.lstrip("/")
             if endpoint in ("api/upload_file", "upload_file"):
@@ -205,15 +211,21 @@ def build_handler_class(server_ref_obj):
         def _serve_get_or_head(self, head_only=False):
             if not self._enforce_ip():
                 return
+            st_get = self.server_ref._get_settings()
+            if not is_valid_host(self.headers.get("Host", ""), lan_enabled=bool(st_get.get("lan_enabled", False)), ip_checker=self.server_ref._is_ip_allowed):
+                self.server_ref.audit("BLOCKED_HOST", f"GET Host={self.headers.get('Host','')} from {self._client_ip()}")
+                self._send_json({"ok": False, "error": "Forbidden host header."}, code=403)
+                return
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
 
             if path == "/api/ext_pair":
                 cip = self._client_ip()
                 origin = self.headers.get("Origin", "").strip()
+                sec_site = self.headers.get("Sec-Fetch-Site", "").strip().lower()
                 is_loop = cip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
                 is_ext = origin.startswith("chrome-extension://") or origin.startswith("moz-extension://")
-                if is_loop and (is_ext or not origin):
+                if is_loop and sec_site != "cross-site" and (is_ext or not origin):
                     st = self.server_ref._get_settings()
                     self._send_json({"ok": True, "app": "KYOKO", "port": self.server_ref.port, "token": self.server_ref.token, "torrent_engine_mode": st.get("torrent_engine_mode", "auto")}, code=200)
                 else:

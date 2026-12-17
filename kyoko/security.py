@@ -9,6 +9,7 @@ import hmac
 import base64
 import socket
 import shutil
+import itertools
 import hashlib
 import secrets
 import zipfile
@@ -44,7 +45,7 @@ def compute_sha512(path, max_bytes=None):
                     break
         return h.hexdigest()
     if p.is_dir():
-        files = sorted([f for f in p.rglob("*") if f.is_file()])[:500]
+        files = sorted(itertools.islice((f for f in p.rglob("*") if f.is_file() and not f.is_symlink()), 500))
         for f in files:
             rel = str(f.relative_to(p)).replace("\\", "/")
             h.update(rel.encode("utf-8"))
@@ -68,7 +69,7 @@ def scan_path_security(path, blocked_exts=None, magic_scan=True):
             if e:
                 custom_blocked.add(e if e.startswith(".") else "." + e)
 
-    targets = [p] if p.is_file() else sorted([f for f in p.rglob("*") if f.is_file()])[:250]
+    targets = [p] if p.is_file() else sorted(itertools.islice((f for f in p.rglob("*") if f.is_file() and not f.is_symlink()), 250))
     findings = []
     highest_risk = "clean"
     risk_rank = {"clean": 0, "low": 1, "medium": 2, "high": 3}

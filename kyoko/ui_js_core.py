@@ -161,9 +161,24 @@ CORE_JS_PART1 = r"""
     if (ev.data.type === 'KYOKO_EXT_HELLO') postExtToken();
   });
 
-  /* ---------- Clipboard ---------- */
+  /* ---------- Touch Detection & Keyboard-Safe Focus ---------- */
+  window.__isTouchDevice = function () {
+    return !!(window.KyokoNative || /KyokoAndroid|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches));
+  };
+  window.safeFocus = function (node) {
+    if (!node || window.__isTouchDevice()) return;
+    try { node.focus(); } catch (e) {}
+  };
+
+  /* ---------- Clipboard (Native Android Bridge + Web API + Fallback) ---------- */
   window.copyText = async function (text) {
     text = String(text == null ? '' : text);
+    try {
+      if (window.KyokoNative && typeof window.KyokoNative.copyText === 'function') {
+        if (window.KyokoNative.copyText(text)) return true;
+      }
+    } catch (e0) {}
     try {
       if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
     } catch (e) { /* fall through */ }
@@ -173,6 +188,17 @@ CORE_JS_PART1 = r"""
       document.body.appendChild(ta); ta.select(); var ok = document.execCommand('copy'); document.body.removeChild(ta);
       return !!ok;
     } catch (e2) { return false; }
+  };
+  window.readClipboardText = async function () {
+    try {
+      if (window.KyokoNative && typeof window.KyokoNative.readClipboard === 'function') {
+        return String(window.KyokoNative.readClipboard() || '');
+      }
+    } catch (e0) {}
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      return String(await navigator.clipboard.readText() || '');
+    }
+    throw new Error('Clipboard read unavailable');
   };
   document.addEventListener('click', function (e) {
     if (e.target.closest && e.target.closest('[data-open-cookies]')) {
@@ -198,7 +224,7 @@ CORE_JS_PART1 = r"""
     function sync() { root.classList.toggle('has-value', !!input.value); }
     input.addEventListener('input', function () { sync(); fire(); });
     input.addEventListener('keydown', function (e) { if (e.key === 'Escape' && input.value) { input.value = ''; sync(); onChange(''); e.stopPropagation(); } });
-    if (clr) clr.addEventListener('click', function () { input.value = ''; sync(); onChange(''); input.focus(); });
+    if (clr) clr.addEventListener('click', function () { input.value = ''; sync(); onChange(''); safeFocus(input); });
     sync();
     return { input: input, sync: sync };
   };

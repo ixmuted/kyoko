@@ -6,6 +6,9 @@ import android.app.DownloadManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.provider.DocumentsContract
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -76,6 +79,47 @@ class MainActivity : AppCompatActivity() {
             cb.onReceiveValue(picked)
         } else {
             cb.onReceiveValue(null)
+        }
+    }
+
+    private val folderPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        val resolved = if (treeUri != null) resolveTreeUriToPath(treeUri) else ""
+        val quoted = JSONObject.quote(resolved)
+        if (::webView.isInitialized) {
+            webView.post {
+                webView.evaluateJavascript(
+                    "if(window.__onNativeFolderPicked)window.__onNativeFolderPicked($quoted);",
+                    null
+                )
+            }
+        }
+    }
+
+    private fun resolveTreeUriToPath(treeUri: Uri): String {
+        try {
+            contentResolver.takePersistableUriPermission(
+                treeUri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        } catch (_: Throwable) {
+        }
+        return try {
+            val docId = DocumentsContract.getTreeDocumentId(treeUri) ?: return ""
+            val parts = docId.split(":", limit = 2)
+            val vol = parts.getOrNull(0) ?: ""
+            val rel = parts.getOrNull(1)?.trimStart('/') ?: ""
+            val base = if (vol.equals("primary", ignoreCase = true)) {
+                Environment.getExternalStorageDirectory().absolutePath
+            } else if (vol.isNotBlank()) {
+                "/storage/$vol"
+            } else {
+                Environment.getExternalStorageDirectory().absolutePath
+            }
+            if (rel.isBlank()) base else "$base/$rel"
+        } catch (_: Throwable) {
+            ""
         }
     }
 
@@ -169,6 +213,42 @@ class MainActivity : AppCompatActivity() {
             val k = (kind ?: "success").trim().lowercase()
             runOnUiThread { postTransferNotification(t, b, k) }
         }
+
+        @JavascriptInterface
+        fun copyText(text: String?): Boolean {
+            return try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+                cm.setPrimaryClip(ClipData.newPlainText("KYOKO", text ?: ""))
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun readClipboard(): String {
+            return try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return ""
+                val clip = cm.primaryClip ?: return ""
+                if (clip.itemCount <= 0) return ""
+                (clip.getItemAt(0).coerceToText(this@MainActivity) ?: "").toString()
+            } catch (_: Throwable) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
+        fun pickFolder() {
+            runOnUiThread {
+                try {
+                    folderPickerLauncher.launch(null)
+                } catch (_: Throwable) {
+                    if (::webView.isInitialized) {
+                        webView.evaluateJavascript("if(window.__onNativeFolderPicked)window.__onNativeFolderPicked('');", null)
+                    }
+                }
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -188,6 +268,8 @@ class MainActivity : AppCompatActivity() {
         webView = WebView(this).apply {
             overScrollMode = View.OVER_SCROLL_NEVER
             isHapticFeedbackEnabled = true
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
         }
         applyThemeColors(systemIsLight)
 
@@ -233,7 +315,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyThemeColors(isLight: Boolean) {
-        val bgColor = Color.parseColor(if (isLight) "#FAF9F5" else "#262624")
+        val bgColor = Color.parseColor(if (isLight) "#FAF9F5" else "#0D0D0D")
         rootView.setBackgroundColor(bgColor)
         webView.setBackgroundColor(bgColor)
         @Suppress("DEPRECATION")

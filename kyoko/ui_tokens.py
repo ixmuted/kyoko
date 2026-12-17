@@ -81,15 +81,20 @@ def _render_sidebar(active):
     {nav_links}
   </nav>
   <div class="sb-section" id="sbRecentsWrap">
-    <div class="sb-section-head">Recent</div>
-    <div class="sb-recents-search">
+    <div class="sb-section-head">
+      <span>Recents</span>
+      <button type="button" class="sb-recent-filter-btn" id="sbRecentSearchBtn" aria-label="Filter recent transfers" aria-expanded="false" aria-controls="sbRecentSearchWrap">{icon("filter", 14)}</button>
+    </div>
+    <div class="sb-recents-search" id="sbRecentSearchWrap" data-open="false">
       {icon("search", 13)}
-      <input type="search" id="sbRecentSearch" placeholder="Search recent" aria-label="Search recent transfers" autocomplete="off">
+      <input type="text" id="sbRecentSearch" placeholder="Filter recents…" aria-label="Search recent transfers" autocomplete="off" spellcheck="false">
+      <button type="button" class="search-clear-btn" id="sbRecentSearchClear" aria-label="Clear filter" hidden>{icon("x", 13)}</button>
     </div>
     <ul class="sb-recents" id="sbRecentsList" role="list"></ul>
-    <a class="sb-view-all" id="sbViewAll" href="/history" hidden>View all</a>
+    <a class="sb-view-all" id="sbViewAll" href="/history" hidden><span>View all</span>{icon("chevron-right", 14)}</a>
   </div>
   <div class="sb-foot">
+    <a href="/settings" class="icon-btn sb-mobile-settings-btn" aria-label="Settings" data-tip="Settings">{icon("settings", 18)}</a>
     <a href="/settings#sec-engine" class="sb-status-pill" id="sbStatusLink" data-tip="Local engine settings">
       <span class="status-dot" id="sbConnDot" data-state="ok"></span>
       <span class="sb-status-text"><span id="sbStatusText">Local</span><small id="sbSpeed">Idle</small></span>
@@ -101,12 +106,27 @@ def _render_sidebar(active):
 </aside>"""
 
 
-def _render_mobile_bar():
+def _render_mobile_bar(active="dashboard"):
+    menu_svg = (
+        '<svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" '
+        'stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">'
+        '<line x1="4" y1="9" x2="20" y2="9" /><line x1="4" y1="15" x2="14" y2="15" /></svg>'
+    )
+    titles = {"dashboard": "KYOKO", "upload": "Upload", "history": "Library", "settings": "Settings"}
+    if active == "dashboard":
+        center = f'<a href="/workstation" class="sb-brand" aria-label="KYOKO Workstation">{BRAND_SVG}<span class="sb-wordmark">KYOKO</span></a>'
+        right = f'<button type="button" class="icon-btn mb-circle-btn" id="mbNew" aria-label="New transfer">{icon("plus", 19)}</button>'
+    elif active == "settings":
+        center = '<span class="mb-page-title">Settings</span>'
+        right = f'<a href="/help" class="icon-btn mb-circle-btn" aria-label="Help and info">{icon("info", 18)}</a>'
+    else:
+        center = f'<span class="mb-page-title">{html_lib.escape(titles.get(active, "KYOKO"))}</span>'
+        right = '<span class="mb-spacer" aria-hidden="true"></span>'
     return f"""
-<header class="mobile-bar">
-  <button type="button" class="icon-btn" id="mobileSbToggle" aria-label="Open navigation" aria-controls="appSidebar">{icon("menu", 20)}</button>
-  <a href="/workstation" class="sb-brand" aria-label="KYOKO Workstation">{BRAND_SVG}<span class="sb-wordmark">KYOKO</span></a>
-  <button type="button" class="icon-btn" id="mbNew" aria-label="New transfer">{icon("plus", 20)}</button>
+<header class="mobile-bar" data-route-active="{html_lib.escape(active)}">
+  <button type="button" class="icon-btn mb-circle-btn" id="mobileSbToggle" aria-label="Open navigation" aria-controls="appSidebar">{menu_svg}</button>
+  {center}
+  {right}
 </header>"""
 
 
@@ -179,7 +199,7 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
             "show_saved_path_on_cards", "card_detail_level", "start_paused", "sequential",
             "min_seeders_default", "show_save_to_device_btn", "categories", "custom_search_urls",
             "webtorrent_enabled", "webtorrent_fallback", "torrent_engine_mode", "search_source_default",
-            "drive_auto_sync", "drive_folder",
+            "drive_auto_sync", "drive_folder", "auto_update_check", "auto_update_install",
         )},
     }
     resolved = "light" if theme == "light" else "dark"
@@ -196,11 +216,28 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
     doc_title = "Kyoko" if active == "home" or not title else f"Kyoko - {html_lib.escape(title)}"
 
     if standalone and active in APP_ROUTES:
+        dock_items = [
+            ("dashboard", "/workstation", "Workstation", "workstation"),
+            ("history", "/history", "Library", "library"),
+            ("upload", "/upload", "Upload", "upload"),
+        ]
+        cur_dock = ' aria-current="page"'
+        dock_html = (
+            '<nav class="mobile-dock" id="mobileDock" aria-label="Mobile navigation">'
+            + "".join(
+                f'<a class="mdock-item{" active" if active == k else ""}" href="{href}"'
+                f'{cur_dock if active == k else ""}>'
+                f'{icon(ico, 20)}<span>{lbl}</span></a>'
+                for k, href, lbl, ico in dock_items
+            )
+            + '</nav>'
+        )
         shell_html = (
             f'{render_header(active, standalone, right_html)}'
             f'<div class="app-shell" id="appShell" data-sidebar="open">'
             f'{_render_sidebar(active)}'
-            f'<main class="app-main" id="mainContent">{_render_mobile_bar()}{body}</main>'
+            f'<main class="app-main" id="mainContent">{_render_mobile_bar(active)}{body}</main>'
+            f'{dock_html}'
             f'</div>'
         )
     else:

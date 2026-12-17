@@ -39,7 +39,8 @@ def dispatch_api(manager, endpoint, payload):
             tags=tags,
             start_paused=start_paused,
         )
-        res["state"] = manager.snapshot()
+        if act not in ("update_progress", "check_update"):
+            res["state"] = manager.snapshot()
         return res
 
     if endpoint in ("action", "api/action"):
@@ -270,7 +271,7 @@ def dispatch_api(manager, endpoint, payload):
                 res = check_update(force=bool(payload.get("force", True)))
             elif act == "apply_update":
                 from kyoko.updater import apply_update
-                res = apply_update(payload.get("asset_url", ""), payload.get("asset_name", ""))
+                res = apply_update(payload.get("asset_url", ""), payload.get("asset_name", ""), on_before_exit=getattr(manager, "stop", None))
             elif act == "update_progress":
                 from kyoko.updater import get_update_progress
                 res = get_update_progress()

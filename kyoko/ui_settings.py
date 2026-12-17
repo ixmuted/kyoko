@@ -19,13 +19,13 @@ def _render_nav_rail():
         btns = "".join(
             f'<button type="button" class="set-nav-btn{" active" if (g_idx == 0 and i == 0) else ""}" '
             f'data-cat-btn="{E(cid)}" aria-current="{"true" if (g_idx == 0 and i == 0) else "false"}">'
-            f'{icon(ico, 15)}<span>{E(lbl)}</span></button>'
+            f'{icon(ico, 16)}<span class="set-nav-lbl">{E(lbl)}</span><span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></button>'
             for i, (cid, lbl, ico) in enumerate(group)
         )
         groups_html.append(btns)
     group3 = (
         f'<button type="button" class="set-nav-btn" data-cat-btn="danger" aria-current="false">'
-        f'{icon("triangle-alert", 15)}<span>Danger zone</span></button>'
+        f'{icon("triangle-alert", 16)}<span class="set-nav-lbl">Danger zone</span><span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></button>'
     )
     return '<div class="set-nav-sep"></div>'.join(groups_html + [group3])
 
@@ -78,6 +78,9 @@ def render_settings_page(manager, port, token):
     </nav>
   </aside>
   <div class="set-pane" id="panels">
+    <div class="set-mobile-back" id="setMobileBack">
+      <button type="button" class="btn btn-ghost sm set-back-btn" id="setMobileBackBtn">{icon("chevron-left", 16)}<span>Settings</span></button>
+    </div>
     {colab_banner}
     {"".join(panes)}
   </div>

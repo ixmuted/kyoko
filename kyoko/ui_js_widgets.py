@@ -190,7 +190,7 @@ CORE_JS_PART2 = r"""
       back.addEventListener('mousedown', function (e) { if (e.target === back) finish(false); });
       document.addEventListener('keydown', onKey, true);
       document.body.appendChild(back); upgradeAll(back);
-      var f = card.querySelector('input,textarea'); (f || (o.hideActions ? (xbtn || card) : ok)).focus();
+      var f = card.querySelector('input,textarea'); var tgt = (f && !(window.__isTouchDevice && window.__isTouchDevice())) ? f : (o.hideActions ? (xbtn || card) : ok); if (tgt && tgt.focus) tgt.focus();
       if (o.onOpen) o.onOpen(card);
       back.__card = card;
     });
@@ -289,7 +289,7 @@ CORE_JS_PART2 = r"""
     var st = document.createElement('style'); st.id = 'kyokoCookieCss';
     st.textContent =
       '.cookie-notice{position:fixed;left:0;right:0;bottom:0;z-index:260;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:12px 24px;background:var(--bg-surface,var(--bg-surface-0,#1F1F1D));border-top:1px solid var(--border-hairline,var(--border-subtle));font-size:13px;color:var(--ink-secondary,var(--fg-2));transition:opacity 180ms ease,transform 180ms ease}' +
-      '.cookie-notice.leaving{opacity:0;transform:translateY(8px);pointer-events:none}.cookie-notice-acts{display:inline-flex;align-items:center;gap:8px;flex-shrink:0}' +
+      '.cookie-notice.leaving{opacity:0;transform:translateY(8px);pointer-events:none}.cookie-notice-acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;max-width:320px;flex-shrink:0}.cookie-notice-acts .btn{width:100%;height:40px;justify-content:center;border-radius:999px;font-size:13px}' +
       '.ck-scrim{position:fixed;inset:0;z-index:320;display:grid;place-items:center;padding:20px;background:var(--bg-scrim,var(--scrim,rgba(10,10,9,.72)));backdrop-filter:blur(6px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity 200ms cubic-bezier(.16,1,.3,1),visibility 200ms}' +
       '.ck-scrim[data-open="true"]{opacity:1;visibility:visible;pointer-events:auto}' +
       '.ck-dialog{width:min(500px,100%);background:var(--bg-surface,var(--bg-surface-0,#1F1F1D));border:1px solid var(--border-subtle);border-radius:16px;box-shadow:var(--shadow-modal,0 24px 64px rgba(0,0,0,.56));overflow:hidden;transform:translateY(8px) scale(.985);transition:transform 220ms cubic-bezier(.16,1,.3,1)}' +
@@ -298,7 +298,7 @@ CORE_JS_PART2 = r"""
       '.ck-head h3{margin:0;font-size:17px;font-weight:600;color:var(--ink-primary,var(--fg))}.ck-body{padding:4px 22px 8px}' +
       '.ck-body .row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--border-hairline,var(--border-subtle))}.ck-body .row:last-child{border-bottom:0}' +
       '.ck-body .row-main{flex:1;min-width:0}.ck-body .row-title{font-size:14px;font-weight:500;color:var(--ink-primary,var(--fg))}.ck-body .row-desc{font-size:12.5px;color:var(--ink-secondary,var(--fg-3));margin-top:3px;line-height:1.45}' +
-      '.ck-pill{font-size:12px;color:var(--ink-muted,var(--fg-3));white-space:nowrap}.ck-foot{display:flex;justify-content:flex-end;gap:8px;padding:14px 22px 18px;border-top:1px solid var(--border-hairline,var(--border-subtle))}' +
+      '.ck-pill{font-size:12px;color:var(--ink-muted,var(--fg-3));white-space:nowrap}.ck-foot{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px 22px 18px;border-top:1px solid var(--border-hairline,var(--border-subtle))}.ck-foot .btn{width:100%;height:42px;justify-content:center;border-radius:999px;font-size:13.5px}' +
       '.ck-body .sw{position:relative;display:inline-flex;align-items:center;width:38px;height:22px;flex:0 0 auto;cursor:pointer}.ck-body .sw input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}' +
       '.ck-body .sw-track{width:100%;height:100%;border-radius:9999px;background:var(--bg-surface-3,#2F2F2C);border:1px solid var(--border-subtle);transition:background-color 180ms ease,border-color 180ms ease}' +
       '.ck-body .sw-thumb{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--ink-primary,#ECEBE6);transition:transform 180ms cubic-bezier(.16,1,.3,1);pointer-events:none}' +
@@ -362,16 +362,17 @@ CORE_JS_PART2 = r"""
   };
   document.addEventListener('click', function (e) { if (e.target.closest('[data-open-cookies]')) { e.preventDefault(); window.openCookiePrefs(); } });
   function maybeShowCookieBanner() {
-    if (!K.standalone || getCookiePrefs()) return;
+    var isNativeApp = !!(window.KyokoNative || window.pywebview || /KyokoAndroid/i.test(navigator.userAgent || ''));
+    if (!K.standalone || isNativeApp || getCookiePrefs()) return;
     ensureCookieStyle();
     var bar = document.createElement('div');
     bar.id = 'cookieBanner'; bar.className = 'cookie-notice';
     bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', 'Privacy notice');
     bar.innerHTML =
-      '<span>Kyoko uses essential local storage for your preferences and transfer state. No third-party tracking.</span>' +
+      '<span>Kyoko uses local storage on this device for your preferences and transfer state.</span>' +
       '<div class="cookie-notice-acts">' +
-        '<button type="button" class="btn btn-ghost" style="height:30px;padding:0 10px;font-size:12.5px" id="ckCustomize">Preferences</button>' +
-        '<button type="button" class="btn btn-primary" style="height:30px;padding:0 12px;font-size:12.5px" id="ckAccept">Accept</button>' +
+        '<button type="button" class="btn btn-ghost" id="ckCustomize">Preferences</button>' +
+        '<button type="button" class="btn btn-primary" id="ckAccept">Accept</button>' +
       '</div>';
     document.body.appendChild(bar);
     bar.querySelector('#ckAccept').addEventListener('click', function () { saveCookiePrefs({ essential: true, preferences: true, searchHistory: true }); });
@@ -419,16 +420,28 @@ CORE_JS_PART2 = r"""
 
   /* ---------- Folder / file picker ---------- */
   window.pickPath = async function (o) {
-    o = o || {}; var state = { cur: o.start || '', sel: null };
+    o = o || {};
+    if (!o.files && window.KyokoNative && typeof window.KyokoNative.pickFolder === 'function') {
+      var nativePath = await new Promise(function (resolve) {
+        window.__onNativeFolderPicked = function (p) { window.__onNativeFolderPicked = null; resolve(p || ''); };
+        try { window.KyokoNative.pickFolder(); } catch (e) { window.__onNativeFolderPicked = null; resolve(''); }
+      });
+      if (nativePath) return nativePath;
+    }
+    var state = { cur: o.start || '', sel: null };
     var ok = await dialog({
       title: o.title || (o.files ? 'Select file or folder' : 'Select download folder'), wide: true, flushHead: true, confirm: o.files ? 'Use selection' : 'Select this folder',
-      html: '<div class="cluster" style="flex-wrap:nowrap;margin-bottom:10px"><button type="button" class="icon-btn sm" id="pkUp" aria-label="Up one folder" title="Up one folder">' + I('arrow-up-custom', 16) + '</button><button type="button" class="btn sm" id="pkNew">' + I('folder-plus', 14) + '<span>New folder</span></button><div class="fp-path-pill" id="pkCur" title=""></div></div><div class="fp-list" id="pkList"></div>',
+      html: '<div id="pkRoots" class="chips" style="margin-bottom:8px;display:none"></div><div class="cluster" style="flex-wrap:nowrap;margin-bottom:10px"><button type="button" class="icon-btn sm" id="pkUp" aria-label="Up one folder" title="Up one folder">' + I('arrow-up-custom', 16) + '</button><button type="button" class="btn sm" id="pkNew">' + I('folder-plus', 14) + '<span>New folder</span></button><div class="fp-path-pill" id="pkCur" title=""></div></div><div class="fp-list" id="pkList"></div>',
       onOpen: function (card) {
-        var list = card.querySelector('#pkList'), cur = card.querySelector('#pkCur'), parent = '';
+        var list = card.querySelector('#pkList'), cur = card.querySelector('#pkCur'), rootsEl = card.querySelector('#pkRoots'), parent = '';
         async function load(p) {
           list.innerHTML = '<div style="padding:14px"><div class="sr-skel-bar" style="width:55%;margin-bottom:8px"></div><div class="sr-skel-bar" style="width:40%"></div></div>';
           var r = await act('browse_dir', { path: p || '', include_files: !!o.files });
           if (!r.ok) { toast(r.error || 'Cannot read that folder', 'error'); list.innerHTML = '<div class="empty" style="padding:20px">Unable to open folder.</div>'; return; }
+          if (rootsEl && r.roots && r.roots.length) {
+            rootsEl.style.display = 'flex';
+            rootsEl.innerHTML = r.roots.map(function (rt) { return '<button type="button" class="chip" data-root="' + esc(rt.path) + '">' + esc(rt.name) + '</button>'; }).join('');
+          }
           state.cur = r.current || ''; state.sel = null; parent = r.parent || ''; cur.textContent = state.cur; cur.title = state.cur;
           var h = (r.dirs || []).map(function (d) { return '<div class="fp-item" data-dir="' + esc(d.path) + '">' + I('folder-page', 16) + '<span class="grow">' + esc(d.name) + '</span>' + I('chevron-right', 14) + '</div>'; }).join('');
           h += (r.files || []).map(function (f) { return '<div class="fp-item" data-file="' + esc(f.path) + '">' + I('file', 16) + '<span class="grow">' + esc(f.name) + '</span><span class="text-muted mono" style="font-size:12px">' + esc(f.size_h || '') + '</span></div>'; }).join('');
@@ -439,6 +452,7 @@ CORE_JS_PART2 = r"""
           if (d) load(d.getAttribute('data-dir'));
           else if (f) { $$('.fp-item', list).forEach(function (x) { x.classList.remove('picked'); }); f.classList.add('picked'); state.sel = f.getAttribute('data-file'); }
         });
+        if (rootsEl) rootsEl.addEventListener('click', function (e) { var b = e.target.closest('[data-root]'); if (b) load(b.getAttribute('data-root')); });
         card.querySelector('#pkUp').addEventListener('click', function () { if (parent) load(parent); });
         card.querySelector('#pkNew').addEventListener('click', async function () {
           var n = await promptDialog({ title: 'New folder', label: 'Folder name', confirm: 'Create' }); if (!n) return;

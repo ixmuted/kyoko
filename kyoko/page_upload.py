@@ -29,7 +29,7 @@ UPLOAD_JS = r"""
 
   function dl(url) {
     var a = document.createElement('a');
-    a.href = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(window.KYOKO.token);
+    a.href = url;
     a.download = '';
     document.body.appendChild(a);
     a.click();

@@ -182,6 +182,32 @@ def _download_file(url, dest_path, total_hint=0):
     _set_prog("extracting", done, done or total, "Extracting files…")
 
 
+def _safe_extract_zip(zf, dest_dir):
+    base = os.path.realpath(dest_dir)
+    for info in zf.infolist():
+        if info.filename.startswith(("/", "\\")) or ".." in info.filename.replace("\\", "/").split("/"):
+            raise ValueError(f"Unsafe zip member path: {info.filename}")
+        target = os.path.realpath(os.path.join(base, info.filename))
+        if target != base and not target.startswith(base + os.sep):
+            raise ValueError(f"Zip slip blocked: {info.filename}")
+    zf.extractall(dest_dir)
+
+
+def _safe_extract_tar(tf, dest_dir):
+    base = os.path.realpath(dest_dir)
+    safe_members = []
+    for m in tf.getmembers():
+        if m.issym() or m.islnk() or m.isdev():
+            continue
+        if m.name.startswith(("/", "\\")) or ".." in m.name.replace("\\", "/").split("/"):
+            raise ValueError(f"Unsafe tar member path: {m.name}")
+        target = os.path.realpath(os.path.join(base, m.name))
+        if target != base and not target.startswith(base + os.sep):
+            raise ValueError(f"Tar slip blocked: {m.name}")
+        safe_members.append(m)
+    tf.extractall(dest_dir, members=safe_members)
+
+
 def _find_extracted_root(extract_dir, marker):
     for root, dirs, files in os.walk(extract_dir):
         for f in files:
@@ -192,13 +218,23 @@ def _find_extracted_root(extract_dir, marker):
     return extract_dir
 
 
-def _apply_git_update():
+def _safe_before_exit(cb):
+    if callable(cb):
+        try:
+            cb()
+        except Exception:
+            pass
+
+
+def _apply_git_update(on_before_exit=None):
     root = _repo_root()
     try:
         st = subprocess.run(["git", "-C", root, "status", "--porcelain"], capture_output=True, text=True, timeout=10)
         if st.returncode != 0:
+            _set_prog("idle", 0, 0, "")
             return {"ok": False, "error": "Unable to inspect git status."}
         if (st.stdout or "").strip():
+            _set_prog("idle", 0, 0, "")
             return {"ok": False, "error": "Local edits detected. Commit or stash changes before updating."}
         _set_prog("downloading", 0, 0, "Pulling changes…")
         pull = subprocess.run(["git", "-C", root, "pull", "--ff-only"], capture_output=True, text=True, timeout=45)
@@ -212,6 +248,7 @@ def _apply_git_update():
         _set_prog("restarting", 1, 1, "Restarting KYOKO…")
 
         def _reexec():
+            _safe_before_exit(on_before_exit)
             try:
                 os.execv(sys.executable, [sys.executable] + sys.argv)
             except Exception:
@@ -220,10 +257,11 @@ def _apply_git_update():
         threading.Timer(0.8, _reexec).start()
         return {"ok": True, "restarting": True, "msg": "Updated via git pull. Restarting KYOKO…"}
     except Exception as exc:
+        _set_prog("idle", 0, 0, "")
         return {"ok": False, "error": f"Git update failed: {exc}"}
 
 
-def _apply_source_zip_update():
+def _apply_source_zip_update(on_before_exit=None):
     root = _repo_root()
     skip = {".git", ".kyoko", "__pycache__", "venv", ".venv", "node_modules", ".env"}
     status = check_update(force=True)
@@ -236,7 +274,7 @@ def _apply_source_zip_update():
         extract_dir = os.path.join(tmp_dir, "extracted")
         os.makedirs(extract_dir, exist_ok=True)
         with zipfile.ZipFile(zip_path, "r") as zf:
-            zf.extractall(extract_dir)
+            _safe_extract_zip(zf, extract_dir)
         entries = [os.path.join(extract_dir, d) for d in os.listdir(extract_dir) if os.path.isdir(os.path.join(extract_dir, d))]
         src_root = entries[0] if len(entries) == 1 else extract_dir
         for dirpath, dirnames, filenames in os.walk(src_root):
@@ -249,8 +287,10 @@ def _apply_source_zip_update():
                     continue
                 shutil.copy2(os.path.join(dirpath, fname), os.path.join(dest_dir, fname))
         shutil.rmtree(tmp_dir, ignore_errors=True)
+        _set_prog("restarting", 1, 1, "Restarting KYOKO…")
 
         def _reexec():
+            _safe_before_exit(on_before_exit)
             try:
                 os.execv(sys.executable, [sys.executable] + sys.argv)
             except Exception:
@@ -259,16 +299,18 @@ def _apply_source_zip_update():
         threading.Timer(0.8, _reexec).start()
         return {"ok": True, "restarting": True, "msg": f"Updated to {tag}. Restarting KYOKO…"}
     except Exception as exc:
+        _set_prog("idle", 0, 0, "")
         return {"ok": False, "error": f"Source ZIP update failed: {exc}", "open_url": status.get("html_url") or RELEASES_URL}
 
 
-def apply_update(asset_url="", asset_name=""):
+def apply_update(asset_url="", asset_name="", on_before_exit=None):
+    _set_prog("idle", 0, 0, "")
     plat = detect_platform()
     if plat == "colab":
         return {"ok": False, "manual": True, "open_url": RELEASES_URL, "error": "In-app updates are disabled in Google Colab."}
 
     if not getattr(sys, "frozen", False) and plat != "android":
-        return _apply_git_update() if _is_git_checkout() else _apply_source_zip_update()
+        return _apply_git_update(on_before_exit) if _is_git_checkout() else _apply_source_zip_update(on_before_exit)
 
     if not asset_url:
         status = check_update(force=True)
@@ -305,10 +347,10 @@ def apply_update(asset_url="", asset_name=""):
         low = archive_path.lower()
         if low.endswith(".zip"):
             with zipfile.ZipFile(archive_path, "r") as zf:
-                zf.extractall(extract_dir)
+                _safe_extract_zip(zf, extract_dir)
         elif low.endswith((".tar.gz", ".tgz")):
             with tarfile.open(archive_path, "r:gz") as tf:
-                tf.extractall(extract_dir)
+                _safe_extract_tar(tf, extract_dir)
         else:
             return {"ok": True, "manual": True, "open_url": asset_url, "msg": "Downloaded installer — opening release page…"}
 
@@ -327,7 +369,9 @@ def apply_update(asset_url="", asset_name=""):
                     ":wait\n"
                     "tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\n"
                     "if %ERRORLEVEL%==0 (timeout /t 1 /nobreak >NUL & goto wait)\n"
+                    "taskkill /F /IM aria2c.exe >NUL 2>&1\n"
                     f'xcopy /E /Y /I "{src_dir}\\*" "{app_dir}\\" >NUL\n'
+                    f'cd /d "{app_dir}"\n'
                     f'start "" "{exe_path}"\n'
                     f'rmdir /S /Q "{tmp_dir}"\n'
                 )
@@ -339,15 +383,22 @@ def apply_update(asset_url="", asset_name=""):
                 fh.write(
                     "#!/bin/sh\n"
                     f"while kill -0 {pid} 2>/dev/null; do sleep 0.5; done\n"
-                    f'cp -rf "{src_dir}/." "{app_dir}/"\n'
+                    f'cp -rf --remove-destination "{src_dir}/." "{app_dir}/" 2>/dev/null || cp -rf "{src_dir}/." "{app_dir}/"\n'
                     f'chmod +x "{exe_path}" 2>/dev/null || true\n'
-                    f'nohup "{exe_path}" >/dev/null 2>&1 &\n'
+                    f'cd "{app_dir}" && nohup "{exe_path}" >/dev/null 2>&1 &\n'
                     f'rm -rf "{tmp_dir}"\n'
                 )
             os.chmod(sh, 0o755)
             subprocess.Popen(["/bin/sh", sh], start_new_session=True, close_fds=True)
 
-        threading.Timer(0.8, lambda: os._exit(0)).start()
+        _set_prog("restarting", 1, 1, "Restarting KYOKO…")
+
+        def _finish_exit():
+            _safe_before_exit(on_before_exit)
+            os._exit(0)
+
+        threading.Timer(0.8, _finish_exit).start()
         return {"ok": True, "restarting": True, "msg": "Update downloaded. Restarting KYOKO…"}
     except Exception as exc:
+        _set_prog("idle", 0, 0, "")
         return {"ok": False, "error": f"Update failed: {exc}", "open_url": asset_url}

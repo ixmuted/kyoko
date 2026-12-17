@@ -118,7 +118,7 @@ DASH_JS_DRAWERS = r"""
   });
 
   var sPage = 1, sSeq = 0, searchItems = [], added = {};
-  function openSearch() { showDrawer('searchDrawer'); renderSHist(); setTimeout(function () { if (el('sInput')) el('sInput').focus(); }, 100); }
+  function openSearch() { showDrawer('searchDrawer'); renderSHist(); setTimeout(function () { if (el('sInput') && window.safeFocus) safeFocus(el('sInput')); }, 100); }
   function setSearchBusy(on) { var bar = el('sProgress'); if (bar) bar.classList.toggle('active', !!on); }
   function skelHtml() {
     var one = '<div class="sr-skel-card"><div class="sr-skel-bar" style="width:74%"></div><div class="sr-skel-bar" style="width:40%;height:10px"></div></div>';
@@ -174,7 +174,7 @@ DASH_JS_DRAWERS = r"""
   }
   async function runCustom() {
     var url = el('sUrl').value.trim(), q = el('sInput').value.trim();
-    if (!url) { toast('Enter a URL or RSS feed first', 'error'); el('sUrl').focus(); return; }
+    if (!url) { toast('Enter a URL or RSS feed first', 'error'); safeFocus(el('sUrl')); return; }
     var seq = ++sSeq; setSearchBusy(true);
     el('sResults').innerHTML = skelHtml(); el('sPager').classList.add('hidden'); el('sStatus').textContent = '';
     var r = await act('search_custom_url', { url: url, query: q, save_source: !!(el('sSave') && el('sSave').checked) });
@@ -399,11 +399,11 @@ DASH_JS_DRAWERS = r"""
   if (el('btnPaste')) el('btnPaste').addEventListener('click', async function () {
     var inp = el('magnetInput'); if (!inp) return;
     try {
-      var t = await navigator.clipboard.readText();
+      var t = await (window.readClipboardText ? window.readClipboardText() : navigator.clipboard.readText());
       if (!t || !t.trim()) { toast('Clipboard is empty', 'error'); return; }
-      inp.value = t.trim(); syncComposerBtn(); inp.focus();
+      inp.value = t.trim(); syncComposerBtn(); if (window.safeFocus) safeFocus(inp);
       if (/^(magnet:|[a-f0-9]{40}$)/i.test(inp.value) || /[\r\n]/.test(t)) addFromBox();
-    } catch (e) { inp.focus(); toast('Clipboard access is blocked \u2014 press Ctrl+V in the field instead', 'error'); }
+    } catch (e) { toast('Clipboard is empty or unavailable — tap the field and paste manually', 'error'); }
   });
   if (el('btnSelectMode')) el('btnSelectMode').addEventListener('click', function () { setSelecting(true); });
   if (el('qSort')) el('qSort').addEventListener('change', function () { QSORT = this.value || 'queue'; page = 1; renderQueue(); });
@@ -419,7 +419,7 @@ DASH_JS_DRAWERS = r"""
 
   /* Search Torrents Form & Fixed History Wiring */
   var sTimer = null, sForm = el('torrentSearchForm'), sInput = el('sInput'), sClearBtn = el('sClearBtn'), sHistChips = el('sHistChips');
-  if (sForm) sForm.addEventListener('submit', function (e) { e.preventDefault(); clearTimeout(sTimer); var q = sInput ? sInput.value.trim() : ''; if (!q) { if (sInput) sInput.focus(); return; } commitSHist(q); runSearch(1, { recordHistory: false }); });
+  if (sForm) sForm.addEventListener('submit', function (e) { e.preventDefault(); clearTimeout(sTimer); var q = sInput ? sInput.value.trim() : ''; if (!q) { if (sInput) safeFocus(sInput); return; } commitSHist(q); runSearch(1, { recordHistory: false }); });
   if (sInput) {
     sInput.addEventListener('input', function () {
       if (sClearBtn) sClearBtn.hidden = sInput.value.length === 0;
@@ -429,7 +429,7 @@ DASH_JS_DRAWERS = r"""
     });
     sInput.addEventListener('keydown', function (e) { if (e.key === 'Escape' && sInput.value) { clearTimeout(sTimer); sInput.value = ''; if (sClearBtn) sClearBtn.hidden = true; runSearch(0, { recordHistory: false }); e.stopPropagation(); } });
   }
-  if (sClearBtn) sClearBtn.addEventListener('click', function () { clearTimeout(sTimer); if (sInput) { sInput.value = ''; sInput.focus(); } sClearBtn.hidden = true; runSearch(0, { recordHistory: false }); });
+  if (sClearBtn) sClearBtn.addEventListener('click', function () { clearTimeout(sTimer); if (sInput) { sInput.value = ''; safeFocus(sInput); } sClearBtn.hidden = true; runSearch(0, { recordHistory: false }); });
   if (sHistChips) sHistChips.addEventListener('click', function (e) {
     var delBtn = e.target.closest('[data-shist-del]');
     if (delBtn) { e.stopPropagation(); var chip = delBtn.closest('.shist-chip'); if (chip) { chip.style.opacity = '0'; chip.style.transform = 'scale(0.95)'; } setTimeout(function () { removeSHistItem(delBtn.dataset.shistDel); }, 110); return; }
@@ -440,7 +440,7 @@ DASH_JS_DRAWERS = r"""
   ['sSource', 'sSort', 'sSeeders'].forEach(function (id) { if (el(id)) el(id).addEventListener('change', function () { if (id === 'sSource' && el('sSource').value.indexOf('custom:') === 0) runSearch(1, { recordHistory: false }); else if (sInput && sInput.value.trim()) runSearch(1, { recordHistory: false }); }); });
   if (el('sPrev')) el('sPrev').addEventListener('click', function () { runSearch(sPage - 1, { recordHistory: false }); });
   if (el('sNext')) el('sNext').addEventListener('click', function () { runSearch(sPage + 1, { recordHistory: false }); });
-  if (el('sUrlBtn')) el('sUrlBtn').addEventListener('click', function () { var p = el('sCustom'); p.classList.toggle('hidden'); el('sUrlBtn').classList.toggle('active', !p.classList.contains('hidden')); if (!p.classList.contains('hidden')) el('sUrl').focus(); });
+  if (el('sUrlBtn')) el('sUrlBtn').addEventListener('click', function () { var p = el('sCustom'); p.classList.toggle('hidden'); el('sUrlBtn').classList.toggle('active', !p.classList.contains('hidden')); if (!p.classList.contains('hidden')) safeFocus(el('sUrl')); });
   if (el('sUrl')) el('sUrl').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); runCustom(); } });
   if (el('sCustomFetch')) el('sCustomFetch').addEventListener('click', runCustom);
   if (el('sSeeders')) el('sSeeders').value = String(S.min_seeders_default || 0);

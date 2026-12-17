@@ -269,7 +269,7 @@ CORE_JS_PART3 = r"""
         if (r && Array.isArray(r.items)) { palHist = r.items; if (palBg.getAttribute('data-open') === 'true') renderPalette(); }
       }).catch(function () {});
     }
-    setTimeout(function () { palInput.focus(); }, 20);
+    setTimeout(function () { if (window.safeFocus) safeFocus(palInput); }, 20);
   };
   window.closePalette = function () {
     if (!palBg) return;
@@ -440,7 +440,7 @@ CORE_JS_PART3 = r"""
 
   function focusComposer() {
     var inp = $('#magnetInput') || $('#addInput');
-    if (inp) { inp.focus(); inp.scrollIntoView({ behavior: 'smooth', block: 'center' }); return true; }
+    if (inp) { if (window.safeFocus) safeFocus(inp); inp.scrollIntoView({ behavior: 'smooth', block: 'center' }); return true; }
     location.href = '/workstation?new=1';
     return false;
   }
@@ -472,7 +472,7 @@ CORE_JS_PART3 = r"""
     if (cb) cb.addEventListener('click', function () { openPalette(); });
     if (location.search.indexOf('new=1') >= 0) {
       var inp = $('#magnetInput') || $('#addInput');
-      if (inp) setTimeout(function () { inp.focus(); }, 60);
+      if (inp) setTimeout(function () { if (window.safeFocus) safeFocus(inp); }, 60);
     }
   });
   document.addEventListener('keydown', function (e) {

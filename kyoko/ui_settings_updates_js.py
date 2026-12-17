@@ -23,6 +23,7 @@ SETTINGS_UPDATES_JS = r"""
   var latestData = null;
   var busy = false;
   var autoTriggered = false;
+  var pendingAutoInstall = false;
 
   function fmtSize(bytes) {
     var b = Number(bytes || 0);
@@ -98,7 +99,7 @@ SETTINGS_UPDATES_JS = r"""
       var s = (window.KYOKO && window.KYOKO.settings) || {};
       if (!manual && !autoTriggered && s.auto_update_install && res.frozen && (res.platform === 'windows' || res.platform === 'linux')) {
         autoTriggered = true;
-        runInstall();
+        pendingAutoInstall = true;
       }
     } else {
       setBadge('Up to date', '');
@@ -117,7 +118,7 @@ SETTINGS_UPDATES_JS = r"""
     postAction('check_update', { force: !!force })
       .then(function (res) { renderStatus(res, manual); })
       .catch(function () { renderStatus({ ok: false, error: 'Network error while checking for updates.' }, manual); })
-      .finally(function () { busy = false; setSpin(false); });
+      .finally(function () { busy = false; setSpin(false); if (pendingAutoInstall) { pendingAutoInstall = false; runInstall(); } });
   }
 
   function stopProgPoll(hide) {
@@ -175,6 +176,11 @@ SETTINGS_UPDATES_JS = r"""
           stopProgPoll(true);
           window.open(res.open_url, '_blank', 'noopener');
           if (window.toast) window.toast(res.msg || 'Opening release download…', 'info');
+        } else if (res && res.ok) {
+          stopProgPoll(true);
+          setBadge('Up to date', 'ok');
+          desc.textContent = res.msg || 'KYOKO is already up to date.';
+          if (window.toast) window.toast(desc.textContent, 'success');
         } else {
           stopProgPoll(true);
           setBadge('Update failed', 'warn');

@@ -28,6 +28,7 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("X-Permitted-Cross-Domain-Policies", "none")
+        self.send_header("X-DNS-Prefetch-Control", "off")
         self.send_header("Permissions-Policy", "geolocation=(), microphone=(), camera=(), usb=()")
         if st.get("csp_strict", True):
             self.send_header(
@@ -37,6 +38,7 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
                 "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' data: https://cdn.jsdelivr.net; "
                 "img-src 'self' data: blob:; media-src 'self' data: blob:; "
                 "connect-src 'self'; "
+                "base-uri 'self'; form-action 'self'; object-src 'none'; "
                 "frame-ancestors 'self';"
             )
 

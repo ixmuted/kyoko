@@ -54,15 +54,37 @@ jobs:
 
       - name: Generate launcher icons from Kyoko artwork
         run: |
+          python3 -m pip install -q pillow
           python3 - << 'PY'
-          import os, shutil
-          src = "extension/icons/icon128.png"
-          if os.path.isfile(src):
-              for d in ("mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"):
-                  out_dir = os.path.join("android/app/src/main/res", d)
+          import os
+          from PIL import Image, ImageDraw
+          src_path = "extension/icons/icon128.png"
+          res_dir = "android/app/src/main/res"
+          old_vec = os.path.join(res_dir, "drawable", "ic_launcher_foreground.xml")
+          if os.path.exists(old_vec):
+              os.remove(old_vec)
+          if os.path.isfile(src_path):
+              src = Image.open(src_path).convert("RGBA")
+              fg_dir = os.path.join(res_dir, "drawable-nodpi")
+              os.makedirs(fg_dir, exist_ok=True)
+              canvas_sz, logo_sz = 432, 288
+              resized = src.resize((logo_sz, logo_sz), Image.LANCZOS)
+              mask = Image.new("L", (logo_sz, logo_sz), 0)
+              ImageDraw.Draw(mask).ellipse((0, 0, logo_sz - 1, logo_sz - 1), fill=255)
+              fg = Image.new("RGBA", (canvas_sz, canvas_sz), (0, 0, 0, 0))
+              offset = (canvas_sz - logo_sz) // 2
+              fg.paste(resized, (offset, offset), mask)
+              fg.save(os.path.join(fg_dir, "ic_launcher_foreground.png"), "PNG")
+              for d, sz in (("mipmap-mdpi", 48), ("mipmap-hdpi", 72), ("mipmap-xhdpi", 96), ("mipmap-xxhdpi", 144), ("mipmap-xxxhdpi", 192)):
+                  out_dir = os.path.join(res_dir, d)
                   os.makedirs(out_dir, exist_ok=True)
-                  shutil.copyfile(src, os.path.join(out_dir, "ic_launcher.png"))
-                  shutil.copyfile(src, os.path.join(out_dir, "ic_launcher_round.png"))
+                  sq = src.resize((sz, sz), Image.LANCZOS)
+                  sq.save(os.path.join(out_dir, "ic_launcher.png"), "PNG")
+                  rm = Image.new("L", (sz, sz), 0)
+                  ImageDraw.Draw(rm).ellipse((0, 0, sz - 1, sz - 1), fill=255)
+                  rnd = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+                  rnd.paste(sq, (0, 0), rm)
+                  rnd.save(os.path.join(out_dir, "ic_launcher_round.png"), "PNG")
           PY
 
       - name: Set up Gradle 9.9.2

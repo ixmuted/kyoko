@@ -348,13 +348,30 @@ class HistoryUploadsMixin:
         return res
 
     def browse_dir(self, path=None, include_files=False):
-        """Safely list subdirectories for the interactive Folder Picker."""
-        raw = str(path or "").strip() or os.path.expanduser("~")
+        """Safely list subdirectories with Android storage root support."""
+        is_android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA"))
+        roots = []
+        if is_android:
+            for lbl, p in (
+                ("Internal Storage", "/storage/emulated/0"),
+                ("Downloads", "/storage/emulated/0/Download"),
+                ("Documents", "/storage/emulated/0/Documents"),
+                ("Kyoko Downloads", CONFIG.get("WORK_DIR") or ""),
+            ):
+                if p and os.path.isdir(p) and os.access(p, os.R_OK | os.X_OK):
+                    roots.append({"name": lbl, "path": os.path.abspath(p)})
+        default_dir = (roots[0]["path"] if roots else (CONFIG.get("WORK_DIR") or os.path.expanduser("~")))
+        raw = str(path or "").strip() or default_dir
         target = os.path.abspath(os.path.expanduser(raw))
+        blocked = ("/proc", "/sys", "/dev")
+        if any(target == b or target.startswith(b + "/") for b in blocked):
+            return {"ok": False, "error": "System directory is protected.", "current": default_dir, "parent": "", "dirs": [], "roots": roots}
         if not os.path.isdir(target):
-            target = os.path.expanduser("~")
+            target = default_dir
         parent = os.path.dirname(target) if target != os.path.dirname(target) else ""
-        dirs = []
+        if parent and not os.access(parent, os.R_OK | os.X_OK):
+            parent = ""
+        dirs, files = [], []
         try:
             with os.scandir(target) as it:
                 for entry in it:
@@ -363,27 +380,20 @@ class HistoryUploadsMixin:
                     try:
                         if entry.is_dir(follow_symlinks=False):
                             dirs.append({"name": entry.name, "path": entry.path})
+                        elif include_files and entry.is_file(follow_symlinks=False):
+                            sz = entry.stat().st_size
+                            files.append({"name": entry.name, "path": entry.path, "size": sz, "size_h": fmt_bytes(sz)})
                     except Exception:
                         continue
             dirs.sort(key=lambda d: d["name"].lower())
+            files.sort(key=lambda x: x["name"].lower())
+        except PermissionError:
+            if roots:
+                return {"ok": True, "current": "Storage", "parent": "", "dirs": roots, "files": [], "roots": roots}
+            return {"ok": False, "error": "Permission denied for this folder.", "current": target, "parent": parent, "dirs": [], "roots": roots}
         except Exception as e:
-            return {"ok": False, "error": str(e), "current": target, "parent": parent, "dirs": []}
-        files = []
-        if include_files:
-            try:
-                with os.scandir(target) as it2:
-                    for entry in it2:
-                        if entry.name.startswith("."):
-                            continue
-                        try:
-                            if entry.is_file(follow_symlinks=False):
-                                files.append({"name": entry.name, "path": entry.path, "size": entry.stat().st_size, "size_h": fmt_bytes(entry.stat().st_size)})
-                        except Exception:
-                            continue
-                files.sort(key=lambda x: x["name"].lower())
-            except Exception:
-                pass
-        return {"ok": True, "current": target, "parent": parent, "dirs": dirs[:200], "files": files[:200]}
+            return {"ok": False, "error": str(e), "current": target, "parent": parent, "dirs": [], "roots": roots}
+        return {"ok": True, "current": target, "parent": parent, "dirs": dirs[:200], "files": files[:200], "roots": roots}
 
     def create_dir(self, parent_path, name):
         clean = re.sub(r'[/\\<>:"|?*]+', "_", str(name or "").strip())

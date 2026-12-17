@@ -49,6 +49,8 @@ class KyokoHttpServer:
         self._rate_api = defaultdict(deque)
         self._rate_search = defaultdict(deque)
         self._sec_log = deque(maxlen=250)
+        self._auth_fails = defaultdict(deque)
+        self._auth_locked_until = {}
 
     def _get_settings(self):
         if callable(self.settings_provider):
@@ -136,6 +138,35 @@ class KyokoHttpServer:
                 return False, retry
             bucket.append(now)
         return True, 0
+
+    def _check_auth_lockout(self, client_ip):
+        now = time.time()
+        with self._lock:
+            until = self._auth_locked_until.get(client_ip, 0.0)
+            if until > now:
+                return False, max(1, int(until - now))
+            if client_ip in self._auth_locked_until:
+                del self._auth_locked_until[client_ip]
+        return True, 0
+
+    def _record_auth_failure(self, client_ip):
+        now = time.time()
+        locked = False
+        with self._lock:
+            q = self._auth_fails[client_ip]
+            while q and (now - q[0]) > 60.0:
+                q.popleft()
+            q.append(now)
+            if len(q) >= 10:
+                self._auth_locked_until[client_ip] = now + 60.0
+                q.clear()
+                locked = True
+        if locked:
+            self.audit("AUTH_LOCKOUT", f"{client_ip} locked out for 60s after repeated auth failures")
+
+    def _clear_auth_failures(self, client_ip):
+        with self._lock:
+            self._auth_fails.pop(client_ip, None)
 
     def start(self):
         s = self._get_settings()
