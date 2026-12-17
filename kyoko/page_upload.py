@@ -200,7 +200,8 @@ UPLOAD_JS = r"""
       btn.innerHTML = I('sprout', 16) + '<span>Create &amp; seed</span>';
     }
     if (!r.ok) { toast(r.error || 'Could not create torrent', 'error'); return; }
-    toast('Torrent created' + (r.seeding_queued ? ' and seeding' : ''), 'success');
+    var pubName = (r.upload && r.upload.name) || el('upName').value.trim() || 'Torrent';
+    notifyEvent('Torrent published', pubName + (r.seeding_queued ? ' is now seeding.' : ' is ready.'), 'upload');
     picked = [];
     renderPicked();
     el('result').classList.remove('hidden');
