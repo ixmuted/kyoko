@@ -65,7 +65,7 @@ SECTIONS = [
             }),
             ("auto_drive", "switch", "Copy finished files to Google Drive", "Automatically sync completed transfers in Colab.", {}),
         ],
-        "widgets": ["drive", "sources"],
+        "widgets": ["drive", "desktop_shortcut", "sources"],
     },
     {
         "id": "appearance", "icon": "palette", "title": "Appearance",
