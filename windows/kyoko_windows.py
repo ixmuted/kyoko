@@ -176,31 +176,18 @@ def _find_chromium_app_browser():
 
 
 def _xml_escape(text):
-    return (
-        str(text or "")
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-        .replace("'", "&apos;")
-    )
+    return str(text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&apos;")
 
 
 def _send_windows_toast(title, body="", kind="success"):
     if os.name != "nt":
         return
-    t = _xml_escape(str(title or APP_NAME).strip()[:120])
-    b = _xml_escape(str(body or "").strip()[:260])
-    xml_doc = (
-        '<toast><visual><binding template="ToastGeneric">'
-        f"<text>{t}</text><text>{b}</text>"
-        "</binding></visual></toast>"
-    ).replace("'", "''")
+    t, b = _xml_escape(str(title or APP_NAME).strip()[:120]), _xml_escape(str(body or "").strip()[:260])
+    xml_doc = f'<toast><visual><binding template="ToastGeneric"><text>{t}</text><text>{b}</text></binding></visual></toast>'.replace("'", "''")
     ps = (
         "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; "
         "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null; "
-        "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument; "
-        f"$xml.LoadXml('{xml_doc}'); "
+        f"$xml = New-Object Windows.Data.Xml.Dom.XmlDocument; $xml.LoadXml('{xml_doc}'); "
         "$toast = New-Object Windows.UI.Notifications.ToastNotification $xml; "
         "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('KYOKO').Show($toast)"
     )
@@ -208,23 +195,41 @@ def _send_windows_toast(title, body="", kind="success"):
     def _run():
         try:
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            subprocess.run(
-                ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=flags,
-                timeout=8,
-            )
+            subprocess.run(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags, timeout=8)
         except Exception:
             pass
 
     threading.Thread(target=_run, daemon=True).start()
 
 
+def _create_windows_shortcut():
+    if os.name != "nt":
+        return {"ok": False, "error": "Windows only"}
+    target = sys.executable
+    args = "" if getattr(sys, "frozen", False) else f'"{os.path.abspath(__file__)}"'
+    work_dir = os.path.dirname(target if getattr(sys, "frozen", False) else os.path.abspath(__file__))
+    esc = lambda v: str(v or "").replace("'", "''")
+    ps = (
+        "$ws = New-Object -ComObject WScript.Shell; "
+        "$lnk = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'KYOKO.lnk')); "
+        f"$lnk.TargetPath = '{esc(target)}'; $lnk.Arguments = '{esc(args)}'; "
+        f"$lnk.WorkingDirectory = '{esc(work_dir)}'; $lnk.IconLocation = '{esc(target)},0'; $lnk.Save()"
+    )
+    try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        res = subprocess.run(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps], capture_output=True, text=True, creationflags=flags, timeout=10)
+        return {"ok": True, "msg": "Desktop shortcut added"} if res.returncode == 0 else {"ok": False, "error": (res.stderr or "PowerShell error").strip()[:120]}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:120]}
+
+
 class _DesktopApi:
     def notify(self, title="KYOKO", body="", kind="success"):
         _send_windows_toast(title, body, kind)
         return True
+
+    def create_shortcut(self):
+        return _create_windows_shortcut()
 
 
 def _open_app_window(url, on_close_event, bg_color=DARK_BG):
