@@ -89,11 +89,75 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var transferNotifSeq = 7000
+
+    private fun canPostNotifications(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun postTransferNotification(title: String, body: String, kind: String) {
+        if (!canPostNotifications()) return
+        val mgr = getSystemService(NotificationManager::class.java) ?: return
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val isErr = kind == "error"
+        val accent = when (kind) {
+            "error" -> 0xFFE5604F.toInt()
+            "upload" -> 0xFFC6613F.toInt()
+            else -> 0xFF3FA878.toInt()
+        }
+        val smallIcon = if (isErr) {
+            android.R.drawable.stat_notify_error
+        } else {
+            android.R.drawable.stat_sys_download_done
+        }
+        val builder = NotificationCompat.Builder(this, KyokoService.TRANSFERS_CHANNEL_ID)
+            .setSmallIcon(smallIcon)
+            .setColor(accent)
+            .setContentTitle(title.ifBlank { "KYOKO" })
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setContentIntent(openIntent)
+            .setCategory(if (isErr) NotificationCompat.CATEGORY_ERROR else NotificationCompat.CATEGORY_STATUS)
+            .setPriority(if (isErr) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+        if (body.length > 48) {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        }
+        val nid = ++transferNotifSeq
+        mgr.notify(nid, builder.build())
+    }
+
     inner class NativeBridge {
         @JavascriptInterface
         fun setTheme(mode: String?) {
             val isLight = mode?.lowercase() == "light"
             runOnUiThread { applyThemeColors(isLight) }
+        }
+
+        @JavascriptInterface
+        fun hasNotifyPermission(): Boolean = canPostNotifications()
+
+        @JavascriptInterface
+        fun requestNotifyPermission() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !canPostNotifications()) {
+                runOnUiThread { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
+        }
+
+        @JavascriptInterface
+        fun notify(title: String?, body: String?, kind: String?) {
+            val t = (title ?: "KYOKO").trim().take(120)
+            val b = (body ?: "").trim().take(280)
+            val k = (kind ?: "success").trim().lowercase()
+            runOnUiThread { postTransferNotification(t, b, k) }
         }
     }
 
