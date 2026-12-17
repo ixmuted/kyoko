@@ -383,7 +383,7 @@ KYOKO includes a native Android app (`android/`, package ID `com.kyoko.app`) on 
 
 ### Configuring GitHub Actions Automated APK Builds
 
-To have `.github/workflows/android-apk.yml` automatically build and sign release APKs on every push or workflow dispatch:
+To have `.github/workflows/build-all.yml` automatically build and sign release APKs on every push or workflow dispatch:
 
 1. **Base64-encode your keystore** (single line, no line breaks):
    ```bash
@@ -395,7 +395,7 @@ To have `.github/workflows/android-apk.yml` automatically build and sign release
    - `SIGNING_STORE_PASSWORD`: your keystore password
    - `SIGNING_KEY_ALIAS`: your key alias (e.g. `kyoko`)
    - `SIGNING_KEY_PASSWORD`: your key password
-3. Trigger the **Build Kyoko Android APK** workflow from the **Actions** tab (or push to `main` / `android-apk`) and download the signed APK artifact.
+3. Trigger the **Build Kyoko (Android, Windows & Linux)** workflow from the **Actions** tab (or push to `main` / `android-apk`) and download the `Kyoko` APK artifact.
 
 ---
 
@@ -447,7 +447,7 @@ Shared features across both desktop apps:
 
 ### Automated Desktop Builds (GitHub Actions)
 
-`.github/workflows/desktop-builds.yml` automatically runs the unit tests and builds both **`Kyoko-Windows.zip`** (with bundled `aria2c.exe` and `.ico`) and **`Kyoko-Linux.tar.gz`** (with bundled `aria2c`, `kyoko.png`, and `install_desktop.sh`) on pushes to `main`, pull requests, and manual dispatch.
+`.github/workflows/build-all.yml` automatically runs the unit tests and builds both **`Kyoko-Windows.zip`** (with bundled `aria2c.exe` and `.ico`) and **`Kyoko-Linux.tar.gz`** (with bundled `aria2c`, `kyoko.png`, and `install_desktop.sh`) on pushes to `main`, pull requests, and manual dispatch.
 
 ---
 
