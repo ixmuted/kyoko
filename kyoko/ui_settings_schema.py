@@ -27,6 +27,7 @@ NAV_GROUPS = [
         ("notifications", "Notifications", "bell"),
         ("shortcuts", "Shortcuts", "keyboard"),
         ("privacy", "Privacy & Security", "shield"),
+        ("updates", "Updates", "refresh-cw"),
     ],
 ]
 
