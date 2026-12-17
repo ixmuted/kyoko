@@ -87,7 +87,7 @@ def _render_sidebar(active):
       <input type="search" id="sbRecentSearch" placeholder="Search recent" aria-label="Search recent transfers" autocomplete="off">
     </div>
     <ul class="sb-recents" id="sbRecentsList" role="list"></ul>
-    <a class="sb-view-all" href="/history">View all</a>
+    <a class="sb-view-all" id="sbViewAll" href="/history" hidden>View all</a>
   </div>
   <div class="sb-foot">
     <a href="/settings#sec-engine" class="sb-status-pill" id="sbStatusLink" data-tip="Local engine settings">
