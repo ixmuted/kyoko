@@ -265,6 +265,12 @@ def dispatch_api(manager, endpoint, payload):
                 res = manager.export_e2ee_backup(payload.get("passphrase", ""))
             elif act == "import_e2ee_backup":
                 res = manager.import_e2ee_backup(payload.get("vault") or {}, payload.get("passphrase", ""))
+            elif act == "check_update":
+                from kyoko.updater import check_update
+                res = check_update(force=bool(payload.get("force", True)))
+            elif act == "apply_update":
+                from kyoko.updater import apply_update
+                res = apply_update(payload.get("asset_url", ""), payload.get("asset_name", ""))
         except Exception as e:
             res = {"ok": False, "error": str(e)}
         res["state"] = manager.snapshot()
