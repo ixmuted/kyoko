@@ -39,14 +39,14 @@ from kyoko.engine_parts.helpers import (
 )
 
 
+from kyoko.guards import MAX_CUSTOM_SEARCH_URLS, clamp_page, is_safe_xml
 class SearchCoreMixin:
     def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, use_regex=False, sort_by="seeders"):
         """Multi-source parallel search across APIBay, Internet Archive, YTS, and Custom URLs."""
         q = str(query or "").strip()
         if not q:
             return {"ok": True, "results": [], "sources": [], "total": 0, "page": 1, "page_size": page_size, "has_more": False}
-        pg = max(1, int(page or 1))
-        ps = max(6, min(40, int(page_size or 12)))
+        pg, ps, _, _ = clamp_page(page, page_size, 100000, min_ps=6, max_ps=40, default_ps=12)
         q_raw_search = q
         q = _plain_query(q)
         cache_key = q.lower()
@@ -308,8 +308,7 @@ class SearchCoreMixin:
             filtered.append(it)
 
         total = len(filtered)
-        total_pages = max(1, (total + ps - 1) // ps) if total > 0 else 1
-        start = (pg - 1) * ps
+        pg, ps, total_pages, start = clamp_page(pg, ps, total, min_ps=6, max_ps=40, default_ps=12)
         chunk = filtered[start:start + ps]
         return {
             "ok": True,
@@ -387,9 +386,11 @@ class SearchCoreMixin:
     def add_custom_search_url(self, name, url):
         nm = str(name or "").strip()[:60]
         u = str(url or "").strip()
-        if not nm or not u or "{query}" not in u or not u.startswith(("http://", "https://")):
+        if not nm or not u or ("{query}" not in u and "{q}" not in u) or not u.startswith(("http://", "https://")):
             return {"ok": False, "error": "Provide a name and an http(s) URL containing {query}."}
         cur = list(self.settings.get("custom_search_urls") or [])
+        if len(cur) >= MAX_CUSTOM_SEARCH_URLS:
+            return {"ok": False, "error": f"Custom search source limit reached ({MAX_CUSTOM_SEARCH_URLS})."}
         item = {"id": uuid.uuid4().hex[:8], "name": nm, "url": u}
         cur.append(item)
         self.settings["custom_search_urls"] = cur
@@ -448,4 +449,3 @@ class SearchCoreMixin:
         hay = str(text or "").lower()
         tokens = [t for t in re.split(r"[\s._\-/]+", q) if t]
         return all(tok in hay for tok in tokens)
-
