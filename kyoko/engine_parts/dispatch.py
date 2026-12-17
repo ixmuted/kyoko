@@ -271,6 +271,9 @@ def dispatch_api(manager, endpoint, payload):
             elif act == "apply_update":
                 from kyoko.updater import apply_update
                 res = apply_update(payload.get("asset_url", ""), payload.get("asset_name", ""))
+            elif act == "update_progress":
+                from kyoko.updater import get_update_progress
+                res = get_update_progress()
         except Exception as e:
             res = {"ok": False, "error": str(e)}
         res["state"] = manager.snapshot()
