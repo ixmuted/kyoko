@@ -252,6 +252,44 @@ UI_CSS_COMPONENTS = r"""
 .fp-path-pill { flex: 1; min-width: 0; padding: 7px 10px; border-radius: var(--rad-sm); background: var(--bg-surface-2); font-family: var(--font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .colab-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 16px; border: 1px solid var(--border-subtle); border-radius: var(--rad-lg); background: var(--bg-surface); font-size: 13px; color: var(--ink-secondary); }
 .colab-bar-l, .colab-bar-r { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+@media (max-width: 899px) {
+  .mobile-bar {
+    height: calc(54px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) max(10px, env(safe-area-inset-right, 0px)) 0 max(10px, env(safe-area-inset-left, 0px));
+  }
+  .sidebar {
+    padding-top: calc(12px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  .page {
+    padding: 20px max(16px, env(safe-area-inset-right, 0px)) calc(96px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  }
+}
+@media (max-width: 640px) {
+  .page-head { align-items: flex-start; gap: 12px; margin-bottom: 18px; }
+  .page-actions { width: 100%; }
+  .toolbar { gap: 8px; }
+  .toolbar .tb-group { width: 100%; }
+  .utabs { width: 100%; }
+  .kdd-trigger { min-height: 42px; font-size: 15px; }
+  .menu-item, .kdd-opt { min-height: 42px; }
+  .popover-surface, .menu-pop { max-width: calc(100vw - 24px); }
+  .modal-backdrop { padding: 12px 12px max(12px, env(safe-area-inset-bottom, 0px)); align-items: flex-end; }
+  .modal-card, .modal-card.lg { width: 100%; max-height: 88dvh; padding: 20px; border-radius: var(--rad-xl) var(--rad-xl) var(--rad-lg) var(--rad-lg); }
+  .modal-actions { flex-wrap: wrap; }
+  .modal-actions .btn { flex: 1; }
+  .drawer { width: 100vw; border-left: 0; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .drawer-head { padding: 14px 12px 12px 16px; }
+  .drawer-body { padding: 14px 16px 24px; }
+  .sr-top { padding: 14px 16px 0; }
+  .sr-progress { margin: 0 -16px; }
+  .insp-tabs { overflow-x: auto; scrollbar-width: none; }
+  .insp-tabs::-webkit-scrollbar { display: none; }
+  .insp-row { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .insp-row > span:last-child { text-align: left; }
+  .toast-container { bottom: max(12px, env(safe-area-inset-bottom, 0px)); }
+}
 """
 
 CSS_COMPONENTS = UI_CSS_COMPONENTS

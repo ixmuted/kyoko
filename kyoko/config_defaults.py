@@ -32,14 +32,12 @@ except Exception:
 # 1. PATHS & PERSISTENT SETTINGS
 # ==============================================================================
 DEFAULT_WORK_DIR = (
-    "/content/kyoko_workspace"
-    if IN_COLAB
-    else str(Path.home() / "Downloads" / "KYOKO")
+    os.environ.get("KYOKO_WORK_DIR")
+    or ("/content/kyoko_workspace" if IN_COLAB else str(Path.home() / "Downloads" / "KYOKO"))
 )
 STATE_DIR = (
-    "/content/.kyoko"
-    if IN_COLAB
-    else str(Path.home() / ".kyoko")
+    os.environ.get("KYOKO_STATE_DIR")
+    or ("/content/.kyoko" if IN_COLAB else str(Path.home() / ".kyoko"))
 )
 
 DEFAULT_SETTINGS = {
@@ -358,3 +356,26 @@ def reset_settings_to_defaults():
     fresh["download_dir"] = CONFIG["WORK_DIR"]
     save_settings(fresh)
     return fresh
+
+def configure_paths(work_dir=None, state_dir=None):
+    """Update runtime workspace and state paths (used by Android / custom hosts)."""
+    if work_dir:
+        w = os.path.abspath(os.path.expanduser(str(work_dir)))
+        CONFIG["WORK_DIR"] = w
+        DEFAULT_SETTINGS["download_dir"] = w
+    if state_dir:
+        s = os.path.abspath(os.path.expanduser(str(state_dir)))
+        CONFIG["STATE_DIR"] = s
+        CONFIG["SETTINGS_FILE"] = os.path.join(s, "settings.json")
+        CONFIG["QUEUE_FILE"] = os.path.join(s, "queue.json")
+        CONFIG["HISTORY_FILE"] = os.path.join(s, "history.json")
+        CONFIG["SECURITY_LOG_FILE"] = os.path.join(s, "security.log")
+        CONFIG["AUTH_TOKEN_FILE"] = os.path.join(s, "auth_token")
+        CONFIG["RSA_PRIVATE_FILE"] = os.path.join(s, "rsa_2048_private.pem")
+        CONFIG["RSA_PUBLIC_FILE"] = os.path.join(s, "rsa_2048_public.pem")
+        CONFIG["SHORTCUTS_FILE"] = os.path.join(s, "shortcuts.json")
+        CONFIG["SEARCH_HISTORY_FILE"] = os.path.join(s, "search_history.json")
+        CONFIG["TMP_ZIPS_DIR"] = os.path.join(s, "tmp_zips")
+        CONFIG["UPLOADS_FILE"] = os.path.join(s, "uploads.json")
+        CONFIG["UPLOADS_DIR"] = os.path.join(s, "uploads")
+        CONFIG["SESSION_FILE"] = os.path.join(s, "aria2.session")

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from kyoko.config_defaults import (  # noqa: F401
     IN_COLAB, display, HTML, JSON, colab_output, colab_drive,
-    DEFAULT_WORK_DIR, STATE_DIR, DEFAULT_SETTINGS, CONFIG,
+    DEFAULT_WORK_DIR, STATE_DIR, DEFAULT_SETTINGS, CONFIG, configure_paths,
     DEFAULT_SHORTCUTS, COLAB_UNSUPPORTED_SETTINGS,
     load_settings, save_settings, load_shortcuts, save_shortcuts,
     load_search_history, save_search_history, load_uploads, save_uploads,
@@ -282,9 +282,17 @@ def ensure_rich_installed(silent=False):
     return False
 
 
+def resolve_aria2_binary():
+    """Return executable path for aria2c, honoring KYOKO_ARIA2_BIN (e.g. bundled Android libaria2c.so)."""
+    env_bin = str(os.environ.get("KYOKO_ARIA2_BIN") or "").strip()
+    if env_bin and os.path.isfile(env_bin) and os.access(env_bin, os.X_OK):
+        return env_bin
+    return shutil.which("aria2c")
+
+
 def ensure_aria2_installed(log_fn=None):
-    """Ensure aria2c is installed across Colab, Linux, macOS, Termux, and Windows."""
-    if shutil.which("aria2c"):
+    """Ensure aria2c is installed across Colab, Linux, macOS, Termux, Android, and Windows."""
+    if resolve_aria2_binary():
         return True
 
     def log(msg):

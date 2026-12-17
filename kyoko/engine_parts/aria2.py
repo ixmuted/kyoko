@@ -30,7 +30,7 @@ from kyoko.config import (
     IN_COLAB, CONFIG, colab_drive, fmt_bytes, sanitize_filename,
     get_free_space, is_drive_mounted, find_free_port,
     parse_batch_text_inputs, canonical_uri_key, list_job_files,
-    ensure_aria2_installed, load_settings, save_settings,
+    ensure_aria2_installed, resolve_aria2_binary, load_settings, save_settings,
     list_network_interfaces, load_history, save_history,
     reset_settings_to_defaults,
 )
@@ -68,8 +68,9 @@ class Aria2Engine:
         bt_port = int(cfg.get("bt_port", 6881) or 6881)
         max_peers = max(10, min(500, int(cfg.get("max_peers", 200) or 200)))
 
+        aria2_bin = resolve_aria2_binary() or "aria2c"
         cmd = [
-            "aria2c",
+            aria2_bin,
             "--enable-rpc=true",
             "--rpc-listen-all=false",
             f"--rpc-listen-port={self.port}",

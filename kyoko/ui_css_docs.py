@@ -11,7 +11,16 @@ CSS_DOCS = r"""
 .doc-nav a { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border-radius: var(--rad-sm); color: var(--ink-secondary); font-size: 14px; text-decoration: none; transition: background-color 120ms, color 120ms; }
 .doc-nav a:hover { background: var(--hover); color: var(--ink-primary); }
 .doc-nav a.active { color: var(--ink-primary); font-weight: 500; background: var(--bg-surface-2); }
-@media (max-width: 820px) { .doc-nav { display: none; } .doc-util-bar { padding: 0 16px; } }
+@media (max-width: 820px) {
+  .doc-util-bar { flex-wrap: wrap; height: auto; min-height: 56px; gap: 8px; padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px; }
+  .doc-brand-sub { display: none; }
+  .doc-nav { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; padding-top: 4px; border-top: 1px solid var(--border-hairline); }
+  .doc-nav::-webkit-scrollbar { display: none; }
+  .doc-nav a { flex: none; height: 34px; }
+  .legal-wrap { padding: 28px 16px 64px; }
+  .legal-sticky-toc { top: 0; }
+  .cookie-tbl { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+}
 
 .help-hero { max-width: 760px; margin: 0 auto; padding: 64px 24px 40px; text-align: center; }
 .help-hero h1 { font-family: var(--font-serif); font-size: clamp(2.2rem, 4.6vw, 3.2rem); font-weight: 500; line-height: 1.08; letter-spacing: -0.025em; margin-bottom: 14px; }
