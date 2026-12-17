@@ -40,9 +40,18 @@ SETTINGS_UPDATES_JS = r"""
     badge.className = 'badge' + (cls ? ' ' + cls : '');
   }
 
+  function ensureAnimStyle() {
+    if (document.getElementById('kyUpdAnimStyle')) return;
+    var st = document.createElement('style');
+    st.id = 'kyUpdAnimStyle';
+    st.textContent = '@keyframes kyUpdSpin{to{transform:rotate(360deg)}}#updStatusBadge{transition:background-color .2s ease,color .2s ease,opacity .2s ease}#btnCheckUpd .ico,#btnInstallUpd .ico{transform-origin:center;transition:transform .2s ease}';
+    document.head.appendChild(st);
+  }
+  ensureAnimStyle();
+
   function setSpin(on) {
     var ico = btnCheck.querySelector('.ico');
-    if (ico) ico.style.animation = on ? 'spin 0.9s linear infinite' : '';
+    if (ico) ico.style.animation = on ? 'kyUpdSpin 0.85s linear infinite' : '';
     btnCheck.disabled = !!on;
   }
 
