@@ -293,11 +293,16 @@ DASH_JS_DRAWERS = r"""
       if (!sr.ok) { toast(sr.error || 'Scan failed', 'error'); return; }
       inspScan = sr; inspTab = 'actions'; renderInspBody(); return;
     }
-    if (a === 'all' || a === 'none') { boxes.forEach(function (b) { b.checked = a === 'all'; }); return; }
+    if (a === 'all' || a === 'none') {
+      boxes.forEach(function (b) { b.checked = a === 'all'; var f = inspFiles.find(function (x) { return String(x.index) === String(b.value); }); if (f) f.selected = b.checked; });
+      syncFilesBar(); return;
+    }
     if (a === 'apply') {
       var idx = boxes.filter(function (b) { return b.checked; }).map(function (b) { return Number(b.value); });
       if (!idx.length) { toast('Select at least one file', 'error'); return; }
-      var r = await run('select_files', id, { indices: idx }); toast(r.ok ? 'Selection updated' : (r.error || 'Failed'), r.ok ? 'success' : 'error'); return;
+      var r = await run('select_files', id, { indices: idx });
+      if (r.ok) { boxes.forEach(function (b) { inspInitSel[String(b.value)] = !!b.checked; }); syncFilesBar(); }
+      toast(r.ok ? 'Selection updated' : (r.error || 'Failed'), r.ok ? 'success' : 'error'); return;
     }
     if (a === 'zipsel') {
       var paths = boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.getAttribute('data-path'); }).filter(Boolean);
