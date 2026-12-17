@@ -356,6 +356,47 @@ The `extension/` directory ships a Manifest V3 companion extension compatible wi
 
 ---
 
+## 6.5 Android App (`com.kyoko.app`) & Release APK Signing
+
+KYOKO includes a native Android app (`android/`, package ID `com.kyoko.app`) on the `android-apk` branch that embeds Python 3.13 via **Chaquopy** together with an in-app local KYOKO server, native `Theme.SplashScreen` startup, direct-to-Workstation mobile routing, WebView security hardening, and R8 code/resource shrinking.
+
+### Building a Signed Release APK Locally
+
+1. **Generate a release keystore** (keep this `.jks` file private and never commit it):
+   ```bash
+   keytool -genkeypair -v -keystore kyoko-release.jks -alias kyoko \
+     -keyalg RSA -keysize 2048 -validity 10000
+   ```
+2. **Export the signing environment variables** and assemble the release APK:
+   ```bash
+   export KEYSTORE_PATH=/absolute/path/to/kyoko-release.jks
+   export KEYSTORE_PASSWORD="your-store-password"
+   export KEY_ALIAS="kyoko"
+   export KEY_PASSWORD="your-key-password"
+
+   cd android
+   ./gradlew :app:assembleRelease
+   ```
+   The signed APK is output to `android/app/build/outputs/apk/release/app-release.apk`. (If the signing variables are omitted, Gradle falls back to debug signing for local testing.)
+
+### Configuring GitHub Actions Automated APK Builds
+
+To have `.github/workflows/android-apk.yml` automatically build and sign release APKs on every push or workflow dispatch:
+
+1. **Base64-encode your keystore** (single line, no line breaks):
+   ```bash
+   base64 -w 0 kyoko-release.jks
+   # macOS: base64 -i kyoko-release.jks | tr -d '\n'
+   ```
+2. Open your GitHub repository → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**, and add these 4 secrets:
+   - `ANDROID_KEYSTORE_BASE64`: the single-line base64 string from step 1
+   - `ANDROID_KEYSTORE_PASSWORD`: your keystore password
+   - `ANDROID_KEY_ALIAS`: your key alias (e.g. `kyoko`)
+   - `ANDROID_KEY_PASSWORD`: your key password
+3. Trigger the **Build Android APK** workflow from the **Actions** tab (or push to `android-apk`) and download the signed APK artifact.
+
+---
+
 ## 7. Google Colab and Google Drive Integration
 
 KYOKO runs directly inside Google Colab notebooks without needing external tunnels or manual port forwarding.

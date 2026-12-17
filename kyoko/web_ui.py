@@ -20,7 +20,7 @@ def _drawers_html():
     <form class="search-field block" id="torrentSearchForm" role="search">
       <span class="search-ico" aria-hidden="true">{icon("search", 16)}</span>
       <input type="search" id="sInput" placeholder="Search torrents" aria-label="Search public torrent indexes" autocomplete="off" spellcheck="false">
-      <button type="button" class="search-clear-btn" id="sClearBtn" aria-label="Clear search" hidden>{icon("x-sm", 14)}</button>
+      <button type="button" class="search-clear-btn" id="sClearBtn" aria-label="Clear search" hidden>{icon("x", 15)}</button>
       <kbd aria-hidden="true">&crarr;</kbd>
     </form>
     <div class="sr-filters">
@@ -182,7 +182,7 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
       <div class="search-field" id="qSearchWrap">
         <span class="search-ico" aria-hidden="true">{icon("search", 15)}</span>
         <input id="qSearch" type="text" placeholder="Filter transfers" aria-label="Filter transfers" autocomplete="off">
-        <button type="button" class="search-clear-btn clear" aria-label="Clear filter">{icon("x-sm", 13)}</button>
+        <button type="button" class="search-clear-btn clear" aria-label="Clear filter">{icon("x", 15)}</button>
       </div>
       <select id="qSort" class="sm" aria-label="Sort transfers" data-w="150px">
         <option value="queue">Queue order</option>

@@ -444,6 +444,16 @@ CORE_JS_PART3 = r"""
     initSidebar();
     initTooltips();
     startSidebarSync();
+    document.addEventListener('input', function (e) {
+      var box = e.target.closest && e.target.closest('.search-field, .search');
+      if (box) box.classList.toggle('has-value', !!e.target.value);
+    }, true);
+    document.addEventListener('click', function (e) {
+      var clr = e.target.closest && e.target.closest('.search-field .clear, .search .clear');
+      if (!clr) return;
+      var box = clr.closest('.search-field, .search'), inp = box && box.querySelector('input');
+      if (inp) { inp.value = ''; box.classList.remove('has-value'); inp.dispatchEvent(new Event('input', { bubbles: true })); inp.focus(); }
+    });
     var cb = $('#cmdBtn');
     if (cb) cb.addEventListener('click', function () { openPalette(); });
     if (location.search.indexOf('new=1') >= 0) {

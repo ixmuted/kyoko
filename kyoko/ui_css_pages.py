@@ -131,7 +131,7 @@ span.set-section-title { font-size: 18px; }
 .row-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 14px; font-weight: 500; line-height: 1.4; }
 .row-desc { margin-top: 2px; font-size: 13px; line-height: 1.5; color: var(--ink-muted); }
 .row-ctl { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; }
-.row-ctl > .btn { min-width: 140px; justify-content: center; }
+.row-ctl > .btn { min-width: 148px; justify-content: center; }
 .row-ctl.fill { flex: 1; max-width: 420px; }
 .set-rows > div:last-child:not(.row) { padding-bottom: 18px; }
 .row.flash, .row-flash { animation: kRowFlash 1.6s ease-out; }

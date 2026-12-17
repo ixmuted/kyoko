@@ -68,7 +68,7 @@ def render_settings_page(manager, port, token):
       <div class="search-field block" id="setSearch">
         <span class="search-ico">{icon("search", 15)}</span>
         <input id="settingsSearchInput" type="text" placeholder="Search settings" aria-label="Search settings" aria-controls="settingsSearchPopover" aria-autocomplete="list" autocomplete="off">
-        <button type="button" class="search-clear-btn" id="settingsSearchClear" aria-label="Clear search" hidden>{icon("x", 13)}</button>
+        <button type="button" class="search-clear-btn" id="settingsSearchClear" aria-label="Clear search" hidden>{icon("x", 15)}</button>
       </div>
       <div class="popover-surface spop" id="settingsSearchPopover" role="listbox" data-open="false"></div>
     </div>

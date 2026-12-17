@@ -92,44 +92,9 @@ class SettingsQueueMixin:
             cat = rec.get("category") or "Default"
             tags = list(rec.get("tags") or [])
 
-            if st == "complete" and os.path.isdir(jdir):
-                files_list = list_job_files(jdir)
-                if not files_list:
-                    continue
-                total_b = sum(f["size"] for f in files_list)
-                self.jobs[jid] = {
-                    "id": jid,
-                    "gid": None,
-                    "source_uri": src_uri,
-                    "dedupe_key": rec.get("dedupe_key") or f"restored:{jid}",
-                    "job_dir": jdir,
-                    "name": rec.get("name") or os.path.basename(files_list[0]["rel"]),
-                    "category": self._auto_category_for(rec.get("name") or os.path.basename(files_list[0]["rel"]), cat),
-                    "tags": tags,
-                    "status": "complete",
-                    "done_bytes": total_b,
-                    "total_bytes": total_b,
-                    "pct": 100.0,
-                    "dl_speed": 0,
-                    "ul_speed": 0,
-                    "dl_limit": rec.get("dl_limit", "0"),
-                    "ul_limit": rec.get("ul_limit", "0"),
-                    "sequential": bool(rec.get("sequential", False)),
-                    "peers": 0,
-                    "seeders": 0,
-                    "ratio": 0.0,
-                    "eta": 0,
-                    "indeterminate": False,
-                    "disk_checked": True,
-                    "files": files_list,
-                    "zip_path": rec.get("zip_path") if (rec.get("zip_path") and os.path.isfile(rec.get("zip_path"))) else None,
-                    "zip_just_ready": False,
-                    "drive_path": rec.get("drive_path"),
-                    "note": f"Restored from session ({fmt_bytes(total_b)})",
-                    "note_level": "ok",
-                    "io_cancel": threading.Event(),
-                    "created_at": rec.get("created_at", time.time()),
-                }
+            if st == "complete":
+                # Completed transfers from prior sessions live in Library/History, not the live Workstation session queue.
+                continue
             elif st in ("resolving", "downloading", "queued", "paused") and src_uri:
                 os.makedirs(jdir, exist_ok=True)
                 opts = {"dir": jdir, "bt-tracker": self.trackers_csv}

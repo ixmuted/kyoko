@@ -60,6 +60,17 @@ HISTORY_JS = r"""
     if ((K.timeFormat || '12h') === '24h') return String(h).padStart(2, '0') + ':' + m;
     return (h % 12 || 12) + ':' + m + ' ' + (h >= 12 ? 'PM' : 'AM');
   }
+  function fmtFullDate(d) {
+    if (!d) return '';
+    try { return d.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric' }); }
+    catch (e) { return d.toDateString(); }
+  }
+  function fmtFullDateTime(d) {
+    if (!d) return '';
+    var s = String(d.getSeconds()).padStart(2, '0'), h = d.getHours(), m = String(d.getMinutes()).padStart(2, '0');
+    var tm = (K.timeFormat || '12h') === '24h' ? (String(h).padStart(2, '0') + ':' + m + ':' + s) : ((h % 12 || 12) + ':' + m + ':' + s + ' ' + (h >= 12 ? 'PM' : 'AM'));
+    return fmtFullDate(d) + ' · ' + tm;
+  }
   function source(h) { return h.source_uri || h.magnet || ''; }
   function itemHash(h) { return h.info_hash || extractInfoHash(source(h)); }
   function find(id) { return items.filter(function (h) { return h.id === id; })[0]; }
@@ -109,7 +120,7 @@ HISTORY_JS = r"""
       '<span class="job-ico">' + I(st[2], 18) + '</span>' +
       '<div class="job-info"><div class="job-line"><span class="job-name" title="' + esc(h.name) + '">' + esc(h.name || 'Untitled transfer') + '</span>' +
         '<span class="pill ' + st[1] + '">' + esc(st[0]) + '</span></div><div class="job-meta">' + meta.join('') + '</div></div>' +
-      '<span class="job-time">' + esc(fmtTime(d)) + '</span>' +
+      '<span class="job-time"' + (d ? ' data-tip="' + esc(fmtFullDateTime(d)) + '"' : '') + '>' + esc(fmtTime(d)) + '</span>' +
       '<div class="job-actions">' +
         (src ? '<button class="icon-btn sm" type="button" data-readd="' + esc(h.id) + '" title="Re-add to Workstation" aria-label="Re-add">' + I('plus', 16) + '</button>' : '') +
         (h.save_path && !K.inColab ? '<button class="icon-btn sm" type="button" data-open-dir="' + esc(h.id) + '" title="Open folder" aria-label="Open folder">' + I('folder-open', 16) + '</button>' : '') +
@@ -129,11 +140,11 @@ HISTORY_JS = r"""
     var groups = [], byKey = {};
     items.forEach(function (h) {
       var d = itemTs(h), k = dayKey(d);
-      if (!byKey[k]) { byKey[k] = { label: dayLabel(d), rows: [] }; groups.push(byKey[k]); }
+      if (!byKey[k]) { byKey[k] = { label: dayLabel(d), tip: fmtFullDate(d), rows: [] }; groups.push(byKey[k]); }
       byKey[k].rows.push(h);
     });
     box.innerHTML = groups.map(function (g) {
-      return '<div class="group-head">' + esc(g.label) + '<span class="n">' + g.rows.length + '</span></div>' + g.rows.map(rowHtml).join('');
+      return '<div class="group-head"><span class="group-date"' + (g.tip ? ' data-tip="' + esc(g.tip) + '"' : '') + '>' + esc(g.label) + '</span><span class="n">' + g.rows.length + '</span></div>' + g.rows.map(rowHtml).join('');
     }).join('');
   }
 
