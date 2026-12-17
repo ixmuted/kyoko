@@ -489,12 +489,9 @@ def main():
             _open_app_window(url, stop_event, bg_color=bg)
     finally:
         _shutdown(engine, manager, http_srv, args.state_dir)
-        try:
-            lock_fh.close()
-        except OSError:
-            pass
+        try: lock_fh.close()
+        except OSError: pass
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
