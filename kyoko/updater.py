@@ -41,10 +41,11 @@ def detect_platform():
         pass
     if os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA"):
         return "android"
-    if os.name == "nt":
-        return "windows"
-    if sys.platform.startswith("linux"):
-        return "linux"
+    if getattr(sys, "frozen", False):
+        if os.name == "nt":
+            return "windows"
+        if sys.platform.startswith("linux"):
+            return "linux"
     return "web"
 
 
