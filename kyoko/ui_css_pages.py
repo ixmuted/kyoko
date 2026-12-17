@@ -79,6 +79,9 @@ UI_CSS_PAGES = r"""
 .dz-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
 .up-chosen { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-top: 12px; border: 1px solid var(--border-subtle); border-radius: var(--rad-md); background: var(--bg-surface); font-size: 13.5px; }
 .up-chosen .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.up-res-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 4px; }
+.up-res-grid .btn { width: 100%; height: 40px; padding: 0 12px; font-size: 13px; justify-content: center; }
+@media (max-width: 640px) { .up-res-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .up-res-grid .btn { height: 44px; } }
 .form-card { display: flex; flex-direction: column; gap: 18px; padding: 22px; border: 1px solid var(--border-subtle); border-radius: var(--rad-xl); background: var(--bg-surface); }
 .form-card-head { display: flex; align-items: center; gap: 12px; }
 .form-card-head .tile { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--accent-brand-soft); color: var(--accent-brand-ink); flex: none; }

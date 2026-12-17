@@ -113,18 +113,21 @@ UPLOAD_JS = r"""
       else el('trackers').value = '';
       return;
     }
-    var dlBtn = e.target.closest('[data-udl]');
-    if (dlBtn) { dl(dlBtn.dataset.udl); return; }
-    var qrBtn = e.target.closest('[data-uqr]');
-    if (qrBtn) {
-      var uq = (window.__ups || []).filter(function (x) { return x.id === qrBtn.dataset.uqr; })[0];
-      if (uq) openQrModal(uq.name, uq.magnet, uq.info_hash || extractInfoHash(uq.magnet || ''));
+    var ukBtn = e.target.closest('[data-uk]');
+    if (ukBtn) {
+      var u = (window.__ups || []).filter(function (x) { return x.id === ukBtn.dataset.uk; })[0];
+      if (!u) return;
+      var ih = u.info_hash || extractInfoHash(u.magnet || '');
+      KMenu.open(ukBtn, [
+        { label: 'Copy magnet', icon: 'torrent', hidden: !u.magnet, onClick: function () { copyText(u.magnet).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
+        { label: 'Copy infohash', icon: 'hash', hidden: !ih, onClick: function () { copyText(ih).then(function (ok) { toast(ok ? 'Infohash copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
+        { label: 'Share QR', icon: 'qr-code', hidden: !u.magnet && !ih, onClick: function () { openQrModal(u.name, u.magnet, ih); } },
+        { label: 'Download .torrent', icon: 'download', hidden: !u.download_url, onClick: function () { dl(u.download_url); } },
+        { label: 'Select', icon: 'list-checks', onClick: function () { upSelecting = true; upSel.add(u.id); syncUpToolbar(); renderUploads(); } },
+        { sep: true },
+        { label: 'Stop seeding & remove', icon: 'trash-2', danger: true, onClick: function () { stopSeeding(u); } }
+      ]);
       return;
-    }
-    var stopBtn = e.target.closest('[data-ustop]');
-    if (stopBtn) {
-      var us = (window.__ups || []).filter(function (x) { return x.id === stopBtn.dataset.ustop; })[0];
-      if (us) stopSeeding(us);
     }
   });
 
@@ -176,11 +179,11 @@ UPLOAD_JS = r"""
       '<div class="insp-row"><span>Size</span><span class="mono">' + esc(r.total_size_h || fmtBytes(r.total_size)) + ' · ' + (r.file_count || 1) + ' file(s) · ' + (r.piece_count || 0) + ' pieces</span></div>' +
       '<div class="field"><label>Infohash</label><div class="hash" id="resHash">' + esc(r.info_hash) + '</div></div>' +
       '<div class="field"><label>Magnet URI</label><div class="hash" id="resMag">' + esc(r.magnet) + '</div></div>' +
-      '<div class="cluster">' +
-        '<button class="btn btn-primary sm" type="button" data-copy-target="resMag">' + I('magnet', 14) + '<span>Copy magnet</span></button>' +
-        '<button class="btn sm" type="button" data-copy-target="resHash">' + I('hash', 14) + '<span>Copy hash</span></button>' +
-        '<button class="btn sm" id="resQr" type="button">' + I('qr-code', 14) + '<span>QR</span></button>' +
-        '<button class="btn sm" id="resDl" type="button">' + I('download', 14) + '<span>Download .torrent</span></button>' +
+      '<div class="up-res-grid">' +
+        '<button class="btn primary" type="button" data-copy-target="resMag">' + I('torrent', 15) + '<span>Copy magnet</span></button>' +
+        '<button class="btn" type="button" data-copy-target="resHash">' + I('hash', 15) + '<span>Copy hash</span></button>' +
+        '<button class="btn" id="resQr" type="button">' + I('qr-code', 15) + '<span>Share QR</span></button>' +
+        '<button class="btn" id="resDl" type="button">' + I('download', 15) + '<span>Download .torrent</span></button>' +
       '</div>';
     el('resDl').addEventListener('click', function () { dl(r.download_url); });
     el('resQr').addEventListener('click', function () { openQrModal(r.name, r.magnet, r.info_hash); });
@@ -231,10 +234,8 @@ UPLOAD_JS = r"""
         '<div class="job-info"><div class="job-line"><span class="job-name" title="' + esc(u.name) + '">' + esc(u.name) + '</span>' +
           '<span class="pill ok">Seeding</span>' + (u.private ? '<span class="badge">Private</span>' : '') + '</div><div class="job-meta">' + meta + '</div></div>' +
         '<div class="job-actions">' +
-          (u.magnet ? '<button class="icon-btn sm" type="button" data-copy="' + esc(u.magnet) + '" title="Copy magnet" aria-label="Copy magnet">' + I('magnet', 16) + '</button>' : '') +
-          (u.download_url ? '<button class="icon-btn sm" type="button" data-udl="' + esc(u.download_url) + '" title="Download .torrent" aria-label="Download .torrent">' + I('download', 16) + '</button>' : '') +
-          ((u.magnet || h) ? '<button class="icon-btn sm" type="button" data-uqr="' + esc(u.id) + '" title="Share QR" aria-label="Share QR">' + I('qr-code', 16) + '</button>' : '') +
-          '<button class="icon-btn sm" type="button" data-ustop="' + esc(u.id) + '" title="Stop seeding" aria-label="Stop seeding">' + I('trash-2', 16) + '</button>' +
+          (u.magnet ? '<button class="icon-btn sm" type="button" data-copy="' + esc(u.magnet) + '" data-tip="Copy magnet" aria-label="Copy magnet">' + I('torrent', 16) + '</button>' : '') +
+          '<button class="icon-btn sm" type="button" data-uk="' + esc(u.id) + '" data-tip="More actions" aria-label="More actions">' + I('ellipsis-vertical', 16) + '</button>' +
         '</div></div>';
     }).join('');
   }
@@ -331,14 +332,14 @@ def render_upload_page(manager, port, token, search_box_fn, pager_fn):
       <div class="dz-sub">Up to 24 MB per browser batch <span id="batchMeta" hidden></span></div>
       <div class="dz-actions">
         <button class="btn" id="pickFileBtn" type="button">{icon("file", 16)}<span>Choose files</span></button>
-        <button class="btn" id="pickFolderBtn" type="button">{icon("folder", 16)}<span>Choose folder</span></button>
+        <button class="btn desktop-only" id="pickFolderBtn" type="button">{icon("folder", 16)}<span>Choose folder</span></button>
       </div>
       <input type="file" id="fileIn" multiple class="hidden">
       <input type="file" id="folderIn" webkitdirectory directory multiple class="hidden">
     </div>
     <div id="picked" class="stack hidden" style="gap:8px"></div>
 
-    <div class="field">
+    <div class="field desktop-only">
       <label for="path">Or use a path on this machine</label>
       <div class="cluster" style="flex-wrap:nowrap">
         <input id="path" class="input mono" placeholder="/path/to/file-or-folder" autocomplete="off">
@@ -423,7 +424,7 @@ def render_upload_page(manager, port, token, search_box_fn, pager_fn):
         <button class="btn sm ghost" id="upSelNone" type="button">Clear</button>
       </div>
       <div class="tb-group" data-when="select">
-        <button class="btn sm" id="upBulkCopy" type="button">{icon("magnet", 14)}<span>Copy links</span></button>
+        <button class="btn sm" id="upBulkCopy" type="button">{icon("torrent", 14)}<span>Copy links</span></button>
         <button class="btn sm danger" id="upBulkStop" type="button">{icon("trash-2", 14)}<span>Stop seeding</span></button>
         <button class="btn sm primary" id="upSelDone" type="button">Done</button>
       </div>

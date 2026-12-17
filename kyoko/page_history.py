@@ -123,7 +123,7 @@ HISTORY_JS = r"""
       '<span class="job-time"' + (d ? ' data-tip="' + esc(fmtFullDateTime(d)) + '"' : '') + '>' + esc(fmtTime(d)) + '</span>' +
       '<div class="job-actions">' +
         (src ? '<button class="icon-btn sm" type="button" data-readd="' + esc(h.id) + '" title="Re-add to Workstation" aria-label="Re-add">' + I('plus', 16) + '</button>' : '') +
-        (h.save_path && !K.inColab ? '<button class="icon-btn sm" type="button" data-open-dir="' + esc(h.id) + '" title="Open folder" aria-label="Open folder">' + I('folder-open', 16) + '</button>' : '') +
+        (h.save_path && !K.inColab && !/KyokoAndroid/i.test(navigator.userAgent || '') && !(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) ? '<button class="icon-btn sm" type="button" data-open-dir="' + esc(h.id) + '" data-tip="Open folder" aria-label="Open folder">' + I('folder-open', 16) + '</button>' : '') +
         '<button class="icon-btn sm" type="button" data-hk="' + esc(h.id) + '" title="More actions" aria-label="More actions">' + KEBAB_ICO + '</button>' +
       '</div></div>';
   }
@@ -200,7 +200,7 @@ HISTORY_JS = r"""
       var src = source(h), ih = itemHash(h);
       KMenu.open(k, [
         { label: 'Re-add to Workstation', icon: 'plus', hidden: !src, onClick: function () { readd(h); } },
-        { label: 'Open folder', icon: 'folder-open', hidden: !h.save_path || !!K.inColab, onClick: function () { openFolder(h); } },
+        { label: 'Open folder', icon: 'folder-open', hidden: !h.save_path || !!K.inColab || /KyokoAndroid/i.test(navigator.userAgent || '') || !!(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches), onClick: function () { openFolder(h); } },
         { label: 'Copy magnet', icon: 'magnet', hidden: !src, onClick: function () { copyText(src).then(function (ok) { copied(ok, 'Magnet'); }); } },
         { label: 'Copy infohash', icon: 'hash', hidden: !ih, onClick: function () { copyText(ih).then(function (ok) { copied(ok, 'Infohash'); }); } },
         { label: 'Share QR', icon: 'qr-code', hidden: !src && !ih, onClick: function () { openQrModal(h.name, src, ih); } },

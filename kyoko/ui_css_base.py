@@ -177,6 +177,7 @@ img, svg { display: block; max-width: 100%; }
 ::selection { background: var(--accent-brand-soft); color: var(--ink-primary); }
 :focus-visible { outline: 2px solid var(--accent-focus); outline-offset: 2px; border-radius: 6px; }
 .hidden, [hidden] { display: none !important; }
+@media (hover: none) and (pointer: coarse), (max-width: 899px) { .desktop-only { display: none !important; } }
 .mono { font-family: var(--font-mono); font-size: 0.92em; letter-spacing: -0.01em; }
 .text-muted { color: var(--ink-muted); }
 .grow { flex: 1; min-width: 0; }
