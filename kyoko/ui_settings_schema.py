@@ -349,6 +349,13 @@ def render_widget(kind, s, port=6888):
             f'<button class="btn sm hidden" id="driveMount" type="button">{icon("google-drive", 14)}<span>Mount Drive</span></button>'
             f'<button class="btn sm hidden" id="driveSync" type="button">{icon("cloud-sync", 14)}<span>Sync now</span></button></div></div>'
         )
+    if kind == "desktop_shortcut":
+        return (
+            '<div class="row hidden" id="desktopShortcutRow" data-setting-row="desktop_shortcut" data-cat="general" data-label="Desktop shortcut" data-hay="desktop shortcut launcher start menu app icon magnet">'
+            '<div class="row-main"><div class="row-title">Desktop shortcut</div>'
+            '<div class="row-desc">Add a KYOKO launcher shortcut to your desktop.</div></div>'
+            f'<div class="row-ctl"><button class="btn sm" type="button" id="btnAddShortcut">{icon("plus", 14)}<span>Add shortcut</span></button></div></div>'
+        )
     if kind == "sources":
         return (
             '<div class="row" data-setting-row="custom_sources" data-cat="general" data-label="Custom search sources" data-hay="custom search sources url site rss">'
