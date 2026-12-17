@@ -340,6 +340,81 @@ def _shutdown(engine, manager, http_srv, state_dir):
                 pass
 
 
+def _forward_uris_to_running(state_dir, existing_url, uris, token=""):
+    if not existing_url or not uris:
+        return False
+    import base64
+    import json
+    import urllib.request
+
+    tok = (token or "").strip()
+    if not tok:
+        try:
+            with open(os.path.join(state_dir, "api_token"), "r", encoding="utf-8") as fh:
+                tok = fh.read().strip()
+        except OSError:
+            tok = ""
+
+    texts, files = [], []
+    for raw in uris:
+        item = (raw or "").strip()
+        if not item:
+            continue
+        if item.lower().startswith("magnet:"):
+            texts.append(item)
+        elif os.path.isfile(item) and item.lower().endswith(".torrent"):
+            try:
+                with open(item, "rb") as tf:
+                    files.append({
+                        "name": os.path.basename(item),
+                        "data": base64.b64encode(tf.read()).decode("ascii"),
+                    })
+            except OSError:
+                continue
+        else:
+            texts.append(item)
+    if not texts and not files:
+        return False
+
+    base = existing_url.rsplit("/workstation", 1)[0].rstrip("/")
+    payload = json.dumps({"text": "\n".join(texts), "files": files}).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    if tok:
+        headers["X-Kyoko-Token"] = tok
+    req = urllib.request.Request(f"{base}/api/add", data=payload, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            return 200 <= resp.status < 300
+    except Exception as exc:
+        print(f"[KYOKO] Could not forward link to running instance: {exc}", file=sys.stderr)
+        return False
+
+
+def _register_windows_magnet():
+    try:
+        import winreg
+    except ImportError:
+        print("[KYOKO] winreg is only available on Windows.", file=sys.stderr)
+        return 1
+
+    if getattr(sys, "frozen", False):
+        cmd = f'"{sys.executable}" "%1"'
+    else:
+        cmd = f'"{sys.executable}" "{os.path.abspath(__file__)}" "%1"'
+
+    try:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\magnet") as key:
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, "URL:Magnet Link")
+            winreg.SetValueEx(key, "URL Protocol", 0, winreg.REG_SZ, "")
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\magnet\shell\open\command") as key:
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, cmd)
+        print(f"[KYOKO] Registered magnet: protocol handler -> {cmd}")
+        return 0
+    except OSError as exc:
+        print(f"[KYOKO] Failed to register magnet: handler ({exc})", file=sys.stderr)
+        return 1
+
+
 def main():
     default_work, default_state = _default_dirs()
     parser = argparse.ArgumentParser(description="KYOKO Windows Desktop App")
@@ -348,13 +423,27 @@ def main():
     parser.add_argument("--state-dir", default=default_state, help="App state directory")
     parser.add_argument("--aria2-bin", default="", help="Path to aria2c.exe")
     parser.add_argument("--no-gui", action="store_true", help="Run backend server only")
+    parser.add_argument(
+        "--register-magnet",
+        action="store_true",
+        help="Register KYOKO as the current user's magnet: link handler",
+    )
+    parser.add_argument("sources", nargs="*", help="Optional magnet: links or .torrent files to add")
     args = parser.parse_args()
+
+    if args.register_magnet:
+        return _register_windows_magnet()
 
     lock_fh = _acquire_instance_lock(args.state_dir)
     if lock_fh is None:
         existing_url = _read_active_url(args.state_dir)
-        if existing_url and not args.no_gui:
+        forwarded = False
+        if args.sources and existing_url:
+            forwarded = _forward_uris_to_running(args.state_dir, existing_url, args.sources)
+        if existing_url and not args.no_gui and not forwarded:
             webbrowser.open(existing_url)
+        elif forwarded:
+            print(f"[KYOKO] Forwarded {len(args.sources)} item(s) to running instance.")
         else:
             print(f"[KYOKO] Already running{': ' + existing_url if existing_url else ''}.")
         return 0
@@ -379,6 +468,13 @@ def main():
         )
         _write_active_url(args.state_dir, url)
         print(f"[KYOKO] Workstation ready at {url}")
+        if args.sources:
+            _forward_uris_to_running(
+                args.state_dir,
+                url,
+                args.sources,
+                token=getattr(http_srv, "token", ""),
+            )
 
         if args.no_gui:
             while not stop_event.is_set():
