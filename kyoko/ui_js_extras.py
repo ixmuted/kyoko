@@ -341,31 +341,47 @@ CORE_JS_PART3 = r"""
 
 
   /* ---------- Sidebar recents search, lazy loading & live sync ---------- */
-  var sbRecentJobs = [], sbRecentLimit = 12, sbRecentQuery = '', sbRecentsBound = false;
+  var sbRecentJobs = [], sbRecentHist = [], sbRecentLimit = 10, sbRecentQuery = '', sbRecentsBound = false, sbHistFetched = false;
+  function mergedRecents() {
+    var seen = {}, out = [];
+    sbRecentJobs.concat(sbRecentHist).forEach(function (j) {
+      if (!j || !j.name) return;
+      var k = String(j.info_hash || j.name).toLowerCase();
+      if (!seen[k]) { seen[k] = true; out.push(j); }
+    });
+    return out;
+  }
   function drawSidebarRecents() {
     var ul = $('#sbRecentsList'); if (!ul) return;
-    var q = sbRecentQuery.trim().toLowerCase();
-    var filtered = q ? sbRecentJobs.filter(function (j) { return String(j.name || '').toLowerCase().indexOf(q) >= 0; }) : sbRecentJobs;
-    if (!filtered.length) {
-      ul.innerHTML = '<li class="sb-recent-empty">' + (q ? 'No matches' : 'Nothing here yet') + '</li>';
-      return;
-    }
-    var shown = filtered.slice(0, sbRecentLimit);
-    ul.innerHTML = shown.map(function (j) {
-      return '<li><button type="button" class="sb-recent-item" data-sb-job="' + esc(j.id) + '" title="' + esc(j.name || 'Transfer') + '"><span class="sb-recent-bullet" aria-hidden="true"></span><span class="sb-recent-name">' + esc(j.name || 'Untitled') + '</span></button></li>';
+    var all = mergedRecents(), q = sbRecentQuery.trim().toLowerCase();
+    var filtered = q ? all.filter(function (j) { return String(j.name || '').toLowerCase().indexOf(q) >= 0; }) : all;
+    if (!filtered.length) { ul.innerHTML = '<li class="sb-recent-empty">' + (q ? 'No matches' : 'Nothing here yet') + '</li>'; return; }
+    var html = filtered.slice(0, sbRecentLimit).map(function (j) {
+      var attr = j._hist ? ('data-sb-hist="' + esc(j.name) + '"') : ('data-sb-job="' + esc(j.id) + '"');
+      return '<li><button type="button" class="sb-recent-item" ' + attr + ' title="' + esc(j.name) + '"><span class="sb-recent-bullet" aria-hidden="true"></span><span class="sb-recent-name">' + esc(j.name) + '</span></button></li>';
     }).join('');
+    if (filtered.length > sbRecentLimit) html += '<li><button type="button" class="sb-more-btn" data-sb-more="1">Show more</button></li>';
+    ul.innerHTML = html;
   }
   window.renderSidebarRecents = function (jobs) {
     sbRecentJobs = Array.isArray(jobs) ? jobs : [];
     if (!sbRecentsBound) {
       sbRecentsBound = true;
       var inp = $('#sbRecentSearch'), ul = $('#sbRecentsList');
-      if (inp) inp.addEventListener('input', function () { sbRecentQuery = inp.value || ''; sbRecentLimit = 12; drawSidebarRecents(); });
-      if (ul) ul.addEventListener('scroll', function () {
-        if (ul.scrollTop + ul.clientHeight >= ul.scrollHeight - 28 && sbRecentLimit < sbRecentJobs.length) {
-          sbRecentLimit += 12; drawSidebarRecents();
-        }
-      }, { passive: true });
+      if (inp) inp.addEventListener('input', function () { sbRecentQuery = inp.value || ''; sbRecentLimit = 10; drawSidebarRecents(); });
+      if (ul) {
+        ul.addEventListener('scroll', function () { if (ul.scrollTop + ul.clientHeight >= ul.scrollHeight - 28 && sbRecentLimit < mergedRecents().length) { sbRecentLimit += 10; drawSidebarRecents(); } }, { passive: true });
+        ul.addEventListener('click', function (e) {
+          if (e.target.closest('[data-sb-more]')) { sbRecentLimit += 10; drawSidebarRecents(); return; }
+          var h = e.target.closest('[data-sb-hist]'); if (h) location.href = '/history?q=' + encodeURIComponent(h.getAttribute('data-sb-hist') || '');
+        });
+      }
+      if (!sbHistFetched) {
+        sbHistFetched = true;
+        act('get_history', { query: '', category: 'all', status: 'all', sort: 'newest', page: 1, page_size: 50 }).then(function (r) {
+          if (r && Array.isArray(r.items)) { sbRecentHist = r.items.map(function (x) { return Object.assign({ _hist: true }, x); }); drawSidebarRecents(); }
+        }).catch(function () {});
+      }
     }
     drawSidebarRecents();
   };

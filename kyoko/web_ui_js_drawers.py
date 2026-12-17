@@ -15,7 +15,7 @@ DASH_JS_DRAWERS = r"""
     var clean = String(query || '').trim();
     if (clean.length < 2) return;
     var low = clean.toLowerCase();
-    saveSHist([clean].concat(loadSHist().filter(function (item) { return item.toLowerCase() !== low; })));
+    saveSHist([clean].concat(loadSHist().filter(function (item) { return item.toLowerCase() !== low; })).slice(0, 5));
     renderSHist();
   }
   function removeSHistItem(query) {
@@ -27,7 +27,7 @@ DASH_JS_DRAWERS = r"""
   function renderSHist() {
     var wrap = el('sHistWrap'), box = el('sHistChips');
     if (!wrap || !box) return;
-    var arr = loadSHist();
+    var arr = loadSHist().slice(0, 5);
     wrap.hidden = !arr.length;
     box.innerHTML = arr.map(function (q) {
       return '<div class="shist-chip" role="listitem">' +

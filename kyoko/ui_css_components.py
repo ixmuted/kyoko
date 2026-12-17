@@ -57,6 +57,8 @@ UI_CSS_COMPONENTS = r"""
 .sb-recents { flex: 1; min-height: 0; margin: 0; padding: 0; list-style: none; overflow-y: auto; scrollbar-width: thin; }
 .sb-view-all { display: block; padding: 7px 10px 2px; font-size: 12.5px; font-weight: 500; color: var(--ink-muted); text-decoration: none; transition: color 120ms; }
 .sb-view-all:hover { color: var(--ink-primary); }
+.sb-more-btn { width: 100%; height: 30px; padding: 0 10px; border: 0; border-radius: var(--rad-sm); background: transparent; color: var(--ink-muted); font-size: 12.5px; font-weight: 500; text-align: left; cursor: pointer; transition: background-color 120ms, color 120ms; }
+.sb-more-btn:hover { background: var(--hover); color: var(--ink-primary); }
 .sb-kbd { flex: none; margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); opacity: 0; transition: opacity 130ms var(--ease); pointer-events: none; }
 @media (hover: hover) and (pointer: fine) { .sb-item:hover .sb-kbd, .sb-item:focus-visible .sb-kbd { opacity: 0.85; } }
 .app-shell[data-sidebar="collapsed"] .sb-kbd { display: none; }

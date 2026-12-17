@@ -242,7 +242,7 @@ kbd {
   background: var(--bg-surface-1); color: var(--ink-primary); font: inherit; font-size: 14px;
   transition: border-color 130ms var(--ease), box-shadow 130ms var(--ease), background-color 130ms var(--ease);
 }
-textarea.input { height: auto; padding: 10px 12px; line-height: 1.5; resize: vertical; }
+textarea.input { width: 100%; height: auto; min-height: 76px; max-height: 220px; padding: 10px 12px; line-height: 1.5; resize: vertical; }
 .input::placeholder, textarea::placeholder { color: var(--ink-muted); opacity: 1; }
 .input:hover { border-color: var(--border-strong); }
 .input:focus, textarea.input:focus { outline: 0; border-color: var(--accent-focus); box-shadow: 0 0 0 3px var(--accent-focus-ring); }
