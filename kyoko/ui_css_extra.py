@@ -9,7 +9,7 @@ CSS_EXTRA = r"""
   transition: background-color var(--dur-med) var(--ease-in-out), border-color var(--dur-med) var(--ease-in-out), backdrop-filter var(--dur-med);
 }
 .home-nav.scrolled {
-  background: rgba(34, 31, 28, 0.88); backdrop-filter: blur(12px);
+  background: rgba(20, 20, 19, 0.86); backdrop-filter: blur(12px);
   border-bottom-color: var(--border-hairline);
 }
 html:not(.dark) .home-nav.scrolled { background: rgba(250, 249, 245, 0.88); }
@@ -60,7 +60,7 @@ html:not(.dark) .home-nav.scrolled { background: rgba(250, 249, 245, 0.88); }
 
 /* ---------- Homepage-Only Dark #141413 4-Column Anthropic Footer ---------- */
 .home-foot {
-  margin-top: auto; background: #1B1816; color: #ecebe6;
+  margin-top: auto; background: #141413; color: #ecebe6;
   border-top: 1px solid rgba(255, 255, 255, 0.08); padding: 56px 24px 44px;
 }
 .home-foot-inner { max-width: 1120px; margin: 0 auto; }
