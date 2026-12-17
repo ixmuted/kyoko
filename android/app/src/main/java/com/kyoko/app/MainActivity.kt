@@ -18,6 +18,7 @@ import android.os.Looper
 import android.util.Base64
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -32,6 +33,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -40,6 +46,7 @@ import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var rootView: FrameLayout
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingIntentUri: Uri? = null
@@ -79,24 +86,44 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    inner class NativeBridge {
+        @JavascriptInterface
+        fun setTheme(mode: String?) {
+            val isLight = mode?.lowercase() == "light"
+            runOnUiThread { applyThemeColors(isLight) }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
 
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+
         splash.setKeepOnScreenCondition { holdSplash }
         handler.postDelayed({ holdSplash = false }, MAX_SPLASH_MS)
 
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#262624"))
-        }
+        val systemIsLight = (resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) !=
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
 
+        rootView = FrameLayout(this)
         webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#262624"))
             overScrollMode = View.OVER_SCROLL_NEVER
             isHapticFeedbackEnabled = true
         }
+        applyThemeColors(systemIsLight)
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootView) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
         configureWebView(webView)
-        root.addView(
+        rootView.addView(
             webView,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -104,7 +131,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        setContentView(root)
+        setContentView(rootView)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -126,6 +153,19 @@ class MainActivity : AppCompatActivity() {
         captureIncomingIntent(intent)
         ContextCompat.startForegroundService(this, Intent(this, KyokoService::class.java))
         pollUntilReady()
+    }
+
+    private fun applyThemeColors(isLight: Boolean) {
+        val bgColor = Color.parseColor(if (isLight) "#FAF9F5" else "#262624")
+        rootView.setBackgroundColor(bgColor)
+        webView.setBackgroundColor(bgColor)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = bgColor
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = bgColor
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.isAppearanceLightStatusBars = isLight
+        controller.isAppearanceLightNavigationBars = isLight
     }
 
     override fun onStart() {
@@ -187,11 +227,19 @@ class MainActivity : AppCompatActivity() {
             try {
                 val payload = JSONObject()
                 if (uri.scheme == "magnet") {
-                    payload.put("raw_text", uri.toString())
+                    payload.put("text", uri.toString())
                 } else {
                     val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     if (bytes != null && bytes.isNotEmpty()) {
-                        payload.put("torrent_b64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                        val fileName = uri.lastPathSegment
+                            ?.substringAfterLast('/')
+                            ?.ifBlank { "shared.torrent" }
+                            ?: "shared.torrent"
+                        val fileObj = JSONObject().apply {
+                            put("name", fileName)
+                            put("content_b64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                        }
+                        payload.put("files", JSONArray().put(fileObj))
                     } else {
                         return@execute
                     }
@@ -210,12 +258,23 @@ class MainActivity : AppCompatActivity() {
                 OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use {
                     it.write(payload.toString())
                 }
-                val ok = conn.responseCode in 200..299
+                val httpOk = conn.responseCode in 200..299
+                val body = try {
+                    (if (httpOk) conn.inputStream else conn.errorStream)
+                        ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                } catch (_: Throwable) {
+                    ""
+                }
+                val apiOk = httpOk && try {
+                    JSONObject(body).optBoolean("ok", true)
+                } catch (_: Throwable) {
+                    true
+                }
                 conn.disconnect()
                 runOnUiThread {
                     Toast.makeText(
                         this,
-                        if (ok) "Added to Kyoko queue" else "Could not add transfer",
+                        if (apiOk) "Added to Kyoko queue" else "Could not add transfer",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -249,6 +308,7 @@ class MainActivity : AppCompatActivity() {
             }
             userAgentString = "$userAgentString KyokoAndroid"
         }
+        wv.addJavascriptInterface(NativeBridge(), "KyokoNative")
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false)
 
@@ -256,6 +316,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 holdSplash = false
+                view?.evaluateJavascript(THEME_SYNC_JS, null)
             }
 
             override fun shouldOverrideUrlLoading(
@@ -333,5 +394,11 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val MAX_SPLASH_MS = 12000L
+        private const val THEME_SYNC_JS =
+            "(function(){try{if(window.__kyokoThemeObs)return;window.__kyokoThemeObs=true;" +
+                "var send=function(){var t=document.documentElement.getAttribute('data-theme')||'dark';" +
+                "if(window.KyokoNative&&window.KyokoNative.setTheme)window.KyokoNative.setTheme(t);};" +
+                "send();new MutationObserver(send).observe(document.documentElement," +
+                "{attributes:true,attributeFilter:['data-theme']});}catch(e){}})();"
     }
 }
