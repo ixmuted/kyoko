@@ -92,37 +92,21 @@ CORE_JS_PART1 = r"""
   /* ---------- Toasts ---------- */
   window.toast = function (msg, kind, opts) {
     if (kind === true) kind = 'error';
-    var title = '', body = '', ms = 0;
-    if (msg && typeof msg === 'object') {
-      title = String(msg.title || msg.text || '');
-      body = String(msg.body || msg.sub || '');
-      kind = msg.kind || kind || 'info';
-      ms = Number(msg.duration || 0);
-    } else {
-      title = String(msg == null ? '' : msg);
-      body = opts && opts.body ? String(opts.body) : '';
-      ms = opts && opts.duration ? Number(opts.duration) : 0;
-    }
     kind = kind || 'info';
     var box = $('#toasts'); if (!box) return;
-    var dur = ms > 0 ? ms : (kind === 'error' ? 5600 : (body ? 4200 : 3400));
+    var text = (msg && typeof msg === 'object')
+      ? String(msg.title || msg.text || '') + (msg.body ? ' — ' + msg.body : '')
+      : String(msg == null ? '' : msg) + (opts && opts.body ? ' — ' + opts.body : '');
     var el = document.createElement('div');
     el.className = 'toast ' + kind;
-    el.style.setProperty('--toast-ms', dur + 'ms');
     el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-    var ico = kind === 'error' ? 'triangle-alert' : (kind === 'success' ? 'circle-check' : 'info');
-    el.innerHTML = '<span class="toast-icon">' + I(ico, 14) + '</span><div class="toast-body"><div class="toast-title"></div>' + (body ? '<div class="toast-sub"></div>' : '') + '</div><button type="button" class="toast-close" aria-label="Dismiss">' + I('x', 14) + '</button><span class="toast-bar" aria-hidden="true"></span>';
-    el.querySelector('.toast-title').textContent = title;
-    if (body) el.querySelector('.toast-sub').textContent = body;
-    var dead = false, tid = null, rem = dur, t0 = Date.now();
-    function kill() { if (dead) return; dead = true; clearTimeout(tid); el.classList.add('leaving'); setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 180); }
-    function arm() { t0 = Date.now(); tid = setTimeout(kill, Math.max(400, rem)); }
-    el.addEventListener('mouseenter', function () { clearTimeout(tid); rem = Math.max(400, rem - (Date.now() - t0)); });
-    el.addEventListener('mouseleave', function () { if (!dead) arm(); });
+    el.innerHTML = '<span class="toast-icon">' + I(kind === 'error' ? 'triangle-alert' : (kind === 'success' ? 'circle-check' : 'info'), 15) + '</span><span class="toast-text"></span><button type="button" class="toast-close" aria-label="Dismiss">' + I('x', 14) + '</button>';
+    el.querySelector('.toast-text').textContent = text;
+    function kill() { el.classList.add('leaving'); setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 180); }
     el.querySelector('.toast-close').addEventListener('click', kill);
     box.appendChild(el);
     while (box.children.length > 4) box.removeChild(box.firstChild);
-    arm();
+    setTimeout(kill, kind === 'error' ? 5200 : 3200);
   };
 
   /* ---------- API ---------- */
