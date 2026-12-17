@@ -253,6 +253,8 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 /* ============================ Filters, selection toolbar, lists ============================ */
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 46px; margin-bottom: 14px; }
 .toolbar .tb-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.toolbar .search-field, .toolbar .kdd-trigger, .toolbar .tb-group[data-when="normal"] > .btn { height: 36px; }
+@media (max-width: 899px) { .toolbar .search-field, .toolbar .kdd-trigger, .toolbar .tb-group[data-when="normal"] > .btn { min-height: 42px; height: 42px; } }
 .toolbar [data-when="select"] { display: none; }
 .toolbar.is-select { padding: 6px 8px 6px 14px; border: 1px solid color-mix(in srgb, var(--accent-brand) 35%, transparent); border-radius: var(--rad-lg); background: var(--accent-brand-soft); }
 .toolbar.is-select [data-when="normal"] { display: none; }
