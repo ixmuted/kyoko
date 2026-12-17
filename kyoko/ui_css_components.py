@@ -310,6 +310,37 @@ UI_CSS_COMPONENTS = r"""
   .insp-row > span:last-child { text-align: left; }
   .toast-container { bottom: max(12px, env(safe-area-inset-bottom, 0px)); }
 }
+
+/* Smooth mobile motion, native touch targets, and readable mobile typography */
+@media (max-width: 899px) {
+  html, body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
+  .btn, .icon-btn, .nav-item, .utab, .insp-tab, .mobile-bar, .sidebar, .set-nav-btn { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  kbd { display: none !important; }
+  input, textarea, select, .input { font-size: 16px !important; }
+  .btn { min-height: 42px; font-size: 14.5px; }
+  .btn.sm { min-height: 38px; padding: 0 13px; font-size: 13.5px; }
+  .icon-btn { min-width: 40px; min-height: 40px; }
+  .utab, .insp-tab { min-height: 36px; font-size: 13.5px; padding: 0 12px; }
+  .nav-item, .set-nav-btn { min-height: 44px; font-size: 15px; }
+  .stat-label, .job-meta, .sr-meta, .row-desc, .composer-hint, .shist-label, .shist-clear-all, .group-head { font-size: 13px; }
+  .badge, .pill, .sb-count { font-size: 12.5px; min-height: 24px; }
+  .insp-row { font-size: 14.5px; padding: 12px 0; }
+  .insp-file { min-height: 44px; font-size: 14px; }
+  .insp-file .sz, .insp-val-trunc { font-size: 13px; }
+  .sr-title { font-size: 15px; }
+  .sidebar { transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), visibility 300ms; will-change: transform; }
+  .drawer { transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), visibility 320ms; will-change: transform; }
+  .drawer-bg { transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1), visibility 260ms; }
+  .modal-card { animation: kSheetUp 280ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .btn:active:not(:disabled), .icon-btn:active:not(:disabled), .nav-item:active, .utab:active, .insp-tab:active { transform: scale(0.97); }
+  .job { transition: background-color 140ms, transform 140ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .job:active { transform: scale(0.992); }
+}
+@keyframes kSheetUp { from { opacity: 0; transform: translateY(22px) scale(0.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .insp-pane, .sr-custom-card, .modal-card { animation: none !important; }
+  .sidebar, .drawer, .drawer-bg, .job { transition: none !important; }
+}
 """
 
 CSS_COMPONENTS = UI_CSS_COMPONENTS
