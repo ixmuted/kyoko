@@ -442,6 +442,7 @@ DASH_JS_DRAWERS = r"""
   if (el('sNext')) el('sNext').addEventListener('click', function () { runSearch(sPage + 1, { recordHistory: false }); });
   if (el('sUrlBtn')) el('sUrlBtn').addEventListener('click', function () { var p = el('sCustom'); p.classList.toggle('hidden'); el('sUrlBtn').classList.toggle('active', !p.classList.contains('hidden')); if (!p.classList.contains('hidden')) el('sUrl').focus(); });
   if (el('sUrl')) el('sUrl').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); runCustom(); } });
+  if (el('sCustomFetch')) el('sCustomFetch').addEventListener('click', runCustom);
   if (el('sSeeders')) el('sSeeders').value = String(S.min_seeders_default || 0);
 
   syncSourceDropdown(); syncComposerBtn(); runSearch(0, { recordHistory: false }); poll(); setInterval(poll, 2000);
