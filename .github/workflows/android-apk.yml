@@ -1,0 +1,82 @@
+name: Build Kyoko Android APK
+
+on:
+  push:
+    branches:
+      - android-apk
+      - main
+  pull_request:
+    branches:
+      - android-apk
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Python 3.11 (for tests and Chaquopy)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run KYOKO unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Sync KYOKO Python package into Android app
+        run: |
+          rm -rf android/app/src/main/python/kyoko
+          mkdir -p android/app/src/main/python
+          cp -r kyoko android/app/src/main/python/kyoko
+          find android/app/src/main/python/kyoko -name "__pycache__" -type d -exec rm -rf {} +
+
+      - name: Fetch official Android ARM64 aria2c binary
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a /tmp/aria2-dl
+          curl -fsSL -o /tmp/aria2-dl/aria2.zip \
+            "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-aarch64-linux-android-build1.zip"
+          unzip -oq /tmp/aria2-dl/aria2.zip -d /tmp/aria2-dl/out
+          ARIA2_BIN=$(find /tmp/aria2-dl/out -type f -name "aria2c" | head -n 1)
+          test -n "$ARIA2_BIN"
+          cp "$ARIA2_BIN" android/app/src/main/jniLibs/arm64-v8a/libaria2c.so
+          chmod +x android/app/src/main/jniLibs/arm64-v8a/libaria2c.so
+          ls -lh android/app/src/main/jniLibs/arm64-v8a/libaria2c.so
+
+      - name: Generate launcher icons from Kyoko artwork
+        run: |
+          python3 - << 'PY'
+          import os, shutil
+          src = "extension/icons/icon128.png"
+          if os.path.isfile(src):
+              for d in ("mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"):
+                  out_dir = os.path.join("android/app/src/main/res", d)
+                  os.makedirs(out_dir, exist_ok=True)
+                  shutil.copyfile(src, os.path.join(out_dir, "ic_launcher.png"))
+                  shutil.copyfile(src, os.path.join(out_dir, "ic_launcher_round.png"))
+          PY
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build Android Debug APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Rename and upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kyoko-android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
