@@ -134,14 +134,25 @@ class KyokoService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
+            val mgr = getSystemService(NotificationManager::class.java) ?: return
+            val engineChannel = NotificationChannel(
                 CHANNEL_ID,
-                "KYOKO Download Engine",
+                "Background Engine",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps the local KYOKO BitTorrent server active in the background."
+                description = "Keeps the local KYOKO BitTorrent engine active in the background."
+                setShowBadge(false)
             }
-            getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+            val transferChannel = NotificationChannel(
+                TRANSFERS_CHANNEL_ID,
+                "Transfer Alerts",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Alerts when downloads complete, torrents publish, or errors occur."
+                enableVibration(true)
+            }
+            mgr.createNotificationChannel(engineChannel)
+            mgr.createNotificationChannel(transferChannel)
         }
     }
 
@@ -164,10 +175,14 @@ class KyokoService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Kyoko")
+            .setContentTitle("KYOKO")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setColor(0xFFC6613F.toInt())
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOngoing(true)
+            .setSilent(true)
+            .setShowWhen(false)
             .setContentIntent(openIntent)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopIntent)
             .build()
