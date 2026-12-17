@@ -186,11 +186,12 @@ body.mode-standard .adv-only { display: none !important; }
 /* ============================ Home ============================ */
 .home { min-height: 100vh; background: var(--bg-canvas); }
 .home-nav { position: sticky; top: 0; z-index: 60; background: color-mix(in srgb, var(--bg-canvas) 86%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-bottom: 1px solid var(--border-hairline); }
-.home-nav-in { display: flex; align-items: center; gap: 12px; max-width: 1180px; height: 64px; margin: 0 auto; padding: 0 28px; }
-.home-brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink-primary); }
-.home-brand .sb-wordmark { font-size: 24px; }
-.home-links { display: flex; align-items: center; gap: 2px; margin-left: 20px; flex: 1; }
-.home-link { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border-radius: var(--rad-sm); color: var(--ink-secondary); font-size: 14px; text-decoration: none; transition: background-color 120ms, color 120ms; }
+.home-nav-in { display: flex; align-items: center; gap: 12px; max-width: 1180px; height: 74px; margin: 0 auto; padding: 0 28px; }
+.home-brand { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink-primary); }
+.home-brand .brand-avatar { width: 34px; height: 34px; border-radius: 10px; }
+.home-brand .sb-wordmark { font-size: 27px; }
+.home-links { display: flex; align-items: center; gap: 4px; margin-left: 24px; flex: 1; }
+.home-link { display: inline-flex; align-items: center; height: 36px; padding: 0 13px; border-radius: var(--rad-sm); color: var(--ink-secondary); font-size: 15px; text-decoration: none; transition: background-color 120ms, color 120ms; }
 .home-link:hover { background: var(--hover); color: var(--ink-primary); }
 .home-link.active { color: var(--ink-primary); font-weight: 500; }
 .home-menu-btn { display: none; }
