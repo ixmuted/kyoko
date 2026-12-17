@@ -120,6 +120,34 @@ SETTINGS_UPDATES_JS = r"""
       .finally(function () { busy = false; setSpin(false); });
   }
 
+  function stopProgPoll(hide) {
+    if (progTimer) { clearInterval(progTimer); progTimer = null; }
+    if (hide && progRow) progRow.classList.add('hidden');
+  }
+
+  function startProgPoll() {
+    if (!progRow) return;
+    progRow.classList.remove('hidden');
+    progBar.style.width = '0%';
+    progPct.textContent = '0%';
+    progLbl.textContent = latestData && latestData.is_git ? 'Pulling changes…' : 'Starting download…';
+    stopProgPoll(false);
+    progTimer = setInterval(function () {
+      postAction('update_progress', {}).then(function (p) {
+        if (!p || !p.ok) return;
+        var pct = Math.max(0, Math.min(100, Number(p.pct || 0)));
+        if (p.phase === 'restarting' || p.phase === 'done') pct = 100;
+        progBar.style.width = pct + '%';
+        var txt = p.msg || 'Updating…';
+        if (p.total > 0 && p.phase === 'downloading') {
+          txt = fmtSize(p.done) + ' / ' + fmtSize(p.total);
+        }
+        progLbl.textContent = txt;
+        progPct.textContent = pct + '%';
+      }).catch(function () {});
+    }, 300);
+  }
+
   function runInstall() {
     if (!latestData || busy) return;
     if (latestData.platform === 'android' || !latestData.can_self_update) {
@@ -132,21 +160,29 @@ SETTINGS_UPDATES_JS = r"""
     btnInstall.disabled = true;
     btnInstallLbl.textContent = latestData.is_git ? 'Updating…' : 'Downloading…';
     setBadge(latestData.is_git ? 'Pulling…' : 'Downloading…', '');
+    startProgPoll();
     postAction('apply_update', { asset_url: latestData.asset_url || '', asset_name: latestData.asset_name || '' })
       .then(function (res) {
         if (res && res.restarting) {
+          stopProgPoll(false);
+          if (progBar) progBar.style.width = '100%';
+          if (progPct) progPct.textContent = '100%';
+          if (progLbl) progLbl.textContent = 'Restarting KYOKO…';
           setBadge('Restarting…', 'ok');
           desc.textContent = res.msg || 'Update applied. Restarting KYOKO…';
           if (window.toast) window.toast(desc.textContent, 'success');
         } else if (res && res.manual && res.open_url) {
+          stopProgPoll(true);
           window.open(res.open_url, '_blank', 'noopener');
           if (window.toast) window.toast(res.msg || 'Opening release download…', 'info');
         } else {
+          stopProgPoll(true);
           setBadge('Update failed', 'warn');
           if (window.toast) window.toast((res && res.error) || 'Update failed', 'error');
         }
       })
       .catch(function () {
+        stopProgPoll(true);
         setBadge('Update failed', 'warn');
         if (window.toast) window.toast('Failed to apply update', 'error');
       })
