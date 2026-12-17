@@ -340,8 +340,8 @@ CORE_JS_PART3 = r"""
   }
 
 
-  /* ---------- Sidebar recents search, lazy loading & live sync ---------- */
-  var sbRecentJobs = [], sbRecentHist = [], sbRecentLimit = 10, sbRecentQuery = '', sbRecentsBound = false, sbHistFetched = false;
+  /* ---------- Sidebar recents search & View all threshold ---------- */
+  var sbRecentJobs = [], sbRecentHist = [], SB_RECENT_MAX = 10, sbRecentQuery = '', sbRecentsBound = false, sbHistFetched = false;
   function mergedRecents() {
     var seen = {}, out = [];
     sbRecentJobs.concat(sbRecentHist).forEach(function (j) {
@@ -352,27 +352,24 @@ CORE_JS_PART3 = r"""
     return out;
   }
   function drawSidebarRecents() {
-    var ul = $('#sbRecentsList'); if (!ul) return;
+    var ul = $('#sbRecentsList'), va = $('#sbViewAll'); if (!ul) return;
     var all = mergedRecents(), q = sbRecentQuery.trim().toLowerCase();
     var filtered = q ? all.filter(function (j) { return String(j.name || '').toLowerCase().indexOf(q) >= 0; }) : all;
+    if (va) va.hidden = filtered.length <= SB_RECENT_MAX;
     if (!filtered.length) { ul.innerHTML = '<li class="sb-recent-empty">' + (q ? 'No matches' : 'Nothing here yet') + '</li>'; return; }
-    var html = filtered.slice(0, sbRecentLimit).map(function (j) {
+    ul.innerHTML = filtered.slice(0, SB_RECENT_MAX).map(function (j) {
       var attr = j._hist ? ('data-sb-hist="' + esc(j.name) + '"') : ('data-sb-job="' + esc(j.id) + '"');
       return '<li><button type="button" class="sb-recent-item" ' + attr + ' title="' + esc(j.name) + '"><span class="sb-recent-bullet" aria-hidden="true"></span><span class="sb-recent-name">' + esc(j.name) + '</span></button></li>';
     }).join('');
-    if (filtered.length > sbRecentLimit) html += '<li><button type="button" class="sb-more-btn" data-sb-more="1">Show more</button></li>';
-    ul.innerHTML = html;
   }
   window.renderSidebarRecents = function (jobs) {
     sbRecentJobs = Array.isArray(jobs) ? jobs : [];
     if (!sbRecentsBound) {
       sbRecentsBound = true;
       var inp = $('#sbRecentSearch'), ul = $('#sbRecentsList');
-      if (inp) inp.addEventListener('input', function () { sbRecentQuery = inp.value || ''; sbRecentLimit = 10; drawSidebarRecents(); });
+      if (inp) inp.addEventListener('input', function () { sbRecentQuery = inp.value || ''; drawSidebarRecents(); });
       if (ul) {
-        ul.addEventListener('scroll', function () { if (ul.scrollTop + ul.clientHeight >= ul.scrollHeight - 28 && sbRecentLimit < mergedRecents().length) { sbRecentLimit += 10; drawSidebarRecents(); } }, { passive: true });
         ul.addEventListener('click', function (e) {
-          if (e.target.closest('[data-sb-more]')) { sbRecentLimit += 10; drawSidebarRecents(); return; }
           var h = e.target.closest('[data-sb-hist]'); if (h) location.href = '/history?q=' + encodeURIComponent(h.getAttribute('data-sb-hist') || '');
         });
       }
@@ -437,6 +434,7 @@ CORE_JS_PART3 = r"""
       busy = false;
     }
     tick(); setInterval(tick, 4000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
     document.addEventListener('click', function (e) { if (e.target.closest('[data-sb-job]')) location.href = '/workstation'; });
   }
 
