@@ -169,8 +169,9 @@ SECTIONS = [
         "rows": [
             ("notify_on_complete", "switch", "On download completion", "Notify when a transfer reaches 100%.", {}),
             ("notify_on_error", "switch", "On transfer error", "Notify if a transfer stops with an error.", {}),
-            ("notify_toasts", "switch", "In-page toast notices", "Quiet status messages in the bottom-right corner.", {}),
-            ("notify_browser_desktop", "switch", "Desktop notifications", "Prompts for browser permission when enabled.", {}),
+            ("notify_on_upload", "switch", "On torrent published", "Notify when a created torrent starts seeding.", {}),
+            ("notify_toasts", "switch", "In-page toast notices", "Quiet status cards in the bottom-right corner.", {}),
+            ("notify_browser_desktop", "switch", "System notifications", "Native OS alerts on desktop, Android, or browser.", {}),
             ("notify_sound", "switch", "Notification sound", "Play a subtle chime or custom audio clip.", {}),
         ],
         "widgets": ["sound"],
