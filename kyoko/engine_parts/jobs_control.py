@@ -64,7 +64,8 @@ class JobsControlMixin:
         return {"ok": False, "error": "No active engine handle to force start."}
 
     def rename_job(self, job_id, new_name):
-        clean = str(new_name or "").strip()
+        from kyoko.guards import sanitize_display_name
+        clean = sanitize_display_name(new_name)
         if not clean:
             return {"ok": False, "error": "Name cannot be empty."}
         with self.lock:
@@ -72,11 +73,11 @@ class JobsControlMixin:
             if not job:
                 return {"ok": False, "error": "Job not found."}
             old = job["name"]
-            job["name"] = clean[:180]
+            job["name"] = clean
             job["custom_name"] = True
         self._log("info", f"Renamed '{old}' -> '{clean[:80]}'")
         self._persist_queue(force=True)
-        return {"ok": True, "name": clean[:180]}
+        return {"ok": True, "name": clean}
 
     def toggle_job_sequential(self, job_id, enabled=None):
         with self.lock:
@@ -281,4 +282,3 @@ class JobsControlMixin:
                 pass
         self._persist_queue(force=True)
         return {"ok": True}
-
