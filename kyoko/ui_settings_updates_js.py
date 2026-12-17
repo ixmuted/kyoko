@@ -68,7 +68,7 @@ SETTINGS_UPDATES_JS = r"""
         btnInstall.classList.add('hidden');
       } else {
         if (res.platform === 'android') btnInstallLbl.textContent = 'Download APK';
-        else if (res.is_git) btnInstallLbl.textContent = 'Update & restart';
+        else if (res.can_self_update && !res.frozen) btnInstallLbl.textContent = 'Update & restart';
         else if (res.frozen && (res.platform === 'windows' || res.platform === 'linux')) btnInstallLbl.textContent = 'Download & install';
         else btnInstallLbl.textContent = 'Open release';
         btnInstall.classList.remove('hidden');
