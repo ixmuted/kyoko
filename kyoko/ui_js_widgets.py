@@ -251,11 +251,35 @@ CORE_JS_PART2 = r"""
       });
     } catch (e2) {}
   };
-  window.notifyEvent = function (title, body, kind) {
-    var s = K.settings || {}; if (kind === 'error' ? s.notify_on_error === false : s.notify_on_complete === false) return;
-    if (s.notify_toasts !== false) toast(title + (body ? ' — ' + body : ''), kind === 'error' ? 'error' : 'success');
+  window.kyokoHasNativeNotify = function () {
+    if (window.KyokoNative && typeof window.KyokoNative.notify === 'function') return 'android';
+    if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.notify === 'function') return 'desktop';
+    return 'Notification' in window ? 'web' : '';
+  };
+  window.notifyEvent = function (title, body, kind, opts) {
+    var s = K.settings || {}, force = !!(opts && opts.force);
+    var k = kind || 'success';
+    if (!force) {
+      if (k === 'error' && s.notify_on_error === false) return;
+      if (k === 'upload' && s.notify_on_upload === false) return;
+      if (k !== 'error' && k !== 'upload' && s.notify_on_complete === false) return;
+    }
+    var toastKind = k === 'error' ? 'error' : 'success';
+    if (force || s.notify_toasts !== false) toast(title, toastKind, { body: body || '' });
     if (s.notify_sound === true) playNotifySound();
-    if (s.notify_browser_desktop && 'Notification' in window && Notification.permission === 'granted') { try { new Notification(title, { body: body || '' }); } catch (e2) {} }
+    var wantNative = force ? (s.notify_browser_desktop !== false || kyokoHasNativeNotify() !== 'web') : !!s.notify_browser_desktop;
+    if (!wantNative) return;
+    var rt = kyokoHasNativeNotify();
+    if (rt === 'android') {
+      try { window.KyokoNative.notify(String(title || 'Kyoko'), String(body || ''), k); } catch (e1) {}
+    } else if (rt === 'desktop') {
+      try { window.pywebview.api.notify(String(title || 'Kyoko'), String(body || ''), k); } catch (e2) {}
+    } else if (rt === 'web' && Notification.permission === 'granted') {
+      try {
+        var n = new Notification(String(title || 'Kyoko'), { body: String(body || ''), tag: 'kyoko-' + k, silent: s.notify_sound === true });
+        n.onclick = function () { try { window.focus(); } catch (e3) {} n.close(); };
+      } catch (e4) {}
+    }
   };
 
   /* ---------- Restrained First-Visit Notice & Anthropic Privacy Preferences Modal ---------- */
