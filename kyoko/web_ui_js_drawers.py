@@ -188,13 +188,14 @@ DASH_JS_DRAWERS = r"""
   }
 
   /* ---------- Tabbed Inspect Slide-Over Drawer (Hosts the 8 Relocated Power Actions) ---------- */
-  var inspId = null, inspFiles = [], inspTr = [], inspTab = 'overview', inspData = null, inspScan = null;
+  var inspId = null, inspFiles = [], inspInitSel = {}, inspTr = [], inspTab = 'overview', inspData = null, inspScan = null;
   async function openInspector(id) {
-    inspId = id; inspTab = 'overview'; inspScan = null;
+    inspId = id; inspTab = 'overview'; inspScan = null; inspInitSel = {};
     showDrawer('insp', 'Transfer details', skelHtml());
     var r = await act('get_details', { job_id: id });
     if (!r.ok) { el('insp').querySelector('.drawer-body').innerHTML = '<div class="empty">' + esc(r.error || 'Not found') + '</div>'; return; }
     inspData = r; inspFiles = r.files || []; inspTr = r.trackers || [];
+    inspFiles.forEach(function (f) { inspInitSel[String(f.index)] = !!f.selected; });
     el('insp').querySelector('.drawer-title span').textContent = r.name || 'Transfer details';
     renderInspBody();
   }
@@ -210,27 +211,27 @@ DASH_JS_DRAWERS = r"""
     var content = '';
     if (inspTab === 'overview') {
       var stLabel = (STATUS[r.status] && STATUS[r.status][0]) || r.status || 'Queued';
-      content = '<div>' +
+      content = '<div class="insp-pane">' +
         '<div class="insp-row"><span>Status</span><span class="badge">' + esc(stLabel) + '</span></div>' +
         '<div class="insp-row"><span>Size &amp; progress</span><span class="mono">' + fmtBytes(j.done_bytes) + ' / ' + fmtBytes(j.total_bytes) + ' (' + Number(j.pct || 0).toFixed(1) + '%)</span></div>' +
         '<div class="insp-row"><span>Speed</span><span class="mono">\u2193 ' + fmtRate(j.dl_speed) + ' \u00b7 \u2191 ' + fmtRate(j.ul_speed) + '</span></div>' +
         '<div class="insp-row"><span>Seeders / peers</span><span class="mono">' + (j.seeders || 0) + ' / ' + (j.peers || 0) + ' \u00b7 ETA ' + fmtEta(j.eta) + '</span></div>' +
-        '<div class="insp-row"><span>Folder</span><span class="cluster" style="gap:6px;justify-content:flex-end"><span class="mono" style="font-size:12px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(dir) + '">' + esc(dir || '--') + '</span>' +
+        '<div class="insp-row"><span>Folder</span><span class="insp-val-wrap"><span class="mono insp-val-trunc" title="' + esc(dir) + '">' + esc(dir || '--') + '</span>' +
           (dir ? '<button class="icon-btn sm" type="button" data-copy="' + esc(dir) + '" title="Copy folder path" aria-label="Copy folder path">' + I('copy', 14) + '</button>' : '') + '</span></div>' +
-        (h ? '<div class="insp-row"><span>Infohash</span><span class="cluster" style="gap:6px"><span class="mono" style="font-size:12px">' + esc(h.slice(0, 18)) + '\u2026</span><button class="icon-btn sm" type="button" data-copy="' + esc(h) + '" title="Copy Infohash" aria-label="Copy Infohash">' + I('hash', 14) + '</button></span></div>' : '') +
-        '</div><div class="cluster" style="margin-top:6px">' +
-        '<button class="btn sm" data-i="save" type="button">' + I('download', 14) + '<span>Save to device</span></button>' +
-        (K.inColab ? '' : '<button class="btn sm" data-i="folder" type="button">' + I('folder', 14) + '<span>Open folder</span></button>') +
-        (mag || h ? '<button class="btn sm" data-i="qr" type="button">' + I('qr-code', 14) + '<span>Share QR</span></button>' : '') +
-        (mag ? '<button class="btn sm" type="button" data-copy="' + esc(mag) + '">' + I('magnet', 14) + '<span>Copy magnet</span></button>' : '') + '</div>';
+        (h ? '<div class="insp-row"><span>Infohash</span><span class="insp-val-wrap"><span class="mono insp-val-trunc" title="' + esc(h) + '">' + esc(h) + '</span><button class="icon-btn sm" type="button" data-copy="' + esc(h) + '" title="Copy Infohash" aria-label="Copy Infohash">' + I('hash', 14) + '</button></span></div>' : '') +
+        '</div><div class="insp-btn-grid">' +
+        '<button class="btn" data-i="save" type="button">' + I('download', 15) + '<span>Save to device</span></button>' +
+        ((K.inColab || /KyokoAndroid/i.test(navigator.userAgent || '')) ? '' : '<button class="btn" data-i="folder" type="button">' + I('folder', 15) + '<span>Open folder</span></button>') +
+        (mag || h ? '<button class="btn" data-i="qr" type="button">' + I('qr-code', 15) + '<span>Share QR</span></button>' : '') +
+        (mag ? '<button class="btn" type="button" data-copy="' + esc(mag) + '">' + I('torrent', 15) + '<span>Copy magnet</span></button>' : '') + '</div>';
     } else if (inspTab === 'files') {
-      content = '<div class="search-field block" id="iFSearch"><span class="search-ico">' + I('search', 15) + '</span><input type="text" placeholder="" aria-label="Filter files"><button type="button" class="search-clear-btn clear" aria-label="Clear">' + I('x', 13) + '</button></div>' +
-        '<div id="iFiles" style="max-height:320px;overflow-y:auto"></div>' +
-        '<div class="cluster" style="padding-top:10px;border-top:1px solid var(--border-hairline)"><button class="btn sm btn-primary" data-i="apply" type="button">Apply</button><button class="btn sm" data-i="all" type="button">All</button><button class="btn sm" data-i="none" type="button">None</button><button class="btn sm" data-i="zipsel" type="button">' + I('file-archive', 14) + '<span>Zip selected</span></button></div>';
+      content = '<div class="insp-pane"><div class="search-field block" id="iFSearch"><span class="search-ico">' + I('search', 15) + '</span><input type="text" placeholder="Filter files" aria-label="Filter files"><button type="button" class="search-clear-btn clear" aria-label="Clear">' + I('x', 13) + '</button></div>' +
+        '<div id="iFiles" style="max-height:340px;overflow-y:auto"></div>' +
+        '<div class="insp-files-bar" id="iFilesBar" hidden><button class="btn primary" data-i="apply" id="iBtnApply" type="button" hidden>Apply</button><button class="btn" data-i="all" id="iBtnAll" type="button" hidden>All</button><button class="btn" data-i="none" id="iBtnNone" type="button" hidden>None</button><button class="btn" data-i="zipsel" id="iBtnZip" type="button" hidden>' + I('file-archive', 15) + '<span>Zip selected</span></button></div></div>';
     } else if (inspTab === 'trackers') {
-      content = '<div class="insp-row"><span>Swarm</span><span class="mono">' + (j.seeders || 0) + ' seeders \u00b7 ' + (j.peers || 0) + ' peers \u00b7 ' + inspTr.length + ' trackers</span></div>' +
+      content = '<div class="insp-pane"><div class="insp-row"><span>Swarm</span><span class="mono">' + (j.seeders || 0) + ' seeders \u00b7 ' + (j.peers || 0) + ' peers \u00b7 ' + inspTr.length + ' trackers</span></div>' +
         '<div id="iTr" style="max-height:240px;overflow-y:auto"></div>' +
-        '<div class="field" style="padding-top:10px;border-top:1px solid var(--border-hairline)"><textarea id="iAddTr" class="input mono" rows="2" placeholder="Tracker URLs, one per line"></textarea><button class="btn sm" data-i="addtr" type="button" style="align-self:flex-start">' + I('plus', 14) + '<span>Add trackers</span></button></div>';
+        '<div class="field" style="padding-top:10px;border-top:1px solid var(--border-hairline)"><textarea id="iAddTr" class="input mono" rows="2" placeholder="Tracker URLs, one per line"></textarea><button class="btn" data-i="addtr" type="button" style="align-self:flex-start">' + I('plus', 15) + '<span>Add trackers</span></button></div></div>';
     } else {
       var scanHtml = '';
       if (inspScan) {
@@ -239,18 +240,32 @@ DASH_JS_DRAWERS = r"""
         scanHtml = '<div class="insp-row"><span>Verdict</span><span class="badge ' + (safe ? 'success' : 'bad') + '">' + (safe ? 'Clean' : 'Risk: ' + esc(inspScan.risk || 'warning')) + '</span></div>' +
           '<div class="insp-row"><span>Files scanned</span><span class="mono">' + (inspScan.files_scanned || 0) + '</span></div>' +
           '<div class="field"><label>SHA-512</label><div class="hash">' + esc(inspScan.sha512 || '--') + '</div>' +
-          (inspScan.sha512 ? '<button class="btn sm" type="button" data-copy="' + esc(inspScan.sha512) + '" style="align-self:flex-start">' + I('copy', 14) + '<span>Copy SHA-512</span></button>' : '') + '</div>' +
+          (inspScan.sha512 ? '<button class="btn" type="button" data-copy="' + esc(inspScan.sha512) + '">' + I('copy', 15) + '<span>Copy SHA-512</span></button>' : '') + '</div>' +
           (finds || '<div class="text-muted" style="font-size:12.5px">No suspicious files detected.</div>');
       }
-      content =
-        '<div class="row"><div class="row-main"><div class="row-title">Queue order</div><div class="row-desc">Adjust priority in the active download queue.</div></div><div class="row-ctl"><button class="btn sm" data-i="move_up" type="button">' + I('arrow-up', 14) + '<span>Move up</span></button><button class="btn sm" data-i="move_down" type="button">' + I('arrow-down', 14) + '<span>Move down</span></button></div></div>' +
-        '<div class="row"><div class="row-main"><div class="row-title">Engine override</div><div class="row-desc">Bypass queue limits or re-verify downloaded pieces.</div></div><div class="row-ctl"><button class="btn sm" data-i="force_start" type="button">' + I('zap', 14) + '<span>Force start</span></button><button class="btn sm" data-i="recheck" type="button">' + I('refresh-cw', 14) + '<span>Recheck</span></button></div></div>' +
-        '<div class="row"><div class="row-main"><div class="row-title">Safety scan (SHA-512)</div><div class="row-desc">Compute SHA-512 digest and check for suspicious executables.</div></div><div class="row-ctl"><button class="btn sm btn-primary" data-i="scan" type="button">' + I('scan-search', 14) + '<span>Run scan</span></button></div></div>' +
-        '<div id="iScanOut" class="stack" style="gap:8px">' + scanHtml + '</div>';
+      content = '<div class="insp-pane stack" style="gap:12px">' +
+        '<div class="insp-act-card"><div class="row-title">Queue order</div><div class="row-desc">Adjust priority in the active download queue.</div><div class="insp-act-grid"><button class="btn" data-i="move_up" type="button">' + I('arrow-up', 15) + '<span>Move up</span></button><button class="btn" data-i="move_down" type="button">' + I('arrow-down', 15) + '<span>Move down</span></button></div></div>' +
+        '<div class="insp-act-card"><div class="row-title">Engine override</div><div class="row-desc">Bypass queue limits or re-verify downloaded pieces.</div><div class="insp-act-grid"><button class="btn" data-i="force_start" type="button">' + I('zap', 15) + '<span>Force start</span></button><button class="btn" data-i="recheck" type="button">' + I('refresh-cw', 15) + '<span>Recheck</span></button></div></div>' +
+        '<div class="insp-act-card"><div class="row-title">Safety scan (SHA-512)</div><div class="row-desc">Compute SHA-512 digest and check for suspicious executables.</div><div class="insp-act-grid single"><button class="btn primary" data-i="scan" type="button">' + I('scan-search', 15) + '<span>Run scan</span></button></div></div>' +
+        '<div id="iScanOut" class="stack" style="gap:8px">' + scanHtml + '</div></div>';
     }
     el('insp').querySelector('.drawer-body').innerHTML = tabs + content;
     if (inspTab === 'files') { bindSearch(el('iFSearch'), renderFiles, 120); renderFiles(); }
     if (inspTab === 'trackers') renderTr();
+  }
+  function syncFilesBar() {
+    var bar = el('iFilesBar'); if (!bar) return;
+    var boxes = $$('.fsel', el('insp')), total = boxes.length, checked = 0, dirty = false;
+    boxes.forEach(function (b) {
+      if (b.checked) checked++;
+      if (!!b.checked !== !!inspInitSel[String(b.value)]) dirty = true;
+    });
+    var bApply = el('iBtnApply'), bAll = el('iBtnAll'), bNone = el('iBtnNone'), bZip = el('iBtnZip');
+    if (bApply) bApply.hidden = !(dirty && checked > 0);
+    if (bAll) bAll.hidden = !(total > 0 && checked < total);
+    if (bNone) bNone.hidden = !(checked > 0);
+    if (bZip) bZip.hidden = !(checked > 0);
+    bar.hidden = !((bApply && !bApply.hidden) || (bAll && !bAll.hidden) || (bNone && !bNone.hidden) || (bZip && !bZip.hidden));
   }
   function renderFiles() {
     var s = el('iFSearch'), m = makeMatcher(s ? s.querySelector('input').value : ''), box = el('iFiles'); if (!box) return;
@@ -258,6 +273,7 @@ DASH_JS_DRAWERS = r"""
     box.innerHTML = list.length ? list.map(function (f) {
       return '<label class="insp-file"><input type="checkbox" class="fsel" value="' + f.index + '" data-path="' + esc(f.full || '') + '"' + (f.selected ? ' checked' : '') + '><span class="nm">' + esc(f.rel || f.full) + '</span><span class="sz">' + fmtBytes(f.size) + '</span></label>';
     }).join('') : '<div class="empty" style="padding:20px">' + (inspFiles.length ? 'No files match.' : 'Waiting for metadata\u2026') + '</div>';
+    syncFilesBar();
   }
   function renderTr() {
     var b = el('iTr'); if (!b) return;
