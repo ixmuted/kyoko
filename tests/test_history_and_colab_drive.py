@@ -1,7 +1,6 @@
 # tests/test_history_and_colab_drive.py — Regression tests for history persistence,
-# non-Colab Drive disabling, warm palette parity, and MV3 extension CSP.
+# non-Colab Drive disabling, original palette parity, and MV3 extension CSP.
 
-import re
 import tempfile
 import threading
 import unittest
@@ -116,14 +115,12 @@ class TestHistoryAndColabDrive(unittest.TestCase):
             self.assertIn("Disabled outside Google Colab.", html)
             self.assertNotIn('id="driveMount"', html)
 
-    def test_warm_palette_and_extension_mv3_csp(self):
-        self.assertIn("#221F1C", UI_TOKENS_CSS)
-        self.assertIn("#F7F2E9", UI_TOKENS_CSS)
-        self.assertIn("#CF643B", UI_TOKENS_CSS)
-        self.assertIn("#C45832", UI_TOKENS_CSS)
+    def test_original_palette_and_extension_mv3_csp(self):
+        for token in ("#262624", "#FAF9F5", "#C6613F", "#D97757"):
+            self.assertIn(token, UI_TOKENS_CSS)
 
         ext_css = (ROOT / "extension" / "popup.css").read_text(encoding="utf-8")
-        for token in ("#221F1C", "#F7F2E9", "#CF643B", "#C45832"):
+        for token in ("#262624", "#FAF9F5", "#C6613F", "#D97757"):
             self.assertIn(token, ext_css)
 
         ext_html = (ROOT / "extension" / "popup.html").read_text(encoding="utf-8")
