@@ -199,12 +199,16 @@ def _apply_git_update():
             return {"ok": False, "error": "Unable to inspect git status."}
         if (st.stdout or "").strip():
             return {"ok": False, "error": "Local edits detected. Commit or stash changes before updating."}
+        _set_prog("downloading", 0, 0, "Pulling changes…")
         pull = subprocess.run(["git", "-C", root, "pull", "--ff-only"], capture_output=True, text=True, timeout=45)
         if pull.returncode != 0:
             msg = (pull.stderr or pull.stdout or "git pull failed").strip()[:160]
+            _set_prog("idle", 0, 0, "")
             return {"ok": False, "error": f"Update failed: {msg}"}
         if "already up to date" in (pull.stdout or "").lower():
+            _set_prog("done", 1, 1, "Already up to date.")
             return {"ok": True, "restarting": False, "msg": "Already up to date."}
+        _set_prog("restarting", 1, 1, "Restarting KYOKO…")
 
         def _reexec():
             try:
