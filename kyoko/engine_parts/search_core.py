@@ -189,11 +189,85 @@ class SearchCoreMixin:
                     pass
                 return out
 
+            def _fetch_torrentscsv():
+                out = []
+                try:
+                    req = urllib.request.Request(f"https://torrents-csv.com/service/search?q={enc}&size=25", headers=ua)
+                    with urllib.request.urlopen(req, timeout=7) as r:
+                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    rows = data.get("torrents") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+                    for row in (rows or [])[:25]:
+                        ih = str(row.get("infohash") or "").strip()
+                        name = str(row.get("name") or "").strip()
+                        if ih and name:
+                            out.append({"name": name, "magnet": f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}", "info_hash": ih.lower(), "size": int(row.get("size_bytes") or 0), "seeders": int(row.get("seeders") or 0), "leechers": int(row.get("leechers") or 0), "source": "Torrents-CSV"})
+                except Exception:
+                    pass
+                return out
+
+            def _fetch_nyaa():
+                out = []
+                try:
+                    req = urllib.request.Request(f"https://nyaa.si/?page=rss&q={enc}&c=0_0&f=0", headers=ua)
+                    with urllib.request.urlopen(req, timeout=7) as r:
+                        root = ET.fromstring(r.read().decode("utf-8", errors="ignore"))
+                    ns = {"nyaa": "https://nyaa.si/xmlns/nyaa"}
+                    for it in root.findall(".//item")[:25]:
+                        name = (it.findtext("title") or "").strip()
+                        ih = (it.findtext("nyaa:infoHash", "", ns) or "").strip()
+                        if ih and name:
+                            out.append({"name": name, "magnet": f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}", "info_hash": ih.lower(), "size": 0, "seeders": int(it.findtext("nyaa:seeders", "0", ns) or 0), "leechers": int(it.findtext("nyaa:leechers", "0", ns) or 0), "source": "Nyaa"})
+                except Exception:
+                    pass
+                return out
+
+            def _fetch_solidtorrents():
+                out = []
+                try:
+                    req = urllib.request.Request(f"https://solidtorrents.to/api/v1/search?q={enc}&sort=seeders", headers=ua)
+                    with urllib.request.urlopen(req, timeout=7) as r:
+                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    for row in (data.get("results") or [])[:25]:
+                        name = str(row.get("title") or "").strip()
+                        mag = str(row.get("magnet") or "").strip()
+                        ih = str(row.get("infohash") or "").strip()
+                        if not mag and ih:
+                            mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}"
+                        if name and mag:
+                            sw = row.get("swarm") or {}
+                            out.append({"name": name, "magnet": mag, "info_hash": ih.lower(), "size": int(row.get("size") or 0), "seeders": int(sw.get("seeders") or 0), "leechers": int(sw.get("leechers") or 0), "source": "SolidTorrents"})
+                except Exception:
+                    pass
+                return out
+
+            def _fetch_knaben():
+                out = []
+                try:
+                    body = json.dumps({"query": q, "size": 25, "order_by": "seeders", "order_direction": "desc"}).encode("utf-8")
+                    req = urllib.request.Request("https://api.knaben.org/v1", data=body, headers={**ua, "Content-Type": "application/json"})
+                    with urllib.request.urlopen(req, timeout=7) as r:
+                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    for row in (data.get("hits") or [])[:25]:
+                        name = str(row.get("title") or "").strip()
+                        mag = str(row.get("magnetUrl") or "").strip()
+                        ih = str(row.get("hash") or "").strip()
+                        if not mag and ih:
+                            mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}"
+                        if name and mag:
+                            out.append({"name": name, "magnet": mag, "info_hash": ih.lower(), "size": int(row.get("bytes") or 0), "seeders": int(row.get("seeders") or 0), "leechers": int(row.get("peers") or 0), "source": "Knaben"})
+                except Exception:
+                    pass
+                return out
+
             customs = list(self.settings.get("custom_search_urls") or [])
             futs = [
                 self.io_pool.submit(_fetch_apibay),
                 self.io_pool.submit(_fetch_archive),
                 self.io_pool.submit(_fetch_yts),
+                self.io_pool.submit(_fetch_torrentscsv),
+                self.io_pool.submit(_fetch_nyaa),
+                self.io_pool.submit(_fetch_solidtorrents),
+                self.io_pool.submit(_fetch_knaben),
             ] + [self.io_pool.submit(_fetch_custom, c) for c in customs[:4]]
 
             seen_mags = set()
@@ -212,7 +286,7 @@ class SearchCoreMixin:
 
         sources = sorted({it.get("source", "Other") for it in all_items})
         src_low = str(source or "all").lower()
-        src_aliases = {"apibay": "apibay", "archive": "internet archive", "yts": "yts"}
+        src_aliases = {"apibay": "apibay", "archive": "internet archive", "yts": "yts", "torrentscsv": "torrents-csv", "nyaa": "nyaa", "solidtorrents": "solidtorrents", "knaben": "knaben"}
         want_src = src_aliases.get(src_low, src_low)
         min_s = max(0, int(min_seeders or 0))
         match = _regex_or_words(q_raw_search)

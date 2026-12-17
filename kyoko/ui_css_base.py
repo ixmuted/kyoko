@@ -157,7 +157,8 @@ html.light,
 UI_CSS_BASE = UI_TOKENS_CSS + r"""
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-html, body { margin: 0; min-height: 100%; }
+html, body { margin: 0; min-height: 100%; overflow-x: hidden; overscroll-behavior-y: none; }
+a, button, input, label { -webkit-tap-highlight-color: transparent; }
 body {
   background: var(--bg-canvas);
   color: var(--ink-primary);
@@ -344,6 +345,15 @@ input[type="checkbox"]:not(.sw input):not([role="switch"]):indeterminate {
 .empty .il { width: 150px; height: auto; margin-bottom: 4px; }
 .empty .btn { margin-top: 10px; }
 
+@media (max-width: 640px) {
+  .btn { min-height: 40px; }
+  .btn.sm { min-height: 36px; }
+  .icon-btn { min-width: 40px; min-height: 40px; }
+  .input, textarea.input, input[type="number"].input, input[type="time"].input,
+  .search-field input, .search input { font-size: 16px; }
+  .search-field, .search { min-height: 42px; }
+  .chip { min-height: 34px; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }

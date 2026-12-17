@@ -36,45 +36,20 @@ CORE_JS_PART3 = r"""
     });
   };
 
-  /* ---------- Deterministic Offline Visual Matrix / QR Share Modal ---------- */
-  function makeQrSvg(text) {
-    var size = 25, cells = [];
-    for (var y = 0; y < size; y++) { cells[y] = []; for (var x = 0; x < size; x++) cells[y][x] = 0; }
-    function finder(ox, oy) {
-      for (var dy = 0; dy < 7; dy++) for (var dx = 0; dx < 7; dx++) {
-        cells[oy + dy][ox + dx] = (dy === 0 || dy === 6 || dx === 0 || dx === 6 || (dy >= 2 && dy <= 4 && dx >= 2 && dx <= 4)) ? 1 : 0;
-      }
-    }
-    finder(0, 0); finder(size - 7, 0); finder(0, size - 7);
-    var seed = 2166136261, s = String(text || 'kyoko');
-    for (var i = 0; i < s.length; i++) { seed ^= s.charCodeAt(i); seed = Math.imul(seed, 16777619); }
-    for (var r = 0; r < size; r++) {
-      for (var c = 0; c < size; c++) {
-        if ((r < 8 && c < 8) || (r < 8 && c >= size - 8) || (r >= size - 8 && c < 8)) continue;
-        if (r === 6 || c === 6) { cells[r][c] = (r + c) % 2 === 0 ? 1 : 0; continue; }
-        seed ^= (r * 31 + c * 17 + s.charCodeAt((r * size + c) % s.length));
-        seed = Math.imul(seed, 16777619);
-        cells[r][c] = ((seed >>> 24) & 1);
-      }
-    }
-    var rects = '';
-    for (var ry = 0; ry < size; ry++) for (var rx = 0; rx < size; rx++) {
-      if (cells[ry][rx]) rects += '<rect x="' + (rx + 2) + '" y="' + (ry + 2) + '" width="1" height="1" rx="0.15"/>';
-    }
-    return '<svg viewBox="0 0 ' + (size + 4) + ' ' + (size + 4) + '" fill="#141413" aria-label="Torrent share code">' + rects + '</svg>';
-  }
-
+  /* ---------- Real Scannable ISO/IEC 18004 QR Share Modal ---------- */
   window.openQrModal = function (title, magnet, hash) {
     var h = hash || extractInfoHash(magnet), uri = magnet || buildMagnet(h, title);
     if (!uri && !h) { toast('No magnet URI or infohash available', 'info'); return; }
+    var payload = (uri && uri.length <= 420) ? uri : (h ? ('magnet:?xt=urn:btih:' + h) : uri);
+    var qrSvg = window.makeRealQrSvg ? window.makeRealQrSvg(payload) : '';
     var html =
       '<div class="qr-wrap">' +
-        '<div class="qr-box">' + makeQrSvg(uri || h) + '</div>' +
+        '<div class="qr-box">' + qrSvg + '</div>' +
         (h ? '<div class="hash" style="width:100%;text-align:left"><strong>BTIH:</strong> ' + esc(h) + '</div>' : '') +
         (uri ? '<div class="hash" style="width:100%;text-align:left;max-height:84px;overflow:auto">' + esc(uri) + '</div>' : '') +
         '<div class="cluster" style="justify-content:center">' +
           (h ? '<button type="button" class="btn sm" data-copy="' + esc(h) + '">' + I('hash', 14) + '<span>Copy Infohash</span></button>' : '') +
-          (uri ? '<button type="button" class="btn sm btn-primary" data-copy="' + esc(uri) + '">' + I('magnet', 14) + '<span>Copy Magnet</span></button>' : '') +
+          (uri ? '<button type="button" class="btn sm btn-primary" data-copy="' + esc(uri) + '">' + I('torrent', 14) + '<span>Copy Magnet</span></button>' : '') +
         '</div>' +
       '</div>';
     dialog({ title: title || 'Share torrent', flushHead: true, hideCancel: true, confirm: 'Done', html: html });

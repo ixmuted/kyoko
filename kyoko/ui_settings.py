@@ -52,7 +52,7 @@ def render_settings_page(manager, port, token):
     ) if IN_COLAB else ""
 
     body = f"""
-<div class="page wide">
+<div class="page wide settings-page">
 <header class="page-head">
   <div class="page-head-text">
     <h1 class="page-title">Settings</h1>

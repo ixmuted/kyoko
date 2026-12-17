@@ -24,11 +24,15 @@ def _drawers_html():
       <kbd aria-hidden="true">&crarr;</kbd>
     </form>
     <div class="sr-filters">
-      <select id="sSource" class="sm" aria-label="Torrent search source" data-w="156px">
+      <select id="sSource" class="sm" aria-label="Torrent search source" data-w="164px">
         <option value="all">All sources</option>
-        <option value="archive">Internet Archive</option>
         <option value="apibay">APIBay</option>
+        <option value="archive">Internet Archive</option>
         <option value="yts">YTS Movies</option>
+        <option value="torrentscsv">Torrents-CSV</option>
+        <option value="nyaa">Nyaa</option>
+        <option value="solidtorrents">SolidTorrents</option>
+        <option value="knaben">Knaben</option>
       </select>
       <select id="sSort" class="sm" aria-label="Sort search results" data-w="136px">
         <option value="seeders">Sort: Seeders</option>
@@ -51,9 +55,18 @@ def _drawers_html():
       </div>
       <div class="shist-chips" id="sHistChips" role="list"></div>
     </div>
-    <div class="stack hidden" id="sCustom" style="gap:8px">
-      <input id="sUrl" class="input mono" type="text" placeholder="https://site/search?q={{query}} (press Enter)" aria-label="Custom search URL">
-      <label class="sw-label"><span class="sw"><input type="checkbox" id="sSave"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Save source (<span class="inline-code">{{query}}</span> or <span class="inline-code">{{q}}</span>)</span></label>
+    <div class="sr-custom-card hidden" id="sCustom">
+      <div class="sr-custom-head">
+        <span class="sr-custom-title">{icon("globe", 14)}<span>Custom index or RSS feed</span></span>
+        <span class="sr-custom-hint">Use <span class="inline-code">{{query}}</span> or <span class="inline-code">{{q}}</span></span>
+      </div>
+      <div class="sr-custom-row">
+        <input id="sUrl" class="input mono" type="url" placeholder="https://index.example/search?q={{query}}" aria-label="Custom search URL" spellcheck="false">
+        <button class="btn primary sm" id="sCustomFetch" type="button">{icon("search", 14)}<span>Fetch</span></button>
+      </div>
+      <div class="sr-custom-foot">
+        <label class="sw-label"><span class="sw"><input type="checkbox" id="sSave"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Save to source list</span></label>
+      </div>
       <div class="chips" id="sSaved"></div>
     </div>
     <div class="sr-progress" id="sProgress"></div>
@@ -120,7 +133,7 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
   </div>
 
   <form class="composer" id="addForm" autocomplete="off">
-    <span class="composer-ico" aria-hidden="true">{icon("magnet", 18)}</span>
+    <span class="composer-ico" aria-hidden="true">{icon("torrent", 18)}</span>
     <input type="text" id="magnetInput" placeholder="Paste a magnet link or infohash" aria-label="Paste magnet link, infohash, or drop .torrent file" spellcheck="false">
     <input type="file" id="torrentFileInput" accept=".torrent" multiple hidden>
     <div class="composer-actions">

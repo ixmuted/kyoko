@@ -100,6 +100,13 @@ UI_CSS_PAGES = r"""
 @media (max-width: 640px) { .form-row-2 { grid-template-columns: 1fr; } .form-card { padding: 18px; } }
 
 /* ============================ Settings ============================ */
+@media (min-width: 900px) {
+  .page.settings-page { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; padding-bottom: 0; }
+  .page.settings-page > .page-head { flex: none; }
+  .page.settings-page .set-shell { flex: 1; min-height: 0; align-items: stretch; overflow: hidden; }
+  .page.settings-page .set-rail { position: static; height: 100%; overflow-y: auto; padding-bottom: 24px; scrollbar-width: thin; }
+  .page.settings-page .set-pane { height: 100%; overflow-y: auto; padding-right: 6px; padding-bottom: 48px; overscroll-behavior: contain; }
+}
 .set-shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 40px; align-items: start; }
 .set-rail { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 14px; }
 .set-rail-title { display: none; }
@@ -247,6 +254,28 @@ body.mode-standard .adv-only { display: none !important; }
 .il .t { fill: var(--il-line); opacity: 0.35; }
 .il .t2 { fill: var(--il-line); opacity: 0.22; }
 .il .w { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+@media (max-width: 640px) {
+  .stats { gap: 8px; }
+  .stat { padding: 12px 14px; }
+  .stat-v { font-size: 20px; }
+  .composer-actions { width: 100%; justify-content: flex-end; }
+  .job-row { padding: 14px; gap: 10px; }
+  .job-meta { gap: 6px; font-size: 12px; }
+  .dropzone { padding: 28px 16px; }
+  .up-card { padding: 16px; }
+  .hist-row { flex-wrap: wrap; gap: 10px; padding: 14px; }
+  .hist-acts { width: 100%; justify-content: flex-end; opacity: 1; }
+  .set-table { display: block; width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .set-table thead, .set-table tbody { min-width: 440px; }
+  .row-ctl { width: 100%; justify-content: flex-start; }
+  .row-ctl .input, .row-ctl .kdd { flex: 1; width: 100%; }
+  .theme-picker { width: 100%; }
+  .theme-picker button { flex: 1; justify-content: center; }
+  .home-hero { padding: 48px 16px 36px; }
+  .home-actions { flex-direction: column; width: 100%; }
+  .home-actions .btn { width: 100%; }
+}
 """
 
 CSS_PAGES = UI_CSS_PAGES
