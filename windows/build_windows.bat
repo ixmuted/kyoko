@@ -22,7 +22,7 @@ if exist "extension\icons\icon128.png" (
   if not exist "windows\build" mkdir "windows\build"
   python -c "from PIL import Image; img=Image.open(r'extension\icons\icon128.png').convert('RGBA'); img.save(r'windows\build\kyoko.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128)])"
   if exist "windows\build\kyoko.ico" (
-    set "ICON_ARGS=--icon windows\build\kyoko.ico"
+    set "ICON_ARGS=--icon "%CD%\windows\build\kyoko.ico""
   )
 )
 
@@ -34,10 +34,10 @@ python -m PyInstaller ^
   --noconsole ^
   --name Kyoko ^
   %ICON_ARGS% ^
-  --add-data "kyoko;kyoko" ^
-  --distpath "windows\dist" ^
-  --workpath "windows\build" ^
-  --specpath "windows\build" ^
+  --add-data "%CD%\kyoko;kyoko" ^
+  --distpath "%CD%\windows\dist" ^
+  --workpath "%CD%\windows\build" ^
+  --specpath "%CD%\windows\build" ^
   windows\kyoko_windows.py
 if errorlevel 1 exit /b 1
 
