@@ -133,6 +133,22 @@ class HistoryUploadsMixin:
             "total_pages": total_pages,
         }
 
+    def rename_history_entry(self, entry_id, new_name):
+        eid = str(entry_id or "").strip()
+        name = str(new_name or "").strip()[:260]
+        if not eid or not name:
+            return {"ok": False, "error": "Please enter a valid name."}
+        found = False
+        with self.lock:
+            for h in self.history:
+                if str(h.get("id")) == eid:
+                    h["name"] = name
+                    found = True
+                    break
+            if found:
+                save_history(self.history)
+        return {"ok": True, "name": name} if found else {"ok": False, "error": "History entry not found."}
+
     def delete_history_entry(self, entry_id):
         with self.lock:
             before = len(self.history)
@@ -441,6 +457,28 @@ class HistoryUploadsMixin:
             self.history = [h for h in self.history if str(h.get("id")) != uid]
             save_history(self.history)
         return {"ok": True}
+
+    def rename_upload(self, upload_id, new_name):
+        uid = str(upload_id or "").strip()
+        name = str(new_name or "").strip()[:260]
+        if not uid or not name:
+            return {"ok": False, "error": "Please enter a valid name."}
+        items = load_uploads()
+        found = False
+        for u in items:
+            if str(u.get("id")) == uid:
+                u["name"] = name
+                found = True
+                break
+        if not found:
+            return {"ok": False, "error": "Publication not found."}
+        save_uploads(items)
+        with self.lock:
+            for h in self.history:
+                if str(h.get("id")) == uid:
+                    h["name"] = name
+            save_history(self.history)
+        return {"ok": True, "name": name}
 
     def bulk_delete_uploads(self, upload_ids, delete_files=True):
         removed = 0
