@@ -330,6 +330,7 @@ def render_widget(kind, s, port=6888):
             '<div class="row-ctl">'
             f'<button class="btn sm" type="button" id="btnAddSound">{icon("music", 14)}<span>Add sound</span></button>'
             f'<button class="btn sm" type="button" id="btnTestSound">{icon("volume-2", 14)}<span>Test sound</span></button>'
+            f'<button class="btn sm" type="button" id="btnTestNotif">{icon("bell", 14)}<span>Test alert</span></button>'
             f'<button class="icon-btn sm{" hidden" if not cur_name else ""}" type="button" id="btnClearSound" aria-label="Reset sound">{icon("x", 14)}</button>'
             '</div></div>'
         )
