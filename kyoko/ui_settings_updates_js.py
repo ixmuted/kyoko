@@ -57,17 +57,22 @@ SETTINGS_UPDATES_JS = r"""
     }
     latestData = res;
     if (res.html_url && relLink) relLink.href = res.html_url;
-    var pMap = { windows: 'Windows', linux: 'Linux', android: 'Android', web: 'Web' };
+    var pMap = { windows: 'Windows', linux: 'Linux', android: 'Android', colab: 'Colab', web: 'Web' };
     if (platBadge && res.platform) platBadge.textContent = pMap[res.platform] || 'Web';
 
     if (res.has_update) {
       var sz = fmtSize(res.asset_size);
       setBadge('v' + res.latest + ' available', 'ok');
       desc.textContent = 'New release ready' + (res.asset_name ? ' · ' + res.asset_name + (sz ? ' (' + sz + ')' : '') : '') + '.';
-      if (res.platform === 'android') btnInstallLbl.textContent = 'Download APK';
-      else if (res.frozen && (res.platform === 'windows' || res.platform === 'linux')) btnInstallLbl.textContent = 'Download & install';
-      else btnInstallLbl.textContent = 'Open release';
-      btnInstall.classList.remove('hidden');
+      if (res.platform === 'colab') {
+        btnInstall.classList.add('hidden');
+      } else {
+        if (res.platform === 'android') btnInstallLbl.textContent = 'Download APK';
+        else if (res.is_git) btnInstallLbl.textContent = 'Update & restart';
+        else if (res.frozen && (res.platform === 'windows' || res.platform === 'linux')) btnInstallLbl.textContent = 'Download & install';
+        else btnInstallLbl.textContent = 'Open release';
+        btnInstall.classList.remove('hidden');
+      }
       if (res.notes) {
         notesTitle.textContent = 'What\'s new in v' + res.latest;
         notesBody.textContent = res.notes;
@@ -77,7 +82,7 @@ SETTINGS_UPDATES_JS = r"""
       }
       if (manual && window.toast) window.toast('Update v' + res.latest + ' available', 'success');
       var s = (window.KYOKO && window.KYOKO.settings) || {};
-      if (!manual && !autoTriggered && s.auto_update_install && res.frozen && (res.platform === 'windows' || res.platform === 'linux') && res.asset_url) {
+      if (!manual && !autoTriggered && s.auto_update_install && res.can_self_update && res.platform !== 'colab') {
         autoTriggered = true;
         runInstall();
       }
