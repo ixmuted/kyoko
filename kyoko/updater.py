@@ -149,10 +149,36 @@ def check_update(force=False):
     return info
 
 
-def _download_file(url, dest_path):
+_prog_lock = threading.Lock()
+_progress = {"phase": "idle", "done": 0, "total": 0, "pct": 0, "msg": ""}
+
+
+def _set_prog(phase, done=0, total=0, msg=""):
+    pct = int(min(100, (done * 100) / total)) if total > 0 else (100 if phase in ("restarting", "done") else 0)
+    with _prog_lock:
+        _progress.update({"phase": phase, "done": int(done), "total": int(total), "pct": pct, "msg": str(msg or "")})
+
+
+def get_update_progress():
+    with _prog_lock:
+        return {"ok": True, **dict(_progress)}
+
+
+def _download_file(url, dest_path, total_hint=0):
     req = urllib.request.Request(url, headers={"User-Agent": f"KYOKO/{APP_VERSION}"})
     with urllib.request.urlopen(req, timeout=90) as resp, open(dest_path, "wb") as out:
-        shutil.copyfileobj(resp, out)
+        hdr_len = int(resp.headers.get("Content-Length") or 0)
+        total = hdr_len or int(total_hint or 0)
+        done = 0
+        _set_prog("downloading", 0, total, "Downloading update…")
+        while True:
+            chunk = resp.read(65536)
+            if not chunk:
+                break
+            out.write(chunk)
+            done += len(chunk)
+            _set_prog("downloading", done, total, "Downloading update…")
+    _set_prog("extracting", done, done or total, "Extracting files…")
 
 
 def _find_extracted_root(extract_dir, marker):
