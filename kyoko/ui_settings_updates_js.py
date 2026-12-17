@@ -1,0 +1,151 @@
+# kyoko/ui_settings_updates_js.py — Client-side controller for Settings -> Updates & Version panel.
+
+SETTINGS_UPDATES_JS = r"""
+(function () {
+  var btnCheck = document.getElementById('btnCheckUpd');
+  var btnInstall = document.getElementById('btnInstallUpd');
+  var btnInstallLbl = document.getElementById('btnInstallUpdLbl');
+  var badge = document.getElementById('updStatusBadge');
+  var platBadge = document.getElementById('updPlatBadge');
+  var desc = document.getElementById('updDesc');
+  var relLink = document.getElementById('updRelLink');
+  var notesRow = document.getElementById('updNotesRow');
+  var notesTitle = document.getElementById('updNotesTitle');
+  var notesBody = document.getElementById('updNotesBody');
+  if (!btnCheck || !badge) return;
+
+  var K = window.KYOKO || {};
+  var latestData = null;
+  var busy = false;
+  var autoTriggered = false;
+
+  function fmtSize(bytes) {
+    var b = Number(bytes || 0);
+    if (!b) return '';
+    return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB';
+  }
+
+  function postAction(action, payload) {
+    var hdrs = { 'Content-Type': 'application/json' };
+    if (K.token) hdrs['X-Kyoko-Token'] = K.token;
+    return fetch('/api/action', {
+      method: 'POST',
+      headers: hdrs,
+      body: JSON.stringify(Object.assign({ action: action }, payload || {}))
+    }).then(function (r) { return r.json(); });
+  }
+
+  function setBadge(text, cls) {
+    badge.textContent = text;
+    badge.className = 'badge' + (cls ? ' ' + cls : '');
+  }
+
+  function setSpin(on) {
+    var ico = btnCheck.querySelector('.ico');
+    if (ico) ico.style.animation = on ? 'spin 0.9s linear infinite' : '';
+    btnCheck.disabled = !!on;
+  }
+
+  function renderStatus(res, manual) {
+    if (!res || !res.ok) {
+      setBadge('Check failed', 'warn');
+      desc.textContent = (res && res.error) ? res.error : 'Unable to reach GitHub Releases.';
+      btnInstall.classList.add('hidden');
+      notesRow.classList.add('hidden');
+      if (manual && window.toast) window.toast(desc.textContent, 'error');
+      return;
+    }
+    latestData = res;
+    if (res.html_url && relLink) relLink.href = res.html_url;
+    var pMap = { windows: 'Windows', linux: 'Linux', android: 'Android', web: 'Web' };
+    if (platBadge && res.platform) platBadge.textContent = pMap[res.platform] || 'Web';
+
+    if (res.has_update) {
+      var sz = fmtSize(res.asset_size);
+      setBadge('v' + res.latest + ' available', 'ok');
+      desc.textContent = 'New release ready' + (res.asset_name ? ' · ' + res.asset_name + (sz ? ' (' + sz + ')' : '') : '') + '.';
+      if (res.platform === 'android') btnInstallLbl.textContent = 'Download APK';
+      else if (res.frozen && (res.platform === 'windows' || res.platform === 'linux')) btnInstallLbl.textContent = 'Download & install';
+      else btnInstallLbl.textContent = 'Open release';
+      btnInstall.classList.remove('hidden');
+      if (res.notes) {
+        notesTitle.textContent = 'What\'s new in v' + res.latest;
+        notesBody.textContent = res.notes;
+        notesRow.classList.remove('hidden');
+      } else {
+        notesRow.classList.add('hidden');
+      }
+      if (manual && window.toast) window.toast('Update v' + res.latest + ' available', 'success');
+      var s = (window.KYOKO && window.KYOKO.settings) || {};
+      if (!manual && !autoTriggered && s.auto_update_install && res.frozen && (res.platform === 'windows' || res.platform === 'linux') && res.asset_url) {
+        autoTriggered = true;
+        runInstall();
+      }
+    } else {
+      setBadge('Up to date', '');
+      desc.textContent = 'You are running the latest release (v' + (res.current || '1.0.0') + ').';
+      btnInstall.classList.add('hidden');
+      notesRow.classList.add('hidden');
+      if (manual && window.toast) window.toast('KYOKO is up to date', 'success');
+    }
+  }
+
+  function runCheck(force, manual) {
+    if (busy) return;
+    busy = true;
+    setSpin(true);
+    setBadge('Checking…', '');
+    postAction('check_update', { force: !!force })
+      .then(function (res) { renderStatus(res, manual); })
+      .catch(function () { renderStatus({ ok: false, error: 'Network error while checking for updates.' }, manual); })
+      .finally(function () { busy = false; setSpin(false); });
+  }
+
+  function runInstall() {
+    if (!latestData || busy) return;
+    if (latestData.platform === 'android' || !latestData.frozen) {
+      var target = latestData.asset_url || latestData.html_url || latestData.releases_url;
+      if (target) window.open(target, '_blank', 'noopener');
+      if (window.toast) window.toast(latestData.platform === 'android' ? 'Downloading latest APK…' : 'Opening GitHub release…', 'info');
+      return;
+    }
+    busy = true;
+    btnInstall.disabled = true;
+    btnInstallLbl.textContent = 'Updating…';
+    setBadge('Downloading…', '');
+    postAction('apply_update', { asset_url: latestData.asset_url || '', asset_name: latestData.asset_name || '' })
+      .then(function (res) {
+        if (res && res.restarting) {
+          setBadge('Restarting…', 'ok');
+          desc.textContent = res.msg || 'Update downloaded. Restarting KYOKO…';
+          if (window.toast) window.toast(desc.textContent, 'success');
+        } else if (res && res.manual && res.open_url) {
+          window.open(res.open_url, '_blank', 'noopener');
+          if (window.toast) window.toast(res.msg || 'Opening release download…', 'info');
+        } else {
+          setBadge('Update failed', 'warn');
+          if (window.toast) window.toast((res && res.error) || 'Update failed', 'error');
+        }
+      })
+      .catch(function () {
+        setBadge('Update failed', 'warn');
+        if (window.toast) window.toast('Failed to apply update', 'error');
+      })
+      .finally(function () {
+        busy = false;
+        btnInstall.disabled = false;
+        if (latestData && latestData.has_update) btnInstallLbl.textContent = 'Download & install';
+      });
+  }
+
+  btnCheck.addEventListener('click', function () { runCheck(true, true); });
+  btnInstall.addEventListener('click', runInstall);
+
+  var initCheck = function () {
+    var s = (window.KYOKO && window.KYOKO.settings) || {};
+    if (s.auto_update_check !== false) runCheck(false, false);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initCheck);
+  else setTimeout(initCheck, 250);
+})();
+"""
