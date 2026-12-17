@@ -383,7 +383,7 @@ DASH_JS_QUEUE = r"""
       { label: 'Save to device', icon: 'download', hidden: !canSave, onClick: function () { saveToDevice([id], 'kyoko_' + id + '.zip'); } },
       { sep: true },
       { label: 'Copy magnet', icon: 'magnet', hidden: !mag, onClick: function () { copyText(mag).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
-      { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename transfer', label: 'Name', value: j.name }); if (n) { var r = await run('rename', id, { name: n }); if (r.ok) toast('Renamed', 'success'); } } },
+      { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename transfer', label: 'Name', value: j.name, maxlength: 180 }); if (n) { var r = await run('rename', id, { name: n }); if (r.ok) toast('Renamed', 'success'); } } },
       { label: 'Recheck integrity', icon: 'refresh-cw', onClick: async function () { var r = await run('recheck', id); if (r.ok) toast('Recheck started', 'success'); } },
       { sep: true },
       { label: 'Remove', icon: 'trash-2', danger: true, onClick: function () { removeJob(id); } }
