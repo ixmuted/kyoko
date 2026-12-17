@@ -20,6 +20,7 @@ class KyokoService : Service() {
 
     companion object {
         const val CHANNEL_ID = "kyoko_engine_channel"
+        const val TRANSFERS_CHANNEL_ID = "kyoko_transfers_channel"
         const val NOTIFICATION_ID = 6888
         const val ACTION_STOP = "com.kyoko.app.ACTION_STOP"
         const val ACTION_READY = "com.kyoko.app.ACTION_READY"
