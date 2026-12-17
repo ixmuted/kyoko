@@ -1,0 +1,221 @@
+name: Build Kyoko (Android, Windows & Linux)
+
+on:
+  push:
+    branches:
+      - main
+      - android-apk
+  pull_request:
+    branches:
+      - main
+      - android-apk
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Python 3.13 (for tests and Chaquopy)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Run KYOKO unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Sync KYOKO Python package into Android app
+        run: |
+          rm -rf android/app/src/main/python/kyoko
+          mkdir -p android/app/src/main/python
+          cp -r kyoko android/app/src/main/python/kyoko
+          find android/app/src/main/python/kyoko -name "__pycache__" -type d -exec rm -rf {} +
+
+      - name: Fetch official Android ARM64 aria2c binary
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a /tmp/aria2-dl
+          curl -fsSL -o /tmp/aria2-dl/aria2.zip \
+            "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-aarch64-linux-android-build1.zip"
+          unzip -oq /tmp/aria2-dl/aria2.zip -d /tmp/aria2-dl/out
+          ARIA2_BIN=$(find /tmp/aria2-dl/out -type f -name "aria2c" | head -n 1)
+          test -n "$ARIA2_BIN"
+          cp "$ARIA2_BIN" android/app/src/main/jniLibs/arm64-v8a/libaria2c.so
+          chmod +x android/app/src/main/jniLibs/arm64-v8a/libaria2c.so
+          ls -lh android/app/src/main/jniLibs/arm64-v8a/libaria2c.so
+
+      - name: Generate launcher icons from Kyoko artwork
+        run: |
+          python3 - << 'PY'
+          import os, shutil
+          src = "extension/icons/icon128.png"
+          if os.path.isfile(src):
+              for d in ("mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"):
+                  out_dir = os.path.join("android/app/src/main/res", d)
+                  os.makedirs(out_dir, exist_ok=True)
+                  shutil.copyfile(src, os.path.join(out_dir, "ic_launcher.png"))
+                  shutil.copyfile(src, os.path.join(out_dir, "ic_launcher_round.png"))
+          PY
+
+      - name: Set up Gradle 9.9.2
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "9.9.2"
+
+      - name: Build Android APK
+        working-directory: android
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
+            export KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+            export KEYSTORE_PASSWORD="$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '[:space:]')"
+            export KEY_ALIAS="$(printf '%s' "$KEY_ALIAS" | tr -d '[:space:]')"
+            export KEY_PASSWORD="$(printf '%s' "$KEY_PASSWORD" | tr -d '[:space:]')"
+            printf '%s' "$SIGNING_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+            trap 'rm -f "$KEYSTORE_PATH"' EXIT
+            gradle :app:assembleRelease --no-daemon --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk ../Kyoko.apk
+          else
+            echo "Signing secrets not configured yet — building debug APK."
+            gradle :app:assembleDebug --no-daemon --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk ../Kyoko.apk
+          fi
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Kyoko
+          path: Kyoko.apk
+          retention-days: 30
+
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run KYOKO unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Install Windows desktop dependencies
+        run: python -m pip install -r windows/requirements.txt pillow
+
+      - name: Fetch official Windows x64 aria2c binary
+        shell: pwsh
+        run: |
+          $url = "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip"
+          Invoke-WebRequest -Uri $url -OutFile "$env:TEMP\aria2.zip"
+          Expand-Archive -Path "$env:TEMP\aria2.zip" -DestinationPath "$env:TEMP\aria2-out" -Force
+          $bin = Get-ChildItem -Path "$env:TEMP\aria2-out" -Recurse -Filter "aria2c.exe" | Select-Object -First 1
+          if (-not $bin) { throw "aria2c.exe not found in archive" }
+          Copy-Item $bin.FullName -Destination "windows\aria2c.exe" -Force
+
+      - name: Generate Windows .ico from Kyoko artwork
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "windows\build" | Out-Null
+          python -c "from PIL import Image; img=Image.open(r'extension\icons\icon128.png').convert('RGBA'); img.save(r'windows\build\kyoko.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128)])"
+
+      - name: Build Windows executable
+        shell: pwsh
+        run: |
+          $iconPath = (Resolve-Path "windows\build\kyoko.ico").Path
+          $kyokoDir = (Resolve-Path "kyoko").Path
+          $distDir  = Join-Path (Get-Location) "windows\dist"
+          $workDir  = Join-Path (Get-Location) "windows\build"
+          python -m PyInstaller `
+            --noconfirm `
+            --clean `
+            --onedir `
+            --noconsole `
+            --name Kyoko `
+            --icon "$iconPath" `
+            --add-data "${kyokoDir};kyoko" `
+            --distpath "$distDir" `
+            --workpath "$workDir" `
+            --specpath "$workDir" `
+            windows\kyoko_windows.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "windows\aria2c.exe" -Destination "windows\dist\Kyoko\aria2c.exe" -Force
+
+      - name: Package Windows build
+        shell: pwsh
+        run: Compress-Archive -Path "windows\dist\Kyoko\*" -DestinationPath "Kyoko-Windows.zip" -Force
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kyoko-Windows
+          path: Kyoko-Windows.zip
+          retention-days: 30
+
+  build-linux:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run KYOKO unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Install Linux system and Python dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq aria2 python3-gi gir1.2-webkit2-4.1
+          python3 -m pip install -r linux/requirements.txt
+
+      - name: Build Linux binary
+        run: |
+          python3 -m PyInstaller \
+            --noconfirm \
+            --clean \
+            --onedir \
+            --name kyoko \
+            --add-data "$PWD/kyoko:kyoko" \
+            --distpath "$PWD/linux/dist" \
+            --workpath "$PWD/linux/build" \
+            --specpath "$PWD/linux/build" \
+            linux/kyoko_linux.py
+          if command -v aria2c >/dev/null 2>&1; then
+            cp "$(command -v aria2c)" "linux/dist/kyoko/aria2c"
+            chmod +x "linux/dist/kyoko/aria2c"
+          fi
+          if [ -f "extension/icons/icon128.png" ]; then
+            cp "extension/icons/icon128.png" "linux/dist/kyoko/kyoko.png"
+          fi
+          cp linux/install_desktop.sh "linux/dist/kyoko/install_desktop.sh"
+          chmod +x "linux/dist/kyoko/install_desktop.sh"
+
+      - name: Package Linux build
+        run: tar -czf Kyoko-Linux.tar.gz -C linux/dist kyoko
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kyoko-Linux
+          path: Kyoko-Linux.tar.gz
+          retention-days: 30
