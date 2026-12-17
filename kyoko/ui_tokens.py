@@ -117,7 +117,7 @@ def _render_home_nav():
     return f"""
 <header class="home-nav" id="homeNav">
   <div class="home-nav-in">
-    <a href="/" class="home-brand" aria-label="KYOKO Home">{BRAND_SVG}<span class="sb-wordmark">Kyoko</span></a>
+    <a href="/" class="home-brand" aria-label="KYOKO Home">{BRAND_SVG}<span class="sb-wordmark">KYOKO</span></a>
     <nav class="home-links" aria-label="Primary">{desktop}</nav>
     <button type="button" class="icon-btn home-menu-btn" id="homeMenuBtn" aria-label="Open menu" aria-expanded="false" aria-controls="homeMenu">{icon("menu", 20)}</button>
   </div>
