@@ -164,8 +164,41 @@ def _find_extracted_root(extract_dir, marker):
     return extract_dir
 
 
+def _apply_git_update():
+    root = _repo_root()
+    try:
+        st = subprocess.run(["git", "-C", root, "status", "--porcelain"], capture_output=True, text=True, timeout=10)
+        if st.returncode != 0:
+            return {"ok": False, "error": "Unable to inspect git status."}
+        if (st.stdout or "").strip():
+            return {"ok": False, "error": "Local edits detected. Commit or stash changes before updating."}
+        pull = subprocess.run(["git", "-C", root, "pull", "--ff-only"], capture_output=True, text=True, timeout=45)
+        if pull.returncode != 0:
+            msg = (pull.stderr or pull.stdout or "git pull failed").strip()[:160]
+            return {"ok": False, "error": f"Update failed: {msg}"}
+        if "already up to date" in (pull.stdout or "").lower():
+            return {"ok": True, "restarting": False, "msg": "Already up to date."}
+
+        def _reexec():
+            try:
+                os.execv(sys.executable, [sys.executable] + sys.argv)
+            except Exception:
+                os._exit(0)
+
+        threading.Timer(0.8, _reexec).start()
+        return {"ok": True, "restarting": True, "msg": "Updated via git pull. Restarting KYOKO…"}
+    except Exception as exc:
+        return {"ok": False, "error": f"Git update failed: {exc}"}
+
+
 def apply_update(asset_url="", asset_name=""):
     plat = detect_platform()
+    if plat == "colab":
+        return {"ok": False, "manual": True, "open_url": RELEASES_URL, "error": "In-app updates are disabled in Google Colab."}
+
+    if not getattr(sys, "frozen", False) and plat != "android" and _is_git_checkout():
+        return _apply_git_update()
+
     if not asset_url:
         status = check_update(force=True)
         asset_url = status.get("asset_url") or ""
