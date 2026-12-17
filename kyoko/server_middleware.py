@@ -7,6 +7,8 @@ import urllib.parse
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler
 
+from kyoko.guards import safe_header_value
+
 
 class KyokoHandlerBase(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -24,6 +26,8 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "SAMEORIGIN")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("X-Permitted-Cross-Domain-Policies", "none")
         self.send_header("Permissions-Policy", "geolocation=(), microphone=(), camera=(), usb=()")
         if st.get("csp_strict", True):
             self.send_header(
@@ -39,9 +43,9 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
     def _send_cors(self):
         origin = self.headers.get("Origin", "")
         if origin and self._is_valid_origin():
-            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Origin", safe_header_value(origin, 256))
             self.send_header("Access-Control-Allow-Credentials", "true")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Kyoko-Token")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Kyoko-Token, X-Kyoko-Batch, X-Kyoko-Filename")
         self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
         self._send_security_headers()
 
