@@ -111,17 +111,11 @@ def _render_mobile_bar():
 
 
 def _render_home_nav():
-    links = (("/help", "Help"), ("/security", "Security"))
-    desktop = "".join(f'<a class="home-link" href="{h}">{t}</a>' for h, t in links)
-    mobile = "".join(f'<a href="{h}">{t}</a>' for h, t in links)
     return f"""
 <header class="home-nav" id="homeNav">
   <div class="home-nav-in">
     <a href="/" class="home-brand" aria-label="KYOKO Home">{BRAND_SVG}<span class="sb-wordmark">KYOKO</span></a>
-    <nav class="home-links" aria-label="Primary">{desktop}</nav>
-    <button type="button" class="icon-btn home-menu-btn" id="homeMenuBtn" aria-label="Open menu" aria-expanded="false" aria-controls="homeMenu">{icon("menu", 20)}</button>
   </div>
-  <nav class="home-menu" id="homeMenu" aria-label="Mobile">{mobile}</nav>
 </header>"""
 
 
