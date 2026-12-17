@@ -99,7 +99,7 @@ def _render_mobile_bar():
     return f"""
 <header class="mobile-bar">
   <button type="button" class="icon-btn" id="mobileSbToggle" aria-label="Open navigation" aria-controls="appSidebar">{icon("menu", 20)}</button>
-  <a href="/" class="sb-brand" aria-label="KYOKO Home">{BRAND_SVG}<span class="sb-wordmark">Kyoko</span></a>
+  <a href="/workstation" class="sb-brand" aria-label="KYOKO Workstation">{BRAND_SVG}<span class="sb-wordmark">Kyoko</span></a>
   <button type="button" class="icon-btn" id="mbNew" aria-label="New transfer">{icon("plus", 20)}</button>
 </header>"""
 
