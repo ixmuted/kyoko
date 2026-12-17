@@ -152,6 +152,62 @@ def _find_chromium_app_browser():
     return ""
 
 
+def _find_icon_path():
+    candidates = [
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "kyoko.png"),
+        os.path.join(_repo_root(), "extension", "icons", "icon128.png"),
+        os.path.expanduser("~/.local/share/icons/hicolor/128x128/apps/kyoko.png"),
+    ]
+    if getattr(sys, "frozen", False):
+        candidates.insert(0, os.path.join(os.path.dirname(sys.executable), "kyoko.png"))
+    for p in candidates:
+        if os.path.isfile(p):
+            return p
+    return ""
+
+
+def _send_linux_notify(title, body="", kind="success"):
+    t = str(title or APP_NAME).strip()[:120]
+    b = str(body or "").strip()[:260]
+    urgency = "critical" if str(kind).lower() == "error" else "normal"
+    icon_path = _find_icon_path()
+
+    def _run():
+        try:
+            ns = shutil.which("notify-send")
+            if ns:
+                cmd = [ns, "--app-name=KYOKO", f"--urgency={urgency}"]
+                if icon_path:
+                    cmd.append(f"--icon={icon_path}")
+                cmd.extend([t, b])
+                subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                return
+            gb = shutil.which("gdbus")
+            if gb:
+                subprocess.run(
+                    [
+                        gb, "call", "--session",
+                        "--dest=org.freedesktop.Notifications",
+                        "--object-path=/org/freedesktop/Notifications",
+                        "--method=org.freedesktop.Notifications.Notify",
+                        "KYOKO", "0", icon_path or "", t, b, "[]", "{}", "5000",
+                    ],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=5,
+                )
+        except Exception:
+            pass
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
+class _DesktopApi:
+    def notify(self, title="KYOKO", body="", kind="success"):
+        _send_linux_notify(title, body, kind)
+        return True
+
+
 def _open_app_window(url, on_close_event, bg_color=DARK_BG):
     """Open native WebKitGTK window if pywebview is installed, else Chromium --app=."""
     try:
@@ -165,6 +221,7 @@ def _open_app_window(url, on_close_event, bg_color=DARK_BG):
             min_size=(900, 620),
             background_color=bg_color,
             text_select=True,
+            js_api=_DesktopApi(),
         )
         win.events.closed += lambda: on_close_event.set()
         webview.start(gui="gtk")
