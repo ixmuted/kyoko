@@ -202,6 +202,26 @@ UI_CSS_COMPONENTS = r"""
 .insp-file:hover { background: var(--hover); }
 .insp-file .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .insp-file .sz { flex: none; font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); }
+.insp-pane { animation: kPaneIn 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+.insp-row > .insp-val-wrap { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.insp-val-trunc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.insp-btn-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.insp-btn-grid .btn { width: 100%; height: 42px; font-size: 13.5px; justify-content: center; }
+.insp-files-bar { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; margin-top: 8px; border-top: 1px solid var(--border-hairline); }
+.insp-files-bar .btn { flex: 1 1 0; min-width: 92px; height: 40px; font-size: 13.5px; justify-content: center; }
+.insp-act-card { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid var(--border-subtle); border-radius: var(--rad-lg); background: var(--bg-surface); }
+.insp-act-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+.insp-act-grid.single { grid-template-columns: minmax(0, 1fr); }
+.insp-act-grid .btn { width: 100%; height: 40px; font-size: 13.5px; justify-content: center; }
+.sr-custom-card { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--border-medium); border-radius: var(--rad-lg); background: var(--bg-surface); box-shadow: var(--shadow-sm); animation: kPaneIn 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+.sr-custom-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.sr-custom-title { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-primary); }
+.sr-custom-hint { font-size: 11.5px; color: var(--ink-muted); }
+.sr-custom-row { display: flex; align-items: center; gap: 8px; }
+.sr-custom-row .input { flex: 1; min-width: 0; height: 36px; font-size: 12.5px; }
+.sr-custom-row .btn { height: 36px; flex: none; padding: 0 14px; }
+.sr-custom-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+@keyframes kPaneIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 /* ============================ Filters, selection toolbar, lists ============================ */
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 46px; margin-bottom: 14px; }
