@@ -86,7 +86,7 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 @media (prefers-reduced-motion: reduce) { .page, .home > section, .modal-card, .drawer { animation: none !important; transition: none !important; } }
 @media (min-width: 900px) {
   html[data-sb-init="collapsed"] .app-shell { grid-template-columns: var(--sb-w-collapsed) minmax(0, 1fr); }
-  html[data-sb-init="collapsed"] .sb-wordmark, html[data-sb-init="collapsed"] .sb-brand,
+  html[data-sb-init="collapsed"] .sidebar .sb-wordmark, html[data-sb-init="collapsed"] .sidebar .sb-brand,
   html[data-sb-init="collapsed"] .sb-label, html[data-sb-init="collapsed"] .sb-count,
   html[data-sb-init="collapsed"] .sb-section, html[data-sb-init="collapsed"] .sb-status-text,
   html[data-sb-init="collapsed"] .sb-foot-actions, html[data-sb-init="collapsed"] .sb-kbd { display: none; }
