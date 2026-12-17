@@ -184,7 +184,7 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
         <input id="qSearch" type="text" placeholder="Filter transfers" aria-label="Filter transfers" autocomplete="off">
         <button type="button" class="search-clear-btn clear" aria-label="Clear filter">{icon("x", 15)}</button>
       </div>
-      <select id="qSort" class="sm" aria-label="Sort transfers" data-w="150px">
+      <select id="qSort" aria-label="Sort transfers" data-w="150px">
         <option value="queue">Queue order</option>
         <option value="name">Name</option>
         <option value="progress">Progress</option>
