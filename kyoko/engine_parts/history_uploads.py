@@ -40,7 +40,7 @@ from kyoko.engine_parts.helpers import (
 )
 
 
-from kyoko.guards import clamp_page
+from kyoko.guards import clamp_page, sanitize_display_name
 class HistoryUploadsMixin:
     def _log(self, level, message):
         self.logs.append({
@@ -135,7 +135,7 @@ class HistoryUploadsMixin:
 
     def rename_history_entry(self, entry_id, new_name):
         eid = str(entry_id or "").strip()
-        name = str(new_name or "").strip()[:260]
+        name = sanitize_display_name(new_name)
         if not eid or not name:
             return {"ok": False, "error": "Please enter a valid name."}
         found = False
@@ -460,7 +460,7 @@ class HistoryUploadsMixin:
 
     def rename_upload(self, upload_id, new_name):
         uid = str(upload_id or "").strip()
-        name = str(new_name or "").strip()[:260]
+        name = sanitize_display_name(new_name)
         if not uid or not name:
             return {"ok": False, "error": "Please enter a valid name."}
         items = load_uploads()
