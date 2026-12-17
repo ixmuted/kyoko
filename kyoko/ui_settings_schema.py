@@ -227,6 +227,10 @@ SECTIONS = [
 def render_row(sec_id, key, kind, title, desc, ex, val):
     if IN_COLAB and key in ("auto_update_check", "auto_update_install"):
         return ""
+    if key == "auto_update_install":
+        from kyoko.updater import detect_platform
+        if detect_platform() == "android":
+            return ""
     adv = " adv-only" if ex.get("adv") else ""
     colab_off = bool(IN_COLAB and key in COLAB_UNSUPPORTED)
     colab_only_off = bool((not IN_COLAB) and key in COLAB_ONLY)
