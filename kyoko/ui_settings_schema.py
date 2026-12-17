@@ -207,6 +207,15 @@ SECTIONS = [
         "widgets": ["access", "backups"],
     },
     {
+        "id": "updates", "icon": "refresh-cw", "title": "Updates & Version",
+        "sub": "Check GitHub Releases, review changes, and update Windows, Linux, or Android.",
+        "rows": [
+            ("auto_update_check", "switch", "Check for updates automatically", "Quietly check GitHub Releases when Settings opens.", {}),
+            ("auto_update_install", "switch", "Auto-install desktop updates", "Automatically download and install new releases on Windows and Linux.", {}),
+        ],
+        "widgets": ["updates"],
+    },
+    {
         "id": "danger", "icon": "triangle-alert", "title": "Danger Zone",
         "sub": "Irreversible actions protected by typed confirmation.",
         "rows": [],
