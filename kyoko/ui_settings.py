@@ -6,6 +6,7 @@ import html as html_lib
 from kyoko.config import IN_COLAB
 from kyoko.ui_icons import icon
 from kyoko.ui_settings_js import SETTINGS_JS
+from kyoko.ui_settings_updates_js import SETTINGS_UPDATES_JS
 from kyoko.ui_settings_schema import NAV_GROUPS, SECTIONS, render_row, render_widget
 from kyoko.ui_tokens import page_shell
 
