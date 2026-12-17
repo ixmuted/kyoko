@@ -192,13 +192,52 @@ def _apply_git_update():
         return {"ok": False, "error": f"Git update failed: {exc}"}
 
 
+def _apply_source_zip_update():
+    root = _repo_root()
+    skip = {".git", ".kyoko", "__pycache__", "venv", ".venv", "node_modules", ".env"}
+    status = check_update(force=True)
+    tag = str(status.get("tag") or "").strip() or "main"
+    zip_url = f"https://api.github.com/repos/{GITHUB_REPO}/zipball/{tag}"
+    try:
+        tmp_dir = tempfile.mkdtemp(prefix="kyoko_src_upd_")
+        zip_path = os.path.join(tmp_dir, "source.zip")
+        _download_file(zip_url, zip_path)
+        extract_dir = os.path.join(tmp_dir, "extracted")
+        os.makedirs(extract_dir, exist_ok=True)
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            zf.extractall(extract_dir)
+        entries = [os.path.join(extract_dir, d) for d in os.listdir(extract_dir) if os.path.isdir(os.path.join(extract_dir, d))]
+        src_root = entries[0] if len(entries) == 1 else extract_dir
+        for dirpath, dirnames, filenames in os.walk(src_root):
+            dirnames[:] = [d for d in dirnames if d not in skip]
+            rel = os.path.relpath(dirpath, src_root)
+            dest_dir = root if rel == "." else os.path.join(root, rel)
+            os.makedirs(dest_dir, exist_ok=True)
+            for fname in filenames:
+                if fname in skip:
+                    continue
+                shutil.copy2(os.path.join(dirpath, fname), os.path.join(dest_dir, fname))
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        def _reexec():
+            try:
+                os.execv(sys.executable, [sys.executable] + sys.argv)
+            except Exception:
+                os._exit(0)
+
+        threading.Timer(0.8, _reexec).start()
+        return {"ok": True, "restarting": True, "msg": f"Updated to {tag}. Restarting KYOKO…"}
+    except Exception as exc:
+        return {"ok": False, "error": f"Source ZIP update failed: {exc}", "open_url": status.get("html_url") or RELEASES_URL}
+
+
 def apply_update(asset_url="", asset_name=""):
     plat = detect_platform()
     if plat == "colab":
         return {"ok": False, "manual": True, "open_url": RELEASES_URL, "error": "In-app updates are disabled in Google Colab."}
 
-    if not getattr(sys, "frozen", False) and plat != "android" and _is_git_checkout():
-        return _apply_git_update()
+    if not getattr(sys, "frozen", False) and plat != "android":
+        return _apply_git_update() if _is_git_checkout() else _apply_source_zip_update()
 
     if not asset_url:
         status = check_update(force=True)
