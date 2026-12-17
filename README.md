@@ -1,6 +1,6 @@
 # KYOKO
 
-**A local-first BitTorrent and WebRTC workspace built on Python's standard library, `aria2c`, a distraction-free web interface, a terminal TUI, and a Manifest V3 browser companion.**
+**A local-first BitTorrent and WebRTC workspace built on Python's standard library, `aria2c`, a distraction-free web interface, native Android, Windows, and Linux apps, a terminal TUI, and a Manifest V3 browser companion.**
 
 KYOKO brings desktop torrent orchestration, browser-based WebRTC fallback, torrent creation and seeding, federated index search, SHA-512 safety scanning, and Google Colab / Drive integration into one self-contained tool—with zero third-party web frameworks, zero build steps, and zero telemetry.
 
@@ -14,6 +14,8 @@ KYOKO brings desktop torrent orchestration, browser-based WebRTC fallback, torre
 4. [Running KYOKO (CLI, Web, Daemon, and TUI)](#4-running-kyoko-cli-web-daemon-and-tui)
 5. [Web Workspace Guide](#5-web-workspace-guide)
 6. [Browser Extension (Manifest V3)](#6-browser-extension-manifest-v3)
+   - 6.5 [Android App (`com.kyoko.app`) & Release APK Signing](#65-android-app-comkyokoapp--release-apk-signing)
+   - 6.6 [Desktop Apps (Windows & Linux)](#66-desktop-apps-windows--linux)
 7. [Google Colab and Google Drive Integration](#7-google-colab-and-google-drive-integration)
 8. [Security and Privacy Architecture](#8-security-and-privacy-architecture)
 9. [HTTP and JSON API Reference](#9-http-and-json-api-reference)
@@ -358,7 +360,7 @@ The `extension/` directory ships a Manifest V3 companion extension compatible wi
 
 ## 6.5 Android App (`com.kyoko.app`) & Release APK Signing
 
-KYOKO includes a native Android app (`android/`, package ID `com.kyoko.app`) on the `android-apk` branch that embeds Python 3.13 via **Chaquopy** together with an in-app local KYOKO server, native `Theme.SplashScreen` startup, direct-to-Workstation mobile routing, WebView security hardening, and R8 code/resource shrinking.
+KYOKO includes a native Android app (`android/`, package ID `com.kyoko.app`) on `main` (and `android-apk`) that embeds Python 3.13 via **Chaquopy** together with an in-app local KYOKO server, native `Theme.SplashScreen` startup, direct-to-Workstation mobile routing (skipping the marketing homepage), Android 15+ edge-to-edge inset handling, dynamic theme syncing via `KyokoNative.setTheme()`, WebView security hardening, and R8 code/resource shrinking.
 
 ### Building a Signed Release APK Locally
 
@@ -389,11 +391,63 @@ To have `.github/workflows/android-apk.yml` automatically build and sign release
    # macOS: base64 -i kyoko-release.jks | tr -d '\n'
    ```
 2. Open your GitHub repository → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**, and add these 4 secrets:
-   - `ANDROID_KEYSTORE_BASE64`: the single-line base64 string from step 1
-   - `ANDROID_KEYSTORE_PASSWORD`: your keystore password
-   - `ANDROID_KEY_ALIAS`: your key alias (e.g. `kyoko`)
-   - `ANDROID_KEY_PASSWORD`: your key password
-3. Trigger the **Build Android APK** workflow from the **Actions** tab (or push to `android-apk`) and download the signed APK artifact.
+   - `SIGNING_KEYSTORE_BASE64`: the single-line base64 string from step 1
+   - `SIGNING_STORE_PASSWORD`: your keystore password
+   - `SIGNING_KEY_ALIAS`: your key alias (e.g. `kyoko`)
+   - `SIGNING_KEY_PASSWORD`: your key password
+3. Trigger the **Build Kyoko Android APK** workflow from the **Actions** tab (or push to `main` / `android-apk`) and download the signed APK artifact.
+
+---
+
+## 6.6 Desktop Apps (Windows & Linux)
+
+KYOKO includes lightweight standalone desktop wrappers in `windows/` and `linux/` that keep the full web UI and features identical while routing `/` and `/home` straight to **`/workstation`** (skipping the marketing homepage). Instead of bundling Electron or a second browser engine, both wrappers run the local Python server + `aria2c` daemon and reuse the OS WebView (`pywebview` with Edge WebView2 on Windows, WebKitGTK on Linux), falling back cleanly to a standalone Edge/Chrome/Chromium/Brave `--app=` window when needed.
+
+Shared features across both desktop apps:
+- **Direct-to-Workstation routing** with identical `/workstation`, `/upload`, `/history`, `/settings`, and `/help` views
+- **Theme-matched startup background** (`#FAF9F5` light / `#262624` dark) synced from your saved theme setting
+- **Single-instance locking** and automatic free-port selection (re-opening focuses/opens the active session)
+- **Graceful shutdown** of the HTTP server, queue manager, and `aria2c` daemon on window close, `SIGINT`, or `SIGTERM`
+- **CLI flags:** `--port`, `--download-dir`, `--state-dir`, `--aria2-bin`, and `--no-gui`
+
+### Windows (`windows/`)
+
+- **Default paths:** Downloads in `%USERPROFILE%\Downloads\Kyoko`, state/settings in `%LOCALAPPDATA%\Kyoko`
+- **Run from source:**
+  ```bat
+  pip install -r windows\requirements.txt
+  python windows\kyoko_windows.py
+  ```
+- **Build `Kyoko.exe`:**
+  ```bat
+  windows\build_windows.bat
+  ```
+  Automatically installs dependencies (including Pillow), generates a multi-size `kyoko.ico` from `extension\icons\icon128.png`, downloads official `aria2c.exe` if missing, and outputs `windows\dist\Kyoko\Kyoko.exe`.
+
+### Linux (`linux/`)
+
+- **Default paths:** Downloads in `$XDG_DOWNLOAD_DIR/Kyoko` (default `~/Downloads/Kyoko`), state/settings in `$XDG_STATE_HOME/kyoko` (default `~/.local/state/kyoko`)
+- **Run from source:**
+  ```bash
+  pip install -r linux/requirements.txt
+  python3 linux/kyoko_linux.py
+  ```
+- **Install desktop launcher & auto-install missing dependencies:**
+  ```bash
+  chmod +x linux/install_desktop.sh
+  ./linux/install_desktop.sh
+  ```
+  Checks for missing `aria2` and WebKitGTK bindings (`python3-gi`, `gir1.2-webkit2-4.1` on Debian/Ubuntu/ChromeOS; Fedora and Arch equivalents), installs them via the system package manager, installs the app icon, and writes `~/.local/share/applications/kyoko.desktop`.
+- **Build standalone binary:**
+  ```bash
+  chmod +x linux/build_linux.sh
+  ./linux/build_linux.sh
+  ```
+  Bundles `aria2c`, `kyoko.png`, and `install_desktop.sh` into `linux/dist/kyoko/`.
+
+### Automated Desktop Builds (GitHub Actions)
+
+`.github/workflows/desktop-builds.yml` automatically runs the unit tests and builds both **`Kyoko-Windows.zip`** (with bundled `aria2c.exe` and `.ico`) and **`Kyoko-Linux.tar.gz`** (with bundled `aria2c`, `kyoko.png`, and `install_desktop.sh`) on pushes to `main`, pull requests, and manual dispatch.
 
 ---
 
