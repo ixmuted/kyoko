@@ -200,7 +200,7 @@ HISTORY_JS = r"""
       var src = source(h), ih = itemHash(h);
       KMenu.open(k, [
         { label: 'Re-add to Workstation', icon: 'plus', hidden: !src, onClick: function () { readd(h); } },
-        { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename entry', label: 'Name', value: h.name }); if (n && n.trim()) { var res = await act('rename_history', { entry_id: h.id, name: n.trim() }); toast(res.ok ? 'Renamed' : (res.error || 'Rename failed'), res.ok ? 'success' : 'error'); if (res.ok) load(hp); } } },
+        { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename entry', label: 'Name', value: h.name, maxlength: 180 }); if (n && n.trim()) { var res = await act('rename_history', { entry_id: h.id, name: n.trim() }); toast(res.ok ? 'Renamed' : (res.error || 'Rename failed'), res.ok ? 'success' : 'error'); if (res.ok) load(hp); } } },
         { label: 'Open folder', icon: 'folder-open', hidden: !h.save_path || !!K.inColab || /KyokoAndroid/i.test(navigator.userAgent || '') || !!(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches), onClick: function () { openFolder(h); } },
         { label: 'Copy magnet', icon: 'magnet', hidden: !src, onClick: function () { copyText(src).then(function (ok) { copied(ok, 'Magnet'); }); } },
         { label: 'Copy infohash', icon: 'hash', hidden: !ih, onClick: function () { copyText(ih).then(function (ok) { copied(ok, 'Infohash'); }); } },
