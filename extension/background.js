@@ -190,6 +190,26 @@ async function refreshBadge() {
       if (st.settings.theme) patch.theme = String(st.settings.theme).toLowerCase();
       if (Object.keys(patch).length) await chrome.storage.local.set(patch);
     }
+    const jobs = Array.isArray(st.jobs) ? st.jobs : [];
+    const s = st.settings || {};
+    const curIds = new Set();
+    for (const j of jobs) {
+      if (!j || !j.id) continue;
+      curIds.add(j.id);
+      const prev = _seenJobStatus.get(j.id);
+      if (_pollPrimed && prev && prev !== j.status) {
+        if (j.status === "complete" && s.notify_on_complete !== false) {
+          notify("Download complete", j.name || "Transfer finished", `kyoko-done-${j.id}`);
+        } else if (j.status === "error" && s.notify_on_error !== false) {
+          notify("Transfer failed", j.name || "Transfer stopped with an error", `kyoko-err-${j.id}`);
+        }
+      }
+      _seenJobStatus.set(j.id, j.status);
+    }
+    for (const k of Array.from(_seenJobStatus.keys())) {
+      if (!curIds.has(k)) _seenJobStatus.delete(k);
+    }
+    _pollPrimed = true;
     const active = Number(st.active_cnt || 0);
     chrome.action.setBadgeText({ text: active > 0 ? String(active) : "" });
     chrome.action.setBadgeBackgroundColor({ color: "#c6613f" });
