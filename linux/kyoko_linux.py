@@ -324,6 +324,56 @@ def _shutdown(engine, manager, http_srv, state_dir):
                 pass
 
 
+def _forward_uris_to_running(state_dir, existing_url, uris, token=""):
+    if not existing_url or not uris:
+        return False
+    import base64
+    import json
+    import urllib.request
+
+    tok = (token or "").strip()
+    if not tok:
+        try:
+            with open(os.path.join(state_dir, "api_token"), "r", encoding="utf-8") as fh:
+                tok = fh.read().strip()
+        except OSError:
+            tok = ""
+
+    texts, files = [], []
+    for raw in uris:
+        item = (raw or "").strip()
+        if not item:
+            continue
+        if item.lower().startswith("magnet:"):
+            texts.append(item)
+        elif os.path.isfile(item) and item.lower().endswith(".torrent"):
+            try:
+                with open(item, "rb") as tf:
+                    files.append({
+                        "name": os.path.basename(item),
+                        "data": base64.b64encode(tf.read()).decode("ascii"),
+                    })
+            except OSError:
+                continue
+        else:
+            texts.append(item)
+    if not texts and not files:
+        return False
+
+    base = existing_url.rsplit("/workstation", 1)[0].rstrip("/")
+    payload = json.dumps({"text": "\n".join(texts), "files": files}).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    if tok:
+        headers["X-Kyoko-Token"] = tok
+    req = urllib.request.Request(f"{base}/api/add", data=payload, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            return 200 <= resp.status < 300
+    except Exception as exc:
+        print(f"[KYOKO] Could not forward link to running instance: {exc}", file=sys.stderr)
+        return False
+
+
 def main():
     default_work, default_state = _default_dirs()
     parser = argparse.ArgumentParser(description="KYOKO Linux Desktop App")
@@ -332,16 +382,22 @@ def main():
     parser.add_argument("--state-dir", default=default_state, help="App state directory")
     parser.add_argument("--aria2-bin", default="", help="Path to aria2c binary")
     parser.add_argument("--no-gui", action="store_true", help="Run backend server only")
+    parser.add_argument("sources", nargs="*", help="Optional magnet: links or .torrent files to add")
     args = parser.parse_args()
 
     lock_fh = _acquire_instance_lock(args.state_dir)
     if lock_fh is None:
         existing_url = _read_active_url(args.state_dir)
-        if existing_url and not args.no_gui:
+        forwarded = False
+        if args.sources and existing_url:
+            forwarded = _forward_uris_to_running(args.state_dir, existing_url, args.sources)
+        if existing_url and not args.no_gui and not forwarded:
             if shutil.which("xdg-open"):
                 subprocess.Popen(["xdg-open", existing_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
                 webbrowser.open(existing_url)
+        elif forwarded:
+            print(f"[KYOKO] Forwarded {len(args.sources)} item(s) to running instance.")
         else:
             print(f"[KYOKO] Already running{': ' + existing_url if existing_url else ''}.")
         return 0
@@ -366,6 +422,13 @@ def main():
         )
         _write_active_url(args.state_dir, url)
         print(f"[KYOKO] Workstation ready at {url}")
+        if args.sources:
+            _forward_uris_to_running(
+                args.state_dir,
+                url,
+                args.sources,
+                token=getattr(http_srv, "token", ""),
+            )
 
         if args.no_gui:
             while not stop_event.is_set():
