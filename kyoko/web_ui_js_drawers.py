@@ -345,7 +345,7 @@ DASH_JS_DRAWERS = r"""
     if (!selecting && e.shiftKey) selecting = true;
     toggleJobSel(row.dataset.id, e.shiftKey);
   });
-  document.addEventListener('change', function (e) { var c = e.target.getAttribute && e.target.getAttribute('data-sel'); if (c) toggleJobSel(c, false); });
+  document.addEventListener('change', function (e) { var c = e.target.getAttribute && e.target.getAttribute('data-sel'); if (c) toggleJobSel(c, false); if (e.target && e.target.classList && e.target.classList.contains('fsel')) { var f = inspFiles.find(function (x) { return String(x.index) === String(e.target.value); }); if (f) f.selected = !!e.target.checked; syncFilesBar(); } });
   document.addEventListener('kyoko:shortcut', function (e) {
     var a = e.detail && e.detail.action;
     if (a === 'open_search') { e.preventDefault(); openSearch(); }
