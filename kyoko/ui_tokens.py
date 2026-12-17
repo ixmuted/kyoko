@@ -39,10 +39,10 @@ GOOGLE_FONTS_TAG = (
 )
 
 NAV_ITEMS = [
-    ("dashboard", "/workstation", "Workstation", "workstation"),
-    ("upload", "/upload", "Upload", "upload"),
-    ("history", "/history", "Library", "library"),
-    ("settings", "/settings", "Settings", "settings"),
+    ("dashboard", "/workstation", "Workstation", "workstation", "G W"),
+    ("upload", "/upload", "Upload", "upload", "G U"),
+    ("history", "/history", "Library", "library", "G L"),
+    ("settings", "/settings", "Settings", "settings", "G S"),
 ]
 
 
@@ -54,42 +54,48 @@ def _render_sidebar(active):
     cur_attr = ' aria-current="page"'
     active_badge = '<span class="sb-count" id="sbActiveCount" hidden>0</span>'
     nav_links = "".join(
-        f'<a class="sb-item{" active" if active == key else ""}" href="{href}" data-route="{href}"'
+        f'<a class="sb-item{" active" if active == key else ""}" href="{href}" data-route="{href}" data-tip="{label}" data-kbd="{kbd}"'
         f'{cur_attr if active == key else ""}>{icon(ico, 17)}<span class="sb-label">{label}</span>'
+        f'<span class="sb-kbd" aria-hidden="true">{kbd}</span>'
         f'{active_badge if key == "dashboard" else ""}</a>'
-        for key, href, label, ico in NAV_ITEMS
+        for key, href, label, ico, kbd in NAV_ITEMS
     )
     return f"""
 <div class="scrim" id="navScrim"></div>
 <aside class="sidebar" id="appSidebar" aria-label="Primary navigation">
   <div class="sb-head">
     <a href="/" class="sb-brand" aria-label="KYOKO Home">{BRAND_SVG}<span class="sb-wordmark">Kyoko</span></a>
-    <button type="button" class="icon-btn sb-toggle" id="sbToggle" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="appSidebar">
+    <button type="button" class="icon-btn sb-toggle" id="sbToggle" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="appSidebar" data-tip="Toggle sidebar" data-kbd="[">
       {icon("sidebar", 17)}
     </button>
   </div>
   <div class="sb-cta">
-    <button type="button" class="sb-item sb-item-primary" id="sbNewTransfer">
-      <span class="sb-plus">{icon("plus", 15)}</span><span class="sb-label">New transfer</span>
+    <button type="button" class="sb-item sb-item-primary" id="sbNewTransfer" data-tip="New transfer" data-kbd="N">
+      <span class="sb-plus">{icon("plus", 15)}</span><span class="sb-label">New transfer</span><span class="sb-kbd" aria-hidden="true">N</span>
     </button>
   </div>
   <nav class="sb-nav" aria-label="Pages">
-    <button type="button" class="sb-item" id="sbSearch" data-action="open-search">
-      {icon("search", 17)}<span class="sb-label">Search</span>
+    <button type="button" class="sb-item" id="sbSearch" data-action="open-search" data-tip="Search" data-kbd="Ctrl+K">
+      {icon("search", 17)}<span class="sb-label">Search</span><span class="sb-kbd" aria-hidden="true">Ctrl+K</span>
     </button>
     {nav_links}
   </nav>
   <div class="sb-section" id="sbRecentsWrap">
     <div class="sb-section-head">Recent</div>
+    <div class="sb-recents-search">
+      {icon("search", 13)}
+      <input type="search" id="sbRecentSearch" placeholder="Search recent" aria-label="Search recent transfers" autocomplete="off">
+    </div>
     <ul class="sb-recents" id="sbRecentsList" role="list"></ul>
+    <a class="sb-view-all" href="/history">View all</a>
   </div>
   <div class="sb-foot">
-    <a href="/settings#sec-engine" class="sb-status-pill" id="sbStatusLink" title="Engine &amp; network settings">
+    <a href="/settings#sec-engine" class="sb-status-pill" id="sbStatusLink" data-tip="Local engine settings">
       <span class="status-dot" id="sbConnDot" data-state="ok"></span>
-      <span class="sb-status-text"><span id="sbStatusText">Local Hub</span><small id="sbSpeed">Idle</small></span>
+      <span class="sb-status-text"><span id="sbStatusText">Local</span><small id="sbSpeed">Idle</small></span>
     </a>
     <div class="sb-foot-actions">
-      <a href="/help" class="icon-btn" aria-label="Help center" title="Help">{icon("circle-help", 17)}</a>
+      <a href="/help" class="icon-btn" aria-label="Help center" data-tip="Help center" data-kbd="?">{icon("circle-help", 17)}</a>
     </div>
   </div>
 </aside>"""
@@ -105,10 +111,7 @@ def _render_mobile_bar():
 
 
 def _render_home_nav():
-    links = (
-        ("/workstation", "Workstation"), ("/upload", "Upload"), ("/history", "Library"),
-        ("/help", "Help"), ("/security", "Security"),
-    )
+    links = (("/help", "Help"), ("/security", "Security"))
     desktop = "".join(f'<a class="home-link" href="{h}">{t}</a>' for h, t in links)
     mobile = "".join(f'<a href="{h}">{t}</a>' for h, t in links)
     return f"""
@@ -116,10 +119,9 @@ def _render_home_nav():
   <div class="home-nav-in">
     <a href="/" class="home-brand" aria-label="KYOKO Home">{BRAND_SVG}<span class="sb-wordmark">Kyoko</span></a>
     <nav class="home-links" aria-label="Primary">{desktop}</nav>
-    <a href="/workstation" class="btn primary">Open Workstation</a>
     <button type="button" class="icon-btn home-menu-btn" id="homeMenuBtn" aria-label="Open menu" aria-expanded="false" aria-controls="homeMenu">{icon("menu", 20)}</button>
   </div>
-  <nav class="home-menu" id="homeMenu" aria-label="Mobile">{mobile}<a href="/workstation" class="btn primary block" style="margin-top:8px;height:44px">Open Workstation</a></nav>
+  <nav class="home-menu" id="homeMenu" aria-label="Mobile">{mobile}</nav>
 </header>"""
 
 
@@ -193,7 +195,7 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
         "(function(){var t=%s,r=t;if(t==='system'&&window.matchMedia){"
         "r=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}"
         "var d=document.documentElement;d.setAttribute('data-theme',r);"
-        "d.classList.toggle('dark',r==='dark');d.classList.toggle('light',r==='light');})();" % json.dumps(theme)
+        "d.classList.toggle('dark',r==='dark');d.classList.toggle('light',r==='light');try{if(localStorage.getItem('kyoko_sb_collapsed')==='1'){d.setAttribute('data-sb-init','collapsed');d.setAttribute('data-no-anim','1');}}catch(e){}})();" % json.dumps(theme)
     )
     body_cls = ("surface-app " if surface_app else "") + (page_class or "")
     icons_json = _json_script(icon_json_map(JS_ICON_NAMES))

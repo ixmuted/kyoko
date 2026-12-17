@@ -100,7 +100,7 @@ function renderModeUI() {
 function renderStatus() {
   const pill = $("statusPill"), text = $("statusText");
   pill.classList.remove("is-online", "is-webrtc", "is-offline");
-  if (state.online) { pill.classList.add("is-online"); text.textContent = state.engineMode === "both" ? "Local + WebRTC" : "Local Hub"; }
+  if (state.online) { pill.classList.add("is-online"); text.textContent = state.engineMode === "both" ? "Local + WebRTC" : "Local"; }
   else if (state.engineMode === "normal") { pill.classList.add("is-offline"); text.textContent = "Offline"; }
   else { pill.classList.add("is-webrtc"); text.textContent = "WebRTC"; }
 }
@@ -144,7 +144,8 @@ function makeIconAction(iconName, title, onClick) {
 function renderQueue() {
   const wrap = $("queueList");
   wrap.textContent = "";
-  const combined = [...state.localItems.map((it) => ({ ...it, _src: "local" })), ...state.webrtcQueue.map((it) => ({ ...it, _src: "webrtc" }))];
+  const activeLocal = state.localItems.filter((it) => { const s = String(it.status || "").toLowerCase(); return s !== "complete" && s !== "completed" && s !== "finished" && s !== "removed"; });
+  const combined = [...activeLocal.map((it) => ({ ...it, _src: "local" })), ...state.webrtcQueue.map((it) => ({ ...it, _src: "webrtc" }))];
   $("queueCount").textContent = String(combined.length);
 
   if (!combined.length) {
@@ -321,7 +322,7 @@ async function runSearch() {
   if (!q) { renderSearchIdle(); return; }
   if (!state.online) {
     $("searchResults").textContent = ""; $("searchStatus").hidden = true;
-    $("searchResults").appendChild(buildEmptyState("offline", "Local Hub is offline", "Start kyoko.py on your machine — retrying connection every 3s."));
+    $("searchResults").appendChild(buildEmptyState("offline", "Local is offline", "Start kyoko.py on your machine — retrying connection every 3s."));
     return;
   }
   $("searchStatus").hidden = true;

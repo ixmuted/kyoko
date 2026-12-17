@@ -221,13 +221,13 @@ DASH_JS_DRAWERS = r"""
         (h ? '<div class="insp-row"><span>Infohash</span><span class="insp-val-wrap"><span class="mono insp-val-trunc" title="' + esc(h) + '">' + esc(h) + '</span><button class="icon-btn sm" type="button" data-copy="' + esc(h) + '" title="Copy Infohash" aria-label="Copy Infohash">' + I('hash', 14) + '</button></span></div>' : '') +
         '</div><div class="insp-btn-grid">' +
         '<button class="btn" data-i="save" type="button">' + I('download', 15) + '<span>Save to device</span></button>' +
-        ((K.inColab || /KyokoAndroid/i.test(navigator.userAgent || '')) ? '' : '<button class="btn" data-i="folder" type="button">' + I('folder', 15) + '<span>Open folder</span></button>') +
+        ((K.inColab || /KyokoAndroid/i.test(navigator.userAgent || '') || (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches)) ? '' : '<button class="btn" data-i="folder" type="button">' + I('folder', 15) + '<span>Open folder</span></button>') +
         (mag || h ? '<button class="btn" data-i="qr" type="button">' + I('qr-code', 15) + '<span>Share QR</span></button>' : '') +
         (mag ? '<button class="btn" type="button" data-copy="' + esc(mag) + '">' + I('torrent', 15) + '<span>Copy magnet</span></button>' : '') + '</div>';
     } else if (inspTab === 'files') {
       content = '<div class="insp-pane"><div class="search-field block" id="iFSearch"><span class="search-ico">' + I('search', 15) + '</span><input type="text" placeholder="Filter files" aria-label="Filter files"><button type="button" class="search-clear-btn clear" aria-label="Clear">' + I('x', 13) + '</button></div>' +
         '<div id="iFiles" style="max-height:340px;overflow-y:auto"></div>' +
-        '<div class="insp-files-bar" id="iFilesBar" hidden><button class="btn primary" data-i="apply" id="iBtnApply" type="button" hidden>Apply</button><button class="btn" data-i="all" id="iBtnAll" type="button" hidden>All</button><button class="btn" data-i="none" id="iBtnNone" type="button" hidden>None</button><button class="btn" data-i="zipsel" id="iBtnZip" type="button" hidden>' + I('file-archive', 15) + '<span>Zip selected</span></button></div></div>';
+        '<div class="insp-files-bar" id="iFilesBar" hidden><button class="btn primary" data-i="apply" id="iBtnApply" type="button" hidden>Apply</button><button class="btn" data-i="all" id="iBtnAll" type="button" hidden>Select all</button><button class="btn" data-i="none" id="iBtnNone" type="button" hidden>None</button><button class="btn" data-i="zipsel" id="iBtnZip" type="button" hidden>' + I('file-archive', 15) + '<span>Zip selected</span></button></div></div>';
     } else if (inspTab === 'trackers') {
       content = '<div class="insp-pane"><div class="insp-row"><span>Swarm</span><span class="mono">' + (j.seeders || 0) + ' seeders \u00b7 ' + (j.peers || 0) + ' peers \u00b7 ' + inspTr.length + ' trackers</span></div>' +
         '<div id="iTr" style="max-height:240px;overflow-y:auto"></div>' +
@@ -447,5 +447,8 @@ DASH_JS_DRAWERS = r"""
 
   syncSourceDropdown(); syncComposerBtn(); runSearch(0, { recordHistory: false }); poll(); setInterval(poll, 2000);
   if (location.search.indexOf('search=1') >= 0) setTimeout(openSearch, 250);
-  if (new URLSearchParams(location.search).get('search') === '1') openSearch();
+  window.openInspector = openInspector;
+  var _uq = new URLSearchParams(location.search).get('q');
+  if (_uq) { openSearch(); if (el('sInput')) { el('sInput').value = _uq; runSearch(_uq); } }
+  else if (new URLSearchParams(location.search).get('search') === '1') openSearch();
 """

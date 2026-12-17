@@ -160,15 +160,19 @@ CORE_JS_PART2 = r"""
       var acts = card.querySelector('.modal-actions');
       var cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn'; cancel.textContent = o.cancel || 'Cancel';
       var ok = document.createElement('button'); ok.type = 'button'; ok.className = 'btn ' + (o.danger ? 'danger solid' : 'btn-primary primary'); ok.textContent = o.confirm || 'Confirm';
-      if (o.hideCancel) cancel.style.display = 'none';
-      acts.appendChild(cancel);
-      if (o.extraBtn) {
-        var eb = document.createElement('button'); eb.type = 'button'; eb.className = 'btn sm ' + (o.extraBtn.cls || '');
-        eb.textContent = o.extraBtn.label || 'Discard';
-        eb.addEventListener('click', function () { finish(o.extraBtn.value != null ? o.extraBtn.value : 'extra'); });
-        acts.appendChild(eb);
+      if (o.hideActions) {
+        acts.remove();
+      } else {
+        if (o.hideCancel) cancel.style.display = 'none';
+        acts.appendChild(cancel);
+        if (o.extraBtn) {
+          var eb = document.createElement('button'); eb.type = 'button'; eb.className = 'btn sm ' + (o.extraBtn.cls || '');
+          eb.textContent = o.extraBtn.label || 'Discard';
+          eb.addEventListener('click', function () { finish(o.extraBtn.value != null ? o.extraBtn.value : 'extra'); });
+          acts.appendChild(eb);
+        }
+        acts.appendChild(ok);
       }
-      acts.appendChild(ok);
       var done = false; window.__dlgStack = window.__dlgStack || []; window.__dlgStack.push(back);
       function finish(v) {
         if (done) return; done = true; document.removeEventListener('keydown', onKey, true);
@@ -186,7 +190,7 @@ CORE_JS_PART2 = r"""
       back.addEventListener('mousedown', function (e) { if (e.target === back) finish(false); });
       document.addEventListener('keydown', onKey, true);
       document.body.appendChild(back); upgradeAll(back);
-      var f = card.querySelector('input,textarea'); (f || ok).focus();
+      var f = card.querySelector('input,textarea'); (f || (o.hideActions ? (xbtn || card) : ok)).focus();
       if (o.onOpen) o.onOpen(card);
       back.__card = card;
     });

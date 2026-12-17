@@ -72,19 +72,9 @@ DASH_JS_QUEUE = r"""
     if (badge) { badge.textContent = String(actCnt); badge.hidden = actCnt === 0; }
     var dot = el('sbConnDot'), stxt = el('sbStatusText'), sp = el('sbSpeed');
     if (dot) dot.setAttribute('data-state', connState === 'offline' ? 'warn' : 'ok');
-    if (stxt) stxt.textContent = connState === 'offline' ? 'Offline \u00b7 WebRTC' : (getEnginePref() === 'webtorrent' ? 'WebRTC Hub' : 'Local Hub');
+    if (stxt) stxt.textContent = connState === 'offline' ? 'Offline \u00b7 WebRTC' : (getEnginePref() === 'webtorrent' ? 'WebRTC' : 'Local');
     if (sp) sp.textContent = (r && (r.agg_dl > 0 || r.agg_ul > 0)) ? '\u2193 ' + fmtRate(r.agg_dl) + '  \u2191 ' + fmtRate(r.agg_ul) : 'Idle';
-    var ul = el('sbRecentsList');
-    if (!ul) return;
-    if (!list.length) {
-      ul.innerHTML = '<li class="sb-recent-empty">Nothing here yet</li>';
-      return;
-    }
-    ul.innerHTML = list.slice(0, 10).map(function (j) {
-      return '<li><button type="button" class="sb-recent-item" data-sb-job="' + esc(j.id) + '" title="' + esc(j.name || 'Transfer') + '">' +
-        '<span class="sb-recent-bullet" aria-hidden="true"></span>' +
-        '<span class="sb-recent-name">' + esc(j.name || 'Untitled') + '</span></button></li>';
-    }).join('');
+    if (window.renderSidebarRecents) window.renderSidebarRecents(list);
   }
 
   /* ---------- Polling & 4-Mode Engine Routing ---------- */
@@ -389,7 +379,7 @@ DASH_JS_QUEUE = r"""
     var canSave = S.show_save_to_device_btn !== 'never' && (j.status === 'complete' || (j.files && j.files.length));
     KMenu.open(btn, [
       { label: 'Inspect & files', icon: 'sliders-horizontal', onClick: function () { openInspector(id); } },
-      { label: 'Open folder', icon: 'folder', hidden: !!K.inColab, onClick: function () { openFolder(id); } },
+      { label: 'Open folder', icon: 'folder', hidden: !!(K.inColab || /KyokoAndroid/i.test(navigator.userAgent || '') || (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches)), onClick: function () { openFolder(id); } },
       { label: 'Save to device', icon: 'download', hidden: !canSave, onClick: function () { saveToDevice([id], 'kyoko_' + id + '.zip'); } },
       { sep: true },
       { label: 'Copy magnet', icon: 'magnet', hidden: !mag, onClick: function () { copyText(mag).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },

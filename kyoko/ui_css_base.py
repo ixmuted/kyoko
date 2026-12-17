@@ -157,7 +157,8 @@ html.light,
 UI_CSS_BASE = UI_TOKENS_CSS + r"""
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-html, body { margin: 0; min-height: 100%; overflow-x: hidden; overscroll-behavior-y: none; }
+html { overflow-x: clip; }
+body { margin: 0; min-height: 100%; overflow-x: clip; overscroll-behavior-y: none; }
 a, button, input, label { -webkit-tap-highlight-color: transparent; }
 body {
   background: var(--bg-canvas);

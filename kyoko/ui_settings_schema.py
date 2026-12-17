@@ -277,9 +277,9 @@ def _render_engine_table(s, port):
     mode_lbl = mode_map.get(str(s.get("torrent_engine_mode") or "auto"), "Auto")
     host = "0.0.0.0 (LAN)" if s.get("lan_enabled") and not IN_COLAB else "127.0.0.1 (Loopback)"
     return (
-        '<div data-setting-row="engine_status" data-cat="engine" data-label="Local Hub status" data-hay="local hub endpoint mode status port rpc">'
+        '<div data-setting-row="engine_status" data-cat="engine" data-label="Local status" data-hay="local hub endpoint mode status port rpc">'
         '<div class="set-section-head" style="margin-top:16px">'
-        '<span class="set-section-title">Local Hub endpoint</span>'
+        '<span class="set-section-title">Local endpoint</span>'
         f'<button class="btn btn-ghost sm" type="button" data-do="viewLog">{icon("file-text", 14)}<span>Engine log</span></button>'
         '</div>'
         '<table class="set-table"><thead><tr><th>Endpoint</th><th>Mode</th><th>Status</th><th>Port</th></tr></thead><tbody>'
