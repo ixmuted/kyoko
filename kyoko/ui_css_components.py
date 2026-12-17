@@ -171,16 +171,25 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
 
 /* ============================ Toasts ============================ */
-.toast-container { position: fixed; right: 20px; bottom: 20px; z-index: 600; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
-.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; min-width: 240px; max-width: 400px; padding: 10px 8px 10px 14px; border-radius: var(--rad-lg); background: var(--ink-primary); color: var(--bg-canvas); box-shadow: var(--shadow-md); font-size: 13.5px; animation: kToast 200ms var(--ease); transition: opacity 180ms, transform 180ms; }
-.toast.leaving { opacity: 0; transform: translateY(6px); }
-.toast-icon { display: inline-flex; flex: none; }
-.toast.success .toast-icon { color: #3FA878; }
-.toast.error .toast-icon { color: #E5604F; }
-.toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.toast-close { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: inherit; opacity: 0.6; cursor: pointer; }
-.toast-close:hover { opacity: 1; background: rgba(127, 127, 127, 0.2); }
-@media (max-width: 640px) { .toast-container { left: 12px; right: 12px; bottom: 12px; align-items: stretch; } .toast { max-width: none; } }
+.toast-container { position: fixed; right: 20px; bottom: 20px; z-index: 600; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; pointer-events: none; }
+.toast { position: relative; overflow: hidden; pointer-events: auto; display: flex; align-items: flex-start; gap: 11px; min-width: 276px; max-width: 404px; padding: 12px 10px 13px 14px; border-radius: 12px; background: var(--bg-surface); color: var(--ink-primary); border: 1px solid var(--border-subtle); border-left: 3px solid var(--accent-brand); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.12); font-size: 13.5px; line-height: 1.4; animation: kToast 220ms var(--ease); transition: opacity 180ms var(--ease), transform 180ms var(--ease); }
+.toast.success { border-left-color: #3FA878; }
+.toast.error { border-left-color: #E5604F; }
+.toast.leaving { opacity: 0; transform: translateY(8px) scale(0.98); }
+.toast-icon { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; margin-top: 1px; border-radius: 50%; background: rgba(217, 119, 87, 0.14); color: var(--accent-brand); }
+.toast.success .toast-icon { background: rgba(63, 168, 120, 0.15); color: #3FA878; }
+.toast.error .toast-icon { background: rgba(229, 96, 79, 0.15); color: #E5604F; }
+.toast-body { flex: 1; min-width: 0; padding-top: 1px; }
+.toast-title { font-weight: 500; color: var(--ink-primary); overflow-wrap: anywhere; }
+.toast-sub { margin-top: 2px; font-size: 12.5px; color: var(--ink-secondary); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.toast-close { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-secondary); opacity: 0.7; cursor: pointer; transition: opacity 140ms, background-color 140ms, color 140ms; }
+.toast-close:hover { opacity: 1; color: var(--ink-primary); background: var(--bg-hover, rgba(127, 127, 127, 0.14)); }
+.toast-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent-brand); opacity: 0.45; transform-origin: left center; animation: kToastBar var(--toast-ms, 3400ms) linear forwards; }
+.toast.success .toast-bar { background: #3FA878; }
+.toast.error .toast-bar { background: #E5604F; }
+.toast:hover .toast-bar { animation-play-state: paused; }
+@keyframes kToastBar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (max-width: 640px) { .toast-container { left: 12px; right: 12px; bottom: 12px; align-items: stretch; } .toast { min-width: 0; max-width: none; } }
 
 /* ============================ Drawers ============================ */
 .drawer-bg { position: fixed; inset: 0; z-index: 300; background: var(--bg-scrim); opacity: 0; visibility: hidden; transition: opacity 220ms var(--ease), visibility 220ms; }
