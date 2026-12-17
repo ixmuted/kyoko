@@ -202,10 +202,51 @@ def _send_linux_notify(title, body="", kind="success"):
     threading.Thread(target=_run, daemon=True).start()
 
 
+def _create_linux_shortcut():
+    try:
+        base = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
+        exec_cmd = f'"{sys.executable}" %u' if getattr(sys, "frozen", False) else f'"{sys.executable}" "{os.path.abspath(__file__)}" %u'
+        icon_val = "kyoko"
+        for cand in (os.path.join(base, "kyoko.png"), os.path.join(base, "assets", "logo.png"), os.path.join(base, "..", "assets", "logo.png")):
+            if os.path.isfile(cand):
+                icon_val = os.path.abspath(cand)
+                break
+        entry = (
+            "[Desktop Entry]\nType=Application\nName=KYOKO\n"
+            "Comment=Parallel BitTorrent Client\n"
+            f"Exec={exec_cmd}\nIcon={icon_val}\nTerminal=false\n"
+            "Categories=Network;FileTransfer;P2P;\n"
+            "MimeType=x-scheme-handler/magnet;application/x-bittorrent;\n"
+        )
+        apps_dir = os.path.expanduser("~/.local/share/applications")
+        os.makedirs(apps_dir, exist_ok=True)
+        app_file = os.path.join(apps_dir, "kyoko.desktop")
+        with open(app_file, "w", encoding="utf-8") as fh:
+            fh.write(entry)
+        os.chmod(app_file, 0o755)
+        desk_dir = os.path.expanduser("~/Desktop")
+        if os.path.isdir(desk_dir):
+            desk_file = os.path.join(desk_dir, "kyoko.desktop")
+            with open(desk_file, "w", encoding="utf-8") as fh:
+                fh.write(entry)
+            os.chmod(desk_file, 0o755)
+        if shutil.which("update-desktop-database"):
+            subprocess.run(["update-desktop-database", apps_dir], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        if shutil.which("xdg-mime"):
+            for mt in ("x-scheme-handler/magnet", "application/x-bittorrent"):
+                subprocess.run(["xdg-mime", "default", "kyoko.desktop", mt], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        return {"ok": True, "msg": "Desktop shortcut added"}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:120]}
+
+
 class _DesktopApi:
     def notify(self, title="KYOKO", body="", kind="success"):
         _send_linux_notify(title, body, kind)
         return True
+
+    def create_shortcut(self):
+        return _create_linux_shortcut()
 
 
 def _open_app_window(url, on_close_event, bg_color=DARK_BG):
