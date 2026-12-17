@@ -13,7 +13,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // Intercept magnet clicks synchronously so e.preventDefault() always works.
 document.addEventListener("click", (e) => {
   if (!cachedIntercept) return;
-  const anchor = e.target && e.target.closest ? e.target.closest('a[href^="magnet:"]') : null;
+  const anchor = e.target && e.target.closest ? e.target.closest('a[href^="magnet:" i]') : null;
   if (!anchor) return;
   e.preventDefault();
   e.stopPropagation();
