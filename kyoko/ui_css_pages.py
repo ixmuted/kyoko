@@ -203,6 +203,9 @@ body.mode-standard .adv-only { display: none !important; }
 .mock { border: 1px solid var(--border-subtle); border-radius: var(--rad-xl); background: var(--bg-canvas); box-shadow: var(--shadow-md); overflow: hidden; }
 .mock-bar { display: flex; align-items: center; gap: 6px; padding: 11px 16px; border-bottom: 1px solid var(--border-hairline); background: var(--bg-sidebar); }
 .mock-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--border-strong); }
+.mock-dot:nth-child(1) { background: #ff5f56; }
+.mock-dot:nth-child(2) { background: #ffbd2e; }
+.mock-dot:nth-child(3) { background: #27c93f; }
 .mock-title { margin-left: 10px; font-size: 12px; color: var(--ink-muted); }
 .mock-body { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
 .mock-head { display: flex; align-items: center; justify-content: space-between; }
