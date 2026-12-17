@@ -429,6 +429,28 @@ def render_widget(kind, s, port=6888):
             f'<div class="row-ctl"><button class="btn sm" type="button" data-do="{fn}">{E(lbl)}</button></div></div>'
             for rid, t, d, lbl, fn in rows
         )
+    if kind == "updates":
+        from kyoko.updater import APP_VERSION, RELEASES_URL, detect_platform
+        plat_label = {"windows": "Windows", "linux": "Linux", "android": "Android"}.get(detect_platform(), "Web")
+        return (
+            '<div class="row" data-setting-row="version_status" data-cat="updates" data-label="Version and updates" data-hay="version update github release auto check download install">'
+            '<div class="row-main">'
+            f'<div class="row-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
+            f'<span>KYOKO v<span id="updCurVer">{E(APP_VERSION)}</span></span>'
+            f'<span class="badge" id="updPlatBadge">{E(plat_label)}</span>'
+            f'<span class="badge" id="updStatusBadge">Not checked</span></div>'
+            '<div class="row-desc" id="updDesc">Check GitHub Releases for newer builds.</div></div>'
+            '<div class="row-ctl" style="display:flex;gap:8px;flex-wrap:wrap">'
+            f'<button class="btn sm" type="button" id="btnCheckUpd">{icon("refresh-cw", 14)}<span>Check for updates</span></button>'
+            f'<button class="btn sm primary hidden" type="button" id="btnInstallUpd">{icon("download", 14)}<span id="btnInstallUpdLbl">Download &amp; install</span></button>'
+            f'<a class="btn btn-ghost sm" id="updRelLink" href="{E(RELEASES_URL)}" target="_blank" rel="noopener">{icon("external-link", 14)}<span>Releases</span></a>'
+            '</div></div>'
+            '<div class="row hidden" id="updNotesRow" data-setting-row="version_notes" data-cat="updates" data-label="Release notes" data-hay="release notes changelog">'
+            '<div class="row-main" style="width:100%">'
+            '<div class="row-title" id="updNotesTitle">Release notes</div>'
+            '<pre id="updNotesBody" class="hash" style="margin:8px 0 0;padding:12px;max-height:220px;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.5;border-radius:10px"></pre>'
+            '</div></div>'
+        )
     if kind == "danger":
         rows = [
             ("clear_history", "Clear transfer history", "Remove all past transfer entries. Files remain on disk.", "Clear history", "clearHistory"),
