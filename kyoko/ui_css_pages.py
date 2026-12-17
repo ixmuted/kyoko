@@ -238,7 +238,7 @@ body.mode-standard .adv-only { display: none !important; }
 .cta-band { text-align: center; padding: 72px 28px 96px; }
 .cta-band .home-sec-title { margin: 0 auto; }
 .cta-band .hero-cta { justify-content: center; }
-.page-foot { padding: 28px 20px 36px; border-top: 1px solid var(--border-hairline); background: color-mix(in srgb, #000 18%, var(--bg-canvas)); text-align: center; font-size: 13px; color: var(--ink-muted); }
+.page-foot { padding: 28px 20px 36px; border-top: 1px solid var(--border-hairline); background: color-mix(in srgb, #000 42%, var(--bg-canvas)); text-align: center; font-size: 13px; color: var(--ink-muted); }
 .foot-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 22px; margin-bottom: 10px; }
 .foot-links .link-btn, .foot-links a { color: var(--ink-secondary); text-decoration: none; }
 .foot-links a:hover { color: var(--ink-primary); text-decoration: underline; }
