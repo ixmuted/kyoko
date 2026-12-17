@@ -108,7 +108,7 @@ SETTINGS_UPDATES_JS = r"""
 
   function runInstall() {
     if (!latestData || busy) return;
-    if (latestData.platform === 'android' || !latestData.frozen) {
+    if (latestData.platform === 'android' || !latestData.can_self_update) {
       var target = latestData.asset_url || latestData.html_url || latestData.releases_url;
       if (target) window.open(target, '_blank', 'noopener');
       if (window.toast) window.toast(latestData.platform === 'android' ? 'Downloading latest APK…' : 'Opening GitHub release…', 'info');
@@ -116,13 +116,13 @@ SETTINGS_UPDATES_JS = r"""
     }
     busy = true;
     btnInstall.disabled = true;
-    btnInstallLbl.textContent = 'Updating…';
-    setBadge('Downloading…', '');
+    btnInstallLbl.textContent = latestData.is_git ? 'Updating…' : 'Downloading…';
+    setBadge(latestData.is_git ? 'Pulling…' : 'Downloading…', '');
     postAction('apply_update', { asset_url: latestData.asset_url || '', asset_name: latestData.asset_name || '' })
       .then(function (res) {
         if (res && res.restarting) {
           setBadge('Restarting…', 'ok');
-          desc.textContent = res.msg || 'Update downloaded. Restarting KYOKO…';
+          desc.textContent = res.msg || 'Update applied. Restarting KYOKO…';
           if (window.toast) window.toast(desc.textContent, 'success');
         } else if (res && res.manual && res.open_url) {
           window.open(res.open_url, '_blank', 'noopener');
@@ -139,7 +139,7 @@ SETTINGS_UPDATES_JS = r"""
       .finally(function () {
         busy = false;
         btnInstall.disabled = false;
-        if (latestData && latestData.has_update) btnInstallLbl.textContent = 'Download & install';
+        if (latestData && latestData.has_update) btnInstallLbl.textContent = latestData.is_git ? 'Update & restart' : 'Download & install';
       });
   }
 
@@ -147,6 +147,7 @@ SETTINGS_UPDATES_JS = r"""
   btnInstall.addEventListener('click', runInstall);
 
   var initCheck = function () {
+    if (platBadge && platBadge.textContent.trim().toLowerCase() === 'colab') return;
     var s = (window.KYOKO && window.KYOKO.settings) || {};
     if (s.auto_update_check !== false) runCheck(false, false);
   };
