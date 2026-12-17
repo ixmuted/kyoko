@@ -491,6 +491,8 @@ SETTINGS_JS = r"""
     renderCats(); renderRules(); renderSources(); renderRss(); fillRssCats(); syncSoundUi(); updateNotifBadge();
     driveState(); loadTok(); loadShortcutsPanel();
   }
-  buildSearchIndex(); setMode(mode); syncHash(); load();
+  function initShortcutRow() { var r = el('desktopShortcutRow'), b = el('btnAddShortcut'), api = window.pywebview && window.pywebview.api; if (!r || !b || !api || !api.create_shortcut) return; r.classList.remove('hidden'); b.onclick = async function () { b.disabled = true; try { var res = await api.create_shortcut(); toast(res && res.ok ? (res.msg || 'Shortcut created') : ((res && res.error) || 'Failed to create shortcut'), res && res.ok ? 'success' : 'error'); } catch (e) { toast('Failed to create shortcut', 'error'); } b.disabled = false; }; }
+  window.addEventListener('pywebviewready', initShortcutRow);
+  buildSearchIndex(); setMode(mode); syncHash(); load(); initShortcutRow();
 })();
 """
