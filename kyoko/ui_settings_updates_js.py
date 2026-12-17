@@ -96,7 +96,7 @@ SETTINGS_UPDATES_JS = r"""
       }
       if (manual && window.toast) window.toast('Update v' + res.latest + ' available', 'success');
       var s = (window.KYOKO && window.KYOKO.settings) || {};
-      if (!manual && !autoTriggered && s.auto_update_install && res.can_self_update && res.platform !== 'colab') {
+      if (!manual && !autoTriggered && s.auto_update_install && res.frozen && (res.platform === 'windows' || res.platform === 'linux')) {
         autoTriggered = true;
         runInstall();
       }
