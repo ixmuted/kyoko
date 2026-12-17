@@ -198,7 +198,8 @@ CORE_JS_PART2 = r"""
   window.confirmDialog = function (o) { return dialog(o); };
   window.promptDialog = async function (o) {
     var id = 'pd' + Math.random().toString(36).slice(2, 7), val = null;
-    var html = '<div class="field"><label for="' + id + '">' + esc(o.label || 'Value') + '</label><input id="' + id + '" class="input" type="text" value="' + esc(o.value || '') + '" placeholder="' + esc(o.placeholder || '') + '" autocomplete="off"></div>';
+    var ml = o.maxlength ? (' maxlength="' + Math.max(1, Number(o.maxlength) || 180) + '"') : '';
+    var html = '<div class="field"><label for="' + id + '">' + esc(o.label || 'Value') + '</label><input id="' + id + '" class="input" type="text" value="' + esc(o.value || '') + '" placeholder="' + esc(o.placeholder || '') + '"' + ml + ' autocomplete="off"></div>';
     var ok = await dialog({ title: o.title, text: o.text, html: html, confirm: o.confirm || 'Save', onOpen: function (card) { var i = card.querySelector('input'); i.addEventListener('input', function () { val = i.value; }); val = i.value; i.select(); } });
     return ok ? (val == null ? '' : val).trim() : null;
   };
