@@ -223,8 +223,9 @@ CORE_JS_PART2 = r"""
   window.applyTheme = function (mode) {
     var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.classList.toggle('dark', !!dark);
+    document.documentElement.classList.toggle('light', !dark);
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-    var mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.setAttribute('content', dark ? '#141413' : '#FAF9F5');
+    var mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.setAttribute('content', dark ? '#262624' : '#FAF9F5');
     K.theme = mode;
   };
   if (window.matchMedia) {
