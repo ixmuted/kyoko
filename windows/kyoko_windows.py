@@ -175,6 +175,58 @@ def _find_chromium_app_browser():
     return ""
 
 
+def _xml_escape(text):
+    return (
+        str(text or "")
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+        .replace("'", "&apos;")
+    )
+
+
+def _send_windows_toast(title, body="", kind="success"):
+    if os.name != "nt":
+        return
+    t = _xml_escape(str(title or APP_NAME).strip()[:120])
+    b = _xml_escape(str(body or "").strip()[:260])
+    xml_doc = (
+        '<toast><visual><binding template="ToastGeneric">'
+        f"<text>{t}</text><text>{b}</text>"
+        "</binding></visual></toast>"
+    ).replace("'", "''")
+    ps = (
+        "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; "
+        "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null; "
+        "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument; "
+        f"$xml.LoadXml('{xml_doc}'); "
+        "$toast = New-Object Windows.UI.Notifications.ToastNotification $xml; "
+        "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('KYOKO').Show($toast)"
+    )
+
+    def _run():
+        try:
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            subprocess.run(
+                ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=flags,
+                timeout=8,
+            )
+        except Exception:
+            pass
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
+class _DesktopApi:
+    def notify(self, title="KYOKO", body="", kind="success"):
+        _send_windows_toast(title, body, kind)
+        return True
+
+
 def _open_app_window(url, on_close_event, bg_color=DARK_BG):
     """Open native WebView window if pywebview is installed, else Edge/Chrome --app=."""
     try:
@@ -188,6 +240,7 @@ def _open_app_window(url, on_close_event, bg_color=DARK_BG):
             min_size=(900, 620),
             background_color=bg_color,
             text_select=True,
+            js_api=_DesktopApi(),
         )
         win.events.closed += lambda: on_close_event.set()
         webview.start(gui="edgechromium" if os.name == "nt" else None)
