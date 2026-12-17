@@ -27,7 +27,7 @@ UI_CSS_PAGES = r"""
   .stat:nth-child(-n+2) { border-bottom: 1px solid var(--border-hairline); }
 }
 
-.job { position: relative; display: flex; align-items: flex-start; gap: 14px; padding: 14px 16px 14px 18px; border-bottom: 1px solid var(--border-hairline); transition: background-color 120ms; }
+.job { position: relative; display: flex; align-items: flex-start; gap: 14px; padding: 14px 16px 14px 18px; border-bottom: 1px solid var(--border-hairline); transition: background-color 120ms; content-visibility: auto; contain-intrinsic-size: auto 74px; }
 .job:last-child { border-bottom: 0; }
 .job:hover { background: var(--bg-surface-1); }
 .job.selected, .job.selected:hover { background: var(--accent-brand-soft); }
