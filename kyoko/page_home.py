@@ -1,207 +1,125 @@
-# kyoko/page_home.py — Editorial Anthropic + Claude Explore homepage for KYOKO.
-# Uses page_shell(..., surface_app=False) so homepage nav & dark multi-column footer render cleanly.
+# kyoko/page_home.py — Home (/): editorial top nav, serif hero with a live-looking Workstation preview,
+# six-card feature grid, quick start, closing call to action and the shared minimal footer.
 
 import html as html_lib
 
 from kyoko.ui_icons import icon
 from kyoko.ui_tokens import page_shell
 
-HOME_CSS = """<style>
-.hm-wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px 72px; }
-@media (max-width: 640px) { .hm-wrap { padding: 0 16px 56px; } }
-.hm-hero-ed {
-  max-width: 960px; margin: 0 auto; padding: 84px 0 60px; text-align: center;
-}
-@media (max-width: 640px) { .hm-hero-ed { padding: 52px 0 40px; } }
-.hm-h1-ed {
-  font-size: clamp(2.15rem, 4.5vw, 3.45rem); line-height: 1.1; letter-spacing: -0.025em;
-  color: var(--ink-primary, var(--fg)); font-weight: 400; margin: 0 auto 20px; max-width: 19ch;
-}
-.hm-h1-brand { font-family: var(--font-sans); font-weight: 600; letter-spacing: -0.03em; }
-.hm-h1-serif { font-family: var(--font-serif); font-weight: 400; font-style: italic; }
-.hm-sub-ed {
-  font-size: 16.5px; line-height: 1.58; color: var(--ink-secondary, var(--fg-2));
-  max-width: 560px; margin: 0 auto 30px;
-}
-.hm-actions {
-  display: inline-flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap;
-}
-.hm-pill-primary, .hm-pill-ghost {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  height: 42px; padding: 0 22px; border-radius: var(--rad-pill, var(--radius-full, 9999px));
-  font-size: 14px; font-weight: 500; text-decoration: none;
-  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease;
-}
-.hm-pill-primary {
-  background: var(--btn-primary-bg, #faf9f5); color: var(--btn-primary-ink, var(--btn-primary-fg, #141413));
-  border: 1px solid transparent;
-}
-.hm-pill-primary:hover { background: var(--btn-primary-hover, #e6e4dc); }
-.hm-pill-ghost {
-  background: transparent; color: var(--ink-primary, var(--fg));
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14));
-}
-.hm-pill-ghost:hover {
-  background: var(--bg-surface-2, var(--hover)); border-color: var(--border-strong, var(--border-medium));
-}
-.hm-bento {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px;
-  max-width: 1020px; margin: 12px auto 0;
-}
-@media (max-width: 820px) { .hm-bento { grid-template-columns: 1fr; gap: 14px; } }
-.hm-card {
-  background: var(--bg-surface, var(--bg-surface-0));
-  border: 1px solid var(--border-hairline, var(--border-subtle));
-  border-radius: var(--rad-xl, var(--radius-xl, 16px));
-  padding: 28px; display: flex; flex-direction: column; gap: 12px;
-  transition: border-color 160ms ease, background-color 160ms ease;
-}
-.hm-card:hover { border-color: var(--border-strong, var(--border-medium)); }
-.hm-card-ico {
-  width: 34px; height: 34px; border-radius: var(--rad-md, 8px);
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--bg-surface-2, var(--bg-surface-1));
-  border: 1px solid var(--border-hairline, var(--border-subtle));
-  color: var(--ink-secondary, var(--fg-2));
-}
-.hm-card h2 {
-  font-family: var(--font-serif); font-size: 20px; font-weight: 500;
-  letter-spacing: -0.015em; color: var(--ink-primary, var(--fg)); margin: 2px 0 0;
-}
-.hm-card p {
-  font-size: 14px; line-height: 1.6; color: var(--ink-secondary, var(--fg-2)); margin: 0;
-}
-.hm-strip {
-  max-width: 1020px; margin: 48px auto 0; padding-top: 22px;
-  border-top: 1px solid var(--border-hairline, var(--border-subtle));
-  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-}
-.hm-status {
-  display: inline-flex; align-items: center; gap: 9px;
-  font-family: var(--font-mono); font-size: 12.5px; color: var(--ink-secondary, var(--fg-2));
-  font-variant-numeric: tabular-nums;
-}
-.hm-dot {
-  width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
-  background: var(--status-ok, var(--ok, #5cb88a));
-  transition: background-color 180ms ease;
-}
-.hm-dot[data-state="warn"] { background: var(--status-warn, var(--warn, #e0a653)); }
-.hm-links {
-  display: inline-flex; align-items: center; gap: 20px; flex-wrap: wrap;
-  font-size: 13.5px; color: var(--ink-secondary, var(--fg-2));
-}
-.hm-links a { text-decoration: none; transition: color 140ms ease; }
-.hm-links a:hover { color: var(--ink-primary, var(--fg)); }
-</style>"""
-
 HOME_JS = r"""
 (function () {
-  var dot = document.getElementById('hmStatusDot');
-  var txt = document.getElementById('hmStatusText');
-  if (!dot || !txt || typeof api !== 'function') return;
-  var base = txt.getAttribute('data-base') || 'Local Hub';
-  var fails = 0;
-  async function poll() {
-    var r = await api('poll', {});
-    if (!r || !Array.isArray(r.jobs)) {
-      fails++;
-      if (fails >= 2) {
-        dot.setAttribute('data-state', 'warn');
-        txt.textContent = base + ' · Offline (WebRTC fallback ready)';
-      }
-      return;
-    }
-    fails = 0;
-    dot.setAttribute('data-state', 'ok');
-    var active = Number(r.active_cnt || 0);
-    var rate = (Number(r.agg_dl || 0) > 0 && typeof fmtRate === 'function')
-      ? ' · ' + fmtRate(r.agg_dl) : '';
-    txt.textContent = base + ' · ' + active + ' active' + rate;
+  var btn = document.getElementById('homeMenuBtn'), menu = document.getElementById('homeMenu');
+  if (!btn || !menu) return;
+  function set(open) {
+    menu.classList.toggle('open', open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
   }
-  poll();
-  setInterval(poll, 4000);
+  btn.addEventListener('click', function (e) { e.stopPropagation(); set(!menu.classList.contains('open')); });
+  document.addEventListener('click', function (e) { if (!e.target.closest('#homeNav')) set(false); });
+  window.__escStack.push(function () { if (menu.classList.contains('open')) { set(false); return true; } return false; });
+  window.addEventListener('resize', function () { if (window.innerWidth >= 900) set(false); });
 })();
 """
 
 
+def _preview():
+    """Static Workstation preview built from the same classes as the real page."""
+    def row(ico, state, label, name, meta, pct):
+        prog = f'<div class="progress"><span style="width:{pct}%"></span></div>' if pct is not None else ""
+        return (
+            f'<div class="job st-{state}"><span class="job-ico">{icon(ico, 18)}</span><div class="job-info">'
+            f'<div class="job-line"><span class="job-name">{name}</span><span class="pill {state}">{label}</span></div>'
+            f'<div class="job-meta">{meta}</div>{prog}</div></div>'
+        )
+
+    rows = "".join((
+        row("disc", "active", "Downloading", "ubuntu-24.04-desktop-amd64.iso",
+            '<span class="m"><b>62.4%</b></span><span class="m">3.68 GB / 5.90 GB</span><span class="m"><b>&darr; 8.0 MB/s</b></span><span class="m">ETA 3m</span>', 62),
+        row("file-video", "active", "Downloading", "Big Buck Bunny 1080p",
+            '<span class="m"><b>12.1%</b></span><span class="m">285 MB / 2.3 GB</span><span class="m"><b>&darr; 3.1 MB/s</b></span><span class="m">ETA 10m</span>', 12),
+        row("folder", "ok", "Completed", "Open movies collection",
+            '<span class="m"><b>14.8 GB</b></span><span class="m">&uarr; 0.3 MB/s</span>', None),
+    ))
+    stats = (
+        f'<div class="stats"><div class="stat"><div class="stat-label">{icon("arrow-down", 13)}Download</div><div class="stat-val">11.5 <small>MB/s</small></div></div>'
+        f'<div class="stat"><div class="stat-label">{icon("arrow-up", 13)}Upload</div><div class="stat-val">0.4 <small>MB/s</small></div></div>'
+        f'<div class="stat"><div class="stat-label">{icon("workstation", 13)}Active</div><div class="stat-val">2 <small>of 3</small></div></div>'
+        f'<div class="stat"><div class="stat-label">{icon("hard-drive", 13)}Disk free</div><div class="stat-val">212 <small>GB</small></div></div></div>'
+    )
+    return (
+        '<div class="mock" aria-hidden="true"><div class="mock-bar"><span class="mock-dot"></span><span class="mock-dot"></span>'
+        '<span class="mock-dot"></span><span class="mock-title">Workstation</span></div><div class="mock-body">'
+        f'<div class="mock-head"><div class="page-title">Workstation</div><span class="btn sm">{icon("search", 14)}<span>Search torrents</span></span></div>'
+        f'{stats}<div class="list-card">{rows}</div></div></div>'
+    )
+
+
 def render_home_page(manager, port, token):
     s = dict(manager.settings)
-    mode = str(s.get("torrent_engine_mode", "auto")).lower()
-    mode_label = {
-        "auto": "Auto",
-        "normal": "Normal",
-        "webtorrent": "WebRTC",
-        "both": "Normal + WebRTC",
-    }.get(mode, "Auto")
-    status_base = f"127.0.0.1:{int(port)} · {mode_label}"
+    port = int(port or 8080)
+    cmd = f"python3 kyoko.py --web --port {port}"
 
-    cards = [
-        (
-            "cpu",
-            "Parallel Local Engine",
-            "Loopback-bound aria2c orchestration with real-time telemetry, selective file downloads, and predictable queue control.",
-        ),
-        (
-            "globe",
-            "Browser Extension &amp; WebRTC",
-            "Seamless magnet interception from any tab with automatic offline browser fallback whenever your local daemon is paused.",
-        ),
-        (
-            "shield-check",
-            "Zero Telemetry, Local Control",
-            "Token-authenticated localhost API, SHA-512 safety verification, and open-source transparency with zero cloud accounts.",
-        ),
+    features = [
+        ("workstation", "Workstation", "Add magnets or .torrent files, sort and filter the queue, select several transfers at once and inspect files, trackers and peers.", "Open Workstation", "/workstation"),
+        ("package", "Create and seed", "Package any file or folder into a .torrent and magnet link, with custom piece sizes, trackers and private flags.", "Open Upload", "/upload"),
+        ("library", "Library", "Search every finished, failed or removed transfer, select many at once, re-add them, or clear a chosen time range.", "Open Library", "/history"),
+        ("globe", "Browser companion", "Pair the Manifest V3 extension automatically, capture magnet links from any tab and fall back to WebRTC when the engine is offline.", "Read the extension guide", "/help#extension"),
+        ("shield-check", "Private by design", "A loopback-only, token-authenticated API, a realpath download jail and SHA-512 safety scans, with zero telemetry.", "Security architecture", "/security"),
+        ("sliders-horizontal", "Settings that stay out of the way", "Engine modes, speed limits, notifications and shortcuts, with a simple Standard view and a deeper Advanced view.", "Open Settings", "/settings"),
     ]
-    bento_html = "".join(
-        f'<article class="hm-card">'
-        f'<span class="hm-card-ico">{icon(ico, 18)}</span>'
-        f'<h2>{title}</h2>'
-        f'<p>{desc}</p>'
-        f'</article>'
-        for ico, title, desc in cards
+    feat_html = "".join(
+        f'<article class="feat"><span class="feat-ico">{icon(ico, 22)}</span><h3>{html_lib.escape(t)}</h3><p>{html_lib.escape(d)}</p>'
+        f'<a class="feat-link" href="{href}"><span>{html_lib.escape(cta)}</span>{icon("arrow-right", 15)}</a></article>'
+        for ico, t, d, cta, href in features
     )
 
     body = f"""
-<div class="hm-wrap">
-  <section class="hm-hero-ed" aria-labelledby="hmTitle">
-    <h1 class="hm-h1-ed" id="hmTitle">
-      <span class="hm-h1-brand">KYOKO</span>
-      <span class="hm-h1-serif"> &mdash; A quiet, local-first BitTorrent workspace.</span>
-    </h1>
-    <p class="hm-sub-ed">Manage native aria2c transfers, create torrents, and bridge seamlessly to browser WebRTC from one calm, private interface on your own machine.</p>
-    <div class="hm-actions">
-      <a class="hm-pill-primary" href="/dashboard">Launch Hub</a>
-      <a class="hm-pill-ghost" href="/help">Read documentation</a>
+<div class="home">
+  <section class="hero">
+    <div class="hero-copy">
+      <h1 class="hero-title">A calm workstation for every transfer.</h1>
+      <p class="hero-sub">Kyoko runs on your own machine and brings native BitTorrent, browser pairing and a WebRTC fallback into one quiet workspace. No accounts, no telemetry.</p>
+      <div class="hero-cta">
+        <a class="btn primary lg" href="/workstation">Open Workstation</a>
+        <a class="btn lg" href="/help">Read the docs</a>
+      </div>
+      <div class="hero-meta">
+        <span>{icon("check", 15)}No accounts</span>
+        <span>{icon("check", 15)}No telemetry</span>
+        <span>{icon("check", 15)}Loopback only</span>
+      </div>
+    </div>
+    <div class="hero-visual">{_preview()}</div>
+  </section>
+
+  <section class="home-sec" id="features">
+    <h2 class="home-sec-title">Everything you need to move files, in one place.</h2>
+    <p class="home-sec-sub">Each page has one job and keeps its controls where you expect them.</p>
+    <div class="feat-grid">{feat_html}</div>
+  </section>
+
+  <section class="home-sec" id="start">
+    <div class="qs">
+      <div>
+        <h2 class="home-sec-title">Run it with one command.</h2>
+        <p class="home-sec-sub">The web workspace needs only Python&rsquo;s standard library. No build step, no frameworks and no pip packages.</p>
+      </div>
+      <div class="stack" style="gap:18px">
+        <div class="cmd"><code id="homeCmd">{html_lib.escape(cmd)}</code>
+          <button type="button" class="btn sm" data-copy-target="homeCmd">{icon("copy", 14)}<span>Copy</span></button></div>
+        <ol class="qs-steps">
+          <li><strong>Start Kyoko</strong> by running the command in a terminal.</li>
+          <li><strong>Open the Workstation</strong> at <span class="inline-code">http://127.0.0.1:{port}/workstation</span>.</li>
+          <li><strong>Paste a magnet link</strong> or drop a .torrent file to begin.</li>
+        </ol>
+      </div>
     </div>
   </section>
 
-  <section class="hm-bento" aria-label="Core capabilities">
-    {bento_html}
-  </section>
-
-  <section class="hm-strip" aria-label="Local hub status and quick links">
-    <div class="hm-status">
-      <span class="hm-dot" id="hmStatusDot" data-state="ok" aria-hidden="true"></span>
-      <span id="hmStatusText" data-base="{html_lib.escape(status_base)}">{html_lib.escape(status_base)} · Ready</span>
-    </div>
-    <nav class="hm-links" aria-label="Workspace quick links">
-      <a href="/dashboard">Transfer Hub</a>
-      <a href="/upload">Upload</a>
-      <a href="/history">Library</a>
-      <a href="/settings">Settings</a>
-      <a href="/security">Security</a>
-    </nav>
+  <section class="cta-band">
+    <h2 class="home-sec-title">Ready when you are.</h2>
+    <div class="hero-cta"><a class="btn primary lg" href="/workstation">Open Workstation</a><a class="btn lg" href="/upload">Create a torrent</a></div>
   </section>
 </div>"""
-
-    return page_shell(
-        "Home",
-        "home",
-        body,
-        HOME_JS,
-        settings=s,
-        token=token,
-        surface_app=False,
-        head_extra=HOME_CSS,
-    )
+    return page_shell("", "home", body, HOME_JS, settings=s, token=token, surface_app=False)

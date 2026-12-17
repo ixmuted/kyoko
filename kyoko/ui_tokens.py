@@ -1,46 +1,48 @@
-# kyoko/ui_tokens.py — Shared page shell with strict chrome separation:
-# Claude persistent left sidebar for app routes, borderless editorial nav + dark footer
-# for homepage only, and minimal 60px docs utility bar for help/legal/404 routes.
+# kyoko/ui_tokens.py — Shared page shell & chrome separation for KYOKO:
+# collapsible left sidebar (New transfer, Workstation, Upload, Library, Settings, live recents) for app routes,
+# editorial top nav for the home page, a slim support bar for Help & Legal, and one centered minimal footer.
 
-import html as html_lib
 import json
+import html as html_lib
 
 from kyoko.assets import KYOKO_LOGO_DATA_URI
 from kyoko.config import IN_COLAB
-from kyoko.ui_css import CSS
 from kyoko.ui_icons import icon, icon_json_map
+from kyoko.ui_css import CSS, UI_CSS, UI_TOKENS_CSS
 from kyoko.ui_js import CORE_JS
 
-APP_ROUTES = ("dashboard", "upload", "history", "settings")
-
 JS_ICON_NAMES = [
-    "x", "x-sm", "check", "plus", "info", "triangle-alert", "circle-check", "circle-x", "chevron-down", "chevron-up",
-    "chevron-left", "chevron-right", "ellipsis-vertical", "ellipsis-horizontal", "kebab", "pause", "play", "trash-2",
-    "folder", "folder-open", "folder-up", "folder-plus", "folder-page", "file", "file-text", "file-video",
-    "file-audio", "file-image", "file-archive", "download", "upload", "upload-drop", "upload-logo", "archive-box",
-    "copy", "refresh-cw", "arrow-up", "arrow-down", "arrow-up-custom", "zap", "scan-search", "hard-drive-download",
-    "sliders", "sliders-horizontal", "magnet", "search", "tag", "link", "globe", "clipboard-paste", "cloud-upload",
-    "cloud", "cloud-check", "cloud-sync", "history", "clock", "rotate-ccw", "circle-dot", "files", "eye", "eye-off",
-    "key-round", "save", "fingerprint", "calendar", "hourglass", "shield", "shield-check", "list", "torrent",
-    "bittorrent", "google-drive", "colab", "pin", "cookie", "music", "wifi-off", "bell", "volume-2", "keyboard",
-    "shield-alert", "qr-code", "hash", "command", "sidebar", "menu", "home", "activity", "settings", "circle-help",
-    "book", "edit", "paperclip", "external-link", "palette", "cpu", "inspect",
+    "x", "check", "plus", "info", "triangle-alert", "circle-check", "circle-x", "chevron-down", "chevron-up",
+    "chevron-left", "chevron-right", "ellipsis-vertical", "pause", "play", "trash-2", "folder", "folder-open",
+    "folder-up", "folder-plus", "folder-page", "file", "file-text", "file-video", "file-audio", "file-image",
+    "file-archive", "download", "upload", "upload-logo", "copy", "refresh-cw", "arrow-up", "arrow-down",
+    "arrow-up-custom", "zap", "scan-search", "hard-drive-download", "sliders-horizontal", "magnet", "search",
+    "tag", "link", "globe", "clipboard-paste", "cloud-upload", "cloud", "cloud-check", "cloud-sync", "history",
+    "rotate-ccw", "circle-dot", "files", "eye", "eye-off", "key-round", "save", "fingerprint", "calendar",
+    "hourglass", "shield-check", "list", "torrent", "bittorrent", "google-drive", "colab", "pin", "cookie",
+    "music", "wifi-off", "bell", "volume-2", "keyboard", "shield-alert", "qr-code", "hash", "command",
+    "sidebar", "menu", "home", "activity", "settings", "circle-help", "book", "edit",
+    "workstation", "library", "package", "list-checks", "eraser", "arrow-up-down", "inbox", "square", "disc",
+    "filter", "sprout", "queue", "check-all", "check-square", "radio-tower", "hard-drive",
 ]
+
+APP_ROUTES = ("dashboard", "upload", "history", "settings")
+DOCS_ROUTES = ("help", "privacy", "terms", "cookies", "security", "not_found")
 
 BRAND_SVG = f'<img class="brand-avatar" src="{KYOKO_LOGO_DATA_URI}" alt="KYOKO">'
 FAVICON_TAG = f'<link rel="icon" type="image/jpeg" href="{KYOKO_LOGO_DATA_URI}">'
 GOOGLE_FONTS_TAG = (
-    '<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>'
-    '<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/devchauhann/fonts@v1.1.0/cdn/v1/css/all.css">'
+    '<link rel="preconnect" href="https://fonts.googleapis.com">'
+    '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700'
+    '&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap">'
 )
 
 NAV_ITEMS = [
-    ("home", "/", "Home", "home"),
-    ("dashboard", "/dashboard", "Transfers", "activity"),
-    ("upload", "/upload", "Upload", "upload-drop"),
-    ("history", "/history", "Library", "clock"),
-    ("settings", "/settings", "Settings", "sliders"),
-    ("help", "/help", "Help", "circle-help"),
+    ("dashboard", "/workstation", "Workstation", "workstation"),
+    ("upload", "/upload", "Upload", "upload"),
+    ("history", "/history", "Library", "library"),
+    ("settings", "/settings", "Settings", "settings"),
 ]
 
 
@@ -48,171 +50,117 @@ def _json_script(obj):
     return json.dumps(obj, separators=(",", ":")).replace("</", "<\\/")
 
 
-def _render_app_sidebar(active):
-    cur = ' aria-current="page"'
-    links = [
-        ("dashboard", "/dashboard", "Transfers", "activity", '<span class="sb-count" id="sbActiveCount" hidden>0</span>'),
-        ("upload", "/upload", "Upload", "upload-drop", ""),
-        ("history", "/history", "Library", "clock", ""),
-        ("settings", "/settings", "Settings", "sliders", ""),
-    ]
-    nav_html = "".join(
-        f'<a href="{href}" class="sb-item{" active" if active == key else ""}" '
-        f'data-route="{href}"{cur if active == key else ""}>'
-        f'{icon(ico, 16)}<span class="sb-label">{label}</span>{extra}</a>'
-        for key, href, label, ico, extra in links
+def _render_sidebar(active):
+    cur_attr = ' aria-current="page"'
+    active_badge = '<span class="sb-count" id="sbActiveCount" hidden>0</span>'
+    nav_links = "".join(
+        f'<a class="sb-item{" active" if active == key else ""}" href="{href}" data-route="{href}"'
+        f'{cur_attr if active == key else ""}>{icon(ico, 17)}<span class="sb-label">{label}</span>'
+        f'{active_badge if key == "dashboard" else ""}</a>'
+        for key, href, label, ico in NAV_ITEMS
     )
     return f"""
-<button type="button" class="icon-btn sb-mobile-btn" id="sbMobileToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="appSidebar">
-  {icon("sidebar", 18)}
-</button>
 <div class="scrim" id="navScrim"></div>
 <aside class="sidebar" id="appSidebar" aria-label="Primary navigation">
   <div class="sb-head">
-    <button type="button" class="icon-btn sb-toggle" id="sbToggle" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="appSidebar" title="Toggle sidebar ([)">
+    <a href="/" class="sb-brand" aria-label="KYOKO Home">{BRAND_SVG}<span class="sb-wordmark">Kyoko</span></a>
+    <button type="button" class="icon-btn sb-toggle" id="sbToggle" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="appSidebar">
       {icon("sidebar", 17)}
     </button>
-    <a href="/" class="sb-brand" aria-label="KYOKO Home">
-      {BRAND_SVG}
-      <span class="sb-wordmark">KYOKO</span>
-    </a>
   </div>
-  <nav class="sb-nav" aria-label="Workspace">
+  <div class="sb-cta">
     <button type="button" class="sb-item sb-item-primary" id="sbNewTransfer">
-      {icon("plus", 16)}
-      <span class="sb-label">New transfer</span>
+      <span class="sb-plus">{icon("plus", 15)}</span><span class="sb-label">New transfer</span>
     </button>
+  </div>
+  <nav class="sb-nav" aria-label="Pages">
     <button type="button" class="sb-item" id="sbSearch" data-action="open-search">
-      {icon("search", 16)}
-      <span class="sb-label">Search</span>
-      <kbd class="sb-kbd">⌘K</kbd>
+      {icon("search", 17)}<span class="sb-label">Search</span>
     </button>
-    {nav_html}
+    {nav_links}
   </nav>
   <div class="sb-section" id="sbRecentsWrap">
-    <div class="sb-section-head"><span>Recent transfers</span></div>
+    <div class="sb-section-head">Recent</div>
     <ul class="sb-recents" id="sbRecentsList" role="list"></ul>
   </div>
   <div class="sb-foot">
-    <a href="/settings" class="sb-status-pill" id="sbStatusLink" title="Open Engine &amp; Network settings">
+    <a href="/settings#sec-engine" class="sb-status-pill" id="sbStatusLink" title="Engine &amp; network settings">
       <span class="status-dot" id="sbConnDot" data-state="ok"></span>
-      <span class="sb-label sb-status-text" id="sbStatusText">Local Hub</span>
+      <span class="sb-status-text"><span id="sbStatusText">Local Hub</span><small id="sbSpeed">Idle</small></span>
     </a>
     <div class="sb-foot-actions">
-      <a href="/help" class="icon-btn sm" aria-label="Help center" title="Help">{icon("circle-help", 16)}</a>
+      <a href="/help" class="icon-btn" aria-label="Help center" title="Help">{icon("circle-help", 17)}</a>
     </div>
   </div>
 </aside>"""
 
 
-def _render_home_nav():
+def _render_mobile_bar():
     return f"""
-<header class="home-nav" id="homeNav">
-  <div class="home-nav-inner">
-    <a href="/" class="home-nav-brand" aria-label="KYOKO Home">
-      {BRAND_SVG}
-      <span>KYOKO</span>
-    </a>
-    <nav class="home-nav-links" aria-label="Primary">
-      <a href="/dashboard">Hub</a>
-      <a href="/upload">Upload</a>
-      <a href="/history">Library</a>
-      <a href="/help">Help</a>
-    </nav>
-    <div class="home-nav-right">
-      <a href="/dashboard" class="btn primary home-nav-cta">Open Hub</a>
-    </div>
-  </div>
+<header class="mobile-bar">
+  <button type="button" class="icon-btn" id="mobileSbToggle" aria-label="Open navigation" aria-controls="appSidebar">{icon("menu", 20)}</button>
+  <a href="/" class="sb-brand" aria-label="KYOKO Home">{BRAND_SVG}<span class="sb-wordmark">Kyoko</span></a>
+  <button type="button" class="icon-btn" id="mbNew" aria-label="New transfer">{icon("plus", 20)}</button>
 </header>"""
 
 
-def _render_docs_nav(active):
-    label = "KYOKO Support" if active == "help" else "KYOKO"
+def _render_home_nav():
+    links = (
+        ("/workstation", "Workstation"), ("/upload", "Upload"), ("/history", "Library"),
+        ("/help", "Help"), ("/security", "Security"),
+    )
+    desktop = "".join(f'<a class="home-link" href="{h}">{t}</a>' for h, t in links)
+    mobile = "".join(f'<a href="{h}">{t}</a>' for h, t in links)
     return f"""
-<header class="docs-topbar">
-  <div class="docs-topbar-inner">
-    <div class="docs-topbar-l">
-      <a href="/" class="docs-back">{icon("chevron-left", 15)}<span>Back to Kyoko</span></a>
-      <span class="docs-sep" aria-hidden="true">/</span>
-      <span class="docs-brand-tag">{label}</span>
-    </div>
-    <div class="docs-topbar-r">
-      <a href="/dashboard" class="btn sm ghost">Open Hub</a>
-      <button type="button" class="btn sm docs-search-btn" id="docsSearchBtn" aria-label="Search">
-        {icon("search", 14)}<span>Search</span><kbd>⌘K</kbd>
-      </button>
-    </div>
+<header class="home-nav" id="homeNav">
+  <div class="home-nav-in">
+    <a href="/" class="home-brand" aria-label="KYOKO Home">{BRAND_SVG}<span class="sb-wordmark">Kyoko</span></a>
+    <nav class="home-links" aria-label="Primary">{desktop}</nav>
+    <a href="/workstation" class="btn primary">Open Workstation</a>
+    <button type="button" class="icon-btn home-menu-btn" id="homeMenuBtn" aria-label="Open menu" aria-expanded="false" aria-controls="homeMenu">{icon("menu", 20)}</button>
   </div>
+  <nav class="home-menu" id="homeMenu" aria-label="Mobile">{mobile}<a href="/workstation" class="btn primary block" style="margin-top:8px;height:44px">Open Workstation</a></nav>
+</header>"""
+
+
+def _render_docs_topbar(active):
+    sub = "Support" if active in ("help", "not_found") else "Legal"
+    nav = "".join(
+        '<a href="' + h + ('" class="active">' if active == k else '">') + t + "</a>"
+        for h, t, k in (("/help", "Help", "help"), ("/privacy", "Privacy", "privacy"),
+                        ("/terms", "Terms", "terms"), ("/security", "Security", "security"))
+    )
+    return f"""
+<header class="doc-util-bar">
+  <div class="doc-util-left">
+    <a href="/" class="doc-brand" aria-label="KYOKO Home">{BRAND_SVG}<span class="sb-wordmark">Kyoko</span><span class="doc-brand-sub">{sub}</span></a>
+  </div>
+  <nav class="doc-nav" aria-label="Documentation">{nav}</nav>
+  <div class="doc-util-right"><a href="/workstation" class="btn primary sm">Open Workstation</a></div>
 </header>"""
 
 
 def render_header(active, standalone=True, right_html=""):
     if not standalone:
         return ""
-    if active in APP_ROUTES:
-        return '<a class="skip-link" href="#mainContent">Skip to content</a>'
+    skip = '<a class="skip-link" href="#mainContent">Skip to content</a>'
     if active == "home":
-        return '<a class="skip-link" href="#mainContent">Skip to content</a>' + _render_home_nav()
-    return '<a class="skip-link" href="#mainContent">Skip to content</a>' + _render_docs_nav(active)
+        return skip + _render_home_nav()
+    if active in APP_ROUTES:
+        return skip
+    return skip + _render_docs_topbar(active)
 
 
 def render_footer(active, standalone=True):
-    if not standalone:
+    if not standalone or active in APP_ROUTES:
         return ""
-    if active in APP_ROUTES:
-        return ""
-    if active == "home":
-        return f"""
-<footer class="home-foot page-foot">
-  <div class="home-foot-inner">
-    <div class="home-foot-cols">
-      <div class="home-foot-col home-foot-brandcol">
-        <div class="home-foot-wordmark">{BRAND_SVG}<span>KYOKO</span></div>
-        <p class="home-foot-copy">Local-first BitTorrent &amp; WebRTC transfer workspace. Zero telemetry, loopback-only API.</p>
-        <div class="home-foot-legal-copy">&copy; 2026 KYOKO</div>
-      </div>
-      <div class="home-foot-col">
-        <h4>Workspace</h4>
-        <ul>
-          <li><a href="/dashboard">Transfer Hub</a></li>
-          <li><a href="/upload">Upload</a></li>
-          <li><a href="/history">Library</a></li>
-          <li><a href="/settings">Settings</a></li>
-        </ul>
-      </div>
-      <div class="home-foot-col">
-        <h4>Help &amp; Docs</h4>
-        <ul>
-          <li><a href="/help">Help center</a></li>
-          <li><a href="/settings#sec-shortcuts">Keyboard shortcuts</a></li>
-          <li><a href="/help#extension">Browser extension</a></li>
-          <li><a href="/help#colab">Google Colab guide</a></li>
-        </ul>
-      </div>
-      <div class="home-foot-col">
-        <h4>Legal &amp; Privacy</h4>
-        <ul>
-          <li><a href="/terms">Terms of service</a></li>
-          <li><a href="/privacy">Privacy policy</a></li>
-          <li><a href="/security">Security architecture</a></li>
-          <li><button type="button" data-open-cookies>Privacy choices</button></li>
-        </ul>
-      </div>
-    </div>
-  </div>
-</footer>"""
     return (
-        '<footer class="docs-foot">'
-        '<div class="docs-foot-inner">'
-        '<span class="docs-foot-brand">KYOKO</span>'
-        '<nav class="docs-foot-links" aria-label="Legal and support">'
-        '<a href="/privacy">Privacy</a>'
-        '<a href="/terms">Terms</a>'
-        '<a href="/security">Security</a>'
-        '<a href="/help">Help</a>'
-        '<button type="button" data-open-cookies>Privacy choices</button>'
+        '<footer class="page-foot">'
+        '<nav class="foot-links" aria-label="Footer">'
+        '<a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/security">Security</a><a href="/help">Help</a>'
+        '<button type="button" class="link-btn" data-open-cookies>Cookie choices</button>'
         '</nav>'
-        '</div>'
+        '<div>&copy; 2026 Kyoko &middot; Open source</div>'
         '</footer>'
     )
 
@@ -238,13 +186,14 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
             "drive_auto_sync", "drive_folder",
         )},
     }
-    is_dark_init = theme == "dark"
-    html_attrs = ' class="dark" data-theme="dark"' if is_dark_init else ' data-theme="light"'
-    theme_color = "#141413" if is_dark_init else "#faf9f5"
+    resolved = "light" if theme == "light" else "dark"
+    html_attrs = f' data-theme="{resolved}" class="{resolved}"'
+    theme_color = "#262624" if resolved == "dark" else "#FAF9F5"
     init = (
-        "(function(){var t=%s;var d=t==='dark'||(t==='system'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);"
-        "document.documentElement.classList.toggle('dark',!!d);"
-        "document.documentElement.setAttribute('data-theme',d?'dark':'light');})();" % json.dumps(theme)
+        "(function(){var t=%s,r=t;if(t==='system'&&window.matchMedia){"
+        "r=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}"
+        "var d=document.documentElement;d.setAttribute('data-theme',r);"
+        "d.classList.toggle('dark',r==='dark');d.classList.toggle('light',r==='light');})();" % json.dumps(theme)
     )
     body_cls = ("surface-app " if surface_app else "") + (page_class or "")
     icons_json = _json_script(icon_json_map(JS_ICON_NAMES))
@@ -254,23 +203,15 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
         shell_html = (
             f'{render_header(active, standalone, right_html)}'
             f'<div class="app-shell" id="appShell" data-sidebar="open">'
-            f'{_render_app_sidebar(active)}'
-            f'<main class="app-main" id="mainContent">{body}</main>'
+            f'{_render_sidebar(active)}'
+            f'<main class="app-main" id="mainContent">{_render_mobile_bar()}{body}</main>'
             f'</div>'
         )
     else:
-        main_cls = "main"
-        if standalone and active == "home":
-            main_cls = "main home-main"
-        elif standalone:
-            main_cls = "main docs-main"
         shell_html = (
             f'<div class="app">'
             f'{render_header(active, standalone, right_html)}'
-            f'<main class="{main_cls}" id="mainContent">'
-            f'{body}'
-            f'{render_footer(active, standalone)}'
-            f'</main>'
+            f'<main class="main" id="mainContent">{body}{render_footer(active, standalone)}</main>'
             f'</div>'
         )
 

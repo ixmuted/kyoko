@@ -1,48 +1,41 @@
-# kyoko/web_ui.py — Unified Transfer Hub (/dashboard & /hub) HTML builder.
-# Editorial quiet header + flat inline telemetry, one-liner Hub composer,
-# underlined filter tabs, clean Search Torrents drawer, and Inspect slide-over.
+# kyoko/web_ui.py — Workstation (/workstation, legacy /dashboard) HTML builder.
+# Page header with actions, add-transfer composer (Paste / Import / Add), live stats strip,
+# filter tabs + sort + Select mode toolbar, grouped transfer list, Search torrents drawer and Inspect drawer.
 
 from kyoko.config import IN_COLAB
 from kyoko.ui_icons import icon
 from kyoko.ui_tokens import page_shell
 from kyoko.web_ui_js import DASH_JS
 
-_PAPERCLIP_SVG = (
-    '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" '
-    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-    '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84'
-    'l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>'
-)
 
-
-def _search_drawer_html():
+def _drawers_html():
     return f"""
 <div class="drawer-bg" id="drawerBg" data-open="false"></div>
 <aside class="drawer" id="searchDrawer" data-open="false" aria-label="Search torrents">
   <div class="sr-top">
-    <div class="drawer-head sr-head">
-      <h2 class="drawer-title"><span>Search</span></h2>
-      <button class="icon-btn sm" type="button" data-close aria-label="Close search">{icon("x", 18)}</button>
+    <div class="drawer-head">
+      <h2 class="drawer-title"><span>Search torrents</span></h2>
+      <button class="icon-btn sm" type="button" data-close aria-label="Close">{icon("x", 18)}</button>
     </div>
-    <form class="search-bar-clean" id="torrentSearchForm" role="search" autocomplete="off">
+    <form class="search-field block" id="torrentSearchForm" role="search">
       <span class="search-ico" aria-hidden="true">{icon("search", 16)}</span>
-      <input id="sInput" class="search-input-clean" type="search" placeholder="" aria-label="Search public torrent indexes" autocomplete="off" spellcheck="false">
-      <button type="button" class="search-clear-btn" id="sClearBtn" aria-label="Clear search" hidden>{icon("x", 14)}</button>
-      <kbd class="search-enter-hint" aria-hidden="true">&#8629;</kbd>
+      <input type="search" id="sInput" placeholder="Search torrents" aria-label="Search public torrent indexes" autocomplete="off" spellcheck="false">
+      <button type="button" class="search-clear-btn" id="sClearBtn" aria-label="Clear search" hidden>{icon("x-sm", 14)}</button>
+      <kbd aria-hidden="true">&crarr;</kbd>
     </form>
     <div class="sr-filters">
-      <select id="sSource" class="sm" aria-label="Torrent search source">
-        <option value="all">All indexes</option>
+      <select id="sSource" class="sm" aria-label="Torrent search source" data-w="156px">
+        <option value="all">All sources</option>
         <option value="archive">Internet Archive</option>
         <option value="apibay">APIBay</option>
         <option value="yts">YTS Movies</option>
       </select>
-      <select id="sSort" class="sm" aria-label="Sort search results">
+      <select id="sSort" class="sm" aria-label="Sort search results" data-w="136px">
         <option value="seeders">Sort: Seeders</option>
         <option value="size">Sort: Size</option>
         <option value="name">Sort: Name</option>
       </select>
-      <select id="sSeeders" class="sm" aria-label="Minimum seeders">
+      <select id="sSeeders" class="sm" aria-label="Minimum seeders" data-w="118px">
         <option value="0">Seeders: Any</option>
         <option value="1">Seeders: 1+</option>
         <option value="5">Seeders: 5+</option>
@@ -56,22 +49,18 @@ def _search_drawer_html():
         <span class="shist-label">Recent</span>
         <button type="button" class="shist-clear-all" id="sHistClearAll">Clear all</button>
       </div>
-      <div class="shist-chips" id="sHistChips" role="list" aria-label="Recent searches"></div>
+      <div class="shist-chips" id="sHistChips" role="list"></div>
     </div>
-    <div class="sr-custom hidden" id="sCustom">
-      <form class="search-bar-clean" id="sCustomForm" autocomplete="off">
-        <span class="search-ico" aria-hidden="true">{icon("globe", 15)}</span>
-        <input id="sUrl" class="search-input-clean mono" type="text" placeholder="https://site/search?q={{query}}" aria-label="Custom index URL" spellcheck="false">
-        <kbd class="search-enter-hint" aria-hidden="true">&#8629;</kbd>
-      </form>
+    <div class="stack hidden" id="sCustom" style="gap:8px">
+      <input id="sUrl" class="input mono" type="text" placeholder="https://site/search?q={{query}} (press Enter)" aria-label="Custom search URL">
       <label class="sw-label"><span class="sw"><input type="checkbox" id="sSave"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Save source (<span class="inline-code">{{query}}</span> or <span class="inline-code">{{q}}</span>)</span></label>
       <div class="chips" id="sSaved"></div>
     </div>
     <div class="sr-progress" id="sProgress"></div>
   </div>
-  <div class="drawer-body sr-body">
-    <div class="sr-status" id="sStatus"></div>
-    <div id="sResults" class="sr-list"></div>
+  <div class="drawer-body">
+    <div class="text-muted" style="font-size:12.5px" id="sStatus"></div>
+    <div id="sResults"></div>
   </div>
   <div class="sr-foot hidden" id="sPager">
     <button class="pager-btn" id="sPrev" type="button" aria-label="Previous page">{icon("chevron-left", 15)}</button>
@@ -82,25 +71,18 @@ def _search_drawer_html():
 <aside class="drawer" id="insp" data-open="false" aria-label="Transfer details">
   <div class="drawer-head">
     <h2 class="drawer-title"><span>Transfer details</span></h2>
-    <button class="icon-btn sm" type="button" data-close aria-label="Close details">{icon("x", 18)}</button>
+    <button class="icon-btn sm" type="button" data-close aria-label="Close">{icon("x", 18)}</button>
   </div>
   <div class="drawer-body"></div>
 </aside>"""
 
 
-def build_ui_html(port, token, standalone=True, default_theme="dark", time_format="12h", settings=None):
-    s = dict(settings or {})
-    s.setdefault("theme", default_theme)
-    s.setdefault("time_format", time_format)
-    auto_sync_chk = " checked" if s.get("drive_auto_sync") else ""
-
-    colab_bar = ""
-    if IN_COLAB or not standalone:
-        colab_bar = f"""
+def _colab_bar_html(auto_sync_chk):
+    return f"""
   <div class="colab-bar" id="colabBar">
     <div class="colab-bar-l">
-      <span class="badge">{icon("colab", 14)}Google Colab</span>
-      <span id="colabStatus">Cloud runtime active · desktop folder actions disabled</span>
+      <span class="badge acc">{icon("colab", 14)}Google Colab</span>
+      <span id="colabStatus">Cloud runtime active &middot; desktop folder actions disabled</span>
     </div>
     <div class="colab-bar-r">
       <button class="btn sm" id="btnMount" type="button">{icon("google-drive", 14)}<span>Mount Drive</span></button>
@@ -110,79 +92,116 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
     </div>
   </div>"""
 
+
+def build_ui_html(port, token, standalone=True, default_theme="dark", time_format="12h", settings=None):
+    s = dict(settings or {})
+    s.setdefault("theme", default_theme)
+    s.setdefault("time_format", time_format)
+    auto_sync_chk = " checked" if s.get("drive_auto_sync") else ""
+    colab_bar = _colab_bar_html(auto_sync_chk) if (IN_COLAB or not standalone) else ""
+
     body = f"""
-<div class="hub-page">
+<div class="page wide">
   {colab_bar}
-  <header class="hub-head">
-    <h1 class="hub-title">Transfers</h1>
-    <div class="hub-telem" aria-label="Live transfer telemetry">
-      <span class="telem-item mono" title="Download speed">
-        <span class="telem-arrow" aria-hidden="true">&#8595;</span>
-        <span id="kDl">0 B/s</span>
-        <svg class="telem-spark" viewBox="0 0 48 14" width="48" height="14" preserveAspectRatio="none" aria-hidden="true"><path id="sparkLine" fill="none" stroke="var(--accent-brand, var(--accent))" stroke-width="1.4" stroke-linejoin="round" d="M0 13H48"/></svg>
-      </span>
-      <span class="telem-sep" aria-hidden="true"></span>
-      <span class="telem-item mono" title="Upload speed">
-        <span class="telem-arrow" aria-hidden="true">&#8593;</span>
-        <span id="kUl">0 B/s</span>
-      </span>
-      <span class="telem-sep" aria-hidden="true"></span>
-      <span class="telem-item mono" id="kAct">0 active · 0 peers</span>
-      <span class="telem-sep" aria-hidden="true"></span>
-      <button type="button" class="btn btn-ghost sm hub-search-btn" id="btnSearch" aria-label="Search torrents">{icon("search", 15)}<span>Search</span></button>
+  <header class="page-head">
+    <div class="page-head-text">
+      <h1 class="page-title">Workstation</h1>
+      <p class="page-sub">Queue, files and peers for every transfer, in one place.</p>
+    </div>
+    <div class="page-actions">
+      <button type="button" class="btn" id="btnSearch">{icon("search", 16)}<span>Search torrents</span></button>
+      <button class="icon-btn hidden" id="btnQueueMenu" type="button" aria-label="Queue actions" title="Queue actions">{icon("kebab", 18)}</button>
     </div>
   </header>
 
-  <div class="hub-banner hidden" id="webrtcBanner" role="status">
-    <div class="hub-banner-l">{icon("globe", 15)}<span><strong>WebRTC Hub</strong> — Local engine offline; browser peer fallback active.</span></div>
-    <button class="btn btn-ghost sm" id="wrReconnect" type="button">Reconnect</button>
+  <div class="banner hidden" id="webrtcBanner" role="status">
+    <div class="b-l">{icon("globe", 16)}<span><strong>WebRTC Hub mode.</strong> Local terminal engine is offline &mdash; browser WebRTC swarm is active.</span></div>
+    <button class="btn sm" id="wrReconnect" type="button">Retry connection</button>
   </div>
 
-  <form class="hub-composer" id="addForm" autocomplete="off">
-    <button type="button" class="composer-icon-btn icon-btn" id="btnImportFile" aria-label="Import .torrent file" title="Import .torrent file">{_PAPERCLIP_SVG}</button>
+  <form class="composer" id="addForm" autocomplete="off">
+    <span class="composer-ico" aria-hidden="true">{icon("magnet", 18)}</span>
+    <input type="text" id="magnetInput" placeholder="Paste a magnet link or infohash" aria-label="Paste magnet link, infohash, or drop .torrent file" spellcheck="false">
     <input type="file" id="torrentFileInput" accept=".torrent" multiple hidden>
-    <input type="text" id="magnetInput" class="composer-input" placeholder="Paste magnet link, infohash, or drop .torrent" aria-label="Paste magnet link, infohash, or drop .torrent file" spellcheck="false" maxlength="12000">
-    <button type="submit" class="composer-submit" id="btnAddTransfer" aria-label="Add transfer" title="Add transfer (Enter)" disabled>{icon("arrow-up", 16)}</button>
+    <div class="composer-actions">
+      <button type="button" class="btn" id="btnPaste">{icon("clipboard-paste", 16)}<span>Paste</span></button>
+      <button type="button" class="btn" id="btnImportFile" title="Import .torrent files">{icon("file-archive", 16)}<span>Import</span></button>
+      <button type="submit" class="btn primary" id="btnAddTransfer" disabled>{icon("plus", 16)}<span>Add</span></button>
+    </div>
   </form>
+  <p class="composer-hint">Add several links at once, or drop .torrent files anywhere on this page.</p>
 
-  <div class="hub-toolbar">
-    <div class="u-tabs" role="tablist" aria-label="Filter by status">
-      <button class="u-tab active" data-tab="all" role="tab" aria-selected="true" type="button">All <span class="n" id="n-all">0</span></button>
-      <button class="u-tab" data-tab="active" role="tab" aria-selected="false" type="button">Active <span class="n" id="n-active">0</span></button>
-      <button class="u-tab" data-tab="paused" role="tab" aria-selected="false" type="button">Paused <span class="n" id="n-paused">0</span></button>
-      <button class="u-tab" data-tab="done" role="tab" aria-selected="false" type="button">Completed <span class="n" id="n-done">0</span></button>
-      <button class="u-tab" data-tab="error" role="tab" aria-selected="false" type="button">Errors <span class="n" id="n-error">0</span></button>
+  <section class="stats" aria-label="Live activity">
+    <div class="stat">
+      <div class="stat-label">{icon("arrow-down", 13)}Download</div>
+      <div class="stat-val" id="kDl">0 B/s</div>
+      <div class="stat-sub">Peak <span id="kPeak">--</span></div>
+      <svg class="spark" viewBox="0 0 72 28" preserveAspectRatio="none" aria-hidden="true"><path id="sparkLine" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" d="M0 24H72" opacity="0.35"/></svg>
     </div>
-    <div class="hub-toolbar-r">
-      <div class="search-field hub-filter" id="qSearchWrap">
-        <span class="search-ico" aria-hidden="true">{icon("search", 15)}</span>
-        <input id="qSearch" type="search" placeholder="" aria-label="Filter transfers" autocomplete="off" spellcheck="false">
-        <button type="button" class="clear" aria-label="Clear filter">{icon("x", 13)}</button>
-      </div>
-      <button class="btn btn-ghost sm hidden" id="btnSelect" type="button">{icon("check-square", 14)}<span>Select</span></button>
-      <button class="icon-btn sm hidden" id="btnQueueMenu" type="button" aria-label="Queue actions" title="Queue actions">{icon("ellipsis-vertical", 16)}</button>
+    <div class="stat">
+      <div class="stat-label">{icon("arrow-up", 13)}Upload</div>
+      <div class="stat-val" id="kUl">0 B/s</div>
+      <div class="stat-sub">Session <span id="kSession">--</span></div>
     </div>
-  </div>
-
-  <div class="bulk hidden" id="bulk">
-    <div class="cluster"><strong id="bulkN">0 selected</strong><button class="btn btn-ghost sm" id="bAll" type="button">Select all</button><button class="btn btn-ghost sm" id="bNone" type="button">Clear</button></div>
-    <div class="cluster">
-      <button class="btn sm" id="bPause" type="button">{icon("pause", 14)}<span>Pause</span></button>
-      <button class="btn sm" id="bResume" type="button">{icon("play", 14)}<span>Resume</span></button>
-      <button class="btn sm" id="bZip" type="button">{icon("file-archive", 14)}<span>Zip &amp; save</span></button>
-      <button class="btn btn-danger-ghost sm" id="bRemove" type="button">{icon("trash-2", 14)}<span>Remove</span></button>
-      <button class="btn btn-ghost sm" id="bDone" type="button">Done</button>
+    <div class="stat">
+      <div class="stat-label">{icon("workstation", 13)}Active</div>
+      <div class="stat-val"><span id="kActN">0</span> <small id="kActOf">of 0</small></div>
+      <div class="stat-sub" id="kAct">0 active &middot; 0 peers</div>
     </div>
-  </div>
-
-  <section class="hub-queue-wrap" aria-label="Transfer queue">
-    <div id="queue" class="hub-queue-list"></div>
-    <div class="pager hidden" id="qPager">
-      <button class="pager-btn" id="qPrev" type="button" aria-label="Previous page">{icon("chevron-left", 15)}</button>
-      <span class="pager-info" id="qInfo">Page 1 of 1</span>
-      <button class="pager-btn" id="qNext" type="button" aria-label="Next page">{icon("chevron-right", 15)}</button>
+    <div class="stat">
+      <div class="stat-label">{icon("hard-drive", 13)}Disk free</div>
+      <div class="stat-val" id="kDisk">--</div>
+      <div class="stat-sub" id="kDiskSub">Downloads folder</div>
     </div>
   </section>
+
+  <div class="toolbar" id="queueToolbar">
+    <div class="tb-group" data-when="normal">
+      <div class="utabs" role="tablist" aria-label="Filter transfers">
+        <button class="utab active" data-tab="all" role="tab" aria-selected="true" type="button">All <span class="n" id="n-all">0</span></button>
+        <button class="utab" data-tab="active" role="tab" aria-selected="false" type="button">Active <span class="n" id="n-active">0</span></button>
+        <button class="utab" data-tab="paused" role="tab" aria-selected="false" type="button">Paused <span class="n" id="n-paused">0</span></button>
+        <button class="utab" data-tab="done" role="tab" aria-selected="false" type="button">Completed <span class="n" id="n-done">0</span></button>
+        <button class="utab" data-tab="error" role="tab" aria-selected="false" type="button">Errors <span class="n" id="n-error">0</span></button>
+      </div>
+    </div>
+    <div class="tb-group" data-when="normal">
+      <div class="search-field" id="qSearchWrap">
+        <span class="search-ico" aria-hidden="true">{icon("search", 15)}</span>
+        <input id="qSearch" type="text" placeholder="Filter transfers" aria-label="Filter transfers" autocomplete="off">
+        <button type="button" class="search-clear-btn clear" aria-label="Clear filter">{icon("x-sm", 13)}</button>
+      </div>
+      <select id="qSort" class="sm" aria-label="Sort transfers" data-w="150px">
+        <option value="queue">Queue order</option>
+        <option value="name">Name</option>
+        <option value="progress">Progress</option>
+        <option value="size">Size</option>
+        <option value="speed">Speed</option>
+      </select>
+      <button type="button" class="btn" id="btnSelectMode">{icon("list-checks", 16)}<span>Select</span></button>
+    </div>
+    <div class="tb-group" data-when="select">
+      <span class="sel-count" id="bulkN">0 selected</span>
+      <button class="btn sm ghost" id="bAll" type="button">Select all</button>
+      <button class="btn sm ghost" id="bNone" type="button">Clear</button>
+    </div>
+    <div class="tb-group" data-when="select">
+      <button class="btn sm" id="bPause" type="button">{icon("pause", 14)}<span>Pause</span></button>
+      <button class="btn sm" id="bResume" type="button">{icon("play", 14)}<span>Resume</span></button>
+      <button class="btn sm" id="bZip" type="button">{icon("file-archive", 14)}<span>Save as zip</span></button>
+      <button class="btn sm danger" id="bRemove" type="button">{icon("trash-2", 14)}<span>Remove</span></button>
+      <button class="btn sm primary" id="bDone" type="button">Done</button>
+    </div>
+  </div>
+
+  <div class="queue-list list-card" id="queue">
+    <div class="sr-skel" style="padding:18px"><div class="sr-skel-card"><div class="sr-skel-bar" style="width:62%"></div><div class="sr-skel-bar" style="width:32%;height:9px"></div></div></div>
+  </div>
+  <div class="pager hidden" id="qPager">
+    <button class="pager-btn" id="qPrev" type="button" aria-label="Previous page">{icon("chevron-left", 15)}</button>
+    <span class="pager-info" id="qInfo">Page 1 of 1</span>
+    <button class="pager-btn" id="qNext" type="button" aria-label="Next page">{icon("chevron-right", 15)}</button>
+  </div>
 </div>
-{_search_drawer_html()}"""
-    return page_shell("Hub", "dashboard", body, DASH_JS, settings=s, token=token, standalone=standalone)
+{_drawers_html()}"""
+    return page_shell("Workstation", "dashboard", body, DASH_JS, settings=s, token=token, standalone=standalone)

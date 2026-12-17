@@ -45,9 +45,12 @@ class TestKyokoV2Features(unittest.TestCase):
         self.assertIn('data-theme-val="light"', popup_html)
         self.assertIn('data-theme-val="dark"', popup_html)
 
-    def test_upload_page_four_cards_and_no_drive_icon(self):
+    def test_upload_page_stacked_layout_and_no_drive_icon(self):
         html = render_upload_page(_DummyManager(), 6888, "tok")
-        self.assertIn("upload-stats", html)
+        self.assertIn("form-card", html)
+        self.assertIn("accordion-body", html)
+        self.assertNotIn("upload-stats", html)
+        self.assertNotIn("up-grid", html)
         self.assertNotIn("4285F4", html)
         self.assertNotIn("0F9D58", html)
 
@@ -55,9 +58,9 @@ class TestKyokoV2Features(unittest.TestCase):
         desktop = build_ui_html(6888, "tok", standalone=True)
         self.assertNotIn(">LIVE<", desktop)
         self.assertIn("sSource", desktop)
-        self.assertIn("Anthropic Sans", desktop)
-        self.assertIn("Anthropic Serif", desktop)
-        self.assertNotIn("Newsreader", desktop)
+        self.assertIn("Newsreader", desktop)
+        self.assertIn("Inter", desktop)
+        self.assertIn("JetBrains Mono", desktop)
         self.assertNotIn("Plus Jakarta Sans", desktop)
         colab = build_ui_html(6888, "tok", standalone=False)
         self.assertIn("colabBar", colab)

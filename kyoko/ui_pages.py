@@ -1,4 +1,4 @@
-# kyoko/ui_pages.py — Page router and shared UI helpers for Home, Upload, History, Settings, Docs, and 404.
+# kyoko/ui_pages.py — Page router and shared UI helpers for Home, Upload, Library, Settings, Docs, and 404.
 
 import html as html_lib
 
@@ -6,16 +6,17 @@ from kyoko.page_history import render_history_page as _render_history
 from kyoko.page_home import render_home_page  # noqa: F401
 from kyoko.page_upload import render_upload_page as _render_upload
 from kyoko.ui_docs import render_help_page, render_privacy_page, render_security_page, render_terms_page  # noqa: F401
-from kyoko.ui_icons import icon
+from kyoko.ui_icons import icon, illustration
 from kyoko.ui_settings import render_settings_page  # noqa: F401
 from kyoko.ui_tokens import page_shell
 
 
-def search_box(wid, inp, label, extra=""):
+def search_box(wid, inp, label, extra="", placeholder=""):
+    ph = html_lib.escape(placeholder or label)
     return (
-        f'<div class="search {extra}" id="{wid}"><span>{icon("search", 16)}</span>'
-        f'<input id="{inp}" type="text" placeholder="" aria-label="{html_lib.escape(label)}" autocomplete="off">'
-        f'<button type="button" class="clear" aria-label="Clear search">{icon("x", 14)}</button></div>'
+        f'<div class="search-field {extra}" id="{wid}"><span class="search-ico">{icon("search", 15)}</span>'
+        f'<input id="{inp}" type="text" placeholder="{ph}" aria-label="{html_lib.escape(label)}" autocomplete="off">'
+        f'<button type="button" class="clear" aria-label="Clear search">{icon("x-sm", 13)}</button></div>'
     )
 
 
@@ -39,8 +40,9 @@ def render_history_page(manager, port, token):
 
 def render_not_found_page(bad_path="", settings=None):
     p = html_lib.escape(bad_path or "")
+    msg = f'<span class="inline-code">{p}</span> does not exist or has moved.' if p else "That page does not exist or has moved."
     body = f"""
-<div class="page narrow"><div class="nf"><div class="code">404</div><h1 class="page-title">Page not found</h1>
-<p class="page-sub">{f'<span class="inline-code">{p}</span> does not exist.' if p else 'That page does not exist.'}</p>
-<div class="cluster" style="justify-content:center"><a class="btn primary" href="/">{icon("home", 16)}<span>Go home</span></a><a class="btn" href="/dashboard">{icon("activity", 16)}<span>Hub</span></a></div></div></div>"""
-    return page_shell("Not found", "", body, "", settings=settings, surface_app=False)
+<div class="nf">{illustration("notfound")}<h1>Page not found</h1>
+<p>{msg}</p>
+<div class="cluster" style="justify-content:center"><a class="btn primary" href="/workstation">{icon("workstation", 16)}<span>Open Workstation</span></a><a class="btn" href="/">{icon("home", 16)}<span>Go home</span></a></div></div>"""
+    return page_shell("Not found", "not_found", body, "", settings=settings, surface_app=False)

@@ -10,8 +10,7 @@ import argparse
 import webbrowser
 
 from kyoko.config import (
-    IN_COLAB, CONFIG, display, HTML, JSON, colab_output, fetch_live_trackers,
-    load_settings, save_settings, bootstrap_local_venv, is_externally_managed,
+    IN_COLAB, CONFIG, display, HTML, JSON, colab_output, fetch_live_trackers, load_settings, save_settings
 )
 from kyoko.server import KyokoHttpServer
 from kyoko.engine import Aria2Engine, ParallelTorrentManager, dispatch_api
@@ -23,6 +22,7 @@ from kyoko.ui_pages import (
     render_settings_page,
     render_help_page,
     render_privacy_page,
+    render_security_page,
     render_terms_page,
     render_not_found_page,
 )
@@ -71,12 +71,12 @@ def _bootstrap_services(max_parallel=None, speed_limit=None, standalone_web=Fals
             return render_settings_page(manager, port_, tok_)
         if route == "/help":
             return render_help_page(st, port_, tok_)
-        if route == "/privacy":
+        if route in ("/privacy", "/cookies"):
             return render_privacy_page(st, port_, tok_)
         if route == "/terms":
             return render_terms_page(st, port_, tok_)
         if route == "/security":
-            return render_privacy_page(st, port_, tok_)
+            return render_security_page(st, port_, tok_)
         if route.startswith("__404__:"):
             return render_not_found_page(route[len("__404__:"):], st)
         return build_ui_html(port_, tok_, standalone=True, settings=st)
@@ -133,15 +133,7 @@ def main_cli():
     parser.add_argument("--web", action="store_true", help="Launch KYOKO Web Workspace in your browser")
     parser.add_argument("--daemon", action="store_true", help="Run headless background server for the Browser Extension")
     parser.add_argument("--no-browser", action="store_true", help="With --web, do not auto-open browser")
-    parser.add_argument("--install-deps", action="store_true", help="Install optional TUI dependencies safely into .venv")
     args = parser.parse_args()
-
-    if args.install_deps:
-        if is_externally_managed():
-            bootstrap_local_venv()
-            return
-        bootstrap_local_venv()
-        return
 
     CONFIG["WORK_DIR"] = os.path.abspath(os.path.expanduser(args.dir))
     os.makedirs(CONFIG["WORK_DIR"], exist_ok=True)
@@ -164,7 +156,7 @@ def main_cli():
             print(f"\n  * KYOKO — {mode_label}")
             print(f"    Bind:      {http_srv.bind_host}:{http_srv.port}")
             print(f"    Home:      {web_url}")
-            print(f"    Hub:       {web_url}dashboard")
+            print(f"    Workstation: {web_url}workstation")
             print(f"    Upload:    {web_url}upload")
             print(f"    History:   {web_url}history")
             print(f"    Settings:  {web_url}settings")

@@ -152,9 +152,9 @@ def build_handler_class(server_ref_obj):
                     self.wfile.write(raw)
                 return
 
-            valid_routes = ("/", "/home", "/dashboard", "/hub", "/index.html", "/upload", "/history", "/settings", "/help", "/privacy", "/terms", "/tos", "/security")
+            valid_routes = ("/", "/home", "/dashboard", "/workstation", "/hub", "/index.html", "/upload", "/history", "/settings", "/help", "/privacy", "/terms", "/tos", "/security")
             if path in valid_routes and self.server_ref.page_provider:
-                route = "/terms" if path == "/tos" else ("/dashboard" if path == "/hub" else ("/" if path in ("/index.html", "/home") else path))
+                route = "/terms" if path == "/tos" else ("/dashboard" if path in ("/hub", "/workstation") else ("/" if path in ("/index.html", "/home") else path))
                 html_text = self.server_ref.page_provider(route)
                 self._send_html(html_text, 200, head_only=head_only, set_cookie=True)
                 return

@@ -1,5 +1,5 @@
-# kyoko/ui_settings_schema.py — Standardized Claude-style Settings schema, 5-template row renderer,
-# inline Local Hub endpoint/session table, remade keyboard SVG, and search index builder.
+# kyoko/ui_settings_schema.py — Claude-style 2-pane Settings schema, 5 canonical row templates,
+# relocated Hub defaults (Sequential, Start paused, Engine mode, WebRTC), and Shortcuts reference.
 
 import html as html_lib
 
@@ -8,139 +8,210 @@ from kyoko.ui_icons import icon, theme_preview_svg
 
 E = html_lib.escape
 
-KEYBOARD_SVG = (
-    '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" '
-    'stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" '
-    'aria-hidden="true" focusable="false">'
-    '<rect x="2" y="5" width="20" height="14" rx="2.5"/>'
-    '<path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01"/>'
-    '<path d="M6 12.5h.01M10 12.5h.01M14 12.5h.01M18 12.5h.01"/>'
-    '<path d="M8 16h8"/></svg>'
-)
-
 COLAB_UNSUPPORTED = frozenset({
     "lan_enabled", "lan_allowed_ips", "lan_port", "bt_port",
     "enable_lpd", "enable_dht6", "net_interface", "notify_browser_desktop",
 })
 
+NAV_GROUPS = [
+    [
+        ("general", "General", "sliders"),
+        ("appearance", "Appearance", "palette"),
+        ("downloads", "Downloads", "download"),
+        ("engine", "Engine", "cpu"),
+    ],
+    [
+        ("network", "Network", "network"),
+        ("notifications", "Notifications", "bell"),
+        ("shortcuts", "Shortcuts", "keyboard"),
+        ("privacy", "Privacy & Security", "shield"),
+    ],
+]
+
+SHORTCUT_GROUPS = [
+    ("Navigation", [
+        ("Ctrl K", "Open Command Palette"),
+        ("[", "Toggle sidebar"),
+        ("G D", "Go to Workstation"),
+        ("G U", "Go to Upload"),
+        ("G Y", "Go to Library"),
+        ("G S", "Go to Settings"),
+    ]),
+    ("Workstation", [
+        ("N", "Focus New Transfer bar"),
+        ("Space", "Pause or resume selected transfer"),
+        ("T", "Import .torrent file"),
+    ]),
+    ("Search & Overlays", [
+        ("/", "Focus search or open Search Torrents"),
+        ("Esc", "Close modal, drawer, or popover"),
+    ]),
+]
+
 SECTIONS = [
-    {"id": "general", "group": 1, "icon": "sliders-horizontal", "title": "General",
-     "sub": "Time format, search defaults, categories, and cloud sync.", "adv": False, "rows": [
-        ("time_format", "select", "Time format", "Used for timestamps across the workspace.", {"options": [("12h", "12-hour"), ("24h", "24-hour")]}),
-        ("search_source_default", "select", "Default search index", "Pre-selected in Search torrents and the browser extension.", {"options": [("all", "All Indexes"), ("archive", "Internet Archive"), ("apibay", "APIBay"), ("yts", "YTS Movies")]}),
-        ("min_seeders_default", "select", "Minimum seeders", "Default seeder threshold for search results.", {"options": [("0", "Any"), ("1", "1+"), ("5", "5+"), ("20", "20+"), ("50", "50+")], "int": True}),
-        ("auto_drive", "switch", "Copy finished files to Drive", "Automatically copy completed downloads in Google Colab.", {}),
-        ("rss_poll_minutes", "num", "RSS check interval (minutes)", "How often to poll RSS feeds.", {"min": 1, "max": 1440, "adv": True}),
-     ], "widgets": ["sources", "categories", "drive", "rss"]},
-    {"id": "appearance", "group": 1, "icon": "sun", "title": "Appearance",
-     "sub": "Theme preference and transfer list density.", "adv": False, "rows": [
-        ("theme", "theme", "Theme", "Choose Light, Dark, or follow your system.", {}),
-        ("card_detail_level", "select", "Transfer row detail", "Minimal hides extra metrics; detailed shows paths.", {"options": [("minimal", "Minimal"), ("balanced", "Balanced"), ("detailed", "Detailed")]}),
-        ("show_saved_path_on_cards", "switch", "Show folder path on rows", "Display where each transfer is saved.", {}),
-     ], "widgets": []},
-    {"id": "downloads", "group": 1, "icon": "download", "title": "Downloads",
-     "sub": "Default transfer behavior, download folder, concurrency, and speed limits.", "adv": False, "rows": [
-        ("download_dir", "path", "Download folder", "Finished and active files are stored here.", {}),
-        ("sequential", "switch", "Sequential download by default", "Fetch pieces in order so media can play early.", {}),
-        ("start_paused", "switch", "Start new transfers paused", "Queue newly added transfers without starting them.", {}),
-        ("max_parallel", "num", "Max concurrent downloads", "How many transfers run at once (1–16).", {"min": 1, "max": 16}),
-        ("dl_limit", "mono", "Download speed limit", "0 means unlimited. Examples: 512K, 2M, 10M.", {"ph": "0"}),
-        ("ul_limit", "mono", "Upload speed limit", "0 means unlimited. Examples: 512K, 2M.", {"ph": "0"}),
-        ("show_save_to_device_btn", "select", "Save to device button", "Auto shows it once files exist.", {"options": [("auto", "Auto"), ("always", "Always"), ("never", "Never")]}),
-        ("save_device_zip_mode", "select", "ZIP behavior", "Single files stream directly unless set to Always ZIP.", {"options": [("multi_only", "ZIP multi-file only"), ("always_zip", "Always ZIP"), ("never_zip", "Never ZIP")]}),
-        ("alt_speed_enabled", "switch", "Use alternative speed limits", "Switch to secondary download and upload caps.", {}),
-        ("alt_dl_limit", "mono", "Alternative download limit", "Examples: 512K, 2M.", {"ph": "2M"}),
-        ("alt_ul_limit", "mono", "Alternative upload limit", "Examples: 128K, 512K.", {"ph": "512K"}),
-        ("alt_schedule_enabled", "switch", "Schedule alternative limits", "Apply secondary limits inside the window below.", {"adv": True}),
-        ("alt_schedule_start", "time", "Schedule starts", "Local time.", {"adv": True}),
-        ("alt_schedule_end", "time", "Schedule ends", "Local time. Can cross midnight.", {"adv": True}),
-        ("first_last_piece", "switch", "Prioritize first and last pieces", "Helps media players read headers sooner.", {"adv": True}),
-        ("seed_ratio", "num", "Stop seeding at ratio", "0 keeps seeding until stopped.", {"min": 0, "max": 100, "step": "0.1", "adv": True}),
-        ("seed_time", "num", "Stop seeding after (minutes)", "0 keeps seeding until stopped.", {"min": 0, "max": 525600, "adv": True}),
-        ("zip_compression_level", "select", "ZIP compression", "Store is fastest; max makes smallest archives.", {"options": [("store", "Store (fastest)"), ("fast", "Fast"), ("balanced", "Balanced"), ("max", "Maximum")], "adv": True}),
-        ("auto_cleanup_temp_zips", "switch", "Delete temporary ZIPs", "Frees disk space after browser download finishes.", {"adv": True}),
-     ], "widgets": []},
-    {"id": "engine", "group": 1, "icon": "cpu", "title": "Engine",
-     "sub": "BitTorrent and WebRTC routing, local hub status, and aria2 tuning.", "adv": False, "rows": [
-        ("torrent_engine_mode", "select", "Engine mode", "Auto uses Normal BitTorrent online and falls back to WebRTC offline.", {
-            "options": [("auto", "Auto"), ("normal", "Normal (aria2c)"), ("webtorrent", "WebRTC"), ("both", "Both")]
-        }),
-        ("webtorrent_enabled", "switch", "Prefer WebRTC / Browser Hub", "Enable WebTorrent peer support in the browser.", {"id": "addWebRtc"}),
-        ("file_allocation", "select", "File allocation", "How disk space is reserved.", {"options": [("none", "None"), ("prealloc", "Preallocate"), ("trunc", "Truncate"), ("falloc", "fallocate")], "restart": True, "adv": True}),
-        ("max_connections_per_server", "num", "Connections per server", "1–16.", {"min": 1, "max": 16, "restart": True, "adv": True}),
-        ("split_count", "num", "Split count", "Segments per download (1–64).", {"min": 1, "max": 64, "restart": True, "adv": True}),
-        ("min_split_size", "mono", "Minimum split size", "Example: 1M, 4M.", {"ph": "1M", "restart": True, "adv": True}),
-        ("bt_max_open_files", "num", "Max open files", "16–2048.", {"min": 16, "max": 2048, "restart": True, "adv": True}),
-        ("bt_request_peer_speed_limit", "mono", "Peer speed threshold", "Request more peers below this speed.", {"ph": "200K", "restart": True, "adv": True}),
-        ("max_tries", "num", "Retries", "0 retries forever.", {"min": 0, "max": 30, "restart": True, "adv": True}),
-        ("piece_retry_wait", "num", "Seconds between retries", "", {"min": 0, "max": 60, "restart": True, "adv": True}),
-        ("connect_timeout", "num", "Connect timeout (seconds)", "", {"min": 3, "max": 120, "restart": True, "adv": True}),
-        ("tracker_timeout", "num", "Tracker timeout (seconds)", "", {"min": 3, "max": 120, "restart": True, "adv": True}),
-        ("user_agent", "mono", "User agent", "Sent to HTTP sources.", {"ph": "KYOKO/2.0", "restart": True, "adv": True}),
-        ("optimize_concurrent_downloads", "switch", "Optimize concurrent downloads", "Balance bandwidth across transfers.", {"restart": True, "adv": True}),
-        ("save_metadata", "switch", "Keep .torrent metadata", "Saves .torrent files for magnet downloads.", {"restart": True, "adv": True}),
-        ("check_integrity", "switch", "Verify pieces on resume", "Slower start, safer resume.", {"restart": True, "adv": True}),
-        ("allow_overwrite", "switch", "Allow overwriting files", "Existing files with the same name will be overwritten.", {"restart": True, "adv": True}),
-        ("reuse_uri", "switch", "Reuse URIs", "", {"restart": True, "adv": True}),
-     ], "widgets": ["hub_table"]},
-    {"id": "network", "group": 2, "icon": "network", "title": "Network",
-     "sub": "Peer discovery, incoming ports, encryption, and proxy routing.", "adv": False, "rows": [
-        ("bt_port", "num", "BitTorrent port", "Incoming peer connections (1024–65535).", {"min": 1024, "max": 65535, "restart": True}),
-        ("max_peers", "num", "Max peers per transfer", "10–500.", {"min": 10, "max": 500}),
-        ("enable_dht", "switch", "DHT", "Find peers without a tracker.", {"restart": True}),
-        ("enable_pex", "switch", "Peer exchange (PEX)", "Learn about peers from other peers.", {"restart": True}),
-        ("require_crypto", "switch", "Require encrypted connections", "Refuse unencrypted peer connections.", {"restart": True}),
-        ("enable_dht6", "switch", "DHT over IPv6", "Requires DHT enabled.", {"restart": True, "adv": True}),
-        ("enable_lpd", "switch", "Local peer discovery", "Find peers on your local network.", {"restart": True, "adv": True}),
-        ("proxy_url", "mono", "Proxy URL", "Example: socks5://127.0.0.1:9050.", {"ph": "none", "adv": True}),
-        ("net_interface", "mono", "Network interface", "Bind to eth0, wg0, etc. Blank for auto.", {"ph": "automatic", "restart": True, "adv": True}),
-        ("disk_cache_mb", "num", "Disk cache (MB)", "16–256.", {"min": 16, "max": 256, "restart": True, "adv": True}),
-     ], "widgets": []},
-    {"id": "notifications", "group": 2, "icon": "bell", "title": "Notifications",
-     "sub": "Alerts and audio cues when transfers finish or fail.", "adv": False, "rows": [
-        ("notify_on_complete", "switch", "When a download completes", "", {}),
-        ("notify_on_error", "switch", "When a transfer fails", "", {}),
-        ("notify_toasts", "switch", "In-page messages", "Quiet status toasts in the corner of the workspace.", {}),
-        ("notify_browser_desktop", "switch", "Desktop notifications", "Prompts for browser permission when enabled.", {}),
-        ("notify_sound", "switch", "Notification sound", "Play a chime or custom audio file on completion.", {}),
-     ], "widgets": ["sound"]},
-    {"id": "shortcuts", "group": 2, "icon": "keyboard", "title": "Shortcuts",
-     "sub": "Keyboard navigation and customizable bindings.", "adv": False, "rows": [], "widgets": ["shortcuts"]},
-    {"id": "security", "group": 2, "icon": "shield-check", "title": "Privacy & Security",
-     "sub": "RPC authentication, local network access, cookie storage, and backups.", "adv": False, "rows": [
-        ("lan_enabled", "switch", "Allow LAN access", "Off binds Kyoko to 127.0.0.1 only. Restart required.", {"restart": True}),
-        ("lan_allowed_ips", "mono", "Allowed LAN addresses", "Comma-separated IPs or CIDRs, e.g. 192.168.1.0/24.", {"ph": "192.168.1.0/24", "restart": True, "adv": True}),
-        ("lan_port", "num", "Web UI port", "Used after a restart (1024–65535).", {"min": 1024, "max": 65535, "restart": True, "adv": True}),
-        ("ephemeral_mode", "switch", "Don't save search history", "Keep searches in memory for this session only.", {}),
-        ("dedupe_downloads", "switch", "Skip duplicate transfers", "Ignore magnets already present in the queue.", {}),
-        ("malware_magic_scan", "switch", "Check file headers during scans", "Detect executables disguised by extension.", {}),
-        ("strict_origin_guard", "switch", "Strict origin check", "Reject requests from unknown web origins.", {"adv": True}),
-        ("csp_strict", "switch", "Strict content security policy", "Block scripts and requests from other sites.", {"adv": True}),
-        ("rsa_sign_responses", "switch", "Sign API responses", "Attach an RSA signature header to JSON responses.", {"adv": True}),
-        ("security_audit_enabled", "switch", "Write security log", "Record blocked requests and token rotations.", {"adv": True}),
-        ("search_rate_limit", "num", "Search requests / minute", "0 disables the limit.", {"min": 0, "max": 100000, "adv": True}),
-        ("api_rate_limit", "num", "API requests / minute", "0 disables the limit.", {"min": 0, "max": 1000000, "adv": True}),
-        ("blocked_extensions", "mono", "Flagged extensions", "Comma-separated extensions flagged in scans.", {"ph": ".exe,.bat", "adv": True}),
-        ("privacy_mask_ip", "switch", "Route traffic through SOCKS5 proxy", "Hides your IP from peers.", {"adv": True}),
-        ("tor_socks5_proxy", "mono", "SOCKS5 proxy", "Example: socks5://127.0.0.1:9050.", {"ph": "socks5://127.0.0.1:9050", "adv": True}),
-        ("privacy_kill_switch", "switch", "Kill switch", "Block transfers unless proxy is reachable.", {"adv": True}),
-     ], "widgets": ["access", "data"]},
+    {
+        "id": "general", "icon": "sliders", "title": "General",
+        "sub": "Download folder, time format, and default search index.",
+        "rows": [
+            ("download_dir", "path", "Download folder", "Finished and active transfers are saved here.", {}),
+            ("time_format", "select", "Time format", "Used for timestamps across the workspace.", {"options": [("12h", "12-hour"), ("24h", "24-hour")]}),
+            ("search_source_default", "select", "Default search index", "Pre-selected in Search Torrents and the extension.", {
+                "options": [("all", "All Indexes"), ("archive", "Internet Archive"), ("apibay", "APIBay"), ("yts", "YTS Movies")]
+            }),
+            ("min_seeders_default", "select", "Minimum seeders", "Default filter in Search Torrents.", {
+                "options": [("0", "Any"), ("1", "1+"), ("5", "5+"), ("20", "20+"), ("50", "50+")], "int": True
+            }),
+            ("auto_drive", "switch", "Copy finished files to Google Drive", "Automatically sync completed transfers in Colab.", {}),
+        ],
+        "widgets": ["drive", "sources"],
+    },
+    {
+        "id": "appearance", "icon": "palette", "title": "Appearance",
+        "sub": "Theme and transfer row density.",
+        "rows": [
+            ("theme", "theme", "Theme", "Choose dark, light, or match your system.", {}),
+            ("card_detail_level", "select", "Transfer row detail", "Minimal hides stats; detailed shows folder paths.", {
+                "options": [("minimal", "Minimal"), ("balanced", "Balanced"), ("detailed", "Detailed")]
+            }),
+            ("show_saved_path_on_cards", "switch", "Show folder path on rows", "Display where each transfer is saved.", {}),
+            ("show_save_to_device_btn", "select", "Save to device button", "Auto shows the action once files exist.", {
+                "options": [("auto", "Auto"), ("always", "Always"), ("never", "Never")]
+            }),
+        ],
+        "widgets": [],
+    },
+    {
+        "id": "downloads", "icon": "download", "title": "Downloads",
+        "sub": "Default transfer behavior, concurrency, and organization.",
+        "rows": [
+            ("sequential", "switch", "Sequential download by default", "Fetch pieces in order so media can play early.", {}),
+            ("start_paused", "switch", "Start new transfers paused", "Queue new transfers without starting them immediately.", {}),
+            ("max_parallel", "num", "Parallel downloads", "Maximum concurrent active transfers (1–16).", {"min": 1, "max": 16}),
+            ("save_device_zip_mode", "select", "ZIP archive behavior", "Single files stream directly unless set to Always ZIP.", {
+                "options": [("multi_only", "ZIP multi-file only"), ("always_zip", "Always ZIP"), ("never_zip", "Never ZIP")]
+            }),
+            ("first_last_piece", "switch", "Prioritize first and last pieces", "Helps media players read headers sooner.", {"adv": True}),
+            ("seed_ratio", "num", "Stop seeding at ratio", "0 keeps seeding until stopped manually.", {"min": 0, "max": 100, "step": "0.1", "adv": True}),
+            ("seed_time", "num", "Stop seeding after (minutes)", "0 keeps seeding until stopped manually.", {"min": 0, "max": 525600, "adv": True}),
+            ("zip_compression_level", "select", "ZIP compression", "Store is fastest; max produces smaller archives.", {
+                "options": [("store", "Store"), ("fast", "Fast"), ("balanced", "Balanced"), ("max", "Maximum")], "adv": True
+            }),
+            ("auto_cleanup_temp_zips", "switch", "Delete temporary ZIPs after download", "Frees disk space once streaming completes.", {"adv": True}),
+            ("rss_poll_minutes", "num", "RSS check interval (minutes)", "How often to poll configured feeds.", {"min": 1, "max": 1440, "adv": True}),
+        ],
+        "widgets": ["categories", "rss"],
+    },
+    {
+        "id": "engine", "icon": "cpu", "title": "Engine",
+        "sub": "BitTorrent and WebRTC routing, local hub status, and aria2 tuning.",
+        "rows": [
+            ("torrent_engine_mode", "select", "Engine mode", "Auto uses aria2c online and switches to WebRTC offline.", {
+                "options": [
+                    ("auto", "Auto (Normal online, WebRTC offline)"),
+                    ("normal", "Normal (aria2c)"),
+                    ("webtorrent", "WebRTC / Browser Hub"),
+                    ("both", "Both Normal & WebRTC"),
+                ]
+            }),
+            ("webtorrent_enabled", "switch", "Prefer WebRTC / Browser Hub", "Enable in-browser WebTorrent peers alongside local hub.", {"id": "addWebRtc"}),
+            ("file_allocation", "select", "File allocation", "How disk space is reserved on start.", {
+                "options": [("none", "None"), ("prealloc", "Preallocate"), ("trunc", "Truncate"), ("falloc", "fallocate")],
+                "restart": True, "adv": True,
+            }),
+            ("max_connections_per_server", "num", "Connections per server", "HTTP/FTP connections per host (1–16).", {"min": 1, "max": 16, "restart": True, "adv": True}),
+            ("split_count", "num", "Split count", "Segments per HTTP transfer (1–64).", {"min": 1, "max": 64, "restart": True, "adv": True}),
+            ("min_split_size", "mono", "Minimum split size", "Examples: 1M, 4M.", {"ph": "1M", "restart": True, "adv": True}),
+            ("bt_max_open_files", "num", "Max open files", "Open file descriptors for BitTorrent (16–2048).", {"min": 16, "max": 2048, "restart": True, "adv": True}),
+            ("bt_request_peer_speed_limit", "mono", "Peer speed threshold", "Request more peers below this speed.", {"ph": "200K", "restart": True, "adv": True}),
+            ("max_tries", "num", "Retries", "0 retries indefinitely.", {"min": 0, "max": 30, "restart": True, "adv": True}),
+            ("piece_retry_wait", "num", "Seconds between retries", "Delay before retrying failed pieces.", {"min": 0, "max": 60, "restart": True, "adv": True}),
+            ("connect_timeout", "num", "Connect timeout (seconds)", "TCP connect timeout (3–120).", {"min": 3, "max": 120, "restart": True, "adv": True}),
+            ("tracker_timeout", "num", "Tracker timeout (seconds)", "Tracker announce timeout (3–120).", {"min": 3, "max": 120, "restart": True, "adv": True}),
+            ("user_agent", "mono", "User agent", "Sent to HTTP sources.", {"ph": "KYOKO/2.0", "restart": True, "adv": True}),
+            ("optimize_concurrent_downloads", "switch", "Optimize concurrent downloads", "Balance bandwidth dynamically across transfers.", {"restart": True, "adv": True}),
+            ("save_metadata", "switch", "Keep .torrent metadata", "Save .torrent files for magnet transfers.", {"restart": True, "adv": True}),
+            ("check_integrity", "switch", "Verify pieces on resume", "Slower start, safer resume verification.", {"restart": True, "adv": True}),
+            ("allow_overwrite", "switch", "Allow overwriting files", "Replace existing files with the same name.", {"restart": True, "adv": True}),
+            ("reuse_uri", "switch", "Reuse URIs", "Reuse mirrors when connections remain.", {"restart": True, "adv": True}),
+        ],
+        "widgets": ["engine_table"],
+    },
+    {
+        "id": "network", "icon": "network", "title": "Network",
+        "sub": "Bandwidth limits, alternative speed schedule, and peer discovery.",
+        "rows": [
+            ("dl_limit", "mono", "Download speed limit", "0 means unlimited. Examples: 512K, 2M, 10M.", {"ph": "0"}),
+            ("ul_limit", "mono", "Upload speed limit", "0 means unlimited. Examples: 512K, 2M.", {"ph": "0"}),
+            ("alt_speed_enabled", "switch", "Use alternative speed limits", "Apply secondary bandwidth caps immediately.", {}),
+            ("alt_dl_limit", "mono", "Alternative download limit", "Examples: 512K, 2M.", {"ph": "2M"}),
+            ("alt_ul_limit", "mono", "Alternative upload limit", "Examples: 128K, 512K.", {"ph": "512K"}),
+            ("alt_schedule_enabled", "switch", "Schedule alternative limits", "Switch automatically during the window below.", {}),
+            ("alt_schedule_start", "time", "Schedule starts", "Local time.", {}),
+            ("alt_schedule_end", "time", "Schedule ends", "Local time (may cross midnight).", {}),
+            ("bt_port", "num", "BitTorrent port", "Incoming peer port (1024–65535).", {"min": 1024, "max": 65535, "restart": True, "adv": True}),
+            ("max_peers", "num", "Max peers per transfer", "Peer cap per torrent (10–500).", {"min": 10, "max": 500, "adv": True}),
+            ("enable_dht", "switch", "DHT", "Discover peers without a central tracker.", {"restart": True, "adv": True}),
+            ("enable_dht6", "switch", "DHT over IPv6", "Requires DHT enabled.", {"restart": True, "adv": True}),
+            ("enable_pex", "switch", "Peer exchange (PEX)", "Exchange peer lists directly with connected peers.", {"restart": True, "adv": True}),
+            ("enable_lpd", "switch", "Local peer discovery", "Find peers on your local network.", {"restart": True, "adv": True}),
+            ("require_crypto", "switch", "Require encrypted peer connections", "Refuse unencrypted BitTorrent handshakes.", {"restart": True, "adv": True}),
+            ("proxy_url", "mono", "Proxy URL", "Example: socks5://127.0.0.1:9050.", {"ph": "none", "adv": True}),
+            ("net_interface", "mono", "Network interface", "Bind to eth0, wg0, etc. Blank for auto.", {"ph": "automatic", "restart": True, "adv": True}),
+            ("disk_cache_mb", "num", "Disk cache (MB)", "In-memory write buffer (16–256).", {"min": 16, "max": 256, "restart": True, "adv": True}),
+        ],
+        "widgets": [],
+    },
+    {
+        "id": "notifications", "icon": "bell", "title": "Notifications",
+        "sub": "Alerts and audio cues when transfers finish or fail.",
+        "rows": [
+            ("notify_on_complete", "switch", "On download completion", "Notify when a transfer reaches 100%.", {}),
+            ("notify_on_error", "switch", "On transfer error", "Notify if a transfer stops with an error.", {}),
+            ("notify_toasts", "switch", "In-page toast notices", "Quiet status messages in the bottom-right corner.", {}),
+            ("notify_browser_desktop", "switch", "Desktop notifications", "Prompts for browser permission when enabled.", {}),
+            ("notify_sound", "switch", "Notification sound", "Play a subtle chime or custom audio clip.", {}),
+        ],
+        "widgets": ["sound"],
+    },
+    {
+        "id": "shortcuts", "icon": "keyboard", "title": "Shortcuts",
+        "sub": "Keyboard reference and customizable key bindings.",
+        "rows": [],
+        "widgets": ["shortcuts"],
+    },
+    {
+        "id": "privacy", "icon": "shield", "title": "Privacy & Security",
+        "sub": "Loopback auth token, privacy preferences, backups, and network hardening.",
+        "rows": [
+            ("ephemeral_mode", "switch", "Don't save search history", "Keep torrent searches in memory only.", {}),
+            ("dedupe_downloads", "switch", "Skip duplicate transfers", "Ignore magnets already present in the queue.", {}),
+            ("lan_enabled", "switch", "Allow LAN network access", "Off keeps Kyoko bound to 127.0.0.1 only.", {"restart": True, "adv": True}),
+            ("lan_allowed_ips", "mono", "Allowed LAN addresses", "Comma-separated IPs or CIDRs.", {"ph": "192.168.1.0/24", "restart": True, "adv": True}),
+            ("lan_port", "num", "Network port", "Listening port after restart (1024–65535).", {"min": 1024, "max": 65535, "restart": True, "adv": True}),
+            ("strict_origin_guard", "switch", "Strict origin check", "Reject requests from unknown web origins.", {"adv": True}),
+            ("csp_strict", "switch", "Strict content security policy", "Block scripts and requests from external origins.", {"adv": True}),
+            ("rsa_sign_responses", "switch", "Sign API responses", "Attach an RSA signature header to JSON responses.", {"adv": True}),
+            ("security_audit_enabled", "switch", "Write security audit log", "Record blocked requests and token rotations.", {"adv": True}),
+            ("search_rate_limit", "num", "Search requests per minute", "0 disables rate limiting.", {"min": 0, "max": 100000, "adv": True}),
+            ("api_rate_limit", "num", "API requests per minute", "0 disables rate limiting.", {"min": 0, "max": 1000000, "adv": True}),
+            ("malware_magic_scan", "switch", "Inspect file headers during scans", "Detect executables disguised by extension.", {"adv": True}),
+            ("blocked_extensions", "mono", "Flagged extensions", "Comma-separated extensions flagged in safety scans.", {"ph": ".exe,.bat", "adv": True}),
+            ("privacy_mask_ip", "switch", "Route traffic through SOCKS5 proxy", "Mask your IP address from peers.", {"adv": True}),
+            ("tor_socks5_proxy", "mono", "SOCKS5 proxy", "Example: socks5://127.0.0.1:9050.", {"ph": "socks5://127.0.0.1:9050", "adv": True}),
+            ("privacy_kill_switch", "switch", "Proxy kill switch", "Block transfers unless the proxy is reachable.", {"adv": True}),
+        ],
+        "widgets": ["access", "backups"],
+    },
+    {
+        "id": "danger", "icon": "triangle-alert", "title": "Danger Zone",
+        "sub": "Irreversible actions protected by typed confirmation.",
+        "rows": [],
+        "widgets": ["danger"],
+    },
 ]
 
-SHORTCUT_REF_GROUPS = [
-    ("Navigation", [("Ctrl K", "Open Command Palette"), ("[", "Toggle sidebar"), ("G H", "Go to Home"), ("G U", "Go to Upload")]),
-    ("Transfers", [("N", "Focus New Transfer bar"), ("Space", "Pause or resume selected transfer"), ("Esc", "Close modal, drawer, or popover")]),
-    ("Search", [("/", "Open Search Torrents"), ("Ctrl F", "Filter current list")]),
-]
 
-
-def section_icon(name, size=16):
-    if name == "keyboard":
-        return KEYBOARD_SVG
-    return icon(name, size)
-
-
-def render_row(key, kind, title, desc, ex, val):
+def render_row(sec_id, key, kind, title, desc, ex, val):
     adv = " adv-only" if ex.get("adv") else ""
     colab_off = bool(IN_COLAB and key in COLAB_UNSUPPORTED)
     dis = " disabled" if colab_off else ""
@@ -148,11 +219,13 @@ def render_row(key, kind, title, desc, ex, val):
     id_attr = f' id="{E(ex["id"])}"' if ex.get("id") else ""
     data = f'data-key="{key}" data-kind="{kind}"' + (' data-int="1"' if ex.get("int") else "")
     restart = ' data-restart="1"' if ex.get("restart") else ""
+    hay = E(f"{title} {desc} {key.replace('_', ' ')}".lower())
 
     if kind == "switch":
+        chk = " checked" if (val and not colab_off) else ""
         ctl = (
-            f'<label class="sw"><input type="checkbox"{id_attr} role="switch" {data}{restart}{dis} '
-            f'aria-label="{E(title)}"{" checked" if (val and not colab_off) else ""}><i></i></label>'
+            f'<label class="sw"><input type="checkbox" role="switch"{id_attr} {data}{restart}{dis} '
+            f'aria-label="{E(title)}"{chk}><span class="sw-track"></span><span class="sw-thumb"></span></label>'
         )
     elif kind == "theme":
         cur = str(val or "dark")
@@ -161,187 +234,182 @@ def render_row(key, kind, title, desc, ex, val):
         cards = "".join(
             f'<button type="button" class="theme-opt{" active" if cur == m else ""}" data-theme-val="{m}" aria-label="{m.title()} theme">'
             f'{theme_preview_svg(m)}<span>{m.title()}</span></button>'
-            for m in ("light", "dark", "system")
+            for m in ("dark", "light", "system")
         )
         ctl = f'<input type="hidden" {data} value="{E(cur)}"><div class="theme-picker" id="themePicker">{cards}</div>'
     elif kind == "select":
         opts = "".join(f'<option value="{E(str(v))}"{" selected" if str(val) == str(v) else ""}>{E(l)}</option>' for v, l in ex["options"])
-        ctl = f'<select {data}{restart}{dis} aria-label="{E(title)}" data-w="180px">{opts}</select>'
+        ctl = f'<select {data}{restart}{dis} aria-label="{E(title)}" data-w="220px">{opts}</select>'
     elif kind == "num":
         step = f' step="{ex["step"]}"' if ex.get("step") else ""
-        ctl = (
-            f'<input class="input mono set-ctl-in" type="number" {data}{restart}{dis} '
-            f'min="{ex.get("min", 0)}" max="{ex.get("max", 999999)}"{step} '
-            f'value="{E(str(val if val is not None else ""))}" aria-label="{E(title)}">'
-        )
+        ctl = f'<input class="input mono" type="number" style="width:140px" {data}{restart}{dis} min="{ex.get("min", 0)}" max="{ex.get("max", 999999)}"{step} value="{E(str(val if val is not None else ""))}" aria-label="{E(title)}">'
     elif kind == "time":
-        ctl = f'<input class="input mono set-ctl-in" type="time" {data}{restart}{dis} value="{E(str(val or ""))}" aria-label="{E(title)}">'
+        ctl = f'<input class="input mono" type="time" style="width:140px" {data}{restart}{dis} value="{E(str(val or ""))}" aria-label="{E(title)}">'
     elif kind == "path":
         ctl = (
             f'<div class="cluster" style="flex-wrap:nowrap;width:100%">'
             f'<input class="input mono" type="text" {data} value="{E(str(val or ""))}" aria-label="{E(title)}" autocomplete="off">'
-            f'<button class="btn sm ghost" type="button" id="pickDir">{icon("folder-open", 14)}<span>Browse</span></button></div>'
+            f'<button class="btn sm" type="button" id="pickDir">{icon("folder", 15)}<span>Browse</span></button></div>'
         )
     else:
-        ctl = (
-            f'<input class="input mono set-ctl-in" type="text" {data}{restart}{dis} '
-            f'value="{E(str(val if val is not None else ""))}" placeholder="{E(ex.get("ph", ""))}" '
-            f'aria-label="{E(title)}" autocomplete="off">'
-        )
+        ctl = f'<input class="input mono" type="text" style="width:220px" {data}{restart}{dis} value="{E(str(val if val is not None else ""))}" placeholder="{E(ex.get("ph", ""))}" aria-label="{E(title)}" autocomplete="off">'
 
     fill = " fill" if kind == "path" else ""
     rest = ' <span class="badge warn" title="Applies after restarting Kyoko">restart</span>' if ex.get("restart") and not colab_off else ""
-    colab_badge = ' <span class="badge" title="Disabled in Google Colab runtime">Colab</span>' if colab_off else ""
-    extra_badge = ' <span class="badge" id="notifPermBadge"></span>' if (key == "notify_browser_desktop" and not colab_off) else ""
+    colab_badge = ' <span class="badge" title="Disabled in Google Colab">Colab unavailable</span>' if colab_off else ""
+    extra = ' <span class="badge" id="notifPermBadge"></span>' if (key == "notify_browser_desktop" and not colab_off) else ""
+    err_slot = '<div class="row-desc" data-err style="color:var(--status-danger)" hidden></div>'
     return (
-        f'<div class="{row_cls}" data-setting-row="{E(key)}"><div class="row-main">'
-        f'<div class="row-title">{E(title)}{rest}{colab_badge}{extra_badge}</div>'
+        f'<div class="{row_cls}" data-setting-row="{E(key)}" data-cat="{E(sec_id)}" data-label="{E(title)}" data-hay="{hay}">'
+        f'<div class="row-main"><div class="row-title">{E(title)}{rest}{colab_badge}{extra}</div>'
         + (f'<div class="row-desc">{E(desc)}</div>' if desc else "")
-        + f'<div class="set-err" data-err-for="{E(key)}"></div>'
+        + err_slot
         + f'</div><div class="row-ctl{fill}">{ctl}</div></div>'
     )
 
 
-def render_widget(kind, s, port=6888):
-    if kind == "hub_table":
-        mode_lbl = str(s.get("torrent_engine_mode") or "auto").title()
-        bind = "0.0.0.0 (LAN)" if s.get("lan_enabled") else "127.0.0.1 (Loopback)"
-        return (
-            '<div class="set-subhead" data-setting-row="hub_status"><h3>Local Hub &amp; active sessions</h3>'
-            '<button type="button" class="btn sm ghost" id="btnRefreshHub">Refresh</button></div>'
-            '<div class="set-table-wrap"><table class="set-table" aria-label="Local Hub endpoints">'
-            '<thead><tr><th>Endpoint</th><th>Mode</th><th>Status</th><th>Port</th></tr></thead>'
-            f'<tbody id="hubTableBody">'
-            f'<tr><td class="mono">{E(bind)}</td><td>{E(mode_lbl)}</td>'
-            f'<td><span class="pill-cur">Current</span></td><td class="mono">{int(port or 6888)}</td></tr>'
-            f'<tr><td class="mono">aria2c JSON-RPC</td><td>BitTorrent</td>'
-            f'<td id="hubRpcState"><span class="text-muted">Checking…</span></td><td class="mono">{int(s.get("bt_port") or 6881)}</td></tr>'
-            '</tbody></table></div>'
+def _render_engine_table(s, port):
+    mode_map = {"auto": "Auto", "normal": "Normal (aria2c)", "webtorrent": "WebRTC", "both": "Normal + WebRTC"}
+    mode_lbl = mode_map.get(str(s.get("torrent_engine_mode") or "auto"), "Auto")
+    host = "0.0.0.0 (LAN)" if s.get("lan_enabled") and not IN_COLAB else "127.0.0.1 (Loopback)"
+    return (
+        '<div data-setting-row="engine_status" data-cat="engine" data-label="Local Hub status" data-hay="local hub endpoint mode status port rpc">'
+        '<div class="set-section-head" style="margin-top:16px">'
+        '<span class="set-section-title">Local Hub endpoint</span>'
+        f'<button class="btn btn-ghost sm" type="button" data-do="viewLog">{icon("file-text", 14)}<span>Engine log</span></button>'
+        '</div>'
+        '<table class="set-table"><thead><tr><th>Endpoint</th><th>Mode</th><th>Status</th><th>Port</th></tr></thead><tbody>'
+        f'<tr><td class="mono">{E(host)}</td><td id="engModeCell">{E(mode_lbl)}</td>'
+        '<td><span class="badge info">Current</span></td>'
+        f'<td class="mono">{E(str(port))}</td></tr>'
+        '</tbody></table></div>'
+    )
+
+
+def _render_shortcuts_widget():
+    tables = []
+    for grp, pairs in SHORTCUT_GROUPS:
+        rows = "".join(
+            f'<tr><td><kbd>{E(k)}</kbd></td><td>{E(lbl)}</td></tr>'
+            for k, lbl in pairs
         )
+        tables.append(
+            f'<div style="margin-top:12px"><div class="row-desc" style="font-weight:500;color:var(--ink-muted);margin-bottom:4px">{E(grp)}</div>'
+            f'<table class="set-table"><thead><tr><th style="width:140px">Shortcut</th><th>Action</th></tr></thead><tbody>{rows}</tbody></table></div>'
+        )
+    return (
+        '<div data-setting-row="shortcuts_ref" data-cat="shortcuts" data-label="Keyboard shortcuts reference" data-hay="keyboard shortcuts navigation transfers search command palette">'
+        + "".join(tables)
+        + '</div>'
+        '<div class="set-section-head" style="margin-top:24px"><span class="set-section-title">Custom bindings</span>'
+        f'<button class="btn btn-ghost sm" type="button" id="scReset">{icon("rotate-ccw", 14)}<span>Reset defaults</span></button></div>'
+        '<div id="scList"></div>'
+    )
+
+
+def render_widget(kind, s, port=6888):
+    if kind == "engine_table":
+        return _render_engine_table(s, port)
+    if kind == "shortcuts":
+        return _render_shortcuts_widget()
     if kind == "sound":
         cur_name = E(str(s.get("notify_custom_sound_name") or ""))
         cur_b64 = E(str(s.get("notify_custom_sound_b64") or ""))
         return (
             f'<input type="hidden" data-key="notify_custom_sound_name" data-kind="text" id="soundNameVal" value="{cur_name}">'
             f'<input type="hidden" data-key="notify_custom_sound_b64" data-kind="text" id="soundB64Val" value="{cur_b64}">'
-            f'<input type="file" id="soundFile" accept="audio/*" class="hidden">'
-            f'<div class="row" data-setting-row="custom_sound"><div class="row-main"><div class="row-title">Custom notification sound</div>'
-            f'<div class="row-desc" id="soundStatus">{("Using " + cur_name) if cur_name else "Default chime (MP3, WAV, or OGG)"}</div></div>'
-            f'<div class="row-ctl">'
+            '<input type="file" id="soundFile" accept="audio/*" class="hidden">'
+            '<div class="row" data-setting-row="custom_sound" data-cat="notifications" data-label="Custom notification sound" data-hay="custom notification sound audio test chime">'
+            f'<div class="row-main"><div class="row-title">Custom notification sound</div>'
+            f'<div class="row-desc" id="soundStatus">{("Using " + cur_name) if cur_name else "Default chime (upload MP3, WAV, or OGG)"}</div></div>'
+            '<div class="row-ctl">'
             f'<button class="btn sm" type="button" id="btnAddSound">{icon("music", 14)}<span>Add sound</span></button>'
-            f'<button class="btn sm" type="button" id="btnTestSound">{icon("volume-2", 14)}<span>Test</span></button>'
-            f'<button class="btn sm ghost{" hidden" if not cur_name else ""}" type="button" id="btnClearSound" aria-label="Reset sound">{icon("x", 14)}</button>'
-            f'</div></div>'
+            f'<button class="btn sm" type="button" id="btnTestSound">{icon("volume-2", 14)}<span>Test sound</span></button>'
+            f'<button class="icon-btn sm{" hidden" if not cur_name else ""}" type="button" id="btnClearSound" aria-label="Reset sound">{icon("x", 14)}</button>'
+            '</div></div>'
         )
-    if kind == "shortcuts":
-        ref_html = ""
-        for grp, pairs in SHORTCUT_REF_GROUPS:
-            rows = "".join(
-                f'<tr><td>{E(desc)}</td><td class="sc-ref-k"><kbd>{E(keys)}</kbd></td></tr>'
-                for keys, desc in pairs
-            )
-            ref_html += f'<div class="sc-grp-title">{E(grp)}</div><table class="set-table"><tbody>{rows}</tbody></table>'
+    if kind == "drive":
         return (
-            f'<div class="set-table-wrap" data-setting-row="shortcuts_ref">{ref_html}</div>'
-            '<div class="set-subhead" style="margin-top:26px"><h3>Custom bindings</h3>'
-            f'<button class="btn sm ghost" type="button" id="scReset">{icon("rotate-ccw", 14)}<span>Reset defaults</span></button></div>'
-            '<div class="rows" id="scList"></div>'
+            '<div class="row" data-setting-row="drive_status" data-cat="general" data-label="Google Drive status" data-hay="google drive colab mount status cloud">'
+            '<div class="row-main"><div class="row-title">Google Drive status</div><div class="row-desc" id="driveState">Checking…</div></div>'
+            '<div class="row-ctl">'
+            f'<button class="btn sm hidden" id="driveMount" type="button">{icon("google-drive", 14)}<span>Mount Drive</span></button>'
+            f'<button class="btn sm hidden" id="driveSync" type="button">{icon("cloud-sync", 14)}<span>Sync now</span></button></div></div>'
         )
-    if kind == "access":
-        return (
-            '<div class="row" data-setting-row="rpc_token"><div class="row-main"><div class="row-title">RPC Auth Token</div>'
-            '<div class="row-desc">Used by the browser extension on localhost. Keep this private.</div></div>'
-            '<div class="row-ctl"><div class="cluster" style="flex-wrap:nowrap">'
-            '<input class="input mono set-ctl-in" id="tokVal" type="password" readonly value="" aria-label="RPC Auth Token">'
-            f'<button class="icon-btn sm" id="tokEye" type="button" aria-label="Show token">{icon("eye", 15)}</button>'
-            f'<button class="icon-btn sm" id="tokCopy" type="button" aria-label="Copy token">{icon("copy", 15)}</button>'
-            f'<button class="btn sm ghost" id="tokRot" type="button">Rotate</button></div></div></div>'
-            '<div class="row" data-setting-row="cookie_prefs"><div class="row-main"><div class="row-title">Cookie preferences</div>'
-            '<div class="row-desc">Manage local UI preference and search history storage.</div></div>'
-            '<div class="row-ctl"><button class="btn sm" type="button" data-do="cookiePrefs">Manage preferences</button></div></div>'
-            '<div class="row adv-only" data-setting-row="signing_key"><div class="row-main"><div class="row-title">Signing key &amp; audit log</div>'
-            '<div class="row-desc">Rotate RSA response signing key or view recent security events.</div></div>'
-            '<div class="row-ctl"><button class="btn sm ghost" id="rsaRot" type="button">New key</button>'
-            '<button class="btn sm ghost" id="secLog" type="button">Security log</button></div></div>'
-        )
-    if kind == "data":
-        items = [
-            ("export_settings", "Export settings", "Save current configuration as JSON.", "Export", "exportSettings"),
-            ("import_settings", "Import settings", "Load a previously exported JSON file.", "Import", "importSettings"),
-            ("e2ee_backup", "Encrypted backup", "Export or restore a passphrase-protected vault.", "Export vault", "e2eeExport"),
-            ("engine_log", "Engine log", "Inspect recent aria2c and daemon messages.", "View log", "viewLog"),
-        ]
-        html = '<div class="set-subhead" style="margin-top:26px"><h3>Data &amp; backups</h3></div>'
-        for rid, t, d, lbl, fn in items:
-            extra = ' <button class="btn sm ghost" type="button" data-do="e2eeImport">Restore</button>' if fn == "e2eeExport" else ""
-            html += (
-                f'<div class="row" data-setting-row="{rid}"><div class="row-main">'
-                f'<div class="row-title">{t}</div><div class="row-desc">{d}</div></div>'
-                f'<div class="row-ctl"><button class="btn sm" type="button" data-do="{fn}">{lbl}</button>{extra}</div></div>'
-            )
-        return html
     if kind == "sources":
         return (
-            '<div class="set-subhead" style="margin-top:24px" data-setting-row="custom_sources"><h3>Custom search sources</h3></div>'
-            '<div class="rows" id="srcList"></div>'
-            '<div class="cluster" style="margin-top:10px;flex-wrap:wrap">'
-            '<input class="input" id="srcName" placeholder="Name" aria-label="Source name" style="max-width:160px">'
+            '<div class="row" data-setting-row="custom_sources" data-cat="general" data-label="Custom search sources" data-hay="custom search sources url site rss">'
+            '<div class="row-main"><div class="row-title">Custom search sources</div>'
+            '<div class="row-desc">Use <span class="inline-code">{query}</span> or <span class="inline-code">{q}</span> in the URL.</div></div></div>'
+            '<div id="srcList"></div>'
+            '<div class="cluster" style="margin-top:10px"><input class="input" id="srcName" placeholder="Name" aria-label="Source name" style="max-width:160px">'
             '<input class="input mono" id="srcUrl" placeholder="https://site/search?q={query}" aria-label="Source URL" style="flex:1;min-width:180px">'
             f'<button class="btn sm" id="srcAdd" type="button">{icon("plus", 14)}<span>Add</span></button></div>'
         )
     if kind == "categories":
         return (
-            '<div class="set-subhead" style="margin-top:24px" data-setting-row="categories"><h3>Categories</h3></div>'
-            '<div class="chips" id="catChips" style="margin:6px 0 10px"></div>'
-            '<div class="cluster" style="flex-wrap:wrap">'
-            '<input class="input" id="catNew" placeholder="New category" aria-label="New category" style="max-width:200px">'
-            f'<button class="btn sm" id="catAdd" type="button">{icon("plus", 14)}<span>Add</span></button></div>'
-            '<div class="adv-only" style="margin-top:18px"><div class="set-subhead"><h3>Automatic extension rules</h3>'
-            f'<button class="btn sm ghost" id="ruleAdd" type="button">{icon("plus", 14)}<span>Add rule</span></button></div>'
-            '<div class="stack" id="ruleList" style="gap:8px;margin-top:8px"></div></div>'
-        )
-    if kind == "drive":
-        return (
-            '<div class="row" data-setting-row="drive_status" style="margin-top:14px"><div class="row-main">'
-            '<div class="row-title">Google Drive status</div><div class="row-desc" id="driveState">Checking…</div></div>'
-            '<div class="row-ctl"><button class="btn sm hidden" id="driveMount" type="button">Mount Drive</button>'
-            '<button class="btn sm hidden" id="driveSync" type="button">Sync now</button></div></div>'
+            '<div class="row" data-setting-row="categories" data-cat="downloads" data-label="Categories" data-hay="categories names tags subfolders">'
+            '<div class="row-main"><div class="row-title">Categories</div><div class="row-desc">Organize transfers into subfolders.</div></div></div>'
+            '<div class="chips" id="catChips" style="margin:8px 0"></div>'
+            f'<div class="cluster"><input class="input" id="catNew" placeholder="New category" aria-label="New category" style="max-width:220px"><button class="btn sm" id="catAdd" type="button">{icon("plus", 14)}<span>Add</span></button></div>'
+            '<div class="row adv-only" data-setting-row="auto_rules" data-cat="downloads" data-label="Automatic category rules" data-hay="auto category rules file extensions">'
+            '<div class="row-main"><div class="row-title">Automatic rules</div><div class="row-desc">Route transfers into a category by file extension.</div></div>'
+            f'<div class="row-ctl"><button class="btn sm" id="ruleAdd" type="button">{icon("plus", 14)}<span>Add rule</span></button></div></div>'
+            '<div class="stack adv-only" id="ruleList" style="gap:8px;margin-top:8px"></div>'
         )
     if kind == "rss":
         return (
-            '<div class="adv-only" style="margin-top:24px" data-setting-row="rss_feeds"><div class="set-subhead"><h3>RSS feeds</h3>'
-            '<button class="btn sm ghost" id="rssPoll" type="button">Check now</button></div>'
-            '<div class="rows" id="rssList"></div>'
-            '<div class="cluster" style="margin-top:10px;flex-wrap:wrap">'
-            '<input class="input" id="rssName" placeholder="Feed name" aria-label="Feed name" style="max-width:150px">'
-            '<input class="input mono" id="rssUrl" placeholder="https://example.com/feed.xml" aria-label="Feed URL" style="flex:1;min-width:180px">'
-            '<input class="input mono" id="rssPat" placeholder="Pattern" aria-label="Match pattern" style="max-width:140px">'
-            '<select id="rssCat" class="sm" aria-label="Category" data-w="120px"></select>'
-            f'<button class="btn sm" id="rssAdd" type="button">{icon("plus", 14)}<span>Add</span></button></div></div>'
+            '<div class="adv-only" data-setting-row="rss_feeds" data-cat="downloads" data-label="RSS feeds" data-hay="rss feeds auto download">'
+            '<div id="rssList" style="margin-top:8px"></div>'
+            '<div class="stack" style="gap:8px;margin-top:10px"><div class="cluster"><input class="input" id="rssName" placeholder="Feed name" aria-label="Feed name" style="max-width:180px">'
+            '<input class="input mono" id="rssUrl" placeholder="https://example.com/feed.xml" aria-label="Feed URL" style="flex:1;min-width:180px"></div>'
+            '<div class="cluster"><input class="input mono" id="rssPat" placeholder="Pattern, e.g. 1080p.*x265" aria-label="Match pattern" style="flex:1;min-width:160px">'
+            '<select id="rssCat" aria-label="Category" data-w="140px"></select>'
+            f'<button class="btn sm" id="rssAdd" type="button">{icon("plus", 14)}<span>Add feed</span></button>'
+            f'<button class="btn sm" id="rssPoll" type="button">{icon("refresh-cw", 14)}<span>Check now</span></button></div></div></div>'
+        )
+    if kind == "access":
+        return (
+            '<div class="row" data-setting-row="rpc_token" data-cat="privacy" data-label="RPC Auth Token" data-hay="rpc auth access token extension pairing rotate copy">'
+            '<div class="row-main"><div class="row-title">RPC Auth Token</div><div class="row-desc">Used by the browser extension and local API calls.</div></div>'
+            '<div class="row-ctl fill"><div class="cluster" style="flex-wrap:nowrap;width:100%">'
+            '<input class="input mono" id="tokVal" type="password" readonly value="" aria-label="RPC Auth Token">'
+            f'<button class="icon-btn sm" id="tokEye" type="button" aria-label="Show token">{icon("eye", 15)}</button>'
+            f'<button class="icon-btn sm" id="tokCopy" type="button" aria-label="Copy token">{icon("copy", 15)}</button>'
+            f'<button class="btn sm" id="tokRot" type="button">{icon("key-round", 14)}<span>Rotate</span></button></div></div></div>'
+            '<div class="row" data-setting-row="privacy_prefs" data-cat="privacy" data-label="Privacy preferences" data-hay="privacy preferences cookies storage consent">'
+            '<div class="row-main"><div class="row-title">Privacy preferences</div><div class="row-desc">Manage local session and UI preference storage.</div></div>'
+            '<div class="row-ctl"><button class="btn sm" type="button" data-open-cookies>Privacy preferences</button></div></div>'
+            '<div class="row adv-only" data-setting-row="signing_key" data-cat="privacy" data-label="Signing key and audit log" data-hay="rsa signing key rotate security log audit">'
+            '<div class="row-main"><div class="row-title">Signing key and audit log</div><div class="row-desc">Regenerate RSA key or inspect security events.</div></div>'
+            f'<div class="row-ctl"><button class="btn sm" id="rsaRot" type="button">{icon("fingerprint", 14)}<span>New key</span></button>'
+            f'<button class="btn sm" id="secLog" type="button">{icon("file-text", 14)}<span>Security log</span></button></div></div>'
+        )
+    if kind == "backups":
+        rows = [
+            ("export_settings", "Export settings", "Save current preferences as JSON.", "Export", "exportSettings"),
+            ("import_settings", "Import settings", "Restore preferences from a JSON file.", "Import", "importSettings"),
+            ("e2ee_export", "Encrypted backup", "Passphrase-protected settings and history vault.", "Export vault", "e2eeExport"),
+            ("e2ee_import", "Restore encrypted backup", "Load a vault file with its passphrase.", "Restore", "e2eeImport"),
+            ("clear_searches", "Clear search history", "Remove saved local torrent search queries.", "Clear", "clearSearches"),
+        ]
+        return "".join(
+            f'<div class="row" data-setting-row="{rid}" data-cat="privacy" data-label="{E(t)}" data-hay="{E((t + " " + d).lower())}">'
+            f'<div class="row-main"><div class="row-title">{E(t)}</div><div class="row-desc">{E(d)}</div></div>'
+            f'<div class="row-ctl"><button class="btn sm" type="button" data-do="{fn}">{E(lbl)}</button></div></div>'
+            for rid, t, d, lbl, fn in rows
+        )
+    if kind == "danger":
+        rows = [
+            ("clear_history", "Clear transfer history", "Remove all past transfer entries. Files remain on disk.", "Clear history", "clearHistory"),
+            ("reset_settings", "Reset settings", "Restore every setting to factory defaults.", "Reset settings", "resetSettings"),
+            ("delete_all", "Delete all Kyoko data", "Erase history, searches, saved uploads, and temp archives.", "Delete data", "deleteAll"),
+            ("panic_wipe", "Panic wipe", "Immediately erase history, logs, and local auth keys.", "Panic wipe", "panic"),
+        ]
+        return "".join(
+            f'<div class="row" data-setting-row="{rid}" data-cat="danger" data-label="{E(t)}" data-hay="{E((t + " " + d).lower())}">'
+            f'<div class="row-main"><div class="row-title danger">{E(t)}</div><div class="row-desc">{E(d)}</div></div>'
+            f'<div class="row-ctl"><button class="btn sm danger" type="button" data-do="{fn}">{E(lbl)}</button></div></div>'
+            for rid, t, d, lbl, fn in rows
         )
     return ""
-
-
-def build_search_index():
-    idx = []
-    for sec in SECTIONS:
-        ico_html = section_icon(sec["icon"], 15)
-        for key, _kind, title, desc, ex in sec["rows"]:
-            idx.append({
-                "cat": sec["id"], "catLabel": sec["title"], "ico": ico_html,
-                "field": key, "label": title, "desc": desc,
-                "adv": bool(sec.get("adv") or ex.get("adv")),
-            })
-    extras = [
-        ("engine", "Engine", section_icon("cpu", 15), "hub_status", "Local Hub & active sessions", "Endpoint port status", False),
-        ("notifications", "Notifications", section_icon("bell", 15), "custom_sound", "Custom notification sound", "Audio chime upload test", False),
-        ("shortcuts", "Shortcuts", KEYBOARD_SVG, "shortcuts_ref", "Keyboard shortcuts", "Keybindings hotkeys", False),
-        ("security", "Privacy & Security", section_icon("shield-check", 15), "rpc_token", "RPC Auth Token", "Copy rotate extension token", False),
-        ("security", "Privacy & Security", section_icon("shield-check", 15), "cookie_prefs", "Cookie preferences", "Local storage privacy", False),
-        ("danger", "Danger Zone", section_icon("triangle-alert", 15), "reset_settings", "Reset settings", "Restore defaults", False),
-        ("danger", "Danger Zone", section_icon("triangle-alert", 15), "delete_all", "Delete all Kyoko data", "Erase history uploads", False),
-        ("danger", "Danger Zone", section_icon("triangle-alert", 15), "panic_wipe", "Panic wipe", "Erase logs keys traces", False),
-    ]
-    for cat, cl, ico, fld, lbl, desc, adv in extras:
-        idx.append({"cat": cat, "catLabel": cl, "ico": ico, "field": fld, "label": lbl, "desc": desc, "adv": adv})
-    return idx

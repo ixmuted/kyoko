@@ -1,293 +1,352 @@
-# kyoko/page_history.py — Claude "Your library"-inspired History page:
-# editorial serif heading, empty magnifying-glass search with Ctrl F hint,
-# underlined status tabs, date-grouped flat borderless list, and hover-reveal actions.
+# kyoko/page_history.py — Library (/history): page header with Select + Clear history at the top,
+# filter tabs with search + sort, multi-select toolbar (re-add / copy / delete), date-grouped rows,
+# and a time-range "Clear history" dialog.
 
-from kyoko.ui_icons import icon
+import json
+
+from kyoko.ui_icons import icon, illustration
 from kyoko.ui_tokens import page_shell
-
-HISTORY_CSS = """<style>
-.lib-page{max-width:860px;margin:0 auto;padding:36px 24px 72px}
-.lib-top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
-.lib-title{font-family:var(--font-serif);font-size:26px;font-weight:500;line-height:1.22;letter-spacing:-.015em;color:var(--ink-primary,var(--fg))}
-.lib-search{position:relative;display:flex;align-items:center;gap:8px;width:240px;height:36px;padding:0 10px;border-radius:8px;background:var(--bg-surface,var(--bg-surface-0));border:1px solid var(--border-hairline,var(--border-subtle));transition:border-color .15s ease,box-shadow .15s ease}
-.lib-search:focus-within{border-color:var(--border-strong,var(--border-medium));box-shadow:0 0 0 3px rgba(255,255,255,.03)}
-.lib-search > span{display:inline-flex;color:var(--ink-muted,var(--fg-3));flex-shrink:0}
-.lib-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--ink-primary,var(--fg));font-size:13.5px}
-.lib-search .lib-kbd{transition:opacity .12s ease}
-.lib-search:focus-within .lib-kbd,.lib-search.has-value .lib-kbd{opacity:0;pointer-events:none;display:none}
-.lib-search .clear{display:none;width:22px;height:22px;border-radius:99px;align-items:center;justify-content:center;color:var(--ink-muted,var(--fg-3))}
-.lib-search.has-value .clear{display:inline-flex}
-.lib-search .clear:hover{background:var(--hover);color:var(--ink-primary,var(--fg))}
-.lib-subbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--border-hairline,var(--border-subtle));margin-bottom:8px}
-.lib-tabs{display:flex;align-items:center;gap:20px;overflow-x:auto}
-.lib-tab{position:relative;padding:10px 2px;font-size:13.5px;font-weight:500;color:var(--ink-secondary,var(--fg-3));white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-1px;transition:color .14s ease,border-color .14s ease}
-.lib-tab:hover{color:var(--ink-primary,var(--fg))}
-.lib-tab.active{color:var(--ink-primary,var(--fg));border-bottom-color:var(--ink-primary,var(--fg))}
-.lib-tools{display:flex;align-items:center;gap:8px;padding-bottom:6px}
-.lib-group-hd{font-size:12px;font-weight:500;color:var(--ink-muted,var(--fg-3));margin:26px 0 8px;padding-left:14px}
-.lib-group:first-child .lib-group-hd{margin-top:16px}
-.lib-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;border-radius:10px;transition:background-color .14s ease}
-.lib-row:hover,.lib-row:focus-within{background:var(--bg-surface,var(--bg-surface-0))}
-.lib-row-main{min-width:0;flex:1}
-.lib-row-title{font-size:14px;font-weight:500;color:var(--ink-primary,var(--fg));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.lib-row-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:3px;font-size:12.5px;color:var(--ink-muted,var(--fg-3));font-variant-numeric:tabular-nums}
-.lib-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;background:var(--ink-muted,var(--fg-3))}
-.lib-dot.complete{background:var(--status-ok,var(--ok))}
-.lib-dot.error{background:var(--status-danger,var(--bad))}
-.lib-dot.uploaded{background:var(--accent-brand,var(--accent))}
-.lib-row-acts{display:flex;align-items:center;gap:4px;flex-shrink:0;opacity:0;transform:translateX(4px);transition:opacity .14s ease,transform .14s ease}
-.lib-row:hover .lib-row-acts,.lib-row:focus-within .lib-row-acts{opacity:1;transform:none}
-@media (hover:none){.lib-row-acts{opacity:1;transform:none}}
-.lib-empty{padding:48px 14px;font-size:13.5px;color:var(--ink-muted,var(--fg-3))}
-.lib-pager{margin-top:16px;border-top:1px solid var(--border-hairline,var(--border-subtle))}
-@media (max-width:640px){.lib-page{padding:24px 16px 56px}.lib-search{width:100%}}
-</style>"""
 
 HISTORY_JS = r"""
 (function () {
   var el = function (id) { return document.getElementById(id); }, K = window.KYOKO;
-  var hp = 1, q = '', statusFilter = 'all', items = [], loading = false;
-  var STATUS_LABEL = {
-    complete: 'Completed',
-    added: 'Added',
-    removed: 'Removed',
-    error: 'Failed',
-    uploaded: 'Uploaded'
+  var ILL = __ILL_LIB__;
+  var hp = 1, q = '', statusFilter = 'all', items = [], loading = false, sel = new Set(), selecting = false;
+  var LIB_ST = {
+    complete: ['Completed', 'ok', 'circle-check'],
+    error: ['Failed', 'err', 'triangle-alert'],
+    removed: ['Removed', 'plain', 'trash-2'],
+    added: ['Added', 'active', 'plus'],
+    uploaded: ['Published', 'active', 'upload']
   };
+  var KEBAB_ICO = '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">' +
+    '<circle cx="5" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/>' +
+    '<circle cx="19" cy="12" r="1.25" fill="currentColor" stroke="none"/></svg>';
 
-  function source(h) { return h.source_uri || h.magnet || ''; }
-  function itemHash(h) { return h.info_hash || extractInfoHash(source(h)); }
-  function itemTs(h) {
-    var raw = h.finished_at || h.ts || 0;
-    if (!raw) return 0;
-    var n = Number(raw);
-    if (!isNaN(n) && n > 0) return n < 1e12 ? n * 1000 : n;
-    var d = Date.parse(raw);
-    return isNaN(d) ? 0 : d;
+  function dl(url) {
+    var a = document.createElement('a');
+    a.href = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(K.token);
+    a.download = '';
+    document.body.appendChild(a); a.click(); a.remove();
   }
-  function dateGroupLabel(ms) {
-    if (!ms) return 'Earlier';
-    var d = new Date(ms), now = new Date();
+  function itemTs(h) {
+    var v = h.finished_at || h.ts || 0;
+    if (!v) return null;
+    var n = Number(v);
+    if (!isNaN(n) && n > 0) return new Date(n < 1e12 ? n * 1000 : n);
+    var d = new Date(v);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function dayKey(d) {
+    if (!d) return 'unknown';
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function dayLabel(d) {
+    if (!d) return 'Earlier';
+    var now = new Date();
     var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     var target = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-    var diffDays = Math.round((today - target) / 86400000);
-    if (diffDays === 0) return 'Today';
-    if (diffDays === 1) return 'Yesterday';
-    var opts = { weekday: 'long', day: 'numeric', month: 'short' };
-    if (d.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
-    return d.toLocaleDateString(undefined, opts);
+    var diff = Math.round((today - target) / 86400000);
+    if (diff === 0) return 'Today';
+    if (diff === 1) return 'Yesterday';
+    var wk = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getDay()];
+    var mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()];
+    var yr = d.getFullYear() !== now.getFullYear() ? (' ' + d.getFullYear()) : '';
+    return wk + ' ' + d.getDate() + ' ' + mo + yr;
   }
-  function fmtTimeOnly(ms) {
-    if (!ms) return '';
-    var d = new Date(ms), h24 = (K.timeFormat === '24h');
-    return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: !h24 });
+  function fmtTime(d) {
+    if (!d) return '';
+    var h = d.getHours(), m = String(d.getMinutes()).padStart(2, '0');
+    if ((K.timeFormat || '12h') === '24h') return String(h).padStart(2, '0') + ':' + m;
+    return (h % 12 || 12) + ':' + m + ' ' + (h >= 12 ? 'PM' : 'AM');
   }
-  function dlBlob(name, mime, text) {
-    var b = new Blob([text], { type: mime }), u = URL.createObjectURL(b), a = document.createElement('a');
-    a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function () { URL.revokeObjectURL(u); }, 2000);
+  function source(h) { return h.source_uri || h.magnet || ''; }
+  function itemHash(h) { return h.info_hash || extractInfoHash(source(h)); }
+  function find(id) { return items.filter(function (h) { return h.id === id; })[0]; }
+  function copied(ok, what) { toast(ok ? what + ' copied' : 'Copy failed', ok ? 'success' : 'error'); }
+
+  async function readd(h) {
+    var s = source(h);
+    if (!s) { toast('No source link saved for this transfer', 'error'); return; }
+    var r = await api('add', { text: s, category: h.category || 'Default' });
+    toast(r.ok ? 'Added to Workstation' : (r.error || 'Could not re-add'), r.ok ? 'success' : 'error');
+  }
+  async function openFolder(h) {
+    if (!h.save_path) return;
+    var r = await act('open_in_folder', { path: h.save_path });
+    toast(r.ok ? (r.opened ? 'Opened ' + r.folder : 'Saved in ' + r.folder) : (r.error || 'Could not open folder'), r.ok ? 'success' : 'error');
   }
 
-  function typedConfirm(opts) {
-    var phrase = opts.phrase || 'DELETE';
-    return new Promise(function (resolve) {
-      var inpId = 'tc_' + Math.random().toString(36).slice(2, 7);
-      dialog({
-        title: opts.title,
-        text: opts.text,
-        danger: true,
-        confirm: opts.confirm || 'Confirm',
-        html: '<div class="field"><label for="' + inpId + '">Type <span class="inline-code">' + esc(phrase) + '</span> to confirm</label>' +
-          '<input id="' + inpId + '" class="input mono" type="text" autocomplete="off" spellcheck="false"></div>',
-        onOpen: function (card) {
-          var inp = card.querySelector('#' + inpId);
-          var btns = card.querySelectorAll('.modal-actions button');
-          var okBtn = btns[btns.length - 1];
-          okBtn.disabled = true;
-          inp.addEventListener('input', function () {
-            okBtn.disabled = inp.value.trim() !== phrase;
-          });
-        }
-      }).then(resolve);
-    });
+  /* ---------- Selection ---------- */
+  function selectedItems() { return items.filter(function (h) { return sel.has(h.id); }); }
+  function syncToolbar() {
+    el('hToolbar').classList.toggle('is-select', selecting);
+    el('hSelN').textContent = sel.size + ' selected';
+    ['hBulkReadd', 'hBulkCopy', 'hBulkDelete'].forEach(function (id) { el(id).disabled = sel.size === 0; });
+    el('hSelectMode').classList.toggle('hidden', !items.length && !selecting);
+  }
+  function setSelecting(on) {
+    selecting = !!on;
+    if (!selecting) sel.clear();
+    syncToolbar(); renderList();
+  }
+  function toggleSel(id) {
+    if (sel.has(id)) sel.delete(id); else sel.add(id);
+    syncToolbar(); renderList();
   }
 
-  function renderGroups() {
+  /* ---------- Rendering ---------- */
+  function rowHtml(h) {
+    var d = itemTs(h), src = source(h);
+    var st = LIB_ST[h.status] || [h.status || 'Unknown', 'plain', 'file'];
+    var meta = [];
+    if (h.size) meta.push('<span class="m"><b>' + esc(fmtBytes(h.size)) + '</b></span>');
+    if (h.category && h.category !== 'Default') meta.push('<span class="m">' + esc(h.category) + '</span>');
+    if (!meta.length) meta.push('<span class="m">No size recorded</span>');
+    var cls = st[1] === 'plain' ? '' : ' st-' + st[1];
+    return '<div class="job' + cls + (sel.has(h.id) ? ' selected' : '') + '" data-hid="' + esc(h.id) + '">' +
+      '<span class="job-check"><input type="checkbox" data-hsel="' + esc(h.id) + '"' + (sel.has(h.id) ? ' checked' : '') + ' aria-label="Select entry"></span>' +
+      '<span class="job-ico">' + I(st[2], 18) + '</span>' +
+      '<div class="job-info"><div class="job-line"><span class="job-name" title="' + esc(h.name) + '">' + esc(h.name || 'Untitled transfer') + '</span>' +
+        '<span class="pill ' + st[1] + '">' + esc(st[0]) + '</span></div><div class="job-meta">' + meta.join('') + '</div></div>' +
+      '<span class="job-time">' + esc(fmtTime(d)) + '</span>' +
+      '<div class="job-actions">' +
+        (src ? '<button class="icon-btn sm" type="button" data-readd="' + esc(h.id) + '" title="Re-add to Workstation" aria-label="Re-add">' + I('plus', 16) + '</button>' : '') +
+        (h.save_path && !K.inColab ? '<button class="icon-btn sm" type="button" data-open-dir="' + esc(h.id) + '" title="Open folder" aria-label="Open folder">' + I('folder-open', 16) + '</button>' : '') +
+        '<button class="icon-btn sm" type="button" data-hk="' + esc(h.id) + '" title="More actions" aria-label="More actions">' + KEBAB_ICO + '</button>' +
+      '</div></div>';
+  }
+  function renderList() {
     var box = el('libList');
     if (!items.length) {
-      box.innerHTML = '<div class="lib-empty">' + (q ? 'No matching items.' : 'No history yet.') + '</div>';
+      box.className = '';
+      var filtered = q || statusFilter !== 'all';
+      box.innerHTML = '<div class="empty">' + ILL + '<h3>' + (filtered ? 'No matching entries' : 'Your library is empty') + '</h3><p>' +
+        (filtered ? 'Try a different filter or search term.' : 'Finished, failed and removed transfers are kept here so you can find or re-add them later.') + '</p></div>';
       return;
     }
+    box.className = 'list-card' + (selecting ? ' selecting' : '');
     var groups = [], byKey = {};
     items.forEach(function (h) {
-      var ms = itemTs(h), lbl = dateGroupLabel(ms);
-      if (!byKey[lbl]) { byKey[lbl] = { label: lbl, rows: [] }; groups.push(byKey[lbl]); }
-      byKey[lbl].rows.push({ h: h, ms: ms });
+      var d = itemTs(h), k = dayKey(d);
+      if (!byKey[k]) { byKey[k] = { label: dayLabel(d), rows: [] }; groups.push(byKey[k]); }
+      byKey[k].rows.push(h);
     });
     box.innerHTML = groups.map(function (g) {
-      var rowsHtml = g.rows.map(function (entry) {
-        var h = entry.h, src = source(h), st = h.status || 'unknown';
-        var parts = [];
-        var tm = fmtTimeOnly(entry.ms);
-        if (tm) parts.push('<span class="mono">' + esc(tm) + '</span>');
-        if (h.size) parts.push('<span class="mono">' + fmtBytes(h.size) + '</span>');
-        parts.push('<span>' + esc(STATUS_LABEL[st] || st) + '</span>');
-        var acts = '';
-        if (src) {
-          acts += '<button class="icon-btn sm" type="button" data-hreadd="' + esc(h.id) + '" title="Re-add magnet" aria-label="Re-add magnet">' + I('magnet', 15) + '</button>';
-        }
-        if (h.save_path && !K.inColab) {
-          acts += '<button class="icon-btn sm" type="button" data-hopen="' + esc(h.id) + '" title="Open folder" aria-label="Open folder">' + I('folder-open', 15) + '</button>';
-        }
-        acts += '<button class="icon-btn sm" type="button" data-hdel="' + esc(h.id) + '" title="Delete" aria-label="Delete">' + I('trash-2', 15) + '</button>';
-        return '<div class="lib-row" data-hid="' + esc(h.id) + '">' +
-          '<div class="lib-row-main">' +
-            '<div class="lib-row-title" title="' + esc(h.name) + '">' + esc(h.name) + '</div>' +
-            '<div class="lib-row-meta"><span class="lib-dot ' + esc(st) + '" aria-hidden="true"></span>' + parts.join('<span>·</span>') + '</div>' +
-          '</div>' +
-          '<div class="lib-row-acts">' + acts + '</div>' +
-        '</div>';
-      }).join('');
-      return '<section class="lib-group"><div class="lib-group-hd">' + esc(g.label) + '</div>' + rowsHtml + '</section>';
+      return '<div class="group-head">' + esc(g.label) + '<span class="n">' + g.rows.length + '</span></div>' + g.rows.map(rowHtml).join('');
     }).join('');
   }
 
   async function load(p) {
-    if (loading) return; loading = true; hp = Math.max(1, p || 1);
-    var r = await act('get_history', {
-      query: q, category: 'all', status: statusFilter,
-      sort: el('hSort').value, page: hp, page_size: 24
-    });
+    if (loading) return;
+    loading = true;
+    hp = Math.max(1, p || 1);
+    var r = await act('get_history', { query: q, category: 'all', status: statusFilter, sort: el('hSort').value, page: hp, page_size: 20 });
     loading = false;
     var pager = el('hPager');
-    if (!r.ok) { el('libList').innerHTML = '<div class="lib-empty">' + esc(r.error || 'Could not load library.') + '</div>'; return; }
+    if (!r.ok) {
+      el('libList').className = '';
+      el('libList').innerHTML = '<div class="empty"><h3>Could not load the library</h3><p>' + esc(r.error || 'Check that the Kyoko engine is running.') + '</p></div>';
+      return;
+    }
     items = r.items || [];
-    renderGroups();
+    var ids = new Set(items.map(function (h) { return h.id; }));
+    sel.forEach(function (id) { if (!ids.has(id)) sel.delete(id); });
+    renderList(); syncToolbar();
     if ((r.total_pages || 1) > 1) {
       pager.classList.remove('hidden');
       el('hInfo').textContent = 'Page ' + hp + ' of ' + r.total_pages;
-      el('hPrev').disabled = hp <= 1; el('hNext').disabled = hp >= r.total_pages;
+      el('hPrev').disabled = hp <= 1;
+      el('hNext').disabled = hp >= r.total_pages;
     } else pager.classList.add('hidden');
   }
 
-  function find(id) { return items.filter(function (h) { return h.id === id; })[0]; }
-
-  document.addEventListener('click', async function (e) {
-    var tab = e.target.closest('[data-ltab]');
+  /* ---------- Events ---------- */
+  document.addEventListener('change', function (e) {
+    var c = e.target.getAttribute && e.target.getAttribute('data-hsel');
+    if (c) toggleSel(c);
+  });
+  document.addEventListener('click', function (e) {
+    var tab = e.target.closest('[data-lib-status]');
     if (tab) {
-      statusFilter = tab.dataset.ltab;
-      $$('[data-ltab]').forEach(function (t) {
+      statusFilter = tab.dataset.libStatus;
+      $$('[data-lib-status]').forEach(function (t) {
         var on = t === tab;
         t.classList.toggle('active', on);
         t.setAttribute('aria-selected', on ? 'true' : 'false');
       });
-      load(1); return;
-    }
-    var readd = e.target.closest('[data-hreadd]');
-    if (readd) {
-      var h1 = find(readd.dataset.hreadd); if (!h1) return;
-      var src = source(h1);
-      if (!src) { toast('No magnet link saved for this item', 'error'); return; }
-      var r1 = await api('add', { text: src, category: h1.category || 'Default' });
-      toast(r1.ok ? 'Added to transfers' : (r1.error || 'Could not add'), r1.ok ? 'success' : 'error');
+      sel.clear(); load(1);
       return;
     }
-    var opn = e.target.closest('[data-hopen]');
-    if (opn) {
-      var h2 = find(opn.dataset.hopen); if (!h2 || !h2.save_path) return;
-      var r2 = await act('open_in_folder', { path: h2.save_path });
-      toast(r2.ok ? (r2.opened ? 'Opened ' + r2.folder : 'Saved in ' + r2.folder) : (r2.error || 'Could not open'), r2.ok ? 'success' : 'error');
+    var re = e.target.closest('[data-readd]');
+    if (re) { var h1 = find(re.dataset.readd); if (h1) readd(h1); return; }
+    var od = e.target.closest('[data-open-dir]');
+    if (od) { var h2 = find(od.dataset.openDir); if (h2) openFolder(h2); return; }
+    var k = e.target.closest('[data-hk]');
+    if (k) {
+      var h = find(k.dataset.hk);
+      if (!h) return;
+      var src = source(h), ih = itemHash(h);
+      KMenu.open(k, [
+        { label: 'Re-add to Workstation', icon: 'plus', hidden: !src, onClick: function () { readd(h); } },
+        { label: 'Open folder', icon: 'folder-open', hidden: !h.save_path || !!K.inColab, onClick: function () { openFolder(h); } },
+        { label: 'Copy magnet', icon: 'magnet', hidden: !src, onClick: function () { copyText(src).then(function (ok) { copied(ok, 'Magnet'); }); } },
+        { label: 'Copy infohash', icon: 'hash', hidden: !ih, onClick: function () { copyText(ih).then(function (ok) { copied(ok, 'Infohash'); }); } },
+        { label: 'Share QR', icon: 'qr-code', hidden: !src && !ih, onClick: function () { openQrModal(h.name, src, ih); } },
+        { label: 'Download .torrent', icon: 'download', hidden: !h.torrent_path, onClick: function () {
+          var b = btoa(unescape(encodeURIComponent(h.torrent_path))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+          dl('/download?p=' + encodeURIComponent(b));
+        } },
+        { label: 'Select', icon: 'list-checks', onClick: function () { selecting = true; sel.add(h.id); syncToolbar(); renderList(); } },
+        { sep: true },
+        { label: 'Delete entry', icon: 'trash-2', danger: true, onClick: async function () {
+          var ok = await dialog({ title: 'Delete history entry?', text: h.name, danger: true, confirm: 'Delete' });
+          if (!ok) return;
+          var res = await act('delete_history', { entry_id: h.id });
+          toast(res.ok ? 'Entry deleted' : (res.error || 'Delete failed'), res.ok ? 'success' : 'error');
+          load(hp);
+        } }
+      ]);
       return;
     }
-    var del = e.target.closest('[data-hdel]');
-    if (del) {
-      var h3 = find(del.dataset.hdel); if (!h3) return;
-      var ok = await dialog({ title: 'Delete entry?', text: h3.name, danger: true, confirm: 'Delete' });
-      if (!ok) return;
-      var r3 = await act('delete_history', { entry_id: h3.id });
-      toast(r3.ok ? 'Deleted' : (r3.error || 'Delete failed'), r3.ok ? 'success' : 'error');
-      load(hp);
-    }
+    var row = e.target.closest('.job[data-hid]');
+    if (row && selecting && !e.target.closest('button, a, input, .menu-pop')) toggleSel(row.dataset.hid);
   });
 
-  el('hClearAll').addEventListener('click', async function () {
-    var ok = await typedConfirm({
-      title: 'Clear history?',
-      text: 'This permanently removes all transfer history from this device. Downloaded files stay on disk.',
-      phrase: 'DELETE',
-      confirm: 'Clear history'
+  el('hSelectMode').addEventListener('click', function () { setSelecting(!selecting); });
+  el('hSelDone').addEventListener('click', function () { setSelecting(false); });
+  el('hSelAll').addEventListener('click', function () { items.forEach(function (h) { sel.add(h.id); }); syncToolbar(); renderList(); });
+  el('hSelNone').addEventListener('click', function () { sel.clear(); syncToolbar(); renderList(); });
+  el('hBulkReadd').addEventListener('click', async function () {
+    var lines = selectedItems().map(source).filter(Boolean);
+    if (!lines.length) { toast('None of the selected entries have a saved link', 'error'); return; }
+    var r = await api('add', { text: lines.join('\n'), category: 'Default' });
+    toast(r.ok ? 'Added ' + (r.added || lines.length) + ' to Workstation' : (r.error || 'Could not re-add'), r.ok ? 'success' : 'error');
+  });
+  el('hBulkCopy').addEventListener('click', function () {
+    var lines = selectedItems().map(source).filter(Boolean);
+    if (!lines.length) { toast('None of the selected entries have a saved link', 'error'); return; }
+    copyText(lines.join('\n')).then(function (ok) { copied(ok, lines.length + ' link' + (lines.length === 1 ? '' : 's')); });
+  });
+  el('hBulkDelete').addEventListener('click', async function () {
+    var ids = Array.from(sel), n = ids.length;
+    if (!n) return;
+    var ok = await dialog({
+      title: 'Delete ' + n + ' ' + (n === 1 ? 'entry' : 'entries') + '?', danger: true, confirm: 'Delete',
+      text: 'They are removed from your library only. Downloaded files stay on disk.'
     });
     if (!ok) return;
-    var r = await act('clear_history');
-    toast(r.ok ? 'History cleared' : (r.error || 'Could not clear history'), r.ok ? 'success' : 'error');
-    load(1);
+    var r = await act('bulk_delete_history', { entry_ids: ids });
+    toast(r.ok ? 'Deleted ' + (r.removed != null ? r.removed : n) : (r.error || 'Delete failed'), r.ok ? 'success' : 'error');
+    sel.clear(); selecting = false; load(hp);
   });
 
-  el('hExport').addEventListener('click', function () {
-    KMenu.open(this, [
-      { label: 'Export JSON', icon: 'file-text', onClick: function () { dlBlob('kyoko-library.json', 'application/json', JSON.stringify(items, null, 2)); toast('Exported JSON', 'success'); } },
-      { label: 'Export CSV', icon: 'download', onClick: function () {
-        var hdr = 'Name,Status,Size,Date,Infohash,Magnet\n';
-        var rows = items.map(function (h) {
-          return [h.name, h.status, h.size || 0, dateGroupLabel(itemTs(h)), itemHash(h), source(h)]
-            .map(function (v) { return '"' + String(v || '').replace(/"/g, '""') + '"'; }).join(',');
-        }).join('\n');
-        dlBlob('kyoko-library.csv', 'text/csv', hdr + rows); toast('Exported CSV', 'success');
-      } }
-    ]);
+  var CLEAR_RANGES = [['hour', 'Last hour'], ['day', 'Last 24 hours'], ['week', 'Last 7 days'], ['old', 'Older than 30 days'], ['all', 'All time']];
+  el('hClear').addEventListener('click', async function () {
+    var range = 'all', typed = '';
+    var opts = CLEAR_RANGES.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === 'all' ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
+    var ok = await dialog({
+      title: 'Clear history', danger: true, confirm: 'Clear history',
+      text: 'Choose how much of your library to remove. Downloaded files stay on disk.',
+      html: '<div class="field"><label for="clrRange">Time range</label><select id="clrRange">' + opts + '</select></div>' +
+        '<div class="field" id="clrTypeWrap"><label for="clearConfirmIn">Type CLEAR to confirm</label><input id="clearConfirmIn" class="input mono" placeholder="CLEAR" autocomplete="off"></div>',
+      onOpen: function (card) {
+        var rs = card.querySelector('#clrRange'), inp = card.querySelector('#clearConfirmIn'), wrap = card.querySelector('#clrTypeWrap'), btn = card.querySelector('.modal-actions .danger');
+        function sync() {
+          range = rs.value; typed = inp.value.trim();
+          wrap.classList.toggle('hidden', range !== 'all');
+          if (btn) btn.disabled = range === 'all' && typed !== 'CLEAR';
+        }
+        rs.addEventListener('change', sync); inp.addEventListener('input', sync); sync();
+      }
+    });
+    if (!ok || (range === 'all' && typed !== 'CLEAR')) return;
+    var now = Date.now() / 1000, r;
+    if (range === 'all') r = await act('clear_history', {});
+    else {
+      var span = { hour: [now - 3600, now], day: [now - 86400, now], week: [now - 7 * 86400, now], old: [0, now - 30 * 86400] }[range];
+      r = await act('delete_history_range', { start_ts: span[0], end_ts: span[1] });
+    }
+    toast(r.ok ? (range === 'all' ? 'History cleared' : 'Removed ' + (r.removed || 0) + ' entries') : (r.error || 'Could not clear history'), r.ok ? 'success' : 'error');
+    sel.clear(); load(1);
   });
 
-  bindSearch(el('hSearch'), function (v) { q = v; load(1); }, 200);
+  var searchIn = el('hQ');
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); searchIn.focus(); searchIn.select(); }
+  });
+  window.__escStack.push(function () { if (selecting) { setSelecting(false); return true; } return false; });
+  bindSearch(el('hSearch'), function (v) { q = v; sel.clear(); load(1); }, 220);
   el('hSort').addEventListener('change', function () { load(1); });
   el('hPrev').addEventListener('click', function () { load(hp - 1); });
   el('hNext').addEventListener('click', function () { load(hp + 1); });
-
-  document.addEventListener('keydown', function (e) {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
-      var inp = el('hQ');
-      if (inp) { e.preventDefault(); inp.focus(); inp.select(); }
-    }
-  });
-
   load(1);
 })();
-"""
+""".replace("__ILL_LIB__", json.dumps(illustration("library")))
 
 
-def render_history_page(manager, port, token, search_box_fn, pager_fn):
+def render_history_page(manager, port, token, search_box_fn=None, pager_fn=None):
     s = dict(manager.settings)
+    pager_html = (
+        pager_fn("hPager", "hPrev", "hNext", "hInfo")
+        if pager_fn
+        else '<div class="pager hidden" id="hPager"><button class="pager-btn" id="hPrev" type="button">&lsaquo;</button>'
+             '<span class="pager-info" id="hInfo">Page 1</span><button class="pager-btn" id="hNext" type="button">&rsaquo;</button></div>'
+    )
     body = f"""
-<div class="lib-page">
-  <header class="lib-top">
-    <h1 class="lib-title">Library</h1>
-    <div class="lib-search" id="hSearch">
-      <span>{icon("search", 15)}</span>
-      <input id="hQ" type="text" placeholder="" aria-label="Filter library" autocomplete="off">
-      <kbd class="lib-kbd" aria-hidden="true">Ctrl F</kbd>
-      <button type="button" class="clear" aria-label="Clear search">{icon("x", 13)}</button>
+<div class="page">
+  <header class="page-head">
+    <div class="page-head-text">
+      <h1 class="page-title">Library</h1>
+      <p class="page-sub">Everything Kyoko has transferred, ready to find or re-add.</p>
+    </div>
+    <div class="page-actions">
+      <button type="button" class="btn" id="hSelectMode">{icon("list-checks", 16)}<span>Select</span></button>
+      <button type="button" class="btn danger" id="hClear">{icon("eraser", 16)}<span>Clear history</span></button>
     </div>
   </header>
 
-  <div class="lib-subbar">
-    <div class="lib-tabs" role="tablist" aria-label="Filter by status">
-      <button type="button" class="lib-tab active" role="tab" aria-selected="true" data-ltab="all">All</button>
-      <button type="button" class="lib-tab" role="tab" aria-selected="false" data-ltab="complete">Completed</button>
-      <button type="button" class="lib-tab" role="tab" aria-selected="false" data-ltab="removed">Removed</button>
-      <button type="button" class="lib-tab" role="tab" aria-selected="false" data-ltab="error">Failed</button>
+  <div class="toolbar" id="hToolbar">
+    <div class="tb-group" data-when="normal">
+      <div class="utabs" role="tablist" aria-label="Filter library">
+        <button type="button" class="utab active" role="tab" aria-selected="true" data-lib-status="all">All</button>
+        <button type="button" class="utab" role="tab" aria-selected="false" data-lib-status="complete">Completed</button>
+        <button type="button" class="utab" role="tab" aria-selected="false" data-lib-status="error">Failed</button>
+        <button type="button" class="utab" role="tab" aria-selected="false" data-lib-status="removed">Removed</button>
+      </div>
     </div>
-    <div class="lib-tools">
-      <select id="hSort" class="sm" aria-label="Sort" data-w="120px">
-        <option value="newest">Newest</option>
-        <option value="oldest">Oldest</option>
-        <option value="largest">Largest</option>
+    <div class="tb-group" data-when="normal">
+      <div class="search-field" id="hSearch">
+        <span class="search-ico">{icon("search", 15)}</span>
+        <input id="hQ" type="text" placeholder="Search library" aria-label="Search library" autocomplete="off">
+        <button type="button" class="clear" aria-label="Clear search">{icon("x-sm", 13)}</button>
+      </div>
+      <select id="hSort" class="sm" aria-label="Sort library" data-w="150px">
+        <option value="newest">Newest first</option>
+        <option value="oldest">Oldest first</option>
+        <option value="largest">Largest first</option>
         <option value="name">Name</option>
       </select>
-      <button class="btn sm ghost" id="hExport" type="button" title="Export library">{icon("download", 14)}<span>Export</span></button>
-      <button class="btn sm ghost" id="hClearAll" type="button"><span>Clear history</span></button>
+    </div>
+    <div class="tb-group" data-when="select">
+      <span class="sel-count" id="hSelN">0 selected</span>
+      <button class="btn sm ghost" id="hSelAll" type="button">Select all</button>
+      <button class="btn sm ghost" id="hSelNone" type="button">Clear</button>
+    </div>
+    <div class="tb-group" data-when="select">
+      <button class="btn sm" id="hBulkReadd" type="button">{icon("plus", 14)}<span>Re-add</span></button>
+      <button class="btn sm" id="hBulkCopy" type="button">{icon("magnet", 14)}<span>Copy links</span></button>
+      <button class="btn sm danger" id="hBulkDelete" type="button">{icon("trash-2", 14)}<span>Delete</span></button>
+      <button class="btn sm primary" id="hSelDone" type="button">Done</button>
     </div>
   </div>
 
-  <div id="libList"><div class="lib-empty">Loading…</div></div>
-  <div class="lib-pager">{pager_fn("hPager", "hPrev", "hNext", "hInfo")}</div>
+  <div id="libList">
+    <div class="sr-skel" style="padding:12px 0">
+      <div class="sr-skel-card"><div class="sr-skel-bar" style="width:52%"></div><div class="sr-skel-bar" style="width:28%;height:9px"></div></div>
+    </div>
+  </div>
+
+  {pager_html}
 </div>"""
-    return page_shell("History", "history", body, HISTORY_JS, settings=s, token=token, head_extra=HISTORY_CSS)
+    return page_shell("Library", "history", body, HISTORY_JS, settings=s, token=token)

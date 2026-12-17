@@ -28,9 +28,9 @@ class TestUiPages(unittest.TestCase):
     def test_all_pages_render_valid_html(self):
         pages = [
             ("Home", render_home_page(self.mgr, 6888, self.tok), "<title>Kyoko</title>"),
-            ("Hub", build_ui_html(6888, self.tok, settings=self.mgr.settings), "<title>Kyoko - Hub</title>"),
+            ("Hub", build_ui_html(6888, self.tok, settings=self.mgr.settings), "<title>Kyoko - Workstation</title>"),
             ("Upload", render_upload_page(self.mgr, 6888, self.tok), "<title>Kyoko - Upload</title>"),
-            ("History", render_history_page(self.mgr, 6888, self.tok), "<title>Kyoko - History</title>"),
+            ("History", render_history_page(self.mgr, 6888, self.tok), "<title>Kyoko - Library</title>"),
             ("Settings", render_settings_page(self.mgr, 6888, self.tok), "<title>Kyoko - Settings</title>"),
             ("Help", render_help_page(settings=self.mgr.settings, token=self.tok), "<title>Kyoko - Help</title>"),
             ("Privacy", render_privacy_page(settings=self.mgr.settings, token=self.tok), "<title>Kyoko - Privacy</title>"),
@@ -44,7 +44,7 @@ class TestUiPages(unittest.TestCase):
 
     def test_chrome_separation_sidebar_and_homepage_only_footer(self):
         home_html = render_home_page(self.mgr, 6888, self.tok)
-        self.assertIn("page-foot", home_html)
+        self.assertIn('<footer class="page-foot"', home_html)
         self.assertNotIn('id="appSidebar"', home_html)
 
         for label, html in [
@@ -54,14 +54,15 @@ class TestUiPages(unittest.TestCase):
             ("Settings", render_settings_page(self.mgr, 6888, self.tok)),
         ]:
             self.assertIn('id="appSidebar"', html, f"{label} missing persistent left sidebar")
-            self.assertNotIn("page-foot", html, f"{label} should not render homepage footer")
+            self.assertNotIn('<footer class="page-foot"', html, f"{label} should not render homepage footer")
 
     def test_hub_is_clean_and_has_webrtc_fallback_and_search_history_clear(self):
         html = build_ui_html(6888, self.tok, settings=self.mgr.settings)
         self.assertIn("webrtcBanner", html)
         self.assertIn("WebRTC Hub", html)
         self.assertIn("sr-progress", html)
-        self.assertIn("hub-composer", html)
+        self.assertIn('id="addForm"', html)
+        self.assertIn('class="composer"', html)
         self.assertIn("data-shist-del", html)
         self.assertNotIn('id="enginePill"', html)
 

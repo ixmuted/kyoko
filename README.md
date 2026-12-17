@@ -77,10 +77,10 @@ KYOKO is engineered around four foundational principles:
 - **Flexible Input Ingestion:** Accept magnet URIs (BitTorrent v1 SHA-1 `btih` and v2 SHA-256 `btmh`), bare 40/64-character infohashes, remote `.torrent` URLs, local `.torrent` files via drag-and-drop, and multi-line bulk pastes.
 
 ### Editorial Web Workspace
-- **Transfer Hub (`/dashboard`):** One-liner composer bar, flat real-time telemetry strip with inline sparkline, underlined status filter tabs, hover-reveal queue controls, a 7-item kebab menu, and a 4-tab Inspect slide-over drawer.
+- **Workstation (`/workstation`, legacy `/dashboard`):** Page header with Search torrents, an add-transfer composer (Paste / Import / Add), a live stats strip (download with sparkline, upload, active, disk free), status filter tabs with sort, a visible **Select** mode that swaps the toolbar for bulk Pause / Resume / Save as zip / Remove, a grouped queue (Downloading, Waiting, Completed, Needs attention), a 7-item kebab menu, and a 4-tab Inspect slide-over drawer.
 - **Federated Index Search:** Slide-over search drawer supporting public indexes, custom index URL scraping with v1/v2 infohash extraction, minimum-seeder filtering, regex matching, and deduplicated search history with per-chip removal.
-- **Torrent Creation & Seeding (`/upload`):** Single-column stacked workflow for packaging local files or folders into `.torrent` files with optional piece sizing, private flag, tracker lists, web seeds, and instant seeding.
-- **Transfer Library (`/history`):** Date-grouped history archive (`Today`, `Yesterday`, calendar dates) with live filtering, sorting, re-add actions, and JSON export.
+- **Torrent Creation & Seeding (`/upload`):** Single-column stacked workflow (Create a torrent card, then the Published list with search, multi-select and bulk stop-seeding) for packaging local files or folders into `.torrent` files with optional piece sizing, private flag, tracker lists, web seeds, and instant seeding.
+- **Library (`/history`):** Date-grouped archive (`Today`, `Yesterday`, calendar dates) with filter tabs, search and sort, a **Select** mode for bulk re-add, copy links and delete, and **Clear history** in the page header with a time range (last hour, 24 hours, 7 days, older than 30 days, all time).
 - **Two-Pane Settings (`/settings`):** Sticky category rail, floating live search popover with character-match highlighting, instant auto-save controls, inline Local Hub session table, Standard vs. Advanced mode toggle, and a dedicated Keyboard Shortcuts reference and rebinding view.
 
 ### Companion Surfaces
@@ -231,12 +231,12 @@ KYOKO enforces strict visual separation between application workspaces, the land
 | :--- | :--- | :--- |
 | **App Workspace** | `/dashboard`, `/upload`, `/history`, `/settings` | Persistent collapsible left sidebar (`248px` expanded / `52px` collapsed, persisted in `kyoko_sb_collapsed`) with live `Recent transfers` list and bottom Local Hub status pill. No fixed top header and no page footer. |
 | **Homepage** | `/`, `/home` | Minimal borderless editorial top navigation bar, centered editorial hero, 3-column feature bento grid, live local status strip, and a dark `#141413` 4-column footer with `Privacy choices`. |
-| **Help & Legal** | `/help`, `/privacy`, `/terms`, `/security` | Minimal `60px` utility bar (`Back to Kyoko`, `Open Hub`, `Search ⌘K`), documentation/editorial layout, and a subtle legal footer strip. |
+| **Help & Legal** | `/help`, `/privacy`, `/terms`, `/security` | Minimal `60px` utility bar (brand, Help / Privacy / Terms / Security links, `Open Workstation`), documentation/editorial layout, and a subtle legal footer strip. |
 
-### Transfer Hub (`/dashboard`)
+### Workstation (`/workstation`)
 
-- **Inline Telemetry Strip:** Displays aggregate download speed with a `48x14` inline SVG sparkline, upload speed, active transfer and peer counts, and a subtle `Search` button.
-- **One-Liner Composer (`.hub-composer`):** Single `48px` bar with a paperclip `.torrent` file picker on the left, magnet/hash input in the center, and a circular monochrome submit button on the right. Dragging `.torrent` files onto the workspace or pasting multi-line magnet lists enqueues them automatically using your configured defaults from Settings (`sequential`, `start_paused`, `torrent_engine_mode`).
+- **Live Stats Strip:** Download speed with an inline SVG sparkline and peak rate, upload speed with session total, active vs. total transfers with peer and queue counts, and free disk space.
+- **Add-Transfer Composer (`.composer`):** One bar with the magnet/hash input and equal-height **Paste**, **Import** (`.torrent` picker) and **Add** buttons. Dragging `.torrent` files onto the workspace or pasting multi-line magnet lists enqueues them automatically using your configured defaults from Settings (`sequential`, `start_paused`, `torrent_engine_mode`).
 - **Filter Tabs & Quiet Queue List:** Underlined status tabs (`All`, `Active`, `Paused`, `Completed`, `Errors`) paired with a clean magnifying-glass filter field. Each transfer renders as a flat hairline-separated row with a semantic status dot, monospace telemetry (`progress · size · speed · ETA · peers`), a `2px` progress track on active items, and hover-reveal actions (`Pause/Resume`, `Inspect`, and `...`).
 - **Streamlined 7-Item Kebab Menu:**
   - *Files & View:* `Inspect & files`, `Open folder`, `Save to device`
@@ -277,10 +277,10 @@ KYOKO enforces strict visual separation between application workspaces, the land
 | :--- | :--- | :--- |
 | `Ctrl+K` / `⌘K` | Global | Open Command Palette (`All`, `Transfers`, `Pages`, `Settings`, `Actions`) |
 | `[` | App Workspace | Collapse or expand the left navigation sidebar |
-| `N` | Transfer Hub | Focus the one-liner magnet/hash composer |
-| `/` | Transfer Hub | Open the Search Torrents slide-over drawer |
+| `N` | Workstation | Focus the one-liner magnet/hash composer |
+| `/` | Workstation | Open the Search Torrents slide-over drawer |
 | `Ctrl+F` | Library | Focus the Library search input |
-| `Space` | Transfer Hub | Pause or resume the selected transfer |
+| `Space` | Workstation | Pause or resume the selected transfer |
 | `Esc` | Global | Close the active modal, drawer, popover, or command palette |
 
 ### Help Center & Legal Pages
@@ -591,7 +591,7 @@ kyoko/
 │   ├── ui_js_extras.py           # Command Palette (Ctrl+K), sidebar state, shortcuts
 │   ├── ui_pages.py               # Page renderer exports & 404 handler
 │   ├── page_home.py              # Editorial Homepage (/)
-│   ├── web_ui.py                 # Transfer Hub (/dashboard) HTML & Colab bar
+│   ├── web_ui.py                 # Workstation (/workstation) HTML & Colab bar
 │   ├── web_ui_js.py              # Hub JS assembler
 │   ├── web_ui_js_queue.py        # Queue rows, 7-item kebab menu, 4-tab Inspect drawer
 │   ├── web_ui_js_drawers.py      # Composer, Search drawer, search history state machine

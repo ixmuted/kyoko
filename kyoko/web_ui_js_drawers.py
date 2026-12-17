@@ -1,98 +1,81 @@
-# kyoko/web_ui_js_drawers.py — One-liner Hub composer, Search Torrents drawer with
-# fixed Search History state machine (commit only on submit/action, individual x delete),
-# flat search results, and event wiring.
+# kyoko/web_ui_js_drawers.py — One-liner Hub composer (drag-and-drop + multi-line paste),
+# simplified Search Torrents drawer with fixed Search History (no keystroke logging, individual x clear),
+# and 4-tab Inspect Slide-Over Drawer hosting the 8 relocated power actions.
 
 DASH_JS_DRAWERS = r"""
-  /* ---------- Search History State Machine (Never records on keystroke debounce) ---------- */
-  var SHIST_KEY = 'kyoko_search_hist_v1';
-  var SHIST_MAX = 8;
-
+  var SHIST_KEY = 'kyoko_search_hist_v1', SHIST_MAX = 8;
   function loadSHist() {
     try {
       var raw = JSON.parse(localStorage.getItem(SHIST_KEY) || '[]');
       return Array.isArray(raw) ? raw.filter(function (s) { return typeof s === 'string' && s.trim().length >= 2; }) : [];
     } catch (e) { return []; }
   }
-  function saveSHist(list) {
-    try { localStorage.setItem(SHIST_KEY, JSON.stringify((list || []).slice(0, SHIST_MAX))); } catch (e) {}
-  }
+  function saveSHist(list) { try { localStorage.setItem(SHIST_KEY, JSON.stringify((list || []).slice(0, SHIST_MAX))); } catch (e) {} }
   function commitSHist(query) {
     var clean = String(query || '').trim();
     if (clean.length < 2) return;
     var low = clean.toLowerCase();
-    var next = [clean].concat(loadSHist().filter(function (x) { return x.toLowerCase() !== low; }));
-    saveSHist(next);
+    saveSHist([clean].concat(loadSHist().filter(function (item) { return item.toLowerCase() !== low; })));
     renderSHist();
   }
   function removeSHistItem(query) {
     var low = String(query || '').trim().toLowerCase();
-    saveSHist(loadSHist().filter(function (x) { return x.toLowerCase() !== low; }));
+    saveSHist(loadSHist().filter(function (item) { return item.toLowerCase() !== low; }));
     renderSHist();
   }
   function clearAllSHist() { saveSHist([]); renderSHist(); }
   function renderSHist() {
     var wrap = el('sHistWrap'), box = el('sHistChips');
-    if (!box) return;
+    if (!wrap || !box) return;
     var arr = loadSHist();
-    if (wrap) wrap.hidden = !arr.length;
+    wrap.hidden = !arr.length;
     box.innerHTML = arr.map(function (q) {
       return '<div class="shist-chip" role="listitem">' +
         '<button type="button" class="shist-query" data-shist="' + esc(q) + '">' + esc(q) + '</button>' +
-        '<button type="button" class="shist-del" data-shist-del="' + esc(q) + '" aria-label="Remove ' + esc(q) + ' from search history">' + I('x', 12) + '</button>' +
-      '</div>';
+        '<button type="button" class="shist-del" data-shist-del="' + esc(q) + '" aria-label="Remove ' + esc(q) + ' from search history">' + I('x', 12) + '</button></div>';
     }).join('');
   }
 
-  /* ---------- One-Liner Composer (Reads Sequential / Start Paused / WebRTC from Settings) ---------- */
-  function syncComposerBtn() {
-    var inp = el('magnetInput'), btn = el('btnAddTransfer');
-    if (inp && btn) btn.disabled = !inp.value.trim();
-  }
+  /* ---------- One-Liner Composer (reads Sequential/Paused/WebRTC defaults from Settings) ---------- */
   function addWebRtcItems(text) {
     var parts = String(text || '').split(/[\r\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
     if (!parts.length) return { ok: false, error: 'Nothing to add' };
-    var wr = loadWr(), startPaused = !!(S && S.start_paused);
+    var wr = loadWr();
     parts.forEach(function (p) {
       var m = p.match(/dn=([^&]+)/i), h = extractInfoHash(p);
       var nm = m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : (h ? ('Torrent ' + h.slice(0, 12)) : p.slice(0, 64));
       var mag = /^magnet:/i.test(p) ? p : buildMagnet(h, nm);
-      wr.unshift({
-        id: 'wr_' + Math.random().toString(36).slice(2, 9), name: nm,
-        status: startPaused ? 'paused' : 'webrtc',
-        category: 'WebRTC', pct: 0, done_bytes: 0, total_bytes: 0, dl_speed: 0, ul_speed: 0,
-        peers: 0, seeders: 0, is_webrtc: true, source: p, info_hash: h, magnet: mag
-      });
+      wr.unshift({ id: 'wr_' + Math.random().toString(36).slice(2, 9), name: nm, status: S.start_paused ? 'paused' : 'webrtc', category: 'WebRTC', pct: 0, done_bytes: 0, total_bytes: 0, dl_speed: 0, ul_speed: 0, peers: 0, seeders: 0, is_webrtc: true, source: p, info_hash: h, magnet: mag });
     });
-    saveWr(wr);
-    announceActiveWr(wr);
+    saveWr(wr); announceActiveWr(wr);
     if (connState === 'offline') enterWebRtcFallback(); else poll();
-    toast('Added ' + parts.length + ' transfer(s) in WebRTC Hub', 'success');
+    toast('Queued ' + parts.length + ' item(s) in WebRTC Hub', 'success');
     return { ok: true, added: parts.length };
   }
   async function addText(text, extra) {
-    var pref = getEnginePref(), startPaused = !!(S && S.start_paused), seqOn = !!(S && S.sequential);
+    var pref = getEnginePref(), useWr = (pref === 'webtorrent' || pref === 'both' || !!S.webtorrent_enabled);
     if (pref === 'webtorrent') return addWebRtcItems(text);
     if (connState === 'offline') {
-      if (pref === 'normal') { toast('Local engine is offline (Normal mode)', 'error'); return { ok: false }; }
+      if (pref === 'normal') { toast('Local terminal engine is offline (Normal mode)', 'error'); return { ok: false }; }
       return addWebRtcItems(text);
     }
-    var r = await api('add', Object.assign({ text: text, category: 'Default', start_paused: startPaused }, extra || {}));
+    var r = await api('add', Object.assign({ text: text, category: 'Default', start_paused: !!S.start_paused }, extra || {}));
     if (r.offline) {
-      if (pref === 'normal') { toast('Local engine is offline', 'error'); return r; }
+      if (pref === 'normal') { toast('Local terminal engine is offline', 'error'); return r; }
       return addWebRtcItems(text);
     }
-    if (pref === 'both') addWebRtcItems(text);
+    if (pref === 'both' || (useWr && pref !== 'normal' && pref !== 'auto')) addWebRtcItems(text);
     if (r.state) apply(r.state);
     if (r.ok) {
-      if (seqOn && st && !st.sequential) await act('set_sequential', { enabled: true });
-      toast('Added ' + (r.added || 1) + ' transfer(s)' + (r.warning ? ' — ' + r.warning : ''), 'success');
+      if (S.sequential && st && !st.sequential) await act('set_sequential', { enabled: true });
+      toast('Added ' + (r.added || 1) + ' transfer(s)' + (r.warning ? ' \u2014 ' + r.warning : ''), 'success');
     } else toast(r.error || 'Could not add transfer', 'error');
     return r;
   }
+  function syncComposerBtn() { var inp = el('magnetInput'), btn = el('btnAddTransfer'); if (inp && btn) btn.disabled = !inp.value.trim(); }
   async function addFromBox() {
     var inp = el('magnetInput'); if (!inp) return;
-    var t = inp.value.trim();
-    if (!t) { inp.focus(); return; }
+    var t = inp.value.trim(); if (!t) { inp.focus(); return; }
     var r = await addText(t);
     if (r.ok) { inp.value = ''; syncComposerBtn(); }
   }
@@ -103,19 +86,19 @@ DASH_JS_DRAWERS = r"""
       var wr = loadWr();
       files.forEach(function (f) { wr.unshift({ id: 'wr_' + Math.random().toString(36).slice(2, 9), name: f.name, status: 'webrtc', category: 'WebRTC', pct: 0, done_bytes: 0, total_bytes: f.size, dl_speed: 0, ul_speed: 0, is_webrtc: true }); });
       saveWr(wr); if (connState === 'offline') enterWebRtcFallback(); else poll();
-      toast('Imported ' + files.length + ' .torrent file(s) in WebRTC Hub', 'success'); return;
+      toast('Queued ' + files.length + ' .torrent file(s) in WebRTC Hub', 'success'); return;
     }
     var ups = [];
     for (var i = 0; i < files.length; i++) {
       var b64 = await new Promise(function (res) { var fr = new FileReader(); fr.onload = function () { res(String(fr.result || '').split(',')[1] || ''); }; fr.readAsDataURL(files[i]); });
       ups.push({ name: files[i].name, b64: b64 });
     }
-    var r = await api('add', { files: ups, category: 'Default', start_paused: !!(S && S.start_paused) });
+    var r = await api('add', { files: ups, category: 'Default', start_paused: !!S.start_paused });
     if (r.state) apply(r.state);
     toast(r.ok ? 'Imported ' + ups.length + ' .torrent file(s)' : (r.error || 'Import failed'), r.ok ? 'success' : 'error');
   }
 
-  /* ---------- Drawers & Search Torrents ---------- */
+  /* ---------- Drawers & Search ---------- */
   function showDrawer(which, title, html) {
     var d = el(which), bg = el('drawerBg'); if (!d) return;
     d.classList.add('open'); d.setAttribute('data-open', 'true');
@@ -125,85 +108,60 @@ DASH_JS_DRAWERS = r"""
   }
   function closeDrawers() {
     $$('.drawer').forEach(function (d) { d.classList.remove('open'); d.setAttribute('data-open', 'false'); });
-    var bg = el('drawerBg');
-    if (bg) { bg.classList.remove('open'); bg.setAttribute('data-open', 'false'); }
+    var bg = el('drawerBg'); if (bg) { bg.classList.remove('open'); bg.setAttribute('data-open', 'false'); }
   }
   window.__escStack.push(function () {
-    if (el('drawerBg') && el('drawerBg').classList.contains('open')) { closeDrawers(); return true; }
+    var bg = el('drawerBg');
+    if (bg && (bg.classList.contains('open') || bg.getAttribute('data-open') === 'true')) { closeDrawers(); return true; }
     if (selecting) { setSelecting(false); return true; }
     return false;
   });
 
-  var sPage = 1, sSeq = 0, sMode = 'index', searchItems = [], added = {};
-  function openSearch() { showDrawer('searchDrawer'); renderSHist(); setTimeout(function () { if (el('sInput')) el('sInput').focus(); }, 120); }
+  var sPage = 1, sSeq = 0, searchItems = [], added = {};
+  function openSearch() { showDrawer('searchDrawer'); renderSHist(); setTimeout(function () { if (el('sInput')) el('sInput').focus(); }, 100); }
   function setSearchBusy(on) { var bar = el('sProgress'); if (bar) bar.classList.toggle('active', !!on); }
   function skelHtml() {
     var one = '<div class="sr-skel-card"><div class="sr-skel-bar" style="width:74%"></div><div class="sr-skel-bar" style="width:40%;height:10px"></div></div>';
-    return '<div class="sr-skel">' + one + one + one + '</div>';
+    return '<div class="sr-skel">' + one + one + one + one + '</div>';
   }
   function resultHtml(it, idx) {
     var key = String(it.magnet || '').slice(0, 90), done = !!added[key];
-    var meta = [
-      it.size ? fmtBytes(it.size) : '--',
-      (it.seeders || 0) + ' seeds',
-      (it.leechers || 0) + ' peers',
-      esc(it.source || 'Web')
-    ].join(' <span class="meta-dot">&#183;</span> ');
-    return '<div class="sr-item">' +
-      '<div class="sr-item-top">' +
-        '<div class="sr-title">' + esc(it.name) + '</div>' +
-        '<button class="btn sm ' + (done ? 'sr-added' : 'btn-primary') + '" type="button" data-add-idx="' + idx + '"' + (done ? ' disabled' : '') + '>' +
-          I(done ? 'check' : 'plus', 14) + '<span>' + (done ? 'Added' : 'Add') + '</span>' +
-        '</button>' +
-      '</div>' +
-      '<div class="sr-row">' +
-        '<div class="sr-meta mono">' + meta + '</div>' +
-        '<div class="sr-acts-hover">' +
-          (it.magnet ? '<button class="icon-btn sm" type="button" data-sr-copy="' + esc(it.magnet) + '" title="Copy magnet" aria-label="Copy magnet">' + I('magnet', 14) + '</button>' : '') +
-          '<button class="icon-btn sm" type="button" data-qr-idx="' + idx + '" title="Share QR" aria-label="Share QR">' + I('qr-code', 14) + '</button>' +
-        '</div>' +
-      '</div>' +
-    '</div>';
+    var meta = [it.size ? fmtBytes(it.size) : '--', (it.seeders || 0) + ' seeds', (it.leechers || 0) + ' peers', it.source || 'Web'].map(esc).join(' \u00b7 ');
+    return '<div class="sr-item"><div class="sr-row"><div class="grow" style="min-width:0"><div class="sr-title">' + esc(it.name) + '</div><div class="sr-meta">' + meta + '</div></div><div class="sr-acts">' +
+      (it.magnet ? '<button class="icon-btn sm" type="button" data-sr-copy="' + esc(it.magnet) + '" title="Copy magnet" aria-label="Copy magnet">' + I('magnet', 14) + '</button>' : '') +
+      '<button class="btn sm ' + (done ? '' : 'btn-primary') + '" type="button" data-add-idx="' + idx + '"' + (done ? ' disabled' : '') + '>' + I(done ? 'check' : 'plus', 14) + '<span>' + (done ? 'Added' : 'Add') + '</span></button></div></div></div>';
   }
   function syncSourceDropdown() {
     var sel = el('sSource'); if (!sel) return;
     var list = (st && st.settings && st.settings.custom_search_urls) || (S && S.custom_search_urls) || [];
-    var opts = [['all', 'All indexes'], ['archive', 'Internet Archive'], ['apibay', 'APIBay'], ['yts', 'YTS Movies']];
+    var opts = [['all', 'All sources'], ['archive', 'Internet Archive'], ['apibay', 'APIBay'], ['yts', 'YTS Movies']];
     list.forEach(function (c) { opts.push(['custom:' + c.url, 'Custom: ' + c.name]); });
     setOptions(sel, opts, (S && S.search_source_default) || 'all');
   }
   async function runSearch(p, opts) {
-    opts = opts || {};
-    var q = el('sInput') ? el('sInput').value.trim() : '';
-    var box = el('sResults'), status = el('sStatus'), pager = el('sPager');
-    var src = el('sSource') ? el('sSource').value : 'all';
-    var sort = el('sSort') ? el('sSort').value : 'seeders';
-    var seq = ++sSeq;
+    var q = el('sInput') ? el('sInput').value.trim() : '', box = el('sResults'), status = el('sStatus'), pager = el('sPager');
+    var src = el('sSource') ? el('sSource').value : 'all', sort = el('sSort') ? el('sSort').value : 'seeders', seq = ++sSeq;
     if (!q && src.indexOf('custom:') !== 0) {
       setSearchBusy(false); searchItems = [];
-      box.innerHTML = '<div class="hub-empty"><div class="hub-empty-title">Search public indexes</div><div class="hub-empty-sub">Type a query and press Enter.</div></div>';
-      if (status) status.textContent = '';
-      if (pager) pager.classList.add('hidden');
-      return;
+      box.innerHTML = '<div class="empty">' + I('search', 28) + '<h3>Search public indexes</h3><p>Type a query and press Enter.</p></div>';
+      status.textContent = ''; pager.classList.add('hidden'); return;
     }
-    if (opts.recordHistory && q) commitSHist(q);
+    if (opts && opts.recordHistory && q) commitSHist(q);
     if (src.indexOf('custom:') === 0) { el('sUrl').value = src.slice(7); return runCustom(); }
-    sPage = Math.max(1, p || 1); sMode = 'index';
-    setSearchBusy(true); if (status) status.textContent = ''; box.innerHTML = skelHtml(); if (pager) pager.classList.add('hidden');
+    sPage = Math.max(1, p || 1);
+    setSearchBusy(true); status.textContent = ''; box.innerHTML = skelHtml(); pager.classList.add('hidden');
     var r = await act('search', { query: q, source: src, sort_by: sort, page: sPage, page_size: 12, min_seeders: Number((el('sSeeders') && el('sSeeders').value) || 0) });
     if (seq !== sSeq) return;
     setSearchBusy(false);
-    if (!r.ok) { searchItems = []; box.innerHTML = '<div class="hub-empty">' + esc(r.error || 'Search unavailable offline') + '</div>'; return; }
+    if (!r.ok) { searchItems = []; box.innerHTML = '<div class="empty">' + esc(r.error || 'Search unavailable offline') + '</div>'; return; }
     searchItems = r.results || [];
     var totalPages = Math.max(1, Number(r.total_pages || 1));
-    if (status) status.textContent = (r.total || searchItems.length) + ' result(s)';
-    box.innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="hub-empty"><div class="hub-empty-title">No results found</div></div>';
-    if (pager) {
-      if (totalPages > 1) {
-        pager.classList.remove('hidden'); el('sInfo').textContent = 'Page ' + sPage + ' of ' + totalPages;
-        el('sPrev').disabled = sPage <= 1; el('sNext').disabled = sPage >= totalPages || !r.has_more;
-      } else pager.classList.add('hidden');
-    }
+    status.textContent = (r.total || searchItems.length) + ' result(s)';
+    box.innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="empty"><h3>No results found</h3></div>';
+    if (totalPages > 1) {
+      pager.classList.remove('hidden'); el('sInfo').textContent = 'Page ' + sPage + ' of ' + totalPages;
+      el('sPrev').disabled = sPage <= 1; el('sNext').disabled = sPage >= totalPages || !r.has_more;
+    } else pager.classList.add('hidden');
     var db = el('searchDrawer').querySelector('.drawer-body'); if (db) db.scrollTop = 0;
   }
   function renderSources() {
@@ -211,84 +169,159 @@ DASH_JS_DRAWERS = r"""
     var box = el('sSaved'); if (!box) return;
     var list = (st && st.settings && st.settings.custom_search_urls) || [];
     box.innerHTML = list.map(function (c) {
-      return '<span class="chip" title="' + esc(c.url) + '" data-use-src="' + esc(c.url) + '">' + I('globe', 13) + esc(c.name) + '<button type="button" class="x" data-rm-src="' + esc(c.id) + '" aria-label="Remove">' + I('x', 12) + '</button></span>';
+      return '<span class="chip" title="' + esc(c.url) + '" data-use-src="' + esc(c.url) + '">' + I('globe', 13) + esc(c.name) + '<button type="button" class="shist-del" data-rm-src="' + esc(c.id) + '" aria-label="Remove">' + I('x', 12) + '</button></span>';
     }).join('');
   }
   async function runCustom() {
     var url = el('sUrl').value.trim(), q = el('sInput').value.trim();
     if (!url) { toast('Enter a URL or RSS feed first', 'error'); el('sUrl').focus(); return; }
-    var seq = ++sSeq; sMode = 'custom'; setSearchBusy(true);
+    var seq = ++sSeq; setSearchBusy(true);
     el('sResults').innerHTML = skelHtml(); el('sPager').classList.add('hidden'); el('sStatus').textContent = '';
     var r = await act('search_custom_url', { url: url, query: q, save_source: !!(el('sSave') && el('sSave').checked) });
     if (seq !== sSeq) return;
     setSearchBusy(false); if (r.state) apply(r.state);
-    if (!r.ok) { searchItems = []; el('sResults').innerHTML = '<div class="hub-empty">' + esc(r.error || 'Could not read URL') + '</div>'; return; }
+    if (!r.ok) { searchItems = []; el('sResults').innerHTML = '<div class="empty">' + esc(r.error || 'Could not read URL') + '</div>'; return; }
     searchItems = r.results || [];
     el('sStatus').textContent = searchItems.length + ' result(s) from custom URL';
-    el('sResults').innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="hub-empty"><div class="hub-empty-title">No torrents found at that URL</div></div>';
+    el('sResults').innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="empty"><h3>No torrents found at that URL</h3></div>';
     if (el('sSave') && el('sSave').checked) toast('Custom source saved', 'success');
   }
 
-  /* ---------- Event Wiring ---------- */
+  /* ---------- Tabbed Inspect Slide-Over Drawer (Hosts the 8 Relocated Power Actions) ---------- */
+  var inspId = null, inspFiles = [], inspTr = [], inspTab = 'overview', inspData = null, inspScan = null;
+  async function openInspector(id) {
+    inspId = id; inspTab = 'overview'; inspScan = null;
+    showDrawer('insp', 'Transfer details', skelHtml());
+    var r = await act('get_details', { job_id: id });
+    if (!r.ok) { el('insp').querySelector('.drawer-body').innerHTML = '<div class="empty">' + esc(r.error || 'Not found') + '</div>'; return; }
+    inspData = r; inspFiles = r.files || []; inspTr = r.trackers || [];
+    el('insp').querySelector('.drawer-title span').textContent = r.name || 'Transfer details';
+    renderInspBody();
+  }
+  window.openInspect = openInspector;
+
+  function renderInspBody() {
+    var r = inspData || {}, j = jobById(inspId) || {};
+    var h = jobHash(j) || r.info_hash || '', mag = jobMagnet(j) || r.magnet || '', dir = r.job_dir || j.job_dir || '';
+    var tabDefs = [['overview', 'Overview'], ['files', 'Files (' + inspFiles.length + ')'], ['trackers', 'Peers & Trackers'], ['actions', 'Actions & Safety']];
+    var tabs = '<div class="insp-tabs">' + tabDefs.map(function (t) {
+      return '<button type="button" class="insp-tab' + (inspTab === t[0] ? ' active' : '') + '" data-itab="' + t[0] + '">' + t[1] + '</button>';
+    }).join('') + '</div>';
+    var content = '';
+    if (inspTab === 'overview') {
+      var stLabel = (STATUS[r.status] && STATUS[r.status][0]) || r.status || 'Queued';
+      content = '<div>' +
+        '<div class="insp-row"><span>Status</span><span class="badge">' + esc(stLabel) + '</span></div>' +
+        '<div class="insp-row"><span>Size &amp; progress</span><span class="mono">' + fmtBytes(j.done_bytes) + ' / ' + fmtBytes(j.total_bytes) + ' (' + Number(j.pct || 0).toFixed(1) + '%)</span></div>' +
+        '<div class="insp-row"><span>Speed</span><span class="mono">\u2193 ' + fmtRate(j.dl_speed) + ' \u00b7 \u2191 ' + fmtRate(j.ul_speed) + '</span></div>' +
+        '<div class="insp-row"><span>Seeders / peers</span><span class="mono">' + (j.seeders || 0) + ' / ' + (j.peers || 0) + ' \u00b7 ETA ' + fmtEta(j.eta) + '</span></div>' +
+        '<div class="insp-row"><span>Folder</span><span class="cluster" style="gap:6px;justify-content:flex-end"><span class="mono" style="font-size:12px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(dir) + '">' + esc(dir || '--') + '</span>' +
+          (dir ? '<button class="icon-btn sm" type="button" data-copy="' + esc(dir) + '" title="Copy folder path" aria-label="Copy folder path">' + I('copy', 14) + '</button>' : '') + '</span></div>' +
+        (h ? '<div class="insp-row"><span>Infohash</span><span class="cluster" style="gap:6px"><span class="mono" style="font-size:12px">' + esc(h.slice(0, 18)) + '\u2026</span><button class="icon-btn sm" type="button" data-copy="' + esc(h) + '" title="Copy Infohash" aria-label="Copy Infohash">' + I('hash', 14) + '</button></span></div>' : '') +
+        '</div><div class="cluster" style="margin-top:6px">' +
+        '<button class="btn sm" data-i="save" type="button">' + I('download', 14) + '<span>Save to device</span></button>' +
+        (K.inColab ? '' : '<button class="btn sm" data-i="folder" type="button">' + I('folder', 14) + '<span>Open folder</span></button>') +
+        (mag || h ? '<button class="btn sm" data-i="qr" type="button">' + I('qr-code', 14) + '<span>Share QR</span></button>' : '') +
+        (mag ? '<button class="btn sm" type="button" data-copy="' + esc(mag) + '">' + I('magnet', 14) + '<span>Copy magnet</span></button>' : '') + '</div>';
+    } else if (inspTab === 'files') {
+      content = '<div class="search-field block" id="iFSearch"><span class="search-ico">' + I('search', 15) + '</span><input type="text" placeholder="" aria-label="Filter files"><button type="button" class="search-clear-btn clear" aria-label="Clear">' + I('x', 13) + '</button></div>' +
+        '<div id="iFiles" style="max-height:320px;overflow-y:auto"></div>' +
+        '<div class="cluster" style="padding-top:10px;border-top:1px solid var(--border-hairline)"><button class="btn sm btn-primary" data-i="apply" type="button">Apply</button><button class="btn sm" data-i="all" type="button">All</button><button class="btn sm" data-i="none" type="button">None</button><button class="btn sm" data-i="zipsel" type="button">' + I('file-archive', 14) + '<span>Zip selected</span></button></div>';
+    } else if (inspTab === 'trackers') {
+      content = '<div class="insp-row"><span>Swarm</span><span class="mono">' + (j.seeders || 0) + ' seeders \u00b7 ' + (j.peers || 0) + ' peers \u00b7 ' + inspTr.length + ' trackers</span></div>' +
+        '<div id="iTr" style="max-height:240px;overflow-y:auto"></div>' +
+        '<div class="field" style="padding-top:10px;border-top:1px solid var(--border-hairline)"><textarea id="iAddTr" class="input mono" rows="2" placeholder="Tracker URLs, one per line"></textarea><button class="btn sm" data-i="addtr" type="button" style="align-self:flex-start">' + I('plus', 14) + '<span>Add trackers</span></button></div>';
+    } else {
+      var scanHtml = '';
+      if (inspScan) {
+        var safe = !!inspScan.safe;
+        var finds = (inspScan.findings || []).map(function (x) { return '<div class="insp-row"><span class="mono">' + esc(x.file) + '</span><span>' + esc(x.reason) + '</span></div>'; }).join('');
+        scanHtml = '<div class="insp-row"><span>Verdict</span><span class="badge ' + (safe ? 'success' : 'bad') + '">' + (safe ? 'Clean' : 'Risk: ' + esc(inspScan.risk || 'warning')) + '</span></div>' +
+          '<div class="insp-row"><span>Files scanned</span><span class="mono">' + (inspScan.files_scanned || 0) + '</span></div>' +
+          '<div class="field"><label>SHA-512</label><div class="hash">' + esc(inspScan.sha512 || '--') + '</div>' +
+          (inspScan.sha512 ? '<button class="btn sm" type="button" data-copy="' + esc(inspScan.sha512) + '" style="align-self:flex-start">' + I('copy', 14) + '<span>Copy SHA-512</span></button>' : '') + '</div>' +
+          (finds || '<div class="text-muted" style="font-size:12.5px">No suspicious files detected.</div>');
+      }
+      content =
+        '<div class="row"><div class="row-main"><div class="row-title">Queue order</div><div class="row-desc">Adjust priority in the active download queue.</div></div><div class="row-ctl"><button class="btn sm" data-i="move_up" type="button">' + I('arrow-up', 14) + '<span>Move up</span></button><button class="btn sm" data-i="move_down" type="button">' + I('arrow-down', 14) + '<span>Move down</span></button></div></div>' +
+        '<div class="row"><div class="row-main"><div class="row-title">Engine override</div><div class="row-desc">Bypass queue limits or re-verify downloaded pieces.</div></div><div class="row-ctl"><button class="btn sm" data-i="force_start" type="button">' + I('zap', 14) + '<span>Force start</span></button><button class="btn sm" data-i="recheck" type="button">' + I('refresh-cw', 14) + '<span>Recheck</span></button></div></div>' +
+        '<div class="row"><div class="row-main"><div class="row-title">Safety scan (SHA-512)</div><div class="row-desc">Compute SHA-512 digest and check for suspicious executables.</div></div><div class="row-ctl"><button class="btn sm btn-primary" data-i="scan" type="button">' + I('scan-search', 14) + '<span>Run scan</span></button></div></div>' +
+        '<div id="iScanOut" class="stack" style="gap:8px">' + scanHtml + '</div>';
+    }
+    el('insp').querySelector('.drawer-body').innerHTML = tabs + content;
+    if (inspTab === 'files') { bindSearch(el('iFSearch'), renderFiles, 120); renderFiles(); }
+    if (inspTab === 'trackers') renderTr();
+  }
+  function renderFiles() {
+    var s = el('iFSearch'), m = makeMatcher(s ? s.querySelector('input').value : ''), box = el('iFiles'); if (!box) return;
+    var list = inspFiles.filter(function (f) { return m(f.rel || f.full || ''); });
+    box.innerHTML = list.length ? list.map(function (f) {
+      return '<label class="insp-file"><input type="checkbox" class="fsel" value="' + f.index + '" data-path="' + esc(f.full || '') + '"' + (f.selected ? ' checked' : '') + '><span class="nm">' + esc(f.rel || f.full) + '</span><span class="sz">' + fmtBytes(f.size) + '</span></label>';
+    }).join('') : '<div class="empty" style="padding:20px">' + (inspFiles.length ? 'No files match.' : 'Waiting for metadata\u2026') + '</div>';
+  }
+  function renderTr() {
+    var b = el('iTr'); if (!b) return;
+    b.innerHTML = inspTr.length ? inspTr.map(function (t) { return '<div class="insp-file"><span class="nm mono" style="font-size:12px">' + esc(typeof t === 'string' ? t : (t.url || '')) + '</span></div>'; }).join('') : '<div class="empty" style="padding:20px">No trackers reported.</div>';
+  }
+  async function inspAction(a) {
+    var id = inspId, boxes = $$('.fsel', el('insp')), j = jobById(id) || {};
+    if (a === 'save') return saveToDevice([id], 'kyoko_' + id + '.zip');
+    if (a === 'folder') return openFolder(id);
+    if (a === 'qr') return openQrModal(j.name || 'Transfer', jobMagnet(j), jobHash(j));
+    if (a === 'move_up') { var ru = await run('move_job', id, { direction: 'up' }); if (ru.ok) toast('Moved up', 'success'); return; }
+    if (a === 'move_down') { var rd = await run('move_job', id, { direction: 'down' }); if (rd.ok) toast('Moved down', 'success'); return; }
+    if (a === 'force_start') { var rf = await run('force_start', id); if (rf.ok) toast('Force start requested', 'success'); return; }
+    if (a === 'recheck') { var rc = await run('recheck', id); if (rc.ok) toast('Recheck started', 'success'); return; }
+    if (a === 'scan') {
+      toast('Scanning\u2026'); var sr = await act('scan_item', { job_id: id });
+      if (!sr.ok) { toast(sr.error || 'Scan failed', 'error'); return; }
+      inspScan = sr; inspTab = 'actions'; renderInspBody(); return;
+    }
+    if (a === 'all' || a === 'none') { boxes.forEach(function (b) { b.checked = a === 'all'; }); return; }
+    if (a === 'apply') {
+      var idx = boxes.filter(function (b) { return b.checked; }).map(function (b) { return Number(b.value); });
+      if (!idx.length) { toast('Select at least one file', 'error'); return; }
+      var r = await run('select_files', id, { indices: idx }); toast(r.ok ? 'Selection updated' : (r.error || 'Failed'), r.ok ? 'success' : 'error'); return;
+    }
+    if (a === 'zipsel') {
+      var paths = boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.getAttribute('data-path'); }).filter(Boolean);
+      if (!paths.length) { toast('Select at least one file', 'error'); return; }
+      var z = await act('zip_items', { paths: paths, archive_name: 'kyoko_files.zip' });
+      if (z.ok && z.url) { download(z.url, z.path); toast('Saving archive', 'success'); } else toast(z.error || 'Failed', 'error'); return;
+    }
+    if (a === 'addtr') { var t = (el('iAddTr').value || '').trim(); if (!t) return; var r2 = await run('add_trackers', id, { trackers: t }); if (r2.ok) { toast('Trackers added', 'success'); el('iAddTr').value = ''; } }
+  }
+
+  /* ---------- Event Wiring (Null-Safe for Colab) ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-job],[data-insp],[data-sb-insp],[data-kebab],[data-add-idx],[data-sr-copy],[data-qr-idx],[data-use-src],[data-rm-src],[data-shist],[data-shist-del],[data-i],[data-itab],[data-tab],[data-action="open-search"]');
+    var t = e.target.closest('[data-job],[data-inspect],[data-kebab],[data-sb-job],[data-add-idx],[data-sr-copy],[data-use-src],[data-rm-src],[data-i],[data-itab],[data-tab]');
     if (!t) return;
-    if (t.dataset.action === 'open-search') { e.preventDefault(); openSearch(); return; }
-    if (t.dataset.sbInsp) { openInspector(t.dataset.sbInsp); return; }
-    if (t.dataset.insp) { openInspector(t.dataset.insp); return; }
     if (t.dataset.rmSrc) { e.stopPropagation(); act('remove_custom_search', { id: t.dataset.rmSrc }).then(function (r) { if (r.state) apply(r.state); toast('Source removed', 'success'); }); return; }
     if (t.dataset.useSrc) { el('sUrl').value = t.dataset.useSrc; runCustom(); return; }
-    if (t.dataset.shistDel) {
-      e.stopPropagation();
-      var chip = t.closest('.shist-chip');
-      if (chip) { chip.style.opacity = '0'; chip.style.transform = 'scale(0.95)'; }
-      var val = t.dataset.shistDel;
-      setTimeout(function () { removeSHistItem(val); }, 110);
-      return;
-    }
-    if (t.dataset.shist) {
-      el('sInput').value = t.dataset.shist;
-      if (el('sClearBtn')) el('sClearBtn').hidden = false;
-      commitSHist(t.dataset.shist);
-      runSearch(1, { recordHistory: false });
-      return;
-    }
     if (t.dataset.itab) { inspTab = t.dataset.itab; renderInspBody(); return; }
+    if (t.dataset.sbJob) { openInspector(t.dataset.sbJob); return; }
+    if (t.dataset.inspect) { openInspector(t.dataset.inspect); return; }
     if (t.dataset.job) return t.dataset.job === 'save' ? saveToDevice([t.dataset.id], 'kyoko_' + t.dataset.id + '.zip') : run(t.dataset.job, t.dataset.id);
     if (t.dataset.kebab) return kebab(t, t.dataset.kebab);
     if (t.dataset.i) return inspAction(t.dataset.i);
-    if (t.dataset.tab) {
-      tab = t.dataset.tab; page = 1;
-      $$('[data-tab]').forEach(function (b) { var on = b.dataset.tab === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
-      renderQueue(); return;
-    }
-    if (t.dataset.srCopy) {
-      commitSHist(el('sInput') ? el('sInput').value : '');
-      copyText(t.dataset.srCopy).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); });
-      return;
-    }
-    if (t.dataset.qrIdx != null) {
-      var qit = searchItems[Number(t.dataset.qrIdx)];
-      if (qit) openQrModal(qit.name, qit.magnet, qit.info_hash || extractInfoHash(qit.magnet));
-      return;
-    }
+    if (t.dataset.tab) { tab = t.dataset.tab; page = 1; $$('[data-tab]').forEach(function (b) { var on = b.dataset.tab === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); }); renderQueue(); return; }
+    if (t.dataset.srCopy) { if (el('sInput') && el('sInput').value.trim()) commitSHist(el('sInput').value); copyText(t.dataset.srCopy).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); return; }
     if (t.dataset.addIdx != null) {
       var item = searchItems[Number(t.dataset.addIdx)];
       if (!item || !item.magnet) { toast('Missing magnet link', 'error'); return; }
-      commitSHist(el('sInput') ? el('sInput').value : '');
+      if (el('sInput') && el('sInput').value.trim()) commitSHist(el('sInput').value);
       t.disabled = true;
       addText(item.magnet).then(function (r) {
-        if (r.ok) { added[String(item.magnet).slice(0, 90)] = 1; t.classList.remove('btn-primary'); t.classList.add('sr-added'); t.innerHTML = I('check', 14) + '<span>Added</span>'; }
+        if (r.ok) { added[String(item.magnet).slice(0, 90)] = 1; t.classList.remove('btn-primary'); t.innerHTML = I('check', 14) + '<span>Added</span>'; }
         else t.disabled = false;
       });
     }
   });
   document.addEventListener('click', function (e) {
-    if (!selecting || e.target.closest('button, a, input, select, .menu-pop')) return;
-    var row = e.target.closest('.q-row[data-id]');
-    if (!row) return;
-    var j = jobById(row.dataset.id);
-    if (!j || j.is_webrtc) return;
+    if (e.target.closest('button, a, input, select, .menu-pop')) return;
+    var row = e.target.closest('.job[data-id]'); if (!row || (!selecting && !e.shiftKey)) return;
+    var j = jobById(row.dataset.id); if (!j || j.is_webrtc) return;
+    if (!selecting && e.shiftKey) selecting = true;
     toggleJobSel(row.dataset.id, e.shiftKey);
   });
   document.addEventListener('change', function (e) { var c = e.target.getAttribute && e.target.getAttribute('data-sel'); if (c) toggleJobSel(c, false); });
@@ -299,47 +332,29 @@ DASH_JS_DRAWERS = r"""
     else if (a === 'import_torrent' && el('torrentFileInput')) el('torrentFileInput').click();
     else if (a === 'focus_search' && el('qSearch')) el('qSearch').focus();
   });
-  document.addEventListener('kyoko:engine-mode', function (e) {
-    if (e.detail && e.detail.mode) { S.torrent_engine_mode = e.detail.mode; poll(); }
-  });
+  document.addEventListener('kyoko:engine-mode', function (e) { if (e.detail && e.detail.mode) { S.torrent_engine_mode = e.detail.mode; poll(); } });
 
-  if (el('sbNewTransfer')) el('sbNewTransfer').addEventListener('click', function () { if (el('magnetInput')) el('magnetInput').focus(); });
-  if (el('addForm')) el('addForm').addEventListener('submit', function (e) { e.preventDefault(); addFromBox(); });
-  if (el('magnetInput')) {
-    el('magnetInput').addEventListener('input', syncComposerBtn);
-    el('magnetInput').addEventListener('paste', function (e) {
-      var txt = (e.clipboardData && e.clipboardData.getData('text')) || '';
-      if (/[\r\n]/.test(txt)) {
-        var lines = txt.split(/[\r\n]+/).map(function (s) { return s.trim(); }).filter(Boolean);
-        if (lines.length > 1) { e.preventDefault(); addText(lines.join('\n')); }
-      }
+  var addForm = el('addForm'), magInp = el('magnetInput'), fileInp = el('torrentFileInput'), DEFAULT_PH = 'Paste a magnet link or infohash';
+  if (addForm) addForm.addEventListener('submit', function (e) { e.preventDefault(); addFromBox(); });
+  if (magInp) {
+    magInp.addEventListener('input', syncComposerBtn);
+    magInp.addEventListener('paste', function (e) {
+      var txt = (e.clipboardData || window.clipboardData) ? (e.clipboardData || window.clipboardData).getData('text') : '';
+      if (txt && /[\r\n]/.test(txt)) { var lines = txt.split(/[\r\n,]+/).map(function (x) { return x.trim(); }).filter(Boolean); if (lines.length > 1) { e.preventDefault(); addText(lines.join('\n')); } }
     });
   }
-  if (el('btnImportFile')) el('btnImportFile').addEventListener('click', function () { if (el('torrentFileInput')) el('torrentFileInput').click(); });
-  if (el('torrentFileInput')) el('torrentFileInput').addEventListener('change', function (e) { importFiles(e.target.files); e.target.value = ''; });
-  var comp = el('addForm'), origPh = el('magnetInput') ? el('magnetInput').placeholder : '';
-  if (comp) {
-    ['dragenter', 'dragover'].forEach(function (n) {
-      comp.addEventListener(n, function (e) {
-        e.preventDefault(); comp.classList.add('is-dragover');
-        if (el('magnetInput')) el('magnetInput').placeholder = 'Drop .torrent file to add';
-      });
-    });
-    ['dragleave', 'drop'].forEach(function (n) {
-      comp.addEventListener(n, function (e) {
-        e.preventDefault(); comp.classList.remove('is-dragover');
-        if (el('magnetInput')) el('magnetInput').placeholder = origPh;
-      });
-    });
-    comp.addEventListener('drop', function (e) {
-      var f = e.dataTransfer && e.dataTransfer.files;
-      if (f && f.length) importFiles(f);
-      else if (e.dataTransfer) { var t = e.dataTransfer.getData('text'); if (t && el('magnetInput')) { el('magnetInput').value = t.trim(); syncComposerBtn(); } }
-    });
+  if (el('btnImportFile') && fileInp) el('btnImportFile').addEventListener('click', function () { fileInp.click(); });
+  if (fileInp) fileInp.addEventListener('change', function (e) { importFiles(e.target.files); e.target.value = ''; });
+  var dropTarget = el('mainContent') || addForm;
+  if (dropTarget && addForm) {
+    ['dragenter', 'dragover'].forEach(function (n) { dropTarget.addEventListener(n, function (e) { e.preventDefault(); addForm.classList.add('is-dragover'); if (magInp) magInp.placeholder = 'Drop .torrent file to add'; }); });
+    ['dragleave', 'drop'].forEach(function (n) { dropTarget.addEventListener(n, function (e) { if (n === 'dragleave' && dropTarget.contains(e.relatedTarget)) return; e.preventDefault(); addForm.classList.remove('is-dragover'); if (magInp) magInp.placeholder = DEFAULT_PH; }); });
+    dropTarget.addEventListener('drop', function (e) { var f = e.dataTransfer && e.dataTransfer.files; if (f && f.length) importFiles(f); else if (e.dataTransfer) { var t = e.dataTransfer.getData('text'); if (t && magInp) { magInp.value = (magInp.value ? magInp.value + ', ' : '') + t; syncComposerBtn(); } } });
   }
+
   if (el('qSearchWrap')) bindSearch(el('qSearchWrap'), function () { page = 1; renderQueue(); }, 120);
   if (el('btnQueueMenu')) el('btnQueueMenu').addEventListener('click', function () {
-    openKMenu(this, [
+    KMenu.open(this, [
       { label: 'Pause all', icon: 'pause', onClick: function () { run('pause_all'); toast('Paused all'); } },
       { label: 'Resume all', icon: 'play', onClick: function () { run('resume_all'); toast('Resumed all'); } },
       { sep: true },
@@ -351,16 +366,27 @@ DASH_JS_DRAWERS = r"""
   if (el('bAll')) el('bAll').addEventListener('click', function () { filtered().forEach(function (j) { if (!j.is_webrtc) selected.add(j.id); }); renderQueue(); });
   if (el('bNone')) el('bNone').addEventListener('click', function () { selected.clear(); lastSelId = null; renderQueue(); });
   if (el('bDone')) el('bDone').addEventListener('click', function () { setSelecting(false); });
-  if (el('btnSelect')) el('btnSelect').addEventListener('click', function () { setSelecting(!selecting); });
   if (el('bPause')) el('bPause').addEventListener('click', async function () { var r = await run('bulk_action', null, { sub_action: 'pause', job_ids: Array.from(selected) }); toast('Paused ' + (r.count || 0), 'success'); });
   if (el('bResume')) el('bResume').addEventListener('click', async function () { var r = await run('bulk_action', null, { sub_action: 'resume', job_ids: Array.from(selected) }); toast('Resumed ' + (r.count || 0), 'success'); });
   if (el('bZip')) el('bZip').addEventListener('click', function () { saveToDevice(Array.from(selected), 'kyoko_selected.zip'); });
   if (el('bRemove')) el('bRemove').addEventListener('click', async function () {
-    var ok = await dialog({ title: 'Remove ' + selected.size + ' transfer(s)?', danger: true, confirm: 'Remove', html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="rmFiles"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Also delete downloaded files</span></label>' });
+    var ok = await dialog({ title: 'Remove ' + selected.size + ' transfer(s)?', danger: true, confirm: 'Remove', html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="rmFiles"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Delete files from disk</span></label>' });
     if (!ok) return;
-    var r = await run('bulk_action', null, { sub_action: 'remove', job_ids: Array.from(selected), delete_files: !!document.getElementById('rmFiles').checked });
+    var r = await run('bulk_action', null, { sub_action: 'remove', job_ids: Array.from(selected), delete_files: !!(document.getElementById('rmFiles') || {}).checked });
     setSelecting(false); toast('Removed ' + (r.count || 0), 'success');
   });
+  if (el('btnPaste')) el('btnPaste').addEventListener('click', async function () {
+    var inp = el('magnetInput'); if (!inp) return;
+    try {
+      var t = await navigator.clipboard.readText();
+      if (!t || !t.trim()) { toast('Clipboard is empty', 'error'); return; }
+      inp.value = t.trim(); syncComposerBtn(); inp.focus();
+      if (/^(magnet:|[a-f0-9]{40}$)/i.test(inp.value) || /[\r\n]/.test(t)) addFromBox();
+    } catch (e) { inp.focus(); toast('Clipboard access is blocked \u2014 press Ctrl+V in the field instead', 'error'); }
+  });
+  if (el('btnSelectMode')) el('btnSelectMode').addEventListener('click', function () { setSelecting(true); });
+  if (el('qSort')) el('qSort').addEventListener('change', function () { QSORT = this.value || 'queue'; page = 1; renderQueue(); });
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-empty-search]')) openSearch(); });
   if (el('btnSearch')) el('btnSearch').addEventListener('click', openSearch);
   if (el('btnColabSearch')) el('btnColabSearch').addEventListener('click', openSearch);
   if (el('btnMount')) el('btnMount').addEventListener('click', async function () { var r = await run('mount_drive'); toast(r.ok ? 'Google Drive mounted' : 'Drive mount failed', r.ok ? 'success' : 'error'); });
@@ -370,54 +396,34 @@ DASH_JS_DRAWERS = r"""
   if (el('drawerBg')) el('drawerBg').addEventListener('click', closeDrawers);
   if (el('wrReconnect')) el('wrReconnect').addEventListener('click', poll);
 
-  var sTimer = null, sInput = el('sInput'), sClear = el('sClearBtn');
-  if (el('torrentSearchForm')) {
-    el('torrentSearchForm').addEventListener('submit', function (e) {
-      e.preventDefault(); clearTimeout(sTimer);
-      var q = sInput ? sInput.value.trim() : '';
-      if (!q) return;
-      commitSHist(q);
-      runSearch(1, { recordHistory: false });
-    });
-  }
+  /* Search Torrents Form & Fixed History Wiring */
+  var sTimer = null, sForm = el('torrentSearchForm'), sInput = el('sInput'), sClearBtn = el('sClearBtn'), sHistChips = el('sHistChips');
+  if (sForm) sForm.addEventListener('submit', function (e) { e.preventDefault(); clearTimeout(sTimer); var q = sInput ? sInput.value.trim() : ''; if (!q) { if (sInput) sInput.focus(); return; } commitSHist(q); runSearch(1, { recordHistory: false }); });
   if (sInput) {
     sInput.addEventListener('input', function () {
-      if (sClear) sClear.hidden = sInput.value.length === 0;
-      clearTimeout(sTimer);
-      var q = sInput.value.trim();
-      if (!q) { runSearch(0, { recordHistory: false }); return; }
-      if (q.length < 3) return;
+      if (sClearBtn) sClearBtn.hidden = sInput.value.length === 0;
+      clearTimeout(sTimer); var q = sInput.value.trim();
+      if (q.length < 3) { if (!q) runSearch(0, { recordHistory: false }); return; }
       sTimer = setTimeout(function () { runSearch(1, { recordHistory: false }); }, 420);
     });
-    sInput.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && sInput.value) {
-        clearTimeout(sTimer); sInput.value = '';
-        if (sClear) sClear.hidden = true;
-        runSearch(0, { recordHistory: false }); e.stopPropagation();
-      }
-    });
+    sInput.addEventListener('keydown', function (e) { if (e.key === 'Escape' && sInput.value) { clearTimeout(sTimer); sInput.value = ''; if (sClearBtn) sClearBtn.hidden = true; runSearch(0, { recordHistory: false }); e.stopPropagation(); } });
   }
-  if (sClear) sClear.addEventListener('click', function () {
-    clearTimeout(sTimer); if (sInput) { sInput.value = ''; sInput.focus(); }
-    sClear.hidden = true; runSearch(0, { recordHistory: false });
+  if (sClearBtn) sClearBtn.addEventListener('click', function () { clearTimeout(sTimer); if (sInput) { sInput.value = ''; sInput.focus(); } sClearBtn.hidden = true; runSearch(0, { recordHistory: false }); });
+  if (sHistChips) sHistChips.addEventListener('click', function (e) {
+    var delBtn = e.target.closest('[data-shist-del]');
+    if (delBtn) { e.stopPropagation(); var chip = delBtn.closest('.shist-chip'); if (chip) { chip.style.opacity = '0'; chip.style.transform = 'scale(0.95)'; } setTimeout(function () { removeSHistItem(delBtn.dataset.shistDel); }, 110); return; }
+    var qBtn = e.target.closest('[data-shist]');
+    if (qBtn && sInput) { sInput.value = qBtn.dataset.shist; if (sClearBtn) sClearBtn.hidden = false; commitSHist(sInput.value); runSearch(1, { recordHistory: false }); }
   });
   if (el('sHistClearAll')) el('sHistClearAll').addEventListener('click', clearAllSHist);
-  ['sSource', 'sSort', 'sSeeders'].forEach(function (id) {
-    if (el(id)) el(id).addEventListener('change', function () {
-      if (id === 'sSource' && el('sSource').value.indexOf('custom:') === 0) runSearch(1, { recordHistory: false });
-      else if (sInput && sInput.value.trim()) runSearch(1, { recordHistory: false });
-    });
-  });
+  ['sSource', 'sSort', 'sSeeders'].forEach(function (id) { if (el(id)) el(id).addEventListener('change', function () { if (id === 'sSource' && el('sSource').value.indexOf('custom:') === 0) runSearch(1, { recordHistory: false }); else if (sInput && sInput.value.trim()) runSearch(1, { recordHistory: false }); }); });
   if (el('sPrev')) el('sPrev').addEventListener('click', function () { runSearch(sPage - 1, { recordHistory: false }); });
   if (el('sNext')) el('sNext').addEventListener('click', function () { runSearch(sPage + 1, { recordHistory: false }); });
-  if (el('sUrlBtn')) el('sUrlBtn').addEventListener('click', function () {
-    var p = el('sCustom'); p.classList.toggle('hidden');
-    el('sUrlBtn').classList.toggle('active', !p.classList.contains('hidden'));
-    if (!p.classList.contains('hidden') && el('sUrl')) el('sUrl').focus();
-  });
-  if (el('sCustomForm')) el('sCustomForm').addEventListener('submit', function (e) { e.preventDefault(); runCustom(); });
+  if (el('sUrlBtn')) el('sUrlBtn').addEventListener('click', function () { var p = el('sCustom'); p.classList.toggle('hidden'); el('sUrlBtn').classList.toggle('active', !p.classList.contains('hidden')); if (!p.classList.contains('hidden')) el('sUrl').focus(); });
+  if (el('sUrl')) el('sUrl').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); runCustom(); } });
   if (el('sSeeders')) el('sSeeders').value = String(S.min_seeders_default || 0);
 
-  syncSourceDropdown(); renderSHist(); runSearch(0, { recordHistory: false }); poll(); setInterval(poll, 2000);
+  syncSourceDropdown(); syncComposerBtn(); runSearch(0, { recordHistory: false }); poll(); setInterval(poll, 2000);
+  if (location.search.indexOf('search=1') >= 0) setTimeout(openSearch, 250);
   if (new URLSearchParams(location.search).get('search') === '1') openSearch();
 """

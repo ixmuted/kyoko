@@ -1,8 +1,9 @@
 # kyoko/ui_css.py — Aggregator for modular KYOKO UI stylesheets.
 
-from kyoko.ui_css_base import CSS_BASE
-from kyoko.ui_css_components import CSS_COMPONENTS
-from kyoko.ui_css_extra import CSS_EXTRA
-from kyoko.ui_css_pages import CSS_PAGES
+from kyoko.ui_css_base import UI_CSS_BASE, UI_TOKENS_CSS
+from kyoko.ui_css_components import UI_CSS_COMPONENTS
+from kyoko.ui_css_docs import UI_CSS_DOCS
+from kyoko.ui_css_pages import UI_CSS_PAGES
 
-CSS = CSS_BASE + "\n" + CSS_COMPONENTS + "\n" + CSS_PAGES + "\n" + CSS_EXTRA
+UI_CSS = UI_CSS_BASE + "\n" + UI_CSS_COMPONENTS + "\n" + UI_CSS_PAGES + "\n" + UI_CSS_DOCS
+CSS = UI_CSS

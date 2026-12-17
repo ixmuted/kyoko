@@ -1,11 +1,10 @@
-# kyoko/ui_icons.py — Standardized 1.5px Lucide stroke icons, official brand marks,
-# and refined Kyoko Upload / Theme Preview vectors.
+# kyoko/ui_icons.py — Standardized 1.5px stroke UI icons, brand marks, and theme previews.
 
 LUCIDE = {
     'activity': '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />',
-    'archive-box': '<rect x="3" y="4" width="18" height="4.5" rx="1.2" /><path d="M5 8.5v9.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5" /><path d="M9.5 13h5" />',
-    'arrow-down': '<path d="M12 5v14" /><path d="m18 13-6 6-6-6" />',
-    'arrow-up': '<path d="M12 19V5" /><path d="m6 11 6-6 6 6" />',
+    'archive-list': '<rect x="3" y="4" width="18" height="4.5" rx="1.2" /><path d="M5 8.5v9.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5" /><path d="M9.5 13h5" />',
+    'arrow-down': '<path d="M12 5v14" /><path d="m19 12-7 7-7-7" />',
+    'arrow-up': '<path d="M12 19V5M6 11l6-6 6 6" />',
     'arrow-up-custom': '<path d="M9 14 4 9l5-5" /><path d="M20 20v-7a4 4 0 0 0-4-4H4" />',
     'bell': '<path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />',
     'book': '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z" /><path d="M6 2v20" />',
@@ -14,12 +13,13 @@ LUCIDE = {
     'check-square': '<rect width="18" height="18" x="3" y="3" rx="2" /><path d="m9 12 2 2 4-4" />',
     'chevron-down': '<path d="m6 9 6 6 6-6" />',
     'chevron-left': '<path d="m15 18-6-6 6-6" />',
+    'arrow-right': '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
     'chevron-right': '<path d="m9 18 6-6-6-6" />',
     'chevron-up': '<path d="m18 15-6-6-6 6" />',
-    'circle-check': '<circle cx="12" cy="12" r="9.5" /><path d="m16 9-5.5 5.5L8 12" />',
-    'circle-dot': '<circle cx="12" cy="12" r="1" /><circle cx="12" cy="12" r="9.5" />',
+    'circle-check': '<circle cx="12" cy="12" r="10" /><path d="m16 9-5.5 5.5L8 12" />',
+    'circle-dot': '<circle cx="12" cy="12" r="1" /><circle cx="12" cy="12" r="10" />',
     'circle-help': '<circle cx="12" cy="12" r="8.5" /><path d="M9.5 9.5a2.5 2.5 0 0 1 4.8.8c0 1.7-2.3 2.2-2.3 3.4" /><path d="M12 17h.01" />',
-    'circle-x': '<circle cx="12" cy="12" r="9.5" /><path d="m15 9-6 6" /><path d="m9 9 6 6" />',
+    'circle-x': '<circle cx="12" cy="12" r="10" /><path d="m15 9-6 6" /><path d="m9 9 6 6" />',
     'clipboard-paste': '<path d="M12 14h8" /><path d="M16 4h2a2 2 0 0 1 2 2v2.37" /><path d="m17 17 3-3-3-3" /><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-.37" /><rect x="8" y="2" width="8" height="4" rx="1" />',
     'clock': '<circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" />',
     'cloud': '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9" />',
@@ -34,9 +34,8 @@ LUCIDE = {
     'cpu': '<rect x="6" y="6" width="12" height="12" rx="2" /><rect x="9.5" y="9.5" width="5" height="5" rx="0.5" /><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" />',
     'download': '<path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" />',
     'edit': '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />',
-    'ellipsis-horizontal': '<circle cx="5" cy="12" r="1.25" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1.25" fill="currentColor" stroke="none" />',
     'ellipsis-vertical': '<circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none" /><circle cx="12" cy="5" r="1.25" fill="currentColor" stroke="none" /><circle cx="12" cy="19" r="1.25" fill="currentColor" stroke="none" />',
-    'external-link': '<path d="M15 4h5v5" /><path d="M10 14 20 4" /><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" />',
+    'external-link': '<path d="M15 4h5v5M10 14 20 4M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" />',
     'eye': '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" />',
     'eye-off': '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49" /><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" /><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" /><path d="m2 2 20 20" />',
     'file': '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" />',
@@ -48,24 +47,25 @@ LUCIDE = {
     'files': '<path d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8" /><path d="M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z" /><path d="M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1" />',
     'fingerprint': '<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" /><path d="M14 13.12c0 2.38 0 6.38-1 8.88" /><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02" /><path d="M2 12a10 10 0 0 1 18-6" /><path d="M2 16h.01" /><path d="M21.8 16c.2-2 .131-5.354 0-6" /><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" /><path d="M8.65 22c.21-.66.45-1.32.57-2" /><path d="M9 6.8a6 6 0 0 1 9 5.2v2" />',
     'flame': '<path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4" />',
-    'folder': '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.8a2 2 0 0 1 1.5.68L12 7h6.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-9Z" />',
+    'folder': '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.8a2 2 0 0 1 1.5.68l1.2 1.32h6.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-9Z" />',
     'folder-open': '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />',
     'folder-page': '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" /><path d="M9 12h6M9 16h4" />',
     'folder-plus': '<path d="M12 10v6M9 13h6" /><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />',
     'folder-up': '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /><path d="M12 10v6m-3-3 3-3 3 3" />',
     'gauge': '<path d="m12 14 4-4" /><path d="M3.34 19a10 10 0 1 1 17.32 0" />',
-    'globe': '<circle cx="12" cy="12" r="9.5" /><path d="M12 2.5a14.5 14.5 0 0 0 0 19 14.5 14.5 0 0 0 0-19" /><path d="M2.5 12h19" />',
+    'globe': '<circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" />',
     'hard-drive': '<path d="M10 16h.01M6 16h.01" /><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /><path d="M21.946 12.013H2.054" />',
     'hard-drive-download': '<path d="M10 18h.01M6 18h.01" /><path d="M12 2v8m3-3-3 3-3-3" /><rect x="2" y="14" width="20" height="8" rx="2" />',
     'hash': '<line x1="4" x2="20" y1="9" y2="9" /><line x1="4" x2="20" y1="15" y2="15" /><line x1="10" x2="8" y1="3" y2="21" /><line x1="16" x2="14" y1="3" y2="21" />',
+    'help-circle': '<circle cx="12" cy="12" r="8.5" /><path d="M9.5 9.5a2.5 2.5 0 0 1 4.8.8c0 1.7-2.3 2.2-2.3 3.4" /><path d="M12 17h.01" />',
     'history': '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l4 2" />',
     'home': '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />',
     'hourglass': '<path d="M5 22h14M5 2h14" /><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22" /><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" />',
-    'info': '<circle cx="12" cy="12" r="9.5" /><path d="M12 16v-4" /><path d="M12 8h.01" />',
+    'info': '<circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" />',
     'inspect': '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" /><path d="M14 3v5h5" /><path d="M9 13h6M9 17h4" />',
+    'kebab': '<circle cx="5" cy="12" r="1.25" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1.25" fill="currentColor" stroke="none" />',
     'key-round': '<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />',
     'keyboard': '<rect x="2" y="5" width="20" height="14" rx="2.5" /><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01" /><path d="M6 12.5h.01M10 12.5h.01M14 12.5h.01M18 12.5h.01" /><path d="M8 16h8" />',
-    'layers': '<rect x="3" y="4" width="18" height="4.5" rx="1.2" /><path d="M5 8.5v9.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5" /><path d="M9.5 13h5" />',
     'link': '<path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13" /><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11" /><path d="m9 15 6-6" />',
     'list': '<path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13" />',
     'lock': '<rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />',
@@ -80,9 +80,10 @@ LUCIDE = {
     'pause': '<rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" />',
     'pin': '<path d="M12 17v5" /><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />',
     'play': '<path d="M7 5.5v13l11-6.5-11-6.5Z" />',
-    'plus': '<path d="M12 5v14" /><path d="M5 12h14" />',
+    'plus': '<path d="M12 5v14M5 12h14" />',
     'qr-code': '<rect width="5" height="5" x="3" y="3" rx="1" /><rect width="5" height="5" x="16" y="3" rx="1" /><rect width="5" height="5" x="3" y="16" rx="1" /><path d="M21 16h-3a2 2 0 0 0-2 2v3M21 21v.01M12 7v3a2 2 0 0 1-2 2H7M3 12h.01M12 3h.01M12 16v.01M16 12h1M21 12v.01M12 21v-1" />',
     'radio-tower': '<path d="M4.9 16.1C1 12.2 1 5.8 4.9 1.9" /><path d="M7.8 4.7a6.14 6.14 0 0 0-.8 7.5" /><circle cx="12" cy="9" r="2" /><path d="M16.2 4.8c2 2 2.26 5.11.8 7.47" /><path d="M19.1 1.9a9.96 9.96 0 0 1 0 14.1" /><path d="M9.5 18h5M8 22l4-11 4 11" />',
+    'refresh': '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" />',
     'refresh-cw': '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" />',
     'rocket': '<path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5" /><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09" /><path d="M9 12a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.4 22.4 0 0 1-4 2z" /><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 .05 5 .05" />',
     'rotate-ccw': '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" />',
@@ -90,30 +91,44 @@ LUCIDE = {
     'save': '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" /><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" /><path d="M7 3v4a1 1 0 0 0 1 1h7" />',
     'scan-search': '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" /><circle cx="12" cy="12" r="3" /><path d="m16 16-1.9-1.9" />',
     'search': '<circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.1-4.1" />',
-    'search-x': '<path d="m13.5 8.5-5 5M8.5 8.5l5 5" /><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.1-4.1" />',
+    'search-x': '<path d="m13.5 8.5-5 5M8.5 8.5l5 5" /><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />',
     'server': '<rect width="20" height="8" x="2" y="2" rx="2" ry="2" /><rect width="20" height="8" x="2" y="14" rx="2" ry="2" /><line x1="6" x2="6.01" y1="6" y2="6" /><line x1="6" x2="6.01" y1="18" y2="18" />',
     'settings': '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" />',
     'shield': '<path d="M12 3 5 6v5.5c0 4.5 3 8.2 7 9.5 4-1.3 7-5 7-9.5V6l-7-3Z" />',
-    'shield-alert': '<path d="M12 3 5 6v5.5c0 4.5 3 8.2 7 9.5 4-1.3 7-5 7-9.5V6l-7-3Z" /><path d="M12 8.5v4M12 16h.01" />',
-    'shield-check': '<path d="M12 3 5 6v5.5c0 4.5 3 8.2 7 9.5 4-1.3 7-5 7-9.5V6l-7-3Z" /><path d="m9 12 2 2 4-4" />',
+    'shield-alert': '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="M12 8v4M12 16h.01" />',
+    'shield-check': '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" />',
     'sidebar': '<rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M9 4v16" />',
-    'sliders': '<path d="M4 6h16M4 12h16M4 18h16" /><circle cx="9" cy="6" r="2" fill="var(--bg-canvas, #141413)" /><circle cx="15" cy="12" r="2" fill="var(--bg-canvas, #141413)" /><circle cx="10" cy="18" r="2" fill="var(--bg-canvas, #141413)" />',
+    'sliders': '<path d="M4 6h16M4 12h16M4 18h16" /><circle cx="9" cy="6" r="2" fill="var(--bg-canvas)" /><circle cx="15" cy="12" r="2" fill="var(--bg-canvas)" /><circle cx="10" cy="18" r="2" fill="var(--bg-canvas)" />',
     'sliders-horizontal': '<path d="M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-7M8 10v4M8 12H3" />',
     'sun': '<circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.66 5.66-1.41 1.41M19.07 4.93l-1.41 1.41" />',
     'tag': '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" /><circle cx="7.5" cy="7.5" r=".5" fill="currentColor" />',
     'terminal': '<path d="M12 19h8" /><path d="m4 17 6-6-6-6" />',
-    'trash-2': '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7" />',
+    'trash': '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7" />',
     'triangle-alert': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4M12 17h.01" />',
-    'upload': '<path d="M12 16V5" /><path d="M7.5 9.5 12 5l4.5 4.5" /><path d="M4 15.5v2A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5v-2" />',
+    'upload': '<path d="M12 3v12" /><path d="m17 8-5-5-5 5" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />',
     'upload-drop': '<path d="M12 16V5" /><path d="M7.5 9.5 12 5l4.5 4.5" /><path d="M4 15.5v2A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5v-2" />',
-    'upload-logo': '<path d="M12 16V5" /><path d="M7.5 9.5 12 5l4.5 4.5" /><path d="M4 15.5v2A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5v-2" />',
     'volume-2': '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /><path d="M16 9a5 5 0 0 1 0 6" /><path d="M19.364 18.364a9 9 0 0 0 0-12.728" />',
     'wifi': '<path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" />',
     'wifi-off': '<path d="M12 20h.01" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /><path d="M5 12.859a10 10 0 0 1 5.17-2.69" /><path d="M19 12.859a10 10 0 0 0-2.007-1.523" /><path d="M2 8.82a15 15 0 0 1 4.177-2.643" /><path d="M22 8.82a15 15 0 0 0-11.288-3.764" /><path d="m2 2 20 20" />',
-    'x': '<path d="M17 7 7 17" /><path d="m7 7 10 10" />',
-    'x-sm': '<path d="M17 7 7 17" /><path d="m7 7 10 10" />',
+    'x': '<path d="M18 6 6 18" /><path d="m6 6 12 12" />',
+    'x-sm': '<path d="M17 7 7 17M7 7l10 10" />',
     'zap': '<path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z" />',
+    'workstation': '<rect x="3" y="4" width="18" height="12.5" rx="2.5" /><path d="M8.5 20.5h7M12 16.5v4" /><path d="m7 12.6 2.7-3.1 2.3 2 3.5-4.4" />',
+    'library': '<path d="m16 6 4 14" /><path d="M12 6v14" /><path d="M8 8v12" /><path d="M4 4v16" />',
+    'package': '<path d="m7.5 4.27 9 5.15" /><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" /><path d="m3.3 7 8.7 5 8.7-5" /><path d="M12 22V12" />',
+    'list-checks': '<path d="m3 17 2 2 4-4" /><path d="m3 7 2 2 4-4" /><path d="M13 6h8" /><path d="M13 12h8" /><path d="M13 18h8" />',
+    'eraser': '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" /><path d="M22 21H7" /><path d="m5 11 9 9" />',
+    'arrow-up-down': '<path d="m21 16-4 4-4-4" /><path d="M17 20V4" /><path d="m3 8 4-4 4 4" /><path d="M7 4v16" />',
+    'inbox': '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />',
+    'square': '<rect x="4" y="4" width="16" height="16" rx="3.5" />',
+    'disc': '<circle cx="12" cy="12" r="9.5" /><circle cx="12" cy="12" r="2.5" /><path d="M12 2.5a9.5 9.5 0 0 1 9.5 9.5" />',
+    'filter': '<path d="M22 3H2l8 9.46V19l4 2v-8.54z" />',
+    'sprout': '<path d="M7 20h10" /><path d="M10 20c5.5-2.5.8-6.4 3-10" /><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z" /><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z" />',
+    'queue': '<rect x="3" y="4" width="18" height="5" rx="1.8" /><rect x="3" y="11" width="18" height="5" rx="1.8" /><path d="M3 20h10" /><path d="M7 6.5h6M7 13.5h4" />',
+    'check-all': '<path d="M18 6 7 17l-5-5" /><path d="m22 10-7.5 7.5L13 16" />',
 }
+
+ICONS = LUCIDE
 
 # Official filled brand vectors (Simple Icons CC0 / official marks).
 BRANDS = {
@@ -125,13 +140,14 @@ BRANDS = {
 
 ALIASES = {
     "torrent": "bittorrent",
-    "kebab": "ellipsis-horizontal",
-    "more": "ellipsis-horizontal",
-    "help": "circle-help",
+    "more": "kebab",
+    "help": "help-circle",
     "upload_cloud": "upload-drop",
+    "upload-logo": "upload-drop",
     "upload-create": "upload-drop",
+    "layers": "archive-list",
     "sidebar-toggle": "sidebar",
-    "trash": "trash-2",
+    "trash-2": "trash",
     "ok": "circle-check",
     "err": "circle-x",
     "warn": "triangle-alert",
@@ -139,7 +155,7 @@ ALIASES = {
 
 
 def icon(name, size=18, cls=""):
-    """Inline SVG for `name`. Stroke icons inherit currentColor at 1.5px; brand marks are filled."""
+    """Inline SVG for `name`. Stroke icons use 1.5px currentColor; brand marks are filled."""
     name = ALIASES.get(name, name)
     c = ("ico " + cls).strip()
     if name in BRANDS:
@@ -174,9 +190,9 @@ def theme_preview_svg(mode):
     if mode == "dark":
         return (
             '<svg viewBox="0 0 64 44" width="64" height="44" aria-hidden="true">'
-            '<rect x="1" y="1" width="62" height="42" rx="8" fill="#141413" stroke="rgba(255,255,255,0.14)" stroke-width="1.5"/>'
+            '<rect x="1" y="1" width="62" height="42" rx="8" fill="#141413" stroke="rgba(255,255,255,0.12)" stroke-width="1.5"/>'
             '<rect x="9" y="10" width="26" height="3.5" rx="1.75" fill="#a3a198"/>'
-            '<rect x="9" y="17" width="18" height="3" rx="1.5" fill="#4f4e4a"/>'
+            '<rect x="9" y="17" width="18" height="3" rx="1.5" fill="#55534d"/>'
             '<circle cx="49" cy="31" r="4.5" fill="#d97757"/>'
             '</svg>'
         )
@@ -190,3 +206,45 @@ def theme_preview_svg(mode):
         '<circle cx="49" cy="31" r="4.5" fill="#d97757"/>'
         '</svg>'
     )
+
+
+# ---------------------------------------------------------------------------
+# Work-themed illustrations used for empty states and the drop zone. Colours come from the
+# --il-* tokens through the .il classes in ui_css_pages.py so they follow light/dark themes.
+# ---------------------------------------------------------------------------
+_ILLUSTRATIONS = {
+    "workstation": (
+        '<path class="l" d="M16 122h168"/>'
+        '<rect class="f" x="46" y="22" width="108" height="74" rx="10"/>'
+        '<path class="l" d="M100 96v16M80 112h40"/>'
+        '<rect class="a" x="60" y="37" width="11" height="11" rx="3.5"/><rect class="t" x="78" y="40" width="62" height="4.5" rx="2.2"/><rect class="a" x="78" y="40" width="38" height="4.5" rx="2.2"/>'
+        '<rect class="t" x="60" y="56" width="11" height="11" rx="3.5"/><rect class="t" x="78" y="59" width="62" height="4.5" rx="2.2"/><rect class="l2" x="78" y="59" width="20" height="4.5" rx="2.2"/>'
+        '<rect class="t" x="60" y="75" width="11" height="11" rx="3.5"/><rect class="t" x="78" y="78" width="62" height="4.5" rx="2.2"/>'
+        '<rect class="f" x="156" y="100" width="16" height="22" rx="4.5"/><path class="l" d="M172 106h3a4.5 4.5 0 0 1 0 9h-3"/>'
+        '<path class="as" d="M160 92c-2.4-3 2.4-5 0-8M167 92c-2.4-3 2.4-5 0-8"/>'
+    ),
+    "library": (
+        '<rect class="f" x="36" y="20" width="128" height="28" rx="10"/><circle class="a" cx="53" cy="34" r="7"/><path class="w" d="M49.6 34.2l2.4 2.4 4.6-4.8"/>'
+        '<rect class="t" x="68" y="28" width="62" height="4.5" rx="2.2"/><rect class="t2" x="68" y="37" width="38" height="3.5" rx="1.8"/>'
+        '<rect class="f" x="36" y="54" width="128" height="28" rx="10"/><circle class="t" cx="53" cy="68" r="7"/>'
+        '<rect class="t" x="68" y="62" width="74" height="4.5" rx="2.2"/><rect class="t2" x="68" y="71" width="30" height="3.5" rx="1.8"/>'
+        '<rect class="f" x="36" y="88" width="128" height="28" rx="10"/><circle class="t" cx="53" cy="102" r="7"/>'
+        '<rect class="t" x="68" y="96" width="52" height="4.5" rx="2.2"/><rect class="t2" x="68" y="105" width="44" height="3.5" rx="1.8"/>'
+    ),
+    "upload": (
+        '<path class="f" d="M100 54l42 19-42 19-42-19z"/><path class="f" d="M58 73v34l42 19V92z"/><path class="f" d="M142 73v34l-42 19V92z"/>'
+        '<path class="as" d="M100 92v34"/><path class="as" d="M100 38V12M88.5 23.5 100 12l11.5 11.5"/>'
+    ),
+    "notfound": (
+        '<path class="l" d="M16 124h168" stroke-dasharray="2 8"/>'
+        '<circle class="f" cx="92" cy="64" r="34"/><path class="l" d="m118 90 28 28"/>'
+        '<path class="as" d="M83 55a9 9 0 1 1 12.5 8.3c-3 1.5-3.8 3.6-3.8 6.2"/><path class="as" d="M91.7 80h.1"/>'
+    ),
+}
+
+
+def illustration(name, cls=""):
+    """Inline two-tone illustration (200x140) for empty states; themed via CSS tokens."""
+    inner = _ILLUSTRATIONS.get(name, _ILLUSTRATIONS["workstation"])
+    c = ("il " + cls).strip()
+    return f'<svg class="{c}" viewBox="0 0 200 140" fill="none" aria-hidden="true" focusable="false">{inner}</svg>'

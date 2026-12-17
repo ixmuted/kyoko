@@ -1,71 +1,18 @@
-# kyoko/page_upload.py — Single-column centered Upload page with quiet inline stats,
-# clean upward-arrow dropzone, collapsible Advanced options accordion, and flat Published list.
+# kyoko/page_upload.py — Upload (/upload): stacked layout with a "Create a torrent" card (drop zone, source path,
+# advanced options) above the Published list, which supports search, multi-select and bulk stop-seeding.
 
 import html as html_lib
+import json
 
 from kyoko.config import CONFIG
-from kyoko.ui_icons import icon
+from kyoko.ui_icons import icon, illustration
 from kyoko.ui_tokens import page_shell
-
-UPLOAD_DROP_SVG = (
-    '<svg class="ico up-drop-ico" width="28" height="28" viewBox="0 0 24 24" fill="none" '
-    'stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" '
-    'aria-hidden="true" focusable="false">'
-    '<path d="M12 16V5"/><path d="M7.5 9.5 12 5l4.5 4.5"/>'
-    '<path d="M4 15.5v2A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5v-2"/></svg>'
-)
-
-UPLOAD_CSS = """<style>
-.upload-stack{max-width:720px;margin:0 auto;padding:36px 24px 72px}
-.up-head{margin-bottom:24px}
-.up-title{font-family:var(--font-serif);font-size:26px;font-weight:500;line-height:1.22;letter-spacing:-.015em;color:var(--ink-primary,var(--fg))}
-.up-sub{margin-top:6px;font-size:13.5px;color:var(--ink-secondary,var(--fg-3))}
-.upload-stats{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:10px 0 0;padding:0;font-size:12.5px;color:var(--ink-muted,var(--fg-3))}
-.upload-stats .dot{opacity:.5}
-.up-sec-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
-.up-sec-title{font-size:15px;font-weight:600;letter-spacing:-.01em;color:var(--ink-primary,var(--fg));display:inline-flex;align-items:center;gap:8px}
-.up-count{font-size:12.5px;font-weight:400;color:var(--ink-muted,var(--fg-3));font-variant-numeric:tabular-nums}
-.up-drop{padding:32px 24px;border:1px dashed var(--border-subtle,var(--border-medium));border-radius:12px;background:var(--bg-surface,var(--bg-surface-0));text-align:center;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:10px;transition:border-color .15s ease,background-color .15s ease}
-.up-drop:hover,.up-drop.dragover{border-color:var(--accent-brand,var(--accent));background:var(--accent-brand-soft,var(--accent-soft))}
-.up-drop-ico{color:var(--ink-secondary,var(--fg-2));opacity:.65}
-.up-drop-lbl{font-size:14px;font-weight:500;color:var(--ink-primary,var(--fg))}
-.up-drop-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:2px}
-.up-picked{display:flex;flex-direction:column;gap:6px;margin-top:12px}
-.up-file-row{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:8px;background:var(--bg-surface,var(--bg-surface-0));border:1px solid var(--border-hairline,var(--border-subtle));font-size:13px}
-.up-file-row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.up-file-row .sz{font-family:var(--font-mono);font-size:12px;color:var(--ink-muted,var(--fg-3))}
-.up-form{display:flex;flex-direction:column;gap:14px;margin-top:18px}
-.up-acc-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 0;font-size:13px;font-weight:500;color:var(--ink-secondary,var(--fg-2));transition:color .14s ease}
-.up-acc-btn:hover{color:var(--ink-primary,var(--fg))}
-.up-acc-btn svg{transition:transform .2s ease}
-.up-acc-btn[aria-expanded="true"] svg{transform:rotate(180deg)}
-.accordion-body{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .24s cubic-bezier(.16,1,.3,1),opacity .2s cubic-bezier(.16,1,.3,1)}
-.accordion-body[data-open="true"]{grid-template-rows:1fr;opacity:1}
-.accordion-inner{overflow:hidden;display:flex;flex-direction:column;gap:14px}
-.accordion-body[data-open="true"] .accordion-inner{padding-top:10px}
-.up-cta-row{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:6px}
-.hairline{border:0;border-top:1px solid var(--border-hairline,var(--border-subtle));margin:36px 0 28px}
-.up-result{margin-top:18px;padding:16px 18px;border-radius:12px;background:var(--bg-surface,var(--bg-surface-0));border:1px solid var(--border-hairline,var(--border-subtle));display:flex;flex-direction:column;gap:12px}
-.up-pub-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
-.up-pub-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.up-search{width:220px;height:34px}
-.up-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 12px;border-bottom:1px solid var(--border-hairline,var(--border-subtle));border-radius:8px;transition:background-color .14s ease}
-.up-row:last-child{border-bottom:0}
-.up-row:hover,.up-row:focus-within{background:var(--bg-surface,var(--bg-surface-0))}
-.up-row-main{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
-.up-row-title{font-size:14px;font-weight:500;color:var(--ink-primary,var(--fg));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.up-row-meta{font-size:12.5px;color:var(--ink-muted,var(--fg-3));margin-top:2px;font-family:var(--font-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.up-row-acts{display:flex;align-items:center;gap:4px;flex-shrink:0;opacity:0;transform:translateX(4px);transition:opacity .14s ease,transform .14s ease}
-.up-row:hover .up-row-acts,.up-row:focus-within .up-row-acts{opacity:1;transform:none}
-@media (hover:none){.up-row-acts{opacity:1;transform:none}}
-.up-empty{padding:24px 0;font-size:13.5px;color:var(--ink-muted,var(--fg-3))}
-@media (max-width:640px){.upload-stack{padding:24px 16px 56px}.up-search{width:100%}}
-</style>"""
 
 UPLOAD_JS = r"""
 (function () {
   var el = function (id) { return document.getElementById(id); };
-  var picked = [], upPage = 1, upQuery = '', loading = false;
+  var picked = [], upPage = 1, upQuery = '', loading = false, upSel = new Set(), upSelecting = false;
+  var ILL_PUB = __ILL_PUB__;
   var MAX = 24 * 1024 * 1024;
   var PRESET_PUBLIC = [
     'udp://tracker.opentrackr.org:1337/announce',
@@ -83,30 +30,41 @@ UPLOAD_JS = r"""
   function dl(url) {
     var a = document.createElement('a');
     a.href = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(window.KYOKO.token);
-    a.download = ''; document.body.appendChild(a); a.click(); a.remove();
+    a.download = '';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   }
+
   function totalPickedBytes() {
     return picked.reduce(function (acc, f) { return acc + Number(f.size || 0); }, 0);
   }
+
   function renderPicked() {
-    var box = el('picked'), tot = totalPickedBytes();
-    if (el('statBatch')) {
-      el('statBatch').textContent = tot > 0 ? (fmtBytes(tot) + ' / 24 MB browser batch') : '24 MB browser batch limit';
+    var box = el('picked'), tot = totalPickedBytes(), bm = el('batchMeta');
+    if (bm) {
+      bm.hidden = !picked.length;
+      bm.textContent = picked.length ? ('· ' + picked.length + ' selected (' + fmtBytes(tot) + ' / 24 MB)') : '';
     }
     box.innerHTML = picked.map(function (f, i) {
-      return '<div class="up-file-row">' + I('file', 15) +
+      return '<div class="up-chosen">' + I('file', 16) +
         '<span class="nm">' + esc(f.webkitRelativePath || f.name) + '</span>' +
-        '<span class="sz">' + fmtBytes(f.size) + '</span>' +
+        '<span class="text-muted mono">' + fmtBytes(f.size) + '</span>' +
         '<button type="button" class="icon-btn sm" data-rm-pick="' + i + '" aria-label="Remove file">' + I('x', 14) + '</button></div>';
     }).join('');
     box.classList.toggle('hidden', !picked.length);
   }
+
   function addFiles(list) {
-    var cur = totalPickedBytes();
+    var curTotal = totalPickedBytes();
     Array.prototype.forEach.call(list || [], function (f) {
-      if (cur + f.size > MAX) { toast('Batch exceeds 24 MB — enter a local path for larger files', 'error'); return; }
+      if (curTotal + f.size > MAX) {
+        toast('Batch exceeds 24 MB — enter a local source path for larger files', 'error');
+        return;
+      }
       if (!picked.some(function (p) { return p.name === f.name && p.size === f.size; })) {
-        picked.push(f); cur += f.size;
+        picked.push(f);
+        curTotal += f.size;
       }
     });
     renderPicked();
@@ -127,16 +85,21 @@ UPLOAD_JS = r"""
     dz.addEventListener(n, function (e) { e.preventDefault(); dz.classList.remove('dragover'); });
   });
   dz.addEventListener('drop', function (e) { addFiles(e.dataTransfer.files); });
-  el('fileIn').addEventListener('change', function (e) { addFiles(e.target.files); e.target.value = ''; });
+
   el('pickFileBtn').addEventListener('click', function (e) { e.stopPropagation(); el('fileIn').click(); });
   el('pickFolderBtn').addEventListener('click', function (e) { e.stopPropagation(); el('folderIn').click(); });
+  el('fileIn').addEventListener('change', function (e) { addFiles(e.target.files); e.target.value = ''; });
   el('folderIn').addEventListener('change', function (e) { addFiles(e.target.files); e.target.value = ''; });
 
-  el('advToggle').addEventListener('click', function () {
-    var body = el('advBody'), open = body.getAttribute('data-open') === 'true';
-    body.setAttribute('data-open', open ? 'false' : 'true');
-    this.setAttribute('aria-expanded', open ? 'false' : 'true');
-  });
+  var advBtn = el('advToggle'), advBody = el('advAccordion');
+  if (advBtn && advBody) {
+    advBtn.addEventListener('click', function () {
+      var open = advBody.getAttribute('data-open') === 'true';
+      advBody.setAttribute('data-open', open ? 'false' : 'true');
+      advBtn.setAttribute('aria-expanded', open ? 'false' : 'true');
+      var wrap = advBtn.closest('.accordion'); if (wrap) wrap.classList.toggle('open', !open);
+    });
+  }
 
   document.addEventListener('click', function (e) {
     var rm = e.target.closest('[data-rm-pick]');
@@ -154,34 +117,19 @@ UPLOAD_JS = r"""
     if (dlBtn) { dl(dlBtn.dataset.udl); return; }
     var qrBtn = e.target.closest('[data-uqr]');
     if (qrBtn) {
-      var u1 = (window.__ups || []).filter(function (x) { return x.id === qrBtn.dataset.uqr; })[0];
-      if (u1) openQrModal(u1.name, u1.magnet, u1.info_hash || extractInfoHash(u1.magnet || ''));
+      var uq = (window.__ups || []).filter(function (x) { return x.id === qrBtn.dataset.uqr; })[0];
+      if (uq) openQrModal(uq.name, uq.magnet, uq.info_hash || extractInfoHash(uq.magnet || ''));
       return;
     }
-    var delBtn = e.target.closest('[data-udel]');
-    if (delBtn) {
-      var u2 = (window.__ups || []).filter(function (x) { return x.id === delBtn.dataset.udel; })[0];
-      if (!u2) return;
-      dialog({
-        title: 'Remove published torrent?', text: u2.name, danger: true, confirm: 'Remove',
-        html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="delFile" checked><i></i></span><span>Also delete .torrent file</span></label>'
-      }).then(async function (ok) {
-        if (!ok) return;
-        var r = await act('delete_upload', { upload_id: u2.id, delete_file: !!(el('delFile') && el('delFile').checked) });
-        toast(r.ok ? 'Removed' : (r.error || 'Remove failed'), r.ok ? 'success' : 'error');
-        loadUploads(upPage);
-      });
+    var stopBtn = e.target.closest('[data-ustop]');
+    if (stopBtn) {
+      var us = (window.__ups || []).filter(function (x) { return x.id === stopBtn.dataset.ustop; })[0];
+      if (us) stopSeeding(us);
     }
   });
 
-  el('resetForm').addEventListener('click', function () {
-    picked = []; renderPicked();
-    ['path', 'tname', 'webseeds', 'comment'].forEach(function (id) { if (el(id)) el(id).value = ''; });
-    el('priv').checked = false; el('seed').checked = true;
-    toast('Form cleared', 'info');
-  });
   el('browse').addEventListener('click', async function () {
-    var p = await pickPath({ title: 'Select file or folder', files: true, start: el('path').value.trim() });
+    var p = await pickPath({ title: 'Select source file or folder', files: true, start: el('path').value.trim() });
     if (p) el('path').value = p;
   });
 
@@ -192,30 +140,44 @@ UPLOAD_JS = r"""
       r.readAsDataURL(f);
     });
   }
+
   el('create').addEventListener('click', async function () {
     var path = el('path').value.trim();
-    if (!path && !picked.length) { toast('Choose files or enter a local source path', 'error'); return; }
-    var btn = el('create'); btn.disabled = true; btn.querySelector('span').textContent = 'Creating…';
+    if (!path && !picked.length) {
+      toast('Select files or enter a source path first', 'error');
+      return;
+    }
+    var btn = el('create');
+    btn.disabled = true;
+    btn.innerHTML = I('refresh-cw', 16) + '<span>Creating\u2026</span>';
     var files = [];
-    for (var i = 0; i < picked.length; i++) files.push({ name: picked[i].name, content_b64: await readB64(picked[i]) });
+    for (var i = 0; i < picked.length; i++) {
+      files.push({ name: picked[i].name, content_b64: await readB64(picked[i]) });
+    }
     var r = await act('create_torrent', {
-      path: path, files: files.length ? files : null, name: el('tname').value.trim(),
-      piece_length: Number(el('piece').value || 0), trackers: el('trackers').value,
-      comment: el('comment').value.trim(), private: el('priv').checked,
-      web_seeds: el('webseeds').value, auto_seed: el('seed').checked
+      path: path,
+      files: files.length ? files : null,
+      name: el('tname').value.trim(),
+      piece_length: Number(el('piece').value || 0),
+      trackers: el('trackers').value,
+      comment: el('comment').value.trim(),
+      private: el('priv').checked,
+      auto_seed: true
     });
-    btn.disabled = false; btn.querySelector('span').textContent = 'Create & seed';
-    if (!r.ok) { toast(r.error || 'Could not create the torrent', 'error'); return; }
+    btn.disabled = false;
+    btn.innerHTML = I('sprout', 16) + '<span>Create &amp; seed</span>';
+    if (!r.ok) { toast(r.error || 'Could not create torrent', 'error'); return; }
     toast('Torrent created' + (r.seeding_queued ? ' and seeding' : ''), 'success');
-    picked = []; renderPicked();
+    picked = [];
+    renderPicked();
     el('result').classList.remove('hidden');
     el('resultBody').innerHTML =
       '<div class="insp-row"><span>Name</span><span>' + esc(r.name) + '</span></div>' +
       '<div class="insp-row"><span>Size</span><span class="mono">' + esc(r.total_size_h || fmtBytes(r.total_size)) + ' · ' + (r.file_count || 1) + ' file(s) · ' + (r.piece_count || 0) + ' pieces</span></div>' +
-      '<div class="field"><label>Info hash</label><div class="hash" id="resHash">' + esc(r.info_hash) + '</div></div>' +
-      '<div class="field"><label>Magnet link</label><div class="hash" id="resMag">' + esc(r.magnet) + '</div></div>' +
+      '<div class="field"><label>Infohash</label><div class="hash" id="resHash">' + esc(r.info_hash) + '</div></div>' +
+      '<div class="field"><label>Magnet URI</label><div class="hash" id="resMag">' + esc(r.magnet) + '</div></div>' +
       '<div class="cluster">' +
-        '<button class="btn sm primary" type="button" data-copy-target="resMag">' + I('magnet', 14) + '<span>Copy magnet</span></button>' +
+        '<button class="btn btn-primary sm" type="button" data-copy-target="resMag">' + I('magnet', 14) + '<span>Copy magnet</span></button>' +
         '<button class="btn sm" type="button" data-copy-target="resHash">' + I('hash', 14) + '<span>Copy hash</span></button>' +
         '<button class="btn sm" id="resQr" type="button">' + I('qr-code', 14) + '<span>QR</span></button>' +
         '<button class="btn sm" id="resDl" type="button">' + I('download', 14) + '<span>Download .torrent</span></button>' +
@@ -225,49 +187,120 @@ UPLOAD_JS = r"""
     loadUploads(1);
   });
 
-  async function loadUploads(p) {
-    if (loading) return; loading = true; upPage = Math.max(1, p || 1);
-    var r = await act('get_uploads', { query: upQuery, page: upPage, page_size: 10 }); loading = false;
-    var box = el('list'), pager = el('upPager');
-    if (!r.ok) { box.innerHTML = '<div class="up-empty">' + esc(r.error || 'Could not load published torrents.') + '</div>'; return; }
-    var tot = r.total || 0;
-    el('count').textContent = String(tot);
-    if (el('statCount')) el('statCount').textContent = String(tot);
-    if (r.torrents_dir && el('storage')) el('storage').textContent = r.torrents_dir;
-    var items = r.items || [];
-    window.__ups = items;
+  async function stopSeeding(u) {
+    var ok = await dialog({
+      title: 'Stop seeding & remove?',
+      text: u.name,
+      danger: true,
+      confirm: 'Stop seeding',
+      html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="delFile"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Also delete local .torrent file</span></label>'
+    });
+    if (!ok) return;
+    var delBox = document.getElementById('delFile');
+    var r = await act('delete_upload', { upload_id: u.id, delete_file: !!(delBox && delBox.checked) });
+    toast(r.ok ? 'Removed from published torrents' : (r.error || 'Could not remove'), r.ok ? 'success' : 'error');
+    loadUploads(upPage);
+  }
+
+  function upSelected() { return (window.__ups || []).filter(function (u) { return upSel.has(u.id); }); }
+  function syncUpToolbar() {
+    el('upToolbar').classList.toggle('is-select', upSelecting);
+    el('upSelN').textContent = upSel.size + ' selected';
+    ['upBulkCopy', 'upBulkStop'].forEach(function (id) { el(id).disabled = upSel.size === 0; });
+    el('upSelectMode').classList.toggle('hidden', !(window.__ups || []).length && !upSelecting);
+  }
+  function setUpSelecting(on) { upSelecting = !!on; if (!on) upSel.clear(); syncUpToolbar(); renderUploads(); }
+  function toggleUpSel(id) { if (upSel.has(id)) upSel.delete(id); else upSel.add(id); syncUpToolbar(); renderUploads(); }
+
+  function renderUploads() {
+    var box = el('list'), items = window.__ups || [];
     if (!items.length) {
-      box.innerHTML = '<div class="up-empty">' + (upQuery ? 'No matching published torrents.' : 'Torrents you create will appear here.') + '</div>';
-      pager.classList.add('hidden'); return;
+      box.className = '';
+      box.innerHTML = '<div class="empty">' + ILL_PUB + '<h3>' + (upQuery ? 'No matching torrents' : 'Nothing published yet') + '</h3><p>' +
+        (upQuery ? 'Try a different search term.' : 'Torrents you create above will be listed here while they seed.') + '</p></div>';
+      return;
     }
+    box.className = 'list-card' + (upSelecting ? ' selecting' : '');
     box.innerHTML = items.map(function (u) {
       var h = u.info_hash || extractInfoHash(u.magnet || '');
-      var meta = [esc(u.size_h || fmtBytes(u.size)), esc(fmtDate(u.created_at))];
-      if (u.private) meta.push('private');
-      if (h) meta.push(esc(h.slice(0, 10)) + '…');
-      return '<div class="up-row"><div class="up-row-main"><div style="min-width:0;flex:1">' +
-        '<div class="up-row-title">' + esc(u.name) + '</div>' +
-        '<div class="up-row-meta">' + meta.join(' · ') + '</div></div></div>' +
-        '<div class="up-row-acts">' +
-        (u.magnet ? '<button class="icon-btn sm" type="button" data-copy="' + esc(u.magnet) + '" title="Copy magnet" aria-label="Copy magnet">' + I('magnet', 15) + '</button>' : '') +
-        (u.download_url ? '<button class="icon-btn sm" type="button" data-udl="' + esc(u.download_url) + '" title="Download .torrent" aria-label="Download .torrent">' + I('download', 15) + '</button>' : '') +
-        ((u.magnet || h) ? '<button class="icon-btn sm" type="button" data-uqr="' + esc(u.id) + '" title="Share QR" aria-label="Share QR">' + I('qr-code', 15) + '</button>' : '') +
-        '<button class="icon-btn sm" type="button" data-udel="' + esc(u.id) + '" title="Remove" aria-label="Remove">' + I('trash-2', 15) + '</button>' +
+      var meta = '<span class="m"><b>' + esc(u.size_h || fmtBytes(u.size)) + '</b></span><span class="m">' + esc(fmtDate(u.created_at)) + '</span>' +
+        (h ? '<span class="m mono">' + esc(h.slice(0, 6)) + '\u2026' + esc(h.slice(-4)) + '</span>' : '');
+      return '<div class="job st-ok' + (upSel.has(u.id) ? ' selected' : '') + '" data-uid="' + esc(u.id) + '">' +
+        '<span class="job-check"><input type="checkbox" data-usel="' + esc(u.id) + '"' + (upSel.has(u.id) ? ' checked' : '') + ' aria-label="Select torrent"></span>' +
+        '<span class="job-ico">' + I(u.private ? 'lock' : 'package', 18) + '</span>' +
+        '<div class="job-info"><div class="job-line"><span class="job-name" title="' + esc(u.name) + '">' + esc(u.name) + '</span>' +
+          '<span class="pill ok">Seeding</span>' + (u.private ? '<span class="badge">Private</span>' : '') + '</div><div class="job-meta">' + meta + '</div></div>' +
+        '<div class="job-actions">' +
+          (u.magnet ? '<button class="icon-btn sm" type="button" data-copy="' + esc(u.magnet) + '" title="Copy magnet" aria-label="Copy magnet">' + I('magnet', 16) + '</button>' : '') +
+          (u.download_url ? '<button class="icon-btn sm" type="button" data-udl="' + esc(u.download_url) + '" title="Download .torrent" aria-label="Download .torrent">' + I('download', 16) + '</button>' : '') +
+          ((u.magnet || h) ? '<button class="icon-btn sm" type="button" data-uqr="' + esc(u.id) + '" title="Share QR" aria-label="Share QR">' + I('qr-code', 16) + '</button>' : '') +
+          '<button class="icon-btn sm" type="button" data-ustop="' + esc(u.id) + '" title="Stop seeding" aria-label="Stop seeding">' + I('trash-2', 16) + '</button>' +
         '</div></div>';
     }).join('');
+  }
+
+  async function loadUploads(p) {
+    if (loading) return;
+    loading = true;
+    upPage = Math.max(1, p || 1);
+    var r = await act('get_uploads', { query: upQuery, page: upPage, page_size: 10 });
+    loading = false;
+    var box = el('list'), pager = el('upPager');
+    if (!r.ok) {
+      box.className = '';
+      box.innerHTML = '<div class="empty"><h3>Could not load published torrents</h3><p>' + esc(r.error || 'Check that the Kyoko engine is running.') + '</p></div>';
+      return;
+    }
+    el('count').textContent = String(r.total || 0);
+    if (r.torrents_dir && el('storage')) el('storage').textContent = r.torrents_dir;
+    window.__ups = r.items || [];
+    var ids = new Set(window.__ups.map(function (u) { return u.id; }));
+    upSel.forEach(function (id) { if (!ids.has(id)) upSel.delete(id); });
+    renderUploads(); syncUpToolbar();
     if ((r.total_pages || 1) > 1) {
       pager.classList.remove('hidden');
       el('upInfo').textContent = 'Page ' + upPage + ' of ' + r.total_pages;
-      el('upPrev').disabled = upPage <= 1; el('upNext').disabled = upPage >= r.total_pages;
+      el('upPrev').disabled = upPage <= 1;
+      el('upNext').disabled = upPage >= r.total_pages;
     } else pager.classList.add('hidden');
   }
 
-  bindSearch(el('upSearch'), function (q) { upQuery = q; loadUploads(1); }, 200);
+  document.addEventListener('change', function (e) { var c = e.target.getAttribute && e.target.getAttribute('data-usel'); if (c) toggleUpSel(c); });
+  document.addEventListener('click', function (e) {
+    var row = e.target.closest('.job[data-uid]');
+    if (row && upSelecting && !e.target.closest('button, a, input')) toggleUpSel(row.dataset.uid);
+  });
+  el('upSelectMode').addEventListener('click', function () { setUpSelecting(!upSelecting); });
+  el('upSelDone').addEventListener('click', function () { setUpSelecting(false); });
+  el('upSelAll').addEventListener('click', function () { (window.__ups || []).forEach(function (u) { upSel.add(u.id); }); syncUpToolbar(); renderUploads(); });
+  el('upSelNone').addEventListener('click', function () { upSel.clear(); syncUpToolbar(); renderUploads(); });
+  el('upBulkCopy').addEventListener('click', function () {
+    var lines = upSelected().map(function (u) { return u.magnet; }).filter(Boolean);
+    if (!lines.length) { toast('No magnet links on the selected torrents', 'error'); return; }
+    copyText(lines.join('\n')).then(function (ok) { toast(ok ? 'Copied ' + lines.length + ' link' + (lines.length === 1 ? '' : 's') : 'Copy failed', ok ? 'success' : 'error'); });
+  });
+  el('upBulkStop').addEventListener('click', async function () {
+    var ids = Array.from(upSel), n = ids.length;
+    if (!n) return;
+    var ok = await dialog({
+      title: 'Stop seeding ' + n + ' torrent' + (n === 1 ? '' : 's') + '?', danger: true, confirm: 'Stop seeding',
+      text: 'They are removed from your published list.',
+      html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="delFiles"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Also delete local .torrent files</span></label>'
+    });
+    if (!ok) return;
+    var del = !!(document.getElementById('delFiles') || {}).checked;
+    var r = await act('bulk_delete_uploads', { upload_ids: ids, delete_files: del });
+    toast(r.ok ? 'Stopped seeding ' + (r.removed != null ? r.removed : n) : (r.error || 'Could not remove'), r.ok ? 'success' : 'error');
+    upSel.clear(); upSelecting = false; loadUploads(upPage);
+  });
+  window.__escStack.push(function () { if (upSelecting) { setUpSelecting(false); return true; } return false; });
+
+  bindSearch(el('upSearch'), function (q) { upQuery = q; loadUploads(1); }, 220);
   el('upPrev').addEventListener('click', function () { loadUploads(upPage - 1); });
   el('upNext').addEventListener('click', function () { loadUploads(upPage + 1); });
   loadUploads(1);
 })();
-"""
+""".replace("__ILL_PUB__", json.dumps(illustration("library")))
 
 
 def render_upload_page(manager, port, token, search_box_fn, pager_fn):
@@ -275,114 +308,128 @@ def render_upload_page(manager, port, token, search_box_fn, pager_fn):
     tr_list = manager.trackers[:10] if getattr(manager, "trackers", None) else CONFIG["FALLBACK_TRACKERS"][:8]
     trackers = "\n".join(tr_list)
     body = f"""
-<div class="upload-stack">
-  <header class="up-head">
-    <h1 class="up-title">Upload</h1>
-    <p class="up-sub">Create a .torrent file and seed directly from your local machine.</p>
-    <div class="upload-stats" aria-label="Upload overview">
-      <span><span id="statCount">0</span> published</span>
-      <span class="dot" aria-hidden="true">·</span>
-      <span id="statBatch">24 MB browser batch limit</span>
-      <span class="dot" aria-hidden="true">·</span>
-      <span class="mono" id="storage">~/.kyoko/created</span>
+<div class="page">
+  <header class="page-head">
+    <div class="page-head-text">
+      <h1 class="page-title">Upload</h1>
+      <p class="page-sub">Package files into a torrent and start seeding in one step.</p>
     </div>
   </header>
 
-  <section aria-labelledby="createHeading">
-    <div class="up-sec-head">
-      <h2 class="up-sec-title" id="createHeading">Create torrent</h2>
-      <button class="btn sm ghost" id="resetForm" type="button">{icon("rotate-ccw", 14)}<span>Reset</span></button>
+  <section class="form-card" aria-label="Create a torrent">
+    <div class="form-card-head">
+      <span class="tile">{icon("package", 22)}</span>
+      <div>
+        <div class="form-card-title">Create a torrent</div>
+        <div class="form-card-sub">Choose what to share, then Kyoko builds the .torrent and magnet link.</div>
+      </div>
     </div>
 
-    <div class="up-drop" id="drop" tabindex="0" role="button" aria-label="Select a file or folder to package">
-      {UPLOAD_DROP_SVG}
-      <div class="up-drop-lbl">Select a file or folder to package</div>
-      <div class="up-drop-acts">
-        <button class="btn sm ghost" id="pickFileBtn" type="button">{icon("file", 14)}<span>Choose file</span></button>
-        <button class="btn sm ghost" id="pickFolderBtn" type="button">{icon("folder-open", 14)}<span>Choose folder</span></button>
+    <div class="dropzone" id="drop" tabindex="0" role="button" aria-label="Select a file or folder to package">
+      {illustration("upload")}
+      <div class="dz-title">Drop files here, or choose from your device</div>
+      <div class="dz-sub">Up to 24 MB per browser batch <span id="batchMeta" hidden></span></div>
+      <div class="dz-actions">
+        <button class="btn" id="pickFileBtn" type="button">{icon("file", 16)}<span>Choose files</span></button>
+        <button class="btn" id="pickFolderBtn" type="button">{icon("folder", 16)}<span>Choose folder</span></button>
       </div>
       <input type="file" id="fileIn" multiple class="hidden">
       <input type="file" id="folderIn" webkitdirectory directory multiple class="hidden">
     </div>
-    <div id="picked" class="up-picked hidden"></div>
+    <div id="picked" class="stack hidden" style="gap:8px"></div>
 
-    <div class="up-form">
-      <div class="field">
-        <label for="path">Source path</label>
-        <div class="cluster" style="flex-wrap:nowrap">
-          <input id="path" class="input mono" placeholder="/path/to/file-or-folder" autocomplete="off">
-          <button class="btn ghost" id="browse" type="button">{icon("folder-open", 15)}<span>Browse</span></button>
-        </div>
+    <div class="field">
+      <label for="path">Or use a path on this machine</label>
+      <div class="cluster" style="flex-wrap:nowrap">
+        <input id="path" class="input mono" placeholder="/path/to/file-or-folder" autocomplete="off">
+        <button class="btn" id="browse" type="button">{icon("folder-open", 16)}<span>Browse</span></button>
       </div>
-      <div class="field">
-        <label for="tname">Name</label>
-        <input id="tname" class="input" placeholder="Optional override (defaults to file or folder name)">
-      </div>
+      <div class="form-hint">Use a path for files larger than the browser limit.</div>
+    </div>
 
-      <div>
-        <button type="button" class="up-acc-btn" id="advToggle" aria-expanded="false" aria-controls="advBody">
-          <span>Advanced options</span>{icon("chevron-down", 15)}
-        </button>
-        <div class="accordion-body" id="advBody" data-open="false">
-          <div class="accordion-inner">
-            <div class="field">
-              <label for="piece">Piece size</label>
-              <select id="piece" class="block">
-                <option value="0">Automatic (recommended)</option>
-                <option value="262144">256 KB</option>
-                <option value="524288">512 KB</option>
-                <option value="1048576">1 MB</option>
-                <option value="4194304">4 MB</option>
-              </select>
-            </div>
-            <label class="sw-label"><span class="sw"><input type="checkbox" id="priv"><i></i></span><span>Private torrent (disable DHT &amp; PEX)</span></label>
-            <label class="sw-label"><span class="sw"><input type="checkbox" id="seed" checked><i></i></span><span>Start seeding right away</span></label>
-            <div class="field">
-              <div class="cluster" style="justify-content:space-between">
-                <label for="trackers">Trackers (one per line)</label>
-                <div class="chips">
-                  <button type="button" class="chip" data-tr-preset="public">Public</button>
-                  <button type="button" class="chip" data-tr-preset="wss">WebRTC WSS</button>
-                  <button type="button" class="chip" data-tr-preset="both">Hybrid</button>
-                  <button type="button" class="chip" data-tr-preset="clear">Clear</button>
-                </div>
-              </div>
-              <textarea id="trackers" class="input mono" rows="4">{html_lib.escape(trackers)}</textarea>
-            </div>
-            <div class="field">
-              <label for="webseeds">Web seeds (optional, one per line)</label>
-              <textarea id="webseeds" class="input mono" rows="2" placeholder="https://example.com/files/"></textarea>
-            </div>
-            <div class="field">
-              <label for="comment">Comment (optional)</label>
-              <input id="comment" class="input" placeholder="License, checksums, or notes">
+    <div class="field">
+      <label for="tname">Torrent name</label>
+      <input id="tname" class="input" placeholder="Optional. Defaults to the file or folder name">
+    </div>
+
+    <div class="accordion">
+      <button type="button" class="accordion-head" id="advToggle" aria-expanded="false" aria-controls="advAccordion">
+        <span>Advanced options</span><span class="chev">{icon("chevron-down", 16)}</span>
+      </button>
+      <div class="accordion-body" id="advAccordion" data-open="false">
+        <div class="form-row-2">
+          <div class="field">
+            <label for="piece">Piece size</label>
+            <select id="piece" class="block">
+              <option value="0">Automatic</option>
+              <option value="262144">256 KB</option>
+              <option value="524288">512 KB</option>
+              <option value="1048576">1 MB</option>
+              <option value="4194304">4 MB</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="priv">Private torrent</label>
+            <div class="row" style="padding:4px 0;border:0">
+              <div class="row-desc" style="margin:0">Disable DHT and peer exchange</div>
+              <label class="sw"><input type="checkbox" id="priv"><span class="sw-track"></span><span class="sw-thumb"></span></label>
             </div>
           </div>
         </div>
-      </div>
-
-      <div class="up-cta-row">
-        <button class="btn primary" id="create" type="button"><span>Create &amp; seed</span></button>
+        <div class="field">
+          <div class="cluster" style="justify-content:space-between">
+            <label for="trackers">Tracker announce URLs</label>
+            <div class="chips">
+              <button type="button" class="chip" data-tr-preset="public">Public</button>
+              <button type="button" class="chip" data-tr-preset="wss">WebRTC WSS</button>
+              <button type="button" class="chip" data-tr-preset="both">Hybrid</button>
+              <button type="button" class="chip" data-tr-preset="clear">Clear</button>
+            </div>
+          </div>
+          <textarea id="trackers" class="input mono" rows="4">{html_lib.escape(trackers)}</textarea>
+        </div>
+        <div class="field">
+          <label for="comment">Comment</label>
+          <input id="comment" class="input" placeholder="Optional notes or checksum reference">
+        </div>
       </div>
     </div>
 
-    <div class="up-result hidden" id="result">
-      <div class="up-sec-title">{icon("circle-check", 16)}<span>Torrent ready</span></div>
-      <div id="resultBody" class="stack" style="gap:10px"></div>
+    <div class="form-foot">
+      <span class="form-hint">Saved to <span class="mono" id="storage">~/.kyoko/created</span></span>
+      <button class="btn primary lg" id="create" type="button">{icon("sprout", 16)}<span>Create &amp; seed</span></button>
+    </div>
+
+    <div class="panel hidden" id="result">
+      <div class="panel-head"><h2 class="panel-title">Torrent ready</h2></div>
+      <div id="resultBody" class="stack" style="gap:12px"></div>
     </div>
   </section>
 
-  <hr class="hairline">
-
-  <section aria-labelledby="publishedHeading">
-    <div class="up-pub-bar">
-      <h2 class="up-sec-title" id="publishedHeading">Published torrents <span class="up-count" id="count">0</span></h2>
-      <div class="up-pub-tools">
-        {search_box_fn("upSearch", "upQ", "Filter published torrents", "up-search")}
+  <section aria-label="Published torrents">
+    <div class="sec-head">
+      <h2 class="sec-title">Published <span class="badge" id="count">0</span></h2>
+    </div>
+    <div class="toolbar" id="upToolbar">
+      <div class="tb-group" data-when="normal">
+        {search_box_fn("upSearch", "upQ", "Search published torrents", "", "Search published torrents")}
+      </div>
+      <div class="tb-group" data-when="normal">
+        <button type="button" class="btn" id="upSelectMode">{icon("list-checks", 16)}<span>Select</span></button>
+      </div>
+      <div class="tb-group" data-when="select">
+        <span class="sel-count" id="upSelN">0 selected</span>
+        <button class="btn sm ghost" id="upSelAll" type="button">Select all</button>
+        <button class="btn sm ghost" id="upSelNone" type="button">Clear</button>
+      </div>
+      <div class="tb-group" data-when="select">
+        <button class="btn sm" id="upBulkCopy" type="button">{icon("magnet", 14)}<span>Copy links</span></button>
+        <button class="btn sm danger" id="upBulkStop" type="button">{icon("trash-2", 14)}<span>Stop seeding</span></button>
+        <button class="btn sm primary" id="upSelDone" type="button">Done</button>
       </div>
     </div>
-    <div id="list"><div class="up-empty">Loading…</div></div>
+    <div id="list"></div>
     {pager_fn("upPager", "upPrev", "upNext", "upInfo")}
   </section>
 </div>"""
-    return page_shell("Upload", "upload", body, UPLOAD_JS, settings=s, token=token, head_extra=UPLOAD_CSS)
+    return page_shell("Upload", "upload", body, UPLOAD_JS, settings=s, token=token)
