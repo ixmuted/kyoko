@@ -188,7 +188,7 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
     }
     resolved = "light" if theme == "light" else "dark"
     html_attrs = f' data-theme="{resolved}" class="{resolved}"'
-    theme_color = "#221F1C" if resolved == "dark" else "#F7F2E9"
+    theme_color = "#262624" if resolved == "dark" else "#FAF9F5"
     init = (
         "(function(){var t=%s,r=t;if(t==='system'&&window.matchMedia){"
         "r=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}"
