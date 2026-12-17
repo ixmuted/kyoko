@@ -119,6 +119,8 @@ def dispatch_api(manager, endpoint, payload):
                     use_regex=bool(payload.get("regex", False)),
                     sort=payload.get("sort", "newest"),
                 )
+            elif act == "rename_history":
+                res = manager.rename_history_entry(payload.get("entry_id", ""), payload.get("name", ""))
             elif act == "delete_history":
                 res = manager.delete_history_entry(payload.get("entry_id", ""))
             elif act == "delete_history_range":
@@ -242,6 +244,8 @@ def dispatch_api(manager, endpoint, payload):
                     page_size=payload.get("page_size", 12),
                     use_regex=bool(payload.get("regex", False)),
                 )
+            elif act == "rename_upload":
+                res = manager.rename_upload(payload.get("upload_id", ""), payload.get("name", ""))
             elif act == "delete_upload":
                 res = manager.delete_upload(payload.get("upload_id", ""), delete_file=bool(payload.get("delete_file", True)))
             elif act == "bulk_delete_uploads":
