@@ -54,9 +54,10 @@ cat > "$DESKTOP_FILE" <<EOF
 Type=Application
 Name=KYOKO
 Comment=BitTorrent & Aria2c Workstation
-Exec=$EXEC_CMD
+Exec=$EXEC_CMD %u
 Terminal=false
 Categories=Network;FileTransfer;P2P;
+MimeType=x-scheme-handler/magnet;application/x-bittorrent;
 StartupWMClass=KYOKO
 $ICON_LINE
 EOF
@@ -64,6 +65,10 @@ EOF
 chmod +x "$DESKTOP_FILE"
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
+fi
+if command -v xdg-mime >/dev/null 2>&1; then
+  xdg-mime default kyoko.desktop x-scheme-handler/magnet >/dev/null 2>&1 || true
+  xdg-mime default kyoko.desktop application/x-bittorrent >/dev/null 2>&1 || true
 fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   gtk-update-icon-cache -f -t "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor" >/dev/null 2>&1 || true
