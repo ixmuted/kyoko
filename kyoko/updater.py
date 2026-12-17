@@ -85,13 +85,14 @@ def _asset_match(assets, plat):
 def _base_info(plat):
     frozen = bool(getattr(sys, "frozen", False))
     is_git = (plat != "colab") and _is_git_checkout()
+    can_self = (plat in ("windows", "linux") and frozen) or (plat not in ("colab", "android") and not frozen)
     return {
         "ok": True,
         "current": APP_VERSION,
         "platform": plat,
         "frozen": frozen,
         "is_git": is_git,
-        "can_self_update": (plat in ("windows", "linux") and frozen) or is_git,
+        "can_self_update": can_self,
         "repo": GITHUB_REPO,
         "releases_url": RELEASES_URL,
     }
