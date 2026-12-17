@@ -1,187 +1,213 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>KYOKO</title>
-  <link rel="stylesheet" href="popup.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kyoko</title>
+  <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <header class="ext-head">
-    <div class="brand">
-      <img src="icons/icon48.png" alt="KYOKO" class="brand-logo" width="20" height="20" />
-      <span class="brand-name">KYOKO</span>
-      <span class="status-pill" id="statusPill">
-        <span class="status-dot" id="statusDot"></span>
-        <span id="statusText">Checking…</span>
-      </span>
-    </div>
-    <button type="button" class="btn-ghost-link" id="btnOpenHub" title="Open local KYOKO Hub">
-      <span>Open Hub</span>
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M15 4h5v5M10 14 20 4M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" />
-      </svg>
-    </button>
-  </header>
-
-  <nav class="ext-tabs" role="tablist" aria-label="KYOKO sections">
-    <button type="button" class="tab is-active" role="tab" aria-selected="true" data-tab="queue">
-      <span>Queue</span>
-      <span class="tab-count" id="queueCount">0</span>
-    </button>
-    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="search">
-      <span>Search</span>
-    </button>
-    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="settings">
-      <span>Settings</span>
-    </button>
-  </nav>
-
-  <main class="panels" id="panels">
-    <!-- QUEUE PANEL -->
-    <section class="panel is-active" id="panel-queue" role="tabpanel">
-      <form class="quick-add" id="addForm" autocomplete="off">
-        <input
-          type="text"
-          id="addInput"
-          class="quick-input"
-          placeholder="Paste magnet, hash, or .torrent URL"
-          aria-label="Paste magnet link, infohash, or .torrent URL"
-          spellcheck="false"
-        />
-        <button type="submit" class="add-submit" id="btnAdd" aria-label="Add transfer" title="Add transfer (Enter)">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 19V5M6 11l6-6 6 6" />
-          </svg>
+  <div class="ext-shell">
+    <header class="ext-head">
+      <div class="ext-brand">
+        <img src="icons/icon48.png" alt="Kyoko" class="ext-logo" width="22" height="22">
+        <span class="ext-wordmark">Kyoko</span>
+        <span id="statusPill" class="status-pill is-webrtc" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="statusText">Checking…</span>
+        </span>
+      </div>
+      <div class="ext-head-acts">
+        <button id="btnAutoSync" class="icon-btn" type="button" title="Auto-pair with local Kyoko Hub" aria-label="Auto-pair with local Kyoko Hub">
+          <span data-ico="refresh" data-ico-size="15"></span>
         </button>
-      </form>
-      <div class="list" id="queueList" aria-live="polite"></div>
-    </section>
-
-    <!-- SEARCH PANEL -->
-    <section class="panel" id="panel-search" role="tabpanel" hidden>
-      <form class="search-form" id="searchForm" role="search" autocomplete="off">
-        <div class="search-bar">
-          <svg class="search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="6.5" />
-            <path d="m20 20-4.1-4.1" />
-          </svg>
-          <input
-            type="search"
-            id="searchQuery"
-            class="search-input"
-            placeholder=""
-            aria-label="Search torrents or paste custom index URL"
-            spellcheck="false"
-          />
-          <button type="button" class="search-clear" id="btnSearchClear" aria-label="Clear search" hidden>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M17 7 7 17M7 7l10 10" />
-            </svg>
-          </button>
-          <kbd class="enter-hint" aria-hidden="true">↵</kbd>
-        </div>
-        <div class="source-row">
-          <label class="sr-only" for="searchSource">Search source</label>
-          <select id="searchSource" class="source-select" aria-label="Torrent search source">
-            <option value="all">All indexes</option>
-            <option value="archive">Internet Archive</option>
-            <option value="apibay">APIBay</option>
-            <option value="yts">YTS Movies</option>
-          </select>
-        </div>
-      </form>
-      <div class="list" id="searchList" aria-live="polite">
-        <div class="empty">
-          <p class="empty-title">Search public indexes</p>
-          <p class="empty-sub">Enter a query or paste a custom index URL and press Enter.</p>
-        </div>
+        <button id="btnOpenHub" class="icon-btn" type="button" title="Open Kyoko Workstation" aria-label="Open Kyoko Workstation">
+          <span data-ico="external-link" data-ico-size="15"></span>
+        </button>
       </div>
-    </section>
+    </header>
 
-    <!-- SETTINGS PANEL -->
-    <section class="panel" id="panel-settings" role="tabpanel" hidden>
-      <div class="sec">
-        <div class="sec-head">
-          <span class="sec-title">Local Hub Sync</span>
-          <button type="button" class="btn btn-sm" id="btnAutoSync">Auto-Sync</button>
-        </div>
-        <div class="field-grid">
-          <label class="field">
-            <span class="field-label">Port</span>
-            <input type="number" id="cfgPort" class="input mono" min="1024" max="65535" value="6888" />
-          </label>
-          <label class="field">
-            <span class="field-label">Auth Token</span>
-            <div class="input-eye">
-              <input type="password" id="cfgToken" class="input mono" placeholder="Auto-filled on sync" autocomplete="off" />
-              <button type="button" class="eye-btn" id="btnToggleToken" aria-label="Show token">Show</button>
-            </div>
-          </label>
-        </div>
-        <div class="sec-actions">
-          <button type="button" class="btn btn-primary btn-sm" id="btnSaveConn">Save</button>
-          <span class="hint" id="syncHint"></span>
-        </div>
-      </div>
+    <div class="ext-tabs-wrap">
+      <nav class="utabs" role="tablist" aria-label="Extension sections">
+        <button class="utab is-active" type="button" role="tab" aria-selected="true" data-tab="queue">
+          <span class="utab-ico" data-ico="download" data-ico-size="14"></span>
+          <span>Queue</span>
+          <span id="queueCount" class="cnt">0</span>
+        </button>
+        <button class="utab" type="button" role="tab" aria-selected="false" data-tab="search">
+          <span class="utab-ico" data-ico="search" data-ico-size="14"></span>
+          <span>Search</span>
+        </button>
+        <button class="utab" type="button" role="tab" aria-selected="false" data-tab="settings">
+          <span class="utab-ico" data-ico="sliders" data-ico-size="14"></span>
+          <span>Settings</span>
+        </button>
+      </nav>
+    </div>
 
-      <div class="sec">
-        <div class="sec-head">
-          <span class="sec-title">Engine Mode</span>
-          <span class="hint" id="modeHint">Synced with Hub</span>
-        </div>
-        <div class="mode-grid" id="modeGrid" role="radiogroup" aria-label="Torrent engine mode">
-          <button type="button" class="seg-btn" data-mode="auto">
-            <strong>Auto</strong>
-            <span>Normal online, WebRTC offline</span>
+    <main class="ext-main">
+      <!-- QUEUE PANEL -->
+      <section id="panel-queue" class="ext-panel is-active" role="tabpanel">
+        <form id="quickAddForm" class="composer" autocomplete="off">
+          <span class="composer-ico" data-ico="magnet" data-ico-size="15"></span>
+          <input id="quickAddInput" class="composer-input" type="text" placeholder="Paste magnet, infohash, or drop .torrent" aria-label="Magnet link or infohash">
+          <input id="torrentFilePicker" type="file" accept=".torrent" multiple hidden>
+          <button id="btnImportTorrent" class="icon-btn sm" type="button" title="Import .torrent file" aria-label="Import .torrent file">
+            <span data-ico="paperclip" data-ico-size="14"></span>
           </button>
-          <button type="button" class="seg-btn" data-mode="normal">
-            <strong>Normal</strong>
-            <span>Local terminal only</span>
+          <button id="btnQuickAdd" class="btn btn-primary sm" type="submit" disabled>
+            <span data-ico="plus" data-ico-size="14"></span>
+            <span>Add</span>
           </button>
-          <button type="button" class="seg-btn" data-mode="webtorrent">
-            <strong>WebRTC</strong>
-            <span>Browser WebRTC only</span>
-          </button>
-          <button type="button" class="seg-btn" data-mode="both">
-            <strong>Both</strong>
-            <span>Local + WebRTC</span>
-          </button>
-        </div>
-      </div>
+        </form>
 
-      <div class="sec">
-        <div class="toggle-row">
-          <div>
-            <div class="sec-title">Auto-intercept magnet links</div>
-            <div class="hint">Send clicked magnet: links straight to KYOKO</div>
+        <div id="queueList" class="queue-wrap"></div>
+      </section>
+
+      <!-- SEARCH PANEL -->
+      <section id="panel-search" class="ext-panel" role="tabpanel" hidden>
+        <form id="searchForm" class="search-stack" autocomplete="off">
+          <div class="search-field">
+            <span class="search-ico" data-ico="search" data-ico-size="15"></span>
+            <input id="searchQuery" class="search-input" type="text" placeholder="Search torrents or paste URL…" aria-label="Search torrents">
+            <button id="btnSearchClear" class="icon-btn xs" type="button" aria-label="Clear search" hidden>
+              <span data-ico="x" data-ico-size="13"></span>
+            </button>
           </div>
-          <label class="sw">
-            <input type="checkbox" id="cfgIntercept" role="switch" />
-            <span class="sw-track"></span>
-            <span class="sw-thumb"></span>
-          </label>
+          <div class="search-controls">
+            <select id="searchSource" hidden aria-hidden="true">
+              <option value="all">All sources</option>
+              <option value="archive">Internet Archive</option>
+              <option value="apibay">APIBay</option>
+              <option value="yts">YTS Movies</option>
+            </select>
+            <div id="sourceDropdown" class="kdd">
+              <button id="kddTrigger" class="kdd-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+                <span id="kddLabel" class="kdd-label">All sources</span>
+                <span class="kdd-chev" data-ico="chevron-down" data-ico-size="14"></span>
+              </button>
+              <div id="kddMenu" class="kdd-menu" role="listbox" hidden></div>
+            </div>
+            <button id="btnSearchGo" class="btn btn-primary sm" type="submit">
+              <span data-ico="search" data-ico-size="14"></span>
+              <span>Search</span>
+            </button>
+          </div>
+        </form>
+
+        <div id="searchStatus" class="sr-status" hidden></div>
+        <div id="searchResults" class="sr-wrap"></div>
+      </section>
+
+      <!-- SETTINGS PANEL -->
+      <section id="panel-settings" class="ext-panel" role="tabpanel" hidden>
+        <div class="set-group">
+          <div class="set-group-title">Local Hub Connection</div>
+          <div class="set-rows">
+            <div class="set-row">
+              <div class="set-row-main">
+                <label class="set-label" for="cfgPort">Local port</label>
+                <span class="set-desc">Loopback port for kyoko.py</span>
+              </div>
+              <input id="cfgPort" class="input mono sm-w" type="number" min="1024" max="65535" value="6888" aria-label="Local port">
+            </div>
+            <div class="set-row col">
+              <div class="set-row-main">
+                <label class="set-label" for="cfgToken">RPC auth token</label>
+              </div>
+              <div class="tok-wrap">
+                <input id="cfgToken" class="input mono" type="password" placeholder="Auto-paired token" autocomplete="off" aria-label="RPC auth token">
+                <button id="btnToggleToken" class="icon-btn sm" type="button" title="Show or hide token" aria-label="Show or hide token">
+                  <span data-ico="eye" data-ico-size="14"></span>
+                </button>
+              </div>
+            </div>
+            <div class="set-row acts">
+              <button id="btnPairNow" class="btn sm" type="button">
+                <span data-ico="zap" data-ico-size="14"></span>
+                <span>Auto-pair</span>
+              </button>
+              <button id="btnSaveCfg" class="btn btn-primary sm" type="button">
+                <span data-ico="check" data-ico-size="14"></span>
+                <span>Save</span>
+              </button>
+            </div>
+          </div>
         </div>
+
+        <div class="set-group">
+          <div class="set-group-title">Engine Mode</div>
+          <div class="set-rows">
+            <div class="set-row col">
+              <div id="modeGrid" class="seg" role="radiogroup" aria-label="Engine routing mode">
+                <button class="seg-btn" type="button" data-mode="auto">Auto</button>
+                <button class="seg-btn" type="button" data-mode="normal">Normal</button>
+                <button class="seg-btn" type="button" data-mode="webtorrent">WebRTC</button>
+                <button class="seg-btn" type="button" data-mode="both">Both</button>
+              </div>
+              <span class="set-desc">Auto routes to your local daemon and falls back to WebRTC when offline.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="set-group">
+          <div class="set-group-title">Behavior</div>
+          <div class="set-rows">
+            <div class="set-row">
+              <div class="set-row-main">
+                <span class="set-label">Intercept magnet links</span>
+                <span class="set-desc">Send clicked magnets directly to Kyoko.</span>
+              </div>
+              <label class="sw">
+                <input id="cfgIntercept" type="checkbox" role="switch" aria-label="Intercept magnet links">
+                <span class="sw-track"></span>
+                <span class="sw-thumb"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="set-group">
+          <div class="set-group-title">Appearance</div>
+          <div class="theme-picker" id="themePicker" role="radiogroup" aria-label="Color theme">
+            <button type="button" class="theme-btn" data-theme-val="dark" aria-label="Dark theme">
+              <span data-theme-preview="dark"></span>
+              <span>Dark</span>
+            </button>
+            <button type="button" class="theme-btn" data-theme-val="light" aria-label="Light theme">
+              <span data-theme-preview="light"></span>
+              <span>Light</span>
+            </button>
+            <button type="button" class="theme-btn" data-theme-val="system" aria-label="System theme">
+              <span data-theme-preview="system"></span>
+              <span>System</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="ext-foot">
+      <div class="foot-speeds">
+        <span class="foot-stat" title="Download speed">
+          <span class="foot-ico dl" data-ico="arrow-down" data-ico-size="13"></span>
+          <span id="footDl" class="mono">0 B/s</span>
+        </span>
+        <span class="foot-stat" title="Upload speed">
+          <span class="foot-ico ul" data-ico="arrow-up" data-ico-size="13"></span>
+          <span id="footUl" class="mono">0 B/s</span>
+        </span>
       </div>
+      <span id="footMode" class="foot-mode">Mode: Auto</span>
+    </footer>
+  </div>
 
-      <div class="sec">
-        <div class="sec-head">
-          <span class="sec-title">Appearance</span>
-        </div>
-        <div class="theme-grid" id="themeGrid" role="radiogroup" aria-label="Theme">
-          <button type="button" class="theme-btn" data-theme-val="light">Light</button>
-          <button type="button" class="theme-btn" data-theme-val="dark">Dark</button>
-        </div>
-      </div>
-    </section>
-  </main>
+  <div id="toast" class="toast" role="status" aria-live="polite">
+    <span id="toastIco" class="toast-ico"></span>
+    <span id="toastMsg"></span>
+  </div>
 
-  <footer class="ext-foot">
-    <span class="foot-mode" id="footMode">Mode: Auto</span>
-    <span class="foot-speed mono" id="footSpeed">↓ 0 B/s · ↑ 0 B/s</span>
-  </footer>
-
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="icons.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

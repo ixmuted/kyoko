@@ -223,7 +223,7 @@ class SettingsQueueMixin:
             if "first_last_piece" in patch:
                 s["first_last_piece"] = bool(patch["first_last_piece"])
             if "auto_drive" in patch:
-                s["auto_drive"] = bool(patch["auto_drive"])
+                s["auto_drive"] = bool(patch["auto_drive"]) if IN_COLAB else False
             if "seed_ratio" in patch:
                 s["seed_ratio"] = max(0.0, min(100.0, float(patch["seed_ratio"] or 0.0)))
                 restart_needed = True
@@ -336,7 +336,7 @@ class SettingsQueueMixin:
             self.ul_limit = s["ul_limit"]
             self.alt_speed_enabled = s["alt_speed_enabled"]
             self.sequential = s["sequential"]
-            self.auto_drive = s["auto_drive"]
+            self.auto_drive = bool(s["auto_drive"]) if IN_COLAB else False
             save_settings(s)
 
         # Apply live aria2 global options
@@ -369,6 +369,8 @@ class SettingsQueueMixin:
         return self.update_settings({"sequential": bool(enabled)})
 
     def set_auto_drive(self, enabled):
+        if not IN_COLAB:
+            return {"ok": False, "error": "Google Drive integration is only available in Google Colab.", "synced": 0}
         enabled = bool(enabled)
         res = self.update_settings({"auto_drive": enabled})
         synced = 0

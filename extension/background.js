@@ -158,7 +158,7 @@ async function refreshBadge() {
   if (!cfg.token) {
     const wrCnt = cfg.webrtcQueue.filter((x) => x.status === "webrtc").length;
     chrome.action.setBadgeText({ text: wrCnt > 0 ? String(wrCnt) : "" });
-    chrome.action.setBadgeBackgroundColor({ color: "#c6613f" });
+    chrome.action.setBadgeBackgroundColor({ color: "#C45832" });
     return;
   }
   try {
@@ -170,12 +170,15 @@ async function refreshBadge() {
     if (res.status === 401 || res.status === 403) { await autoPair(cfg.port); return; }
     if (!res.ok) return;
     const st = await res.json();
-    if (st.settings && st.settings.torrent_engine_mode) {
-      await chrome.storage.local.set({ engineMode: String(st.settings.torrent_engine_mode).toLowerCase() });
+    if (st.settings) {
+      const patch = {};
+      if (st.settings.torrent_engine_mode) patch.engineMode = String(st.settings.torrent_engine_mode).toLowerCase();
+      if (st.settings.theme) patch.theme = String(st.settings.theme).toLowerCase();
+      if (Object.keys(patch).length) await chrome.storage.local.set(patch);
     }
     const active = Number(st.active_cnt || 0);
     chrome.action.setBadgeText({ text: active > 0 ? String(active) : "" });
-    chrome.action.setBadgeBackgroundColor({ color: "#c6613f" });
+    chrome.action.setBadgeBackgroundColor({ color: "#C45832" });
   } catch (_e) {
     const wrCnt = cfg.webrtcQueue.filter((x) => x.status === "webrtc").length;
     chrome.action.setBadgeText({ text: wrCnt > 0 ? String(wrCnt) : "" });
@@ -222,8 +225,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg.type === "OPEN_HUB") {
-    getConfig().then((cfg) => {
-      chrome.tabs.create({ url: `http://127.0.0.1:${cfg.port}/dashboard` });
+    getConfig().then(async (cfg) => {
+      const base = `http://127.0.0.1:${cfg.port}`;
+      const tabs = await chrome.tabs.query({ url: [`${base}/workstation*`, `${base}/dashboard*`] }).catch(() => []);
+      if (tabs && tabs.length) {
+        chrome.tabs.update(tabs[0].id, { active: true });
+      } else {
+        chrome.tabs.create({ url: `${base}/workstation` });
+      }
       sendResponse({ ok: true });
     });
     return true;

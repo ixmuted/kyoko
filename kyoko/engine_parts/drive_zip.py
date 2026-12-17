@@ -154,6 +154,8 @@ class DriveZipMixin:
                     j["note_level"] = "err"
 
     def sync_all_unsynced(self):
+        if not IN_COLAB:
+            return {"ok": False, "started": 0, "error": "Google Drive integration is only available in Google Colab."}
         if not is_drive_mounted():
             return {"ok": False, "started": 0, "error": "Google Drive is not connected."}
         with self.lock:

@@ -351,13 +351,14 @@ SETTINGS_JS = r"""
 
   async function driveState() {
     var p = await api('poll', {}), box = el('driveState'); if (!box) return;
-    if (!K.inColab) { box.textContent = 'Inactive outside Google Colab.'; return; }
+    if (!K.inColab) { box.textContent = 'Disabled outside Google Colab.'; return; }
     var on = !!(p && p.drive_mounted);
     box.textContent = on ? ('Mounted' + (p.drive_free ? ' · ' + fmtBytes(p.drive_free) + ' free' : '')) : 'Not mounted yet.';
-    el('driveMount').classList.toggle('hidden', on); el('driveSync').classList.toggle('hidden', !on);
+    if (el('driveMount')) el('driveMount').classList.toggle('hidden', on);
+    if (el('driveSync')) el('driveSync').classList.toggle('hidden', !on);
   }
-  el('driveMount').onclick = async function () { var r = await act('mount_drive'); toast(r.ok ? 'Google Drive mounted' : 'Could not mount Drive', r.ok ? 'success' : 'error'); driveState(); };
-  el('driveSync').onclick = async function () { var r = await act('sync_all_drive'); toast(r.ok ? 'Syncing ' + (r.started || 0) + ' item(s)' : (r.error || 'Sync failed'), r.ok ? 'success' : 'error'); };
+  if (el('driveMount')) el('driveMount').onclick = async function () { var r = await act('mount_drive'); toast(r.ok ? 'Google Drive mounted' : 'Could not mount Drive', r.ok ? 'success' : 'error'); driveState(); };
+  if (el('driveSync')) el('driveSync').onclick = async function () { var r = await act('sync_all_drive'); toast(r.ok ? 'Syncing ' + (r.started || 0) + ' item(s)' : (r.error || 'Sync failed'), r.ok ? 'success' : 'error'); };
 
   var tokShown = false, tok = '';
   async function loadTok() { var r = await api('security_info', {}); if (r.ok) { tok = r.token_full || ''; el('tokVal').value = tok; } }

@@ -54,24 +54,45 @@ class HistoryUploadsMixin:
     def _record_history(self, job, event="added"):
         try:
             jid = job.get("id") or uuid.uuid4().hex[:8]
-            entry = {
-                "id": jid,
-                "name": job.get("name") or "Unknown",
-                "category": job.get("category") or "Default",
-                "tags": list(job.get("tags") or []),
-                "status": event,
-                "size": int(job.get("total_bytes") or job.get("done_bytes") or 0),
-                "source_uri": job.get("source_uri") or "",
-                "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-                "ts": time.time(),
-            }
+            src_uri = str(job.get("source_uri") or "")
+            magnet = str(job.get("magnet") or (src_uri if src_uri.lower().startswith("magnet:") else ""))
+            ih = str(job.get("info_hash") or "").strip().lower()
+            if not ih and magnet:
+                m = re.search(r"btih:([a-fA-F0-9]{40}|[A-Z2-7]{32})", magnet, re.I)
+                if m:
+                    ih = m.group(1).lower()
+            size_b = int(job.get("total_bytes") or job.get("done_bytes") or 0)
+            now = time.time()
             with self.lock:
+                prev = next((h for h in self.history if h.get("id") == jid), None)
+                added_at = float((prev or {}).get("added_at") or job.get("created_at") or now)
+                entry = {
+                    "id": jid,
+                    "name": job.get("name") or (prev or {}).get("name") or "Unknown",
+                    "category": job.get("category") or (prev or {}).get("category") or "Default",
+                    "tags": list(job.get("tags") or (prev or {}).get("tags") or []),
+                    "status": event,
+                    "size": size_b or int((prev or {}).get("size") or 0),
+                    "size_h": fmt_bytes(size_b) if size_b > 0 else (prev or {}).get("size_h", ""),
+                    "source_uri": src_uri or (prev or {}).get("source_uri", ""),
+                    "magnet": magnet or (prev or {}).get("magnet", ""),
+                    "info_hash": ih or (prev or {}).get("info_hash", ""),
+                    "save_path": job.get("job_dir") or job.get("save_path") or (prev or {}).get("save_path", ""),
+                    "added_at": added_at,
+                    "finished_at": now if event in ("complete", "error", "removed") else float((prev or {}).get("finished_at") or 0.0),
+                    "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "ts": now,
+                }
                 self.history = [h for h in self.history if h.get("id") != jid]
                 self.history.insert(0, entry)
                 self.history = self.history[:500]
-            save_history(self.history)
-        except Exception:
-            pass
+                snap = list(self.history)
+            save_history(snap)
+        except Exception as e:
+            try:
+                self._log("warn", f"History save failed: {e}")
+            except Exception:
+                pass
 
     def get_history(self, query="", category="all", status="all", page=1, page_size=15, use_regex=False, sort="newest"):
         q_raw = str(query or "").strip()

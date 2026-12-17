@@ -74,7 +74,7 @@ class ParallelTorrentManager(
         self.ul_limit = str(self.settings.get("ul_limit", "0"))
         self.alt_speed_enabled = bool(self.settings.get("alt_speed_enabled", False))
         self.sequential = bool(self.settings.get("sequential", False))
-        self.auto_drive = bool(self.settings.get("auto_drive", False))
+        self.auto_drive = bool(self.settings.get("auto_drive", False)) if IN_COLAB else False
 
         self.lock = threading.RLock()
         self.jobs = OrderedDict()

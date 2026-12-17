@@ -53,6 +53,8 @@ UI_CSS_COMPONENTS = r"""
 .sb-recents { flex: 1; min-height: 0; margin: 0; padding: 0; list-style: none; overflow-y: auto; }
 .sb-recent-item { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: var(--rad-sm); background: transparent; color: var(--ink-secondary); font-size: 13.5px; text-align: left; cursor: pointer; transition: background-color 120ms, color 120ms; }
 .sb-recent-item:hover { background: var(--hover); color: var(--ink-primary); }
+.sb-recent-bullet { width: 5px; height: 5px; flex: none; border-radius: 50%; background: var(--ink-primary); opacity: 0.78; }
+.sb-recent-item:hover .sb-recent-bullet { opacity: 1; }
 .sb-recent-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-recent-empty { padding: 6px 10px; font-size: 13px; color: var(--ink-muted); }
 .sb-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-hairline); }

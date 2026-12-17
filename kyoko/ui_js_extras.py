@@ -357,7 +357,7 @@ CORE_JS_PART3 = r"""
     var sp = $('#sbSpeed'); if (sp) sp.textContent = (r.agg_dl > 0 || r.agg_ul > 0) ? '\u2193 ' + fmtRate(r.agg_dl) + '  \u2191 ' + fmtRate(r.agg_ul) : 'Idle';
     var ul = $('#sbRecentsList'); if (!ul) return;
     ul.innerHTML = jobs.length ? jobs.slice(0, 10).map(function (j) {
-      return '<li><button type="button" class="sb-recent-item" data-sb-job="' + esc(j.id) + '" title="' + esc(j.name || 'Transfer') + '"><span class="status-dot" data-state="' + sbDotState(j) + '"></span><span class="sb-recent-name">' + esc(j.name || 'Untitled') + '</span></button></li>';
+      return '<li><button type="button" class="sb-recent-item" data-sb-job="' + esc(j.id) + '" title="' + esc(j.name || 'Transfer') + '"><span class="sb-recent-bullet" aria-hidden="true"></span><span class="sb-recent-name">' + esc(j.name || 'Untitled') + '</span></button></li>';
     }).join('') : '<li class="sb-recent-empty">Nothing here yet</li>';
   }
   function startSidebarSync() {

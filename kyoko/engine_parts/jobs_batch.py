@@ -176,6 +176,7 @@ class JobsBatchMixin:
             with self.lock:
                 self.jobs[job_id] = job
                 existing_keys.add(dkey)
+            self._record_history(job, "added")
             added += 1
 
         if added:
@@ -434,6 +435,9 @@ class JobsBatchMixin:
                     pass
             if job.get("job_dir"):
                 shutil.rmtree(job["job_dir"], ignore_errors=True)
+        prev_st = job.get("status")
+        if prev_st not in ("complete", "error"):
+            self._record_history(job, "removed")
         self._persist_queue(force=True)
         return {"ok": True}
 

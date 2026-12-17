@@ -156,23 +156,25 @@ def dispatch_api(manager, endpoint, payload):
                 res = manager.add_custom_search_url(payload.get("name", ""), payload.get("url", ""))
             elif act == "remove_custom_search":
                 res = manager.remove_custom_search_url(payload.get("id", ""))
+            elif act in ("set_auto_drive", "mount_drive", "sync_drive", "sync_all_drive") and not IN_COLAB:
+                res = {"ok": False, "error": "Google Drive integration is only available in Google Colab."}
             elif act == "set_auto_drive":
                 enabled = bool(payload.get("enabled", False))
-                if IN_COLAB and enabled and not is_drive_mounted():
+                if enabled and not is_drive_mounted():
                     colab_drive.mount(CONFIG["DRIVE_MOUNT"], force_remount=False)
                 res = manager.set_auto_drive(enabled)
             elif act == "mount_drive":
-                if IN_COLAB and not is_drive_mounted():
+                if not is_drive_mounted():
                     colab_drive.mount(CONFIG["DRIVE_MOUNT"], force_remount=False)
                 mounted = is_drive_mounted()
                 synced = manager.sync_all_unsynced().get("started", 0) if (mounted and manager.auto_drive) else 0
                 res = {"ok": mounted, "synced": synced}
             elif act == "sync_drive":
-                if IN_COLAB and not is_drive_mounted():
+                if not is_drive_mounted():
                     colab_drive.mount(CONFIG["DRIVE_MOUNT"], force_remount=False)
                 res = manager.start_drive_sync(jid, selected_path=payload.get("path"))
             elif act == "sync_all_drive":
-                if IN_COLAB and not is_drive_mounted():
+                if not is_drive_mounted():
                     colab_drive.mount(CONFIG["DRIVE_MOUNT"], force_remount=False)
                 res = manager.sync_all_unsynced()
             elif act == "prepare_zip":

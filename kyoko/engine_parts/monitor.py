@@ -103,10 +103,13 @@ class MonitorMixin:
                     agg_ul += ul_spd
 
                 trigger_complete = False
+                error_snap = None
+                disk_failed = False
                 with self.lock:
                     job = self.jobs.get(jid)
                     if not job:
                         continue
+                    prev_status = job.get("status")
 
                     if bt_info.get("name") and not job.get("custom_name"):
                         job["name"] = bt_info["name"]
@@ -131,7 +134,17 @@ class MonitorMixin:
                             except Exception:
                                 pass
                             shutil.rmtree(job["job_dir"], ignore_errors=True)
-                            continue
+                            disk_failed = True
+                            if prev_status != "error":
+                                error_snap = dict(job)
+                if disk_failed:
+                    if error_snap is not None:
+                        self._record_history(error_snap, "error")
+                    continue
+                with self.lock:
+                    job = self.jobs.get(jid)
+                    if not job:
+                        continue
 
                     job["done_bytes"] = done_b
                     job["total_bytes"] = total_b
@@ -171,9 +184,13 @@ class MonitorMixin:
                         job["indeterminate"] = False
                         job["note"] = f"Transfer failed: {err_msg}"
                         job["note_level"] = "err"
+                        if prev_status != "error":
+                            error_snap = dict(job)
                     elif status == "complete":
                         trigger_complete = True
 
+                if error_snap is not None:
+                    self._record_history(error_snap, "error")
                 if trigger_complete:
                     self._on_job_download_complete(jid)
 
@@ -206,6 +223,8 @@ class MonitorMixin:
         total_b = sum(f["size"] for f in files_list)
         should_auto_drive = False
 
+        err_snap = None
+        done_snap = None
         with self.lock:
             job = self.jobs.get(job_id)
             if not job:
@@ -215,6 +234,14 @@ class MonitorMixin:
                 job["indeterminate"] = False
                 job["note"] = "Completed without output files."
                 job["note_level"] = "err"
+                err_snap = dict(job)
+        if err_snap is not None:
+            self._record_history(err_snap, "error")
+            self._persist_queue(force=True)
+            return
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if not job:
                 return
 
             job["files"] = files_list
@@ -242,6 +269,10 @@ class MonitorMixin:
                 job["note"] = f"Saved to {job_dir} ({fmt_bytes(total_b)})"
                 job["note_level"] = "ok"
 
+            done_snap = dict(job)
+
+        if done_snap is not None:
+            self._record_history(done_snap, "complete")
         self._persist_queue(force=True)
         if should_auto_drive:
             self.start_drive_sync(job_id)

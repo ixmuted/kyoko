@@ -8,6 +8,8 @@ from kyoko.ui_icons import icon, theme_preview_svg
 
 E = html_lib.escape
 
+COLAB_ONLY = frozenset({"auto_drive"})
+
 COLAB_UNSUPPORTED = frozenset({
     "lan_enabled", "lan_allowed_ips", "lan_port", "bt_port",
     "enable_lpd", "enable_dht6", "net_interface", "notify_browser_desktop",
@@ -214,15 +216,17 @@ SECTIONS = [
 def render_row(sec_id, key, kind, title, desc, ex, val):
     adv = " adv-only" if ex.get("adv") else ""
     colab_off = bool(IN_COLAB and key in COLAB_UNSUPPORTED)
-    dis = " disabled" if colab_off else ""
-    row_cls = f"row{adv}{' colab-disabled' if colab_off else ''}"
+    colab_only_off = bool((not IN_COLAB) and key in COLAB_ONLY)
+    row_disabled = colab_off or colab_only_off
+    dis = " disabled" if row_disabled else ""
+    row_cls = f"row{adv}{' colab-disabled' if row_disabled else ''}"
     id_attr = f' id="{E(ex["id"])}"' if ex.get("id") else ""
     data = f'data-key="{key}" data-kind="{kind}"' + (' data-int="1"' if ex.get("int") else "")
     restart = ' data-restart="1"' if ex.get("restart") else ""
     hay = E(f"{title} {desc} {key.replace('_', ' ')}".lower())
 
     if kind == "switch":
-        chk = " checked" if (val and not colab_off) else ""
+        chk = " checked" if (val and not row_disabled) else ""
         ctl = (
             f'<label class="sw"><input type="checkbox" role="switch"{id_attr} {data}{restart}{dis} '
             f'aria-label="{E(title)}"{chk}><span class="sw-track"></span><span class="sw-thumb"></span></label>'
@@ -256,7 +260,7 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
 
     fill = " fill" if kind == "path" else ""
     rest = ' <span class="badge warn" title="Applies after restarting Kyoko">restart</span>' if ex.get("restart") and not colab_off else ""
-    colab_badge = ' <span class="badge" title="Disabled in Google Colab">Colab unavailable</span>' if colab_off else ""
+    colab_badge = (' <span class="badge" title="Disabled in Google Colab">Colab unavailable</span>' if colab_off else (' <span class="badge" title="Only available in Google Colab">Colab only</span>' if colab_only_off else ''))
     extra = ' <span class="badge" id="notifPermBadge"></span>' if (key == "notify_browser_desktop" and not colab_off) else ""
     err_slot = '<div class="row-desc" data-err style="color:var(--status-danger)" hidden></div>'
     return (
@@ -329,6 +333,13 @@ def render_widget(kind, s, port=6888):
             '</div></div>'
         )
     if kind == "drive":
+        if not IN_COLAB:
+            return (
+                '<div class="row colab-disabled" data-setting-row="drive_status" data-cat="general" data-label="Google Drive status" data-hay="google drive colab mount status cloud">'
+                '<div class="row-main"><div class="row-title">Google Drive status <span class="badge" title="Only available in Google Colab">Colab only</span></div>'
+                '<div class="row-desc" id="driveState">Disabled outside Google Colab.</div></div>'
+                '<div class="row-ctl"></div></div>'
+            )
         return (
             '<div class="row" data-setting-row="drive_status" data-cat="general" data-label="Google Drive status" data-hay="google drive colab mount status cloud">'
             '<div class="row-main"><div class="row-title">Google Drive status</div><div class="row-desc" id="driveState">Checking…</div></div>'

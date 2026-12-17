@@ -82,7 +82,7 @@ DASH_JS_QUEUE = r"""
     }
     ul.innerHTML = list.slice(0, 10).map(function (j) {
       return '<li><button type="button" class="sb-recent-item" data-sb-job="' + esc(j.id) + '" title="' + esc(j.name || 'Transfer') + '">' +
-        '<span class="status-dot" data-state="' + dotState(j) + '"></span>' +
+        '<span class="sb-recent-bullet" aria-hidden="true"></span>' +
         '<span class="sb-recent-name">' + esc(j.name || 'Untitled') + '</span></button></li>';
     }).join('');
   }
