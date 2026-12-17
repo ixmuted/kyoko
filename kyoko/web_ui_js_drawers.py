@@ -128,13 +128,13 @@ DASH_JS_DRAWERS = r"""
     var key = String(it.magnet || '').slice(0, 90), done = !!added[key];
     var meta = [it.size ? fmtBytes(it.size) : '--', (it.seeders || 0) + ' seeds', (it.leechers || 0) + ' peers', it.source || 'Web'].map(esc).join(' \u00b7 ');
     return '<div class="sr-item"><div class="sr-row"><div class="grow" style="min-width:0"><div class="sr-title">' + esc(it.name) + '</div><div class="sr-meta">' + meta + '</div></div><div class="sr-acts">' +
-      (it.magnet ? '<button class="icon-btn sm" type="button" data-sr-copy="' + esc(it.magnet) + '" title="Copy magnet" aria-label="Copy magnet">' + I('magnet', 14) + '</button>' : '') +
+      (it.magnet ? '<button class="icon-btn sm" type="button" data-sr-copy="' + esc(it.magnet) + '" title="Copy magnet" aria-label="Copy magnet">' + I('torrent', 14) + '</button>' : '') +
       '<button class="btn sm ' + (done ? '' : 'btn-primary') + '" type="button" data-add-idx="' + idx + '"' + (done ? ' disabled' : '') + '>' + I(done ? 'check' : 'plus', 14) + '<span>' + (done ? 'Added' : 'Add') + '</span></button></div></div></div>';
   }
   function syncSourceDropdown() {
     var sel = el('sSource'); if (!sel) return;
     var list = (st && st.settings && st.settings.custom_search_urls) || (S && S.custom_search_urls) || [];
-    var opts = [['all', 'All sources'], ['archive', 'Internet Archive'], ['apibay', 'APIBay'], ['yts', 'YTS Movies']];
+    var opts = [['all', 'All sources'], ['apibay', 'APIBay'], ['archive', 'Internet Archive'], ['yts', 'YTS Movies'], ['torrentscsv', 'Torrents-CSV'], ['nyaa', 'Nyaa'], ['solidtorrents', 'SolidTorrents'], ['knaben', 'Knaben']];
     list.forEach(function (c) { opts.push(['custom:' + c.url, 'Custom: ' + c.name]); });
     setOptions(sel, opts, (S && S.search_source_default) || 'all');
   }
