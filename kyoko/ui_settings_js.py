@@ -173,20 +173,58 @@ SETTINGS_JS = r"""
     if (inp) inp.value = val; syncThemeCards(val); applyTheme(val); savePatch({ theme: val });
   });
   function updateNotifBadge() {
-    var badge = el('notifPermBadge'); if (!badge) return;
+    var badge = el('notifPermBadge');
+    var sw = document.querySelector('[data-key="notify_browser_desktop"]');
+    var swRow = sw && sw.closest ? sw.closest('.row') : null;
     var rt = window.kyokoHasNativeNotify ? kyokoHasNativeNotify() : ('Notification' in window ? 'web' : '');
-    if (rt === 'desktop') { badge.textContent = 'Native OS'; badge.className = 'badge success'; return; }
-    if (rt === 'android') {
-      var ok = !(window.KyokoNative && window.KyokoNative.hasNotifyPermission) || !!window.KyokoNative.hasNotifyPermission();
-      badge.textContent = ok ? 'Allowed' : 'Permission needed';
-      badge.className = 'badge ' + (ok ? 'success' : 'warn');
+    function setSwState(disabled, tip) {
+      if (!sw) return;
+      sw.disabled = !!disabled;
+      if (swRow) { swRow.style.opacity = disabled ? '0.6' : ''; swRow.title = tip || ''; }
+    }
+    if (rt === 'desktop') {
+      if (badge) { badge.textContent = 'Native OS'; badge.className = 'badge success'; }
+      setSwState(false, '');
       return;
     }
-    if (!('Notification' in window)) { badge.textContent = 'Unsupported'; return; }
+    if (rt === 'android') {
+      var ok = !(window.KyokoNative && window.KyokoNative.hasNotifyPermission) || !!window.KyokoNative.hasNotifyPermission();
+      if (badge) {
+        badge.textContent = ok ? 'Allowed' : 'Permission needed';
+        badge.className = 'badge ' + (ok ? 'success' : 'warn');
+      }
+      setSwState(false, ok ? '' : 'Enable to request Android notification permission');
+      return;
+    }
+    if (!('Notification' in window)) {
+      if (badge) { badge.textContent = 'Unsupported'; badge.className = 'badge'; }
+      if (sw && sw.checked) sw.checked = false;
+      setSwState(true, 'System notifications are not supported in this browser');
+      return;
+    }
     var p = Notification.permission;
-    badge.textContent = p === 'granted' ? 'Allowed' : (p === 'denied' ? 'Blocked' : 'Permission needed');
-    badge.className = 'badge ' + (p === 'granted' ? 'success' : (p === 'denied' ? 'bad' : 'warn'));
+    if (badge) {
+      badge.textContent = p === 'granted' ? 'Allowed' : (p === 'denied' ? 'Blocked' : 'Permission needed');
+      badge.className = 'badge ' + (p === 'granted' ? 'success' : (p === 'denied' ? 'bad' : 'warn'));
+    }
+    if (p === 'denied') {
+      if (sw && sw.checked) sw.checked = false;
+      setSwState(true, 'Blocked in browser site settings — allow notifications to enable');
+    } else {
+      setSwState(false, '');
+    }
   }
+  window.__onNotifPermResult = function (granted) {
+    updateNotifBadge();
+    var sw = document.querySelector('[data-key="notify_browser_desktop"]');
+    if (!granted) {
+      if (sw) sw.checked = false;
+      toast('Notification permission not granted', 'error');
+      savePatch({ notify_browser_desktop: false });
+    } else if (sw && sw.checked) {
+      toast('Notifications allowed', 'success');
+    }
+  };
   document.addEventListener('change', async function (e) {
     var c = e.target; if (!c.dataset || !c.dataset.key || c.disabled) return;
     var key = c.dataset.key, kind = c.dataset.kind;
