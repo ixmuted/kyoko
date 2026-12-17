@@ -32,8 +32,8 @@ def _build_page_provider(manager, http_srv):
     def page_provider(route):
         st = dict(manager.settings)
         port_, tok_ = http_srv.port, http_srv.token
-        if route in ("/", "/home"):
-            return render_home_page(manager, port_, tok_)
+        if route in ("/", "/home", "/workstation", "/dashboard"):
+            return build_ui_html(port_, tok_, settings=st)
         if route == "/dashboard":
             return build_ui_html(port_, tok_, settings=st)
         if route == "/upload":
