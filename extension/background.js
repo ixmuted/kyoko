@@ -1,6 +1,6 @@
 // extension/background.js — KYOKO Extension Service Worker v2.0
 // Fixes case-insensitive Auto-Pair, adds chrome.alarms polling, 4-mode engine routing
-// (auto / normal / webtorrent / both), and always opens the normal local Hub.
+// (auto / normal / webtorrent / both), and reliably opens the local Workstation tab.
 
 const DEFAULT_PORT = 6888;
 const PROBE_PORTS = [6888, 8080, 8000, 8090];
@@ -158,7 +158,7 @@ async function refreshBadge() {
   if (!cfg.token) {
     const wrCnt = cfg.webrtcQueue.filter((x) => x.status === "webrtc").length;
     chrome.action.setBadgeText({ text: wrCnt > 0 ? String(wrCnt) : "" });
-    chrome.action.setBadgeBackgroundColor({ color: "#C45832" });
+    chrome.action.setBadgeBackgroundColor({ color: "#c6613f" });
     return;
   }
   try {
@@ -178,7 +178,7 @@ async function refreshBadge() {
     }
     const active = Number(st.active_cnt || 0);
     chrome.action.setBadgeText({ text: active > 0 ? String(active) : "" });
-    chrome.action.setBadgeBackgroundColor({ color: "#C45832" });
+    chrome.action.setBadgeBackgroundColor({ color: "#c6613f" });
   } catch (_e) {
     const wrCnt = cfg.webrtcQueue.filter((x) => x.status === "webrtc").length;
     chrome.action.setBadgeText({ text: wrCnt > 0 ? String(wrCnt) : "" });
@@ -225,14 +225,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg.type === "OPEN_HUB") {
-    getConfig().then(async (cfg) => {
-      const base = `http://127.0.0.1:${cfg.port}`;
-      const tabs = await chrome.tabs.query({ url: [`${base}/workstation*`, `${base}/dashboard*`] }).catch(() => []);
-      if (tabs && tabs.length) {
-        chrome.tabs.update(tabs[0].id, { active: true });
-      } else {
-        chrome.tabs.create({ url: `${base}/workstation` });
-      }
+    getConfig().then((cfg) => {
+      chrome.tabs.create({ url: `http://127.0.0.1:${cfg.port}/workstation` });
       sendResponse({ ok: true });
     });
     return true;
