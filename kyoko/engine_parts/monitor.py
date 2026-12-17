@@ -141,6 +141,22 @@ class MonitorMixin:
                     if error_snap is not None:
                         self._record_history(error_snap, "error")
                     continue
+                if status == "active" and not is_metadata:
+                    crit_floor = max(64 * 1024 * 1024, CONFIG["DISK_RESERVE_BYTES"] // 4)
+                    live_free = get_free_space(CONFIG["WORK_DIR"])
+                    if live_free > 0 and live_free < crit_floor:
+                        try:
+                            self.engine.rpc("aria2.forcePause", [gid])
+                        except Exception:
+                            pass
+                        with self.lock:
+                            job = self.jobs.get(jid)
+                            if job:
+                                job["status"] = "paused"
+                                job["dl_speed"] = 0
+                                job["note"] = f"Paused: critically low storage ({fmt_bytes(live_free)} free). Free up space to resume."
+                                job["note_level"] = "warn"
+                        continue
                 with self.lock:
                     job = self.jobs.get(jid)
                     if not job:
