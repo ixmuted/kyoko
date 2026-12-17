@@ -40,6 +40,7 @@ from kyoko.engine_parts.helpers import (
 )
 
 
+from kyoko.guards import clamp_page
 class HistoryUploadsMixin:
     def _log(self, level, message):
         self.logs.append({
@@ -99,8 +100,7 @@ class HistoryUploadsMixin:
         match = _regex_or_words(q_raw)
         cat = str(category or "all")
         st = str(status or "all")
-        pg = max(1, int(page or 1))
-        ps = max(5, min(100, int(page_size or 15)))
+        raw_pg, raw_ps = page, page_size
         with self.lock:
             items = list(self.history)
         filtered = []
@@ -122,7 +122,7 @@ class HistoryUploadsMixin:
         else:
             filtered.sort(key=lambda x: float(x.get("finished_at") or x.get("ts") or x.get("added_at") or 0), reverse=True)
         total = len(filtered)
-        start = (pg - 1) * ps
+        pg, ps, total_pages, start = clamp_page(raw_pg, raw_ps, total, min_ps=5, max_ps=100, default_ps=15)
         chunk = filtered[start:start + ps]
         return {
             "ok": True,
@@ -130,7 +130,7 @@ class HistoryUploadsMixin:
             "total": total,
             "page": pg,
             "page_size": ps,
-            "total_pages": max(1, (total + ps - 1) // ps),
+            "total_pages": total_pages,
         }
 
     def delete_history_entry(self, entry_id):
@@ -216,11 +216,18 @@ class HistoryUploadsMixin:
             dl_url = f"/download?p={b64p}"
         return {"ok": True, "path": real_t, "folder": folder, "exists": os.path.exists(real_t), "opened": opened, "download_url": dl_url}
 
-    def create_torrent(self, target_path="", uploaded_files=None, name="", trackers="", comment="", piece_length=0, private=False, web_seeds="", auto_seed=True):
-        """Create a real .torrent file and Magnet URI from a local path or uploaded files."""
+    def create_torrent(self, target_path="", uploaded_files=None, upload_batch="", name="", trackers="", comment="", piece_length=0, private=False, web_seeds="", auto_seed=True):
+        """Create a real .torrent file and Magnet URI from a local path, streamed batch, or uploaded files."""
+        from kyoko.guards import clamp_piece_length, consume_upload_batch, filter_tracker_urls, filter_web_seeds
         from kyoko.torrent_maker import build_torrent_from_path
         src_path = str(target_path or "").strip()
-        if uploaded_files:
+        if upload_batch:
+            try:
+                up_base = CONFIG.get("UPLOADS_DIR") or os.path.join(CONFIG["STATE_DIR"], "uploads")
+                src_path = consume_upload_batch(upload_batch, up_base)
+            except Exception as e:
+                return {"ok": False, "error": str(e)}
+        elif uploaded_files:
             up_base = CONFIG.get("UPLOADS_DIR") or os.path.join(CONFIG["STATE_DIR"], "uploads")
             os.makedirs(up_base, exist_ok=True)
             saved = []
@@ -256,10 +263,10 @@ class HistoryUploadsMixin:
         if not src_path:
             return {"ok": False, "error": "Select a local file/folder or drop files to package."}
 
-        tr_list = [t.strip() for t in re.split(r"[\r\n,]+", str(trackers or "")) if t.strip()]
+        tr_list = filter_tracker_urls(re.split(r"[\r\n,]+", str(trackers or "")))
         if not tr_list:
-            tr_list = list(self.trackers[:16]) or list(CONFIG["FALLBACK_TRACKERS"][:12])
-        ws_list = [w.strip() for w in re.split(r"[\r\n,]+", str(web_seeds or "")) if w.strip()]
+            tr_list = filter_tracker_urls(list(self.trackers[:16]) or list(CONFIG["FALLBACK_TRACKERS"][:12]))
+        ws_list = filter_web_seeds(re.split(r"[\r\n,]+", str(web_seeds or "")))
         out_dir = os.path.join(CONFIG["STATE_DIR"], "created")
         try:
             res = build_torrent_from_path(
@@ -268,7 +275,7 @@ class HistoryUploadsMixin:
                 name=name or None,
                 trackers=tr_list,
                 comment=comment or "",
-                piece_length=int(piece_length or 0),
+                piece_length=clamp_piece_length(piece_length),
                 private=bool(private),
                 web_seeds=ws_list,
             )
@@ -377,8 +384,7 @@ class HistoryUploadsMixin:
     def get_uploads(self, query="", page=1, page_size=12, use_regex=False):
         q_raw = str(query or "").strip()
         match = _regex_or_words(q_raw)
-        pg = max(1, int(page or 1))
-        ps = max(5, min(100, int(page_size or 12)))
+        raw_pg, raw_ps = page, page_size
         items = load_uploads()
         filtered = []
         for it in items:
@@ -387,14 +393,14 @@ class HistoryUploadsMixin:
                 continue
             filtered.append(it)
         total = len(filtered)
-        start = (pg - 1) * ps
+        pg, ps, total_pages, start = clamp_page(raw_pg, raw_ps, total, min_ps=5, max_ps=100, default_ps=12)
         return {
             "ok": True,
             "items": filtered[start:start + ps],
             "total": total,
             "page": pg,
             "page_size": ps,
-            "total_pages": max(1, (total + ps - 1) // ps),
+            "total_pages": total_pages,
             "uploads_dir": CONFIG.get("UPLOADS_DIR") or os.path.join(CONFIG["STATE_DIR"], "uploads"),
             "torrents_dir": os.path.join(CONFIG["STATE_DIR"], "created"),
         }
@@ -442,4 +448,3 @@ class HistoryUploadsMixin:
             if self.delete_upload(uid, delete_file=delete_files).get("ok"):
                 removed += 1
         return {"ok": True, "removed": removed}
-
