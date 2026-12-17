@@ -9,6 +9,7 @@ import urllib.request
 import urllib.error
 import xml.etree.ElementTree as ET
 
+from kyoko.guards import is_safe_xml
 from kyoko.security import validate_safe_external_url
 
 
@@ -205,6 +206,8 @@ class SearchCustomMixin:
             low_head = stripped[:350].lower()
             if "xml" in ctype or "rss" in ctype or "atom" in ctype or low_head.startswith("<?xml") or "<rss" in low_head or "<feed" in low_head:
                 try:
+                    if not is_safe_xml(raw):
+                        raise ValueError('Unsafe XML')
                     root = ET.fromstring(raw)
                     items = root.findall(".//item")
                     entries = root.findall(".//{http://www.w3.org/2005/Atom}entry") or root.findall(".//entry")
