@@ -181,29 +181,29 @@ def theme_preview_svg(mode):
     if mode == "light":
         return (
             '<svg viewBox="0 0 64 44" width="64" height="44" aria-hidden="true">'
-            '<rect x="1" y="1" width="62" height="42" rx="8" fill="#F7F2E9" stroke="rgba(43,33,24,0.16)" stroke-width="1.5"/>'
-            '<rect x="9" y="10" width="26" height="3.5" rx="1.75" fill="#5F5247"/>'
-            '<rect x="9" y="17" width="18" height="3" rx="1.5" fill="#B5A798"/>'
-            '<circle cx="49" cy="31" r="4.5" fill="#C45832"/>'
+            '<rect x="1" y="1" width="62" height="42" rx="8" fill="#faf9f5" stroke="rgba(20,20,19,0.14)" stroke-width="1.5"/>'
+            '<rect x="9" y="10" width="26" height="3.5" rx="1.75" fill="#5e5d57"/>'
+            '<rect x="9" y="17" width="18" height="3" rx="1.5" fill="#b4b2a9"/>'
+            '<circle cx="49" cy="31" r="4.5" fill="#c6613f"/>'
             '</svg>'
         )
     if mode == "dark":
         return (
             '<svg viewBox="0 0 64 44" width="64" height="44" aria-hidden="true">'
-            '<rect x="1" y="1" width="62" height="42" rx="8" fill="#221F1C" stroke="rgba(255,243,228,0.14)" stroke-width="1.5"/>'
-            '<rect x="9" y="10" width="26" height="3.5" rx="1.75" fill="#CBBFB1"/>'
-            '<rect x="9" y="17" width="18" height="3" rx="1.5" fill="#6B6156"/>'
-            '<circle cx="49" cy="31" r="4.5" fill="#E07A52"/>'
+            '<rect x="1" y="1" width="62" height="42" rx="8" fill="#141413" stroke="rgba(255,255,255,0.12)" stroke-width="1.5"/>'
+            '<rect x="9" y="10" width="26" height="3.5" rx="1.75" fill="#a3a198"/>'
+            '<rect x="9" y="17" width="18" height="3" rx="1.5" fill="#55534d"/>'
+            '<circle cx="49" cy="31" r="4.5" fill="#d97757"/>'
             '</svg>'
         )
     return (
         '<svg viewBox="0 0 64 44" width="64" height="44" aria-hidden="true">'
         '<defs><clipPath id="kySysHalf"><rect x="32" y="0" width="32" height="44"/></clipPath></defs>'
-        '<rect x="1" y="1" width="62" height="42" rx="8" fill="#F7F2E9" stroke="rgba(43,33,24,0.16)" stroke-width="1.5"/>'
-        '<g clip-path="url(#kySysHalf)"><rect x="1" y="1" width="62" height="42" rx="8" fill="#221F1C"/></g>'
-        '<rect x="9" y="11" width="18" height="3.5" rx="1.75" fill="#5F5247"/>'
-        '<rect x="37" y="11" width="18" height="3.5" rx="1.75" fill="#CBBFB1"/>'
-        '<circle cx="49" cy="31" r="4.5" fill="#E07A52"/>'
+        '<rect x="1" y="1" width="62" height="42" rx="8" fill="#faf9f5" stroke="rgba(20,20,19,0.14)" stroke-width="1.5"/>'
+        '<g clip-path="url(#kySysHalf)"><rect x="1" y="1" width="62" height="42" rx="8" fill="#141413"/></g>'
+        '<rect x="9" y="11" width="18" height="3.5" rx="1.75" fill="#5e5d57"/>'
+        '<rect x="37" y="11" width="18" height="3.5" rx="1.75" fill="#a3a198"/>'
+        '<circle cx="49" cy="31" r="4.5" fill="#d97757"/>'
         '</svg>'
     )
 
