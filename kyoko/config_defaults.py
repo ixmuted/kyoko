@@ -83,6 +83,8 @@ DEFAULT_SETTINGS = {
     "notify_custom_sound_b64": "",
     "notify_browser_desktop": False,
     "notify_toasts": True,
+    "auto_update_check": True,
+    "auto_update_install": False,
     "developer_mode": False,
     "default_sort": "added_desc",
     "theme": "dark",
