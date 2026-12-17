@@ -14,13 +14,10 @@
         <span class="ext-wordmark">Kyoko</span>
         <span id="statusPill" class="status-pill is-webrtc" role="status" aria-live="polite">
           <span class="status-dot" aria-hidden="true"></span>
-          <span id="statusText">Checking…</span>
+          <span id="statusText">Connecting…</span>
         </span>
       </div>
       <div class="ext-head-acts">
-        <button id="btnAutoSync" class="icon-btn" type="button" title="Auto-pair with local Kyoko Hub" aria-label="Auto-pair with local Kyoko Hub">
-          <span data-ico="refresh" data-ico-size="15"></span>
-        </button>
         <button id="btnOpenHub" class="icon-btn" type="button" title="Open Kyoko Workstation" aria-label="Open Kyoko Workstation">
           <span data-ico="external-link" data-ico-size="15"></span>
         </button>
@@ -49,8 +46,8 @@
       <!-- QUEUE PANEL -->
       <section id="panel-queue" class="ext-panel is-active" role="tabpanel">
         <form id="quickAddForm" class="composer" autocomplete="off">
-          <span class="composer-ico" data-ico="magnet" data-ico-size="15"></span>
-          <input id="quickAddInput" class="composer-input" type="text" placeholder="Paste magnet, infohash, or drop .torrent" aria-label="Magnet link or infohash">
+          <span class="composer-ico" data-ico="torrent" data-ico-size="15"></span>
+          <input id="quickAddInput" class="composer-input" type="text" placeholder="Add magnet or .torrent" aria-label="Add magnet or .torrent">
           <input id="torrentFilePicker" type="file" accept=".torrent" multiple hidden>
           <button id="btnImportTorrent" class="icon-btn sm" type="button" title="Import .torrent file" aria-label="Import .torrent file">
             <span data-ico="paperclip" data-ico-size="14"></span>
@@ -70,28 +67,6 @@
           <div class="search-field">
             <span class="search-ico" data-ico="search" data-ico-size="15"></span>
             <input id="searchQuery" class="search-input" type="text" placeholder="Search torrents or paste URL…" aria-label="Search torrents">
-            <button id="btnSearchClear" class="icon-btn xs" type="button" aria-label="Clear search" hidden>
-              <span data-ico="x" data-ico-size="13"></span>
-            </button>
-          </div>
-          <div class="search-controls">
-            <select id="searchSource" hidden aria-hidden="true">
-              <option value="all">All sources</option>
-              <option value="archive">Internet Archive</option>
-              <option value="apibay">APIBay</option>
-              <option value="yts">YTS Movies</option>
-            </select>
-            <div id="sourceDropdown" class="kdd">
-              <button id="kddTrigger" class="kdd-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
-                <span id="kddLabel" class="kdd-label">All sources</span>
-                <span class="kdd-chev" data-ico="chevron-down" data-ico-size="14"></span>
-              </button>
-              <div id="kddMenu" class="kdd-menu" role="listbox" hidden></div>
-            </div>
-            <button id="btnSearchGo" class="btn btn-primary sm" type="submit">
-              <span data-ico="search" data-ico-size="14"></span>
-              <span>Search</span>
-            </button>
           </div>
         </form>
 
@@ -109,24 +84,20 @@
                 <label class="set-label" for="cfgPort">Local port</label>
                 <span class="set-desc">Loopback port for kyoko.py</span>
               </div>
-              <input id="cfgPort" class="input mono sm-w" type="number" min="1024" max="65535" value="6888" aria-label="Local port">
+              <input id="cfgPort" class="input mono port-input" type="number" min="1024" max="65535" value="6888" aria-label="Local port">
             </div>
             <div class="set-row col">
               <div class="set-row-main">
                 <label class="set-label" for="cfgToken">RPC auth token</label>
               </div>
               <div class="tok-wrap">
-                <input id="cfgToken" class="input mono" type="password" placeholder="Auto-paired token" autocomplete="off" aria-label="RPC auth token">
+                <input id="cfgToken" class="input mono" type="password" placeholder="Auto-paired automatically" autocomplete="off" aria-label="RPC auth token">
                 <button id="btnToggleToken" class="icon-btn sm" type="button" title="Show or hide token" aria-label="Show or hide token">
                   <span data-ico="eye" data-ico-size="14"></span>
                 </button>
               </div>
             </div>
-            <div class="set-row acts">
-              <button id="btnPairNow" class="btn sm" type="button">
-                <span data-ico="zap" data-ico-size="14"></span>
-                <span>Auto-pair</span>
-              </button>
+            <div id="connSaveRow" class="set-row acts" hidden>
               <button id="btnSaveCfg" class="btn btn-primary sm" type="button">
                 <span data-ico="check" data-ico-size="14"></span>
                 <span>Save</span>
