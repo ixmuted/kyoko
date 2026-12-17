@@ -131,6 +131,7 @@ def dispatch_api(manager, endpoint, payload):
                 res = manager.create_torrent(
                     target_path=payload.get("path", ""),
                     uploaded_files=payload.get("files"),
+                    upload_batch=payload.get("upload_batch", ""),
                     name=payload.get("name", ""),
                     trackers=payload.get("trackers", ""),
                     comment=payload.get("comment", ""),
