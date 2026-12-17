@@ -135,7 +135,7 @@ def _render_docs_topbar(active):
     return f"""
 <header class="doc-util-bar">
   <div class="doc-util-left">
-    <a href="/" class="doc-brand" aria-label="KYOKO Home">{BRAND_SVG}<span class="sb-wordmark">Kyoko</span><span class="doc-brand-sub">{sub}</span></a>
+    <a href="/" class="doc-brand" aria-label="KYOKO Home">{BRAND_SVG}<span class="sb-wordmark">KYOKO</span><span class="doc-brand-sub">{sub}</span></a>
   </div>
   <nav class="doc-nav" aria-label="Documentation">{nav}</nav>
   <div class="doc-util-right"><a href="/workstation" class="btn primary sm">Open Workstation</a></div>
