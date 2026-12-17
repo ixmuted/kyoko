@@ -245,6 +245,7 @@ SETTINGS_JS = r"""
   };
   el('btnClearSound').onclick = function () { el('soundNameVal').value = ''; el('soundB64Val').value = ''; syncSoundUi(); savePatch({ notify_custom_sound_name: '', notify_custom_sound_b64: '' }); };
   el('btnTestSound').onclick = function () { playNotifySound(el('soundB64Val').value || ''); };
+  if (el('btnTestNotif')) el('btnTestNotif').onclick = function () { notifyEvent('Kyoko notification test', 'Alerts are active on this device.', 'success', { force: true }); };
   if (el('pickDir')) el('pickDir').onclick = async function () {
     var i = document.querySelector('[data-key="download_dir"]');
     var p = await pickPath({ start: i ? i.value : '', title: 'Select download folder' });
