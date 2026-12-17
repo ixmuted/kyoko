@@ -229,7 +229,7 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
         return ""
     if key == "auto_update_install":
         from kyoko.updater import detect_platform
-        if detect_platform() == "android":
+        if detect_platform() not in ("windows", "linux"):
             return ""
     adv = " adv-only" if ex.get("adv") else ""
     colab_off = bool(IN_COLAB and key in COLAB_UNSUPPORTED)
