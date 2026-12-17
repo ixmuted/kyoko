@@ -12,6 +12,11 @@ SETTINGS_UPDATES_JS = r"""
   var notesRow = document.getElementById('updNotesRow');
   var notesTitle = document.getElementById('updNotesTitle');
   var notesBody = document.getElementById('updNotesBody');
+  var progRow = document.getElementById('updProgRow');
+  var progBar = document.getElementById('updProgBar');
+  var progLbl = document.getElementById('updProgLbl');
+  var progPct = document.getElementById('updProgPct');
+  var progTimer = null;
   if (!btnCheck || !badge) return;
 
   var K = window.KYOKO || {};
