@@ -80,8 +80,22 @@ async function ensurePaired() {
   return paired.ok ? { ...cfg, port: paired.port, token: paired.token, engineMode: paired.engineMode || cfg.engineMode } : cfg;
 }
 
-function notify(title, message) {
-  chrome.notifications.create({ type: "basic", iconUrl: "icons/icon128.png", title, message });
+const _seenJobStatus = new Map();
+let _pollPrimed = false;
+
+function notify(title, message, id) {
+  const opts = { type: "basic", iconUrl: "icons/icon128.png", title, message, contextMessage: "KYOKO" };
+  if (id) chrome.notifications.create(id, opts);
+  else chrome.notifications.create(opts);
+}
+
+if (chrome.notifications && chrome.notifications.onClicked) {
+  chrome.notifications.onClicked.addListener((notifId) => {
+    chrome.notifications.clear(notifId);
+    getConfig().then((cfg) => {
+      chrome.tabs.create({ url: `http://127.0.0.1:${cfg.port}/workstation` });
+    });
+  });
 }
 
 async function queueWebRtc(uriText) {
