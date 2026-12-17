@@ -17,6 +17,7 @@ import webbrowser
 
 APP_NAME = "KYOKO"
 DARK_BG = "#262624"
+LIGHT_BG = "#FAF9F5"
 DEFAULT_PORT = 6888
 
 
@@ -37,6 +38,11 @@ def _default_dirs():
     xdg_state = os.environ.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state")
     xdg_dl = os.environ.get("XDG_DOWNLOAD_DIR") or os.path.join(home, "Downloads")
     return os.path.join(xdg_dl, "Kyoko"), os.path.join(xdg_state, "kyoko")
+
+
+def _theme_bg(settings):
+    mode = str((settings or {}).get("theme") or "dark").strip().lower()
+    return LIGHT_BG if mode == "light" else DARK_BG
 
 
 def _find_aria2_bin(explicit=""):
@@ -146,7 +152,7 @@ def _find_chromium_app_browser():
     return ""
 
 
-def _open_app_window(url, on_close_event):
+def _open_app_window(url, on_close_event, bg_color=DARK_BG):
     """Open native WebKitGTK window if pywebview is installed, else Chromium --app=."""
     try:
         import webview  # type: ignore
@@ -157,7 +163,7 @@ def _open_app_window(url, on_close_event):
             width=1280,
             height=820,
             min_size=(900, 620),
-            background_color=DARK_BG,
+            background_color=bg_color,
             text_select=True,
         )
         win.events.closed += lambda: on_close_event.set()
@@ -308,7 +314,8 @@ def main():
             while not stop_event.is_set():
                 time.sleep(0.5)
         else:
-            _open_app_window(url, stop_event)
+            bg = _theme_bg(manager.settings)
+            _open_app_window(url, stop_event, bg_color=bg)
     finally:
         _shutdown(engine, manager, http_srv, args.state_dir)
         try:
