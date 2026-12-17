@@ -382,3 +382,12 @@ def clamp_page(page, page_size, total, min_ps=5, max_ps=100, default_ps=15):
 def is_safe_xml(raw):
     head = str(raw or "")[:4096].lower()
     return ("<!doctype" not in head) and ("<!entity" not in head)
+
+MAX_RENAME_LEN = 180
+
+
+def sanitize_display_name(raw, max_len=MAX_RENAME_LEN):
+    """Strip ASCII control chars, collapse whitespace, and cap display name length."""
+    text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(raw or ""))
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[: int(max_len or MAX_RENAME_LEN)]
