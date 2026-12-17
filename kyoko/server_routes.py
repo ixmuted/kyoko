@@ -9,6 +9,21 @@ import urllib.parse
 from pathlib import Path
 
 from kyoko.config import CONFIG
+from kyoko.guards import (
+    MAX_BATCH_FILES,
+    MAX_JSON_BYTES,
+    MAX_UPLOAD_BYTES,
+    UPLOAD_CHUNK_BYTES,
+    check_json_depth,
+    cleanup_stale_staging,
+    has_disk_headroom,
+    has_symlink_component,
+    is_valid_host,
+    is_within_dir,
+    parse_content_length,
+    sanitize_batch_id,
+    sanitize_upload_name,
+)
 from kyoko.server_middleware import KyokoHandlerBase
 
 
@@ -16,8 +31,67 @@ def build_handler_class(server_ref_obj):
     class Handler(KyokoHandlerBase):
         server_ref = server_ref_obj
 
+        def _handle_stream_upload(self):
+            ok_rate, retry_s = self.server_ref._check_rate(self._client_ip(), is_search=False)
+            if not ok_rate:
+                self._send_json({"ok": False, "error": f"Rate limit reached. Wait {retry_s}s.", "retry_after": retry_s}, code=429)
+                return
+            ok_len, clen, code, err = parse_content_length(self.headers.get("Content-Length"), MAX_UPLOAD_BYTES)
+            if not ok_len or clen <= 0:
+                self._send_json({"ok": False, "error": err or "Empty or missing Content-Length."}, code=code if not ok_len else 400)
+                return
+            batch_id = sanitize_batch_id(self.headers.get("X-Kyoko-Batch"))
+            if not batch_id:
+                self._send_json({"ok": False, "error": "Invalid upload batch ID."}, code=400)
+                return
+            fname = sanitize_upload_name(self.headers.get("X-Kyoko-Filename"))
+            up_base = CONFIG.get("UPLOADS_DIR") or os.path.join(CONFIG["STATE_DIR"], "uploads")
+            staging_root = os.path.join(up_base, ".staging")
+            cleanup_stale_staging(staging_root)
+            batch_dir = os.path.join(staging_root, batch_id)
+            if not is_within_dir(batch_dir, staging_root) or has_symlink_component(batch_dir, up_base):
+                self._send_json({"ok": False, "error": "Invalid upload path."}, code=400)
+                return
+            if not has_disk_headroom(staging_root, clen):
+                self._send_json({"ok": False, "error": "Not enough free disk space for this upload."}, code=507)
+                return
+            os.makedirs(batch_dir, exist_ok=True)
+            existing = [n for n in os.listdir(batch_dir) if not n.endswith(".part")]
+            if len(existing) >= MAX_BATCH_FILES:
+                self._send_json({"ok": False, "error": f"Batch exceeds {MAX_BATCH_FILES} files limit."}, code=400)
+                return
+            dest = os.path.join(batch_dir, fname)
+            if not is_within_dir(dest, batch_dir):
+                self._send_json({"ok": False, "error": "Invalid filename."}, code=400)
+                return
+            part = dest + ".part"
+            written = 0
+            try:
+                with open(part, "wb") as f:
+                    while written < clen:
+                        chunk = self.rfile.read(min(UPLOAD_CHUNK_BYTES, clen - written))
+                        if not chunk:
+                            raise IOError("Upload stream interrupted before completion.")
+                        f.write(chunk)
+                        written += len(chunk)
+                os.replace(part, dest)
+            except Exception as e:
+                try:
+                    if os.path.exists(part):
+                        os.unlink(part)
+                except OSError:
+                    pass
+                self._send_json({"ok": False, "error": str(e)}, code=400)
+                return
+            self._send_json({"ok": True, "batch_id": batch_id, "name": fname, "size": written}, code=200)
+
         def do_POST(self):
             if not self._enforce_ip():
+                return
+            st = self.server_ref._get_settings()
+            if not is_valid_host(self.headers.get("Host", ""), lan_enabled=bool(st.get("lan_enabled", False)), ip_checker=self.server_ref._is_ip_allowed):
+                self.server_ref.audit("BLOCKED_HOST", f"Host={self.headers.get('Host','')} from {self._client_ip()}")
+                self._send_json({"ok": False, "error": "Forbidden host header."}, code=403)
                 return
             parsed = urllib.parse.urlparse(self.path)
             qs = urllib.parse.parse_qs(parsed.query)
@@ -32,9 +106,14 @@ def build_handler_class(server_ref_obj):
                 self._send_json({"ok": False, "error": "Unauthorized. Check your KYOKO API token."}, code=401)
                 return
 
-            clen = int(self.headers.get("Content-Length") or 0)
-            if clen > 32 * 1024 * 1024:
-                self._send_json({"ok": False, "error": "Payload too large."}, code=413)
+            endpoint = parsed.path.lstrip("/")
+            if endpoint in ("api/upload_file", "upload_file"):
+                self._handle_stream_upload()
+                return
+
+            ok_len, clen, code, err = parse_content_length(self.headers.get("Content-Length"), MAX_JSON_BYTES)
+            if not ok_len:
+                self._send_json({"ok": False, "error": err}, code=code)
                 return
 
             raw = self.rfile.read(clen) if clen > 0 else b"{}"
@@ -43,8 +122,9 @@ def build_handler_class(server_ref_obj):
             except Exception:
                 self._send_json({"ok": False, "error": "Invalid JSON payload."}, code=400)
                 return
-
-            endpoint = parsed.path.lstrip("/")
+            if not check_json_depth(payload):
+                self._send_json({"ok": False, "error": "JSON payload too deeply nested or large."}, code=400)
+                return
             is_search = endpoint in ("api/action", "action") and (payload or {}).get("action") == "search"
             ok_rate, retry_s = self.server_ref._check_rate(self._client_ip(), is_search=is_search)
             if not ok_rate:
