@@ -16,6 +16,7 @@ import webbrowser
 
 APP_NAME = "KYOKO"
 DARK_BG = "#262624"
+LIGHT_BG = "#FAF9F5"
 DEFAULT_PORT = 6888
 
 
@@ -37,6 +38,11 @@ def _default_dirs():
     work_dir = os.path.join(home, "Downloads", "Kyoko")
     state_dir = os.path.join(local_app_data, "Kyoko")
     return work_dir, state_dir
+
+
+def _theme_bg(settings):
+    mode = str((settings or {}).get("theme") or "dark").strip().lower()
+    return LIGHT_BG if mode == "light" else DARK_BG
 
 
 def _find_aria2_bin(explicit=""):
@@ -169,7 +175,7 @@ def _find_chromium_app_browser():
     return ""
 
 
-def _open_app_window(url, on_close_event):
+def _open_app_window(url, on_close_event, bg_color=DARK_BG):
     """Open native WebView window if pywebview is installed, else Edge/Chrome --app=."""
     try:
         import webview  # type: ignore
@@ -180,7 +186,7 @@ def _open_app_window(url, on_close_event):
             width=1280,
             height=820,
             min_size=(900, 620),
-            background_color=DARK_BG,
+            background_color=bg_color,
             text_select=True,
         )
         win.events.closed += lambda: on_close_event.set()
@@ -325,7 +331,8 @@ def main():
             while not stop_event.is_set():
                 time.sleep(0.5)
         else:
-            _open_app_window(url, stop_event)
+            bg = _theme_bg(manager.settings)
+            _open_app_window(url, stop_event, bg_color=bg)
     finally:
         _shutdown(engine, manager, http_srv, args.state_dir)
         try:
