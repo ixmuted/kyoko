@@ -174,6 +174,14 @@ SETTINGS_JS = r"""
   });
   function updateNotifBadge() {
     var badge = el('notifPermBadge'); if (!badge) return;
+    var rt = window.kyokoHasNativeNotify ? kyokoHasNativeNotify() : ('Notification' in window ? 'web' : '');
+    if (rt === 'desktop') { badge.textContent = 'Native OS'; badge.className = 'badge success'; return; }
+    if (rt === 'android') {
+      var ok = !(window.KyokoNative && window.KyokoNative.hasNotifyPermission) || !!window.KyokoNative.hasNotifyPermission();
+      badge.textContent = ok ? 'Allowed' : 'Permission needed';
+      badge.className = 'badge ' + (ok ? 'success' : 'warn');
+      return;
+    }
     if (!('Notification' in window)) { badge.textContent = 'Unsupported'; return; }
     var p = Notification.permission;
     badge.textContent = p === 'granted' ? 'Allowed' : (p === 'denied' ? 'Blocked' : 'Permission needed');
@@ -184,12 +192,20 @@ SETTINGS_JS = r"""
     var key = c.dataset.key, kind = c.dataset.kind;
     if (kind !== 'switch' && kind !== 'select' && kind !== 'time') return;
     if (key === 'notify_browser_desktop' && c.checked) {
-      if (!('Notification' in window)) { toast('Desktop notifications unsupported', 'error'); c.checked = false; return; }
-      if (Notification.permission === 'default') {
-        var perm = await Notification.requestPermission(); updateNotifBadge();
-        if (perm !== 'granted') { toast('Browser permission not granted', 'error'); c.checked = false; return; }
-      } else if (Notification.permission === 'denied') { toast('Notifications blocked in browser settings', 'error'); c.checked = false; return; }
-      updateNotifBadge();
+      var rt = window.kyokoHasNativeNotify ? kyokoHasNativeNotify() : ('Notification' in window ? 'web' : '');
+      if (rt === 'android') {
+        if (window.KyokoNative && window.KyokoNative.hasNotifyPermission && !window.KyokoNative.hasNotifyPermission()) {
+          if (window.KyokoNative.requestNotifyPermission) window.KyokoNative.requestNotifyPermission();
+        }
+        updateNotifBadge();
+      } else if (rt !== 'desktop') {
+        if (!('Notification' in window)) { toast('System notifications unsupported', 'error'); c.checked = false; return; }
+        if (Notification.permission === 'default') {
+          var perm = await Notification.requestPermission(); updateNotifBadge();
+          if (perm !== 'granted') { toast('Browser permission not granted', 'error'); c.checked = false; return; }
+        } else if (Notification.permission === 'denied') { toast('Notifications blocked in browser settings', 'error'); c.checked = false; return; }
+        updateNotifBadge();
+      }
     }
     if (DANGEROUS[key] && c.checked === DANGEROUS[key].on) {
       var ok = await dialog({ title: 'Confirm change', text: DANGEROUS[key].msg, danger: true, confirm: c.checked ? 'Enable' : 'Disable' });
