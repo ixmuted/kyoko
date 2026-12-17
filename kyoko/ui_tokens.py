@@ -64,7 +64,7 @@ def _render_sidebar(active):
 <div class="scrim" id="navScrim"></div>
 <aside class="sidebar" id="appSidebar" aria-label="Primary navigation">
   <div class="sb-head">
-    <a href="/" class="sb-brand" aria-label="KYOKO Home">{BRAND_SVG}<span class="sb-wordmark">Kyoko</span></a>
+    <a href="/" class="sb-brand" aria-label="KYOKO Home">{BRAND_SVG}<span class="sb-wordmark">KYOKO</span></a>
     <button type="button" class="icon-btn sb-toggle" id="sbToggle" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="appSidebar" data-tip="Toggle sidebar" data-kbd="[">
       {icon("sidebar", 17)}
     </button>
