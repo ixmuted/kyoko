@@ -16,7 +16,6 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
-import android.view.Gravity
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.URLUtil
@@ -27,14 +26,12 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -44,10 +41,11 @@ import java.util.concurrent.Executors
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
-    private lateinit var splashView: LinearLayout
-    private lateinit var statusLabel: TextView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingIntentUri: Uri? = null
+
+    @Volatile
+    private var holdSplash = true
     private var loaded = false
 
     private val handler = Handler(Looper.getMainLooper())
@@ -82,10 +80,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = Color.parseColor("#262624")
-        window.navigationBarColor = Color.parseColor("#262624")
+        splash.setKeepOnScreenCondition { holdSplash }
+        handler.postDelayed({ holdSplash = false }, MAX_SPLASH_MS)
 
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#262624"))
@@ -93,33 +92,12 @@ class MainActivity : AppCompatActivity() {
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#262624"))
-            visibility = View.INVISIBLE
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isHapticFeedbackEnabled = true
         }
         configureWebView(webView)
         root.addView(
             webView,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-
-        statusLabel = TextView(this).apply {
-            text = "Starting Kyoko…"
-            setTextColor(Color.parseColor("#BEBCB3"))
-            textSize = 14f
-            setPadding(0, 28, 0, 0)
-            gravity = Gravity.CENTER
-        }
-        splashView = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#262624"))
-            addView(ProgressBar(this@MainActivity))
-            addView(statusLabel)
-        }
-        root.addView(
-            splashView,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -171,6 +149,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         captureIncomingIntent(intent)
         if (KyokoService.isReady) {
             dispatchPendingIntent()
@@ -189,18 +168,14 @@ class MainActivity : AppCompatActivity() {
             onServerReady()
             return
         }
-        if (KyokoService.lastError.isNotBlank() && !KyokoService.isReady) {
-            statusLabel.text = "Startup warning: ${KyokoService.lastError}"
-        }
-        handler.postDelayed({ pollUntilReady() }, 250)
+        handler.postDelayed({ pollUntilReady() }, 200)
     }
 
     private fun onServerReady() {
         if (!loaded) {
             loaded = true
             webView.loadUrl(KyokoService.baseUrl)
-            webView.visibility = View.VISIBLE
-            splashView.visibility = View.GONE
+            handler.postDelayed({ holdSplash = false }, 220)
         }
         dispatchPendingIntent()
     }
@@ -255,18 +230,34 @@ class MainActivity : AppCompatActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
-            allowFileAccess = true
+            allowFileAccess = false
             allowContentAccess = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = false
+            setGeolocationEnabled(false)
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             useWideViewPort = true
             loadWithOverviewMode = true
+            setSupportZoom(false)
             builtInZoomControls = false
             displayZoomControls = false
+            textZoom = 100
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
+            userAgentString = "$userAgentString KyokoAndroid"
         }
         CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false)
 
         wv.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                holdSplash = false
+            }
+
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
                 request: WebResourceRequest?
@@ -338,5 +329,9 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacksAndMessages(null)
         ioExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    companion object {
+        private const val MAX_SPLASH_MS = 12000L
     }
 }

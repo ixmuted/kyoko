@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Kyoko" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">#262624</item>
+        <item name="android:statusBarColor">#262624</item>
+        <item name="android:navigationBarColor">#262624</item>
+    </style>
+
+    <style name="Theme.Kyoko.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#262624</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.Kyoko</item>
+    </style>
+</resources>

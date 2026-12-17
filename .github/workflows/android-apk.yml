@@ -17,18 +17,18 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
-      - name: Set up Python 3.11 (for tests and Chaquopy)
+      - name: Set up Python 3.13 (for tests and Chaquopy)
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.13"
 
       - name: Run KYOKO unit tests
         run: python3 -m unittest discover -s tests -v
@@ -65,18 +65,37 @@ jobs:
                   shutil.copyfile(src, os.path.join(out_dir, "ic_launcher_round.png"))
           PY
 
-      - name: Set up Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
+      - name: Set up Gradle 9.9.2
+        uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "8.9"
+          gradle-version: "9.9.2"
 
-      - name: Build Android Debug APK
+      - name: Build Android APK
         working-directory: android
-        run: gradle assembleDebug --no-daemon --stacktrace
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
+            export KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+            export KEYSTORE_PASSWORD="$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '[:space:]')"
+            export KEY_ALIAS="$(printf '%s' "$KEY_ALIAS" | tr -d '[:space:]')"
+            export KEY_PASSWORD="$(printf '%s' "$KEY_PASSWORD" | tr -d '[:space:]')"
+            printf '%s' "$SIGNING_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+            trap 'rm -f "$KEYSTORE_PATH"' EXIT
+            gradle :app:assembleRelease --no-daemon --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk ../Kyoko.apk
+          else
+            echo "Signing secrets not configured yet — building debug APK."
+            gradle :app:assembleDebug --no-daemon --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk ../Kyoko.apk
+          fi
 
-      - name: Rename and upload APK artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v7
         with:
-          name: kyoko-android-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: Kyoko
+          path: Kyoko.apk
           retention-days: 30
