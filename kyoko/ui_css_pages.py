@@ -186,7 +186,7 @@ body.mode-standard .adv-only { display: none !important; }
 /* ============================ Home ============================ */
 .home { min-height: 100vh; background: var(--bg-canvas); }
 .home-nav { position: sticky; top: 0; z-index: 60; background: color-mix(in srgb, var(--bg-canvas) 86%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-bottom: 1px solid var(--border-hairline); }
-.home-nav-in { display: flex; align-items: center; gap: 12px; max-width: 1180px; height: 74px; margin: 0 auto; padding: 0 28px; }
+.home-nav-in { display: flex; align-items: center; justify-content: center; gap: 12px; max-width: 1180px; height: 74px; margin: 0 auto; padding: 0 28px; }
 .home-brand { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink-primary); }
 .home-brand .brand-avatar { width: 34px; height: 34px; border-radius: 10px; }
 .home-brand .sb-wordmark { font-size: 27px; }
