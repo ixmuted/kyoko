@@ -81,7 +81,17 @@ class MainActivity : AppCompatActivity() {
 
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* optional notification permission */ }
+    ) { granted ->
+        val flag = if (granted) "true" else "false"
+        if (::webView.isInitialized) {
+            webView.post {
+                webView.evaluateJavascript(
+                    "if(window.__onNotifPermResult)window.__onNotifPermResult($flag);",
+                    null
+                )
+            }
+        }
+    }
 
     private val readyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
