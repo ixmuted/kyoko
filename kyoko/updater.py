@@ -31,8 +31,14 @@ def parse_version(tag):
 
 def detect_platform():
     env_p = (os.environ.get("KYOKO_PLATFORM") or "").strip().lower()
-    if env_p in ("android", "windows", "linux", "web"):
+    if env_p in ("android", "windows", "linux", "colab", "web"):
         return env_p
+    try:
+        from kyoko.config import IN_COLAB
+        if IN_COLAB:
+            return "colab"
+    except Exception:
+        pass
     if os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA"):
         return "android"
     if os.name == "nt":
@@ -40,6 +46,16 @@ def detect_platform():
     if sys.platform.startswith("linux"):
         return "linux"
     return "web"
+
+
+def _repo_root():
+    return os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+
+def _is_git_checkout():
+    if getattr(sys, "frozen", False):
+        return False
+    return os.path.isdir(os.path.join(_repo_root(), ".git")) and bool(shutil.which("git"))
 
 
 def _asset_match(assets, plat):
