@@ -204,26 +204,25 @@ CORE_JS_PART2 = r"""
     return ok ? (val == null ? '' : val).trim() : null;
   };
 
-  /* ---------- Navigation menu, escape handling, theme & sound ---------- */
-  window.toggleNav = function (force) {
-    var open = typeof force === 'boolean' ? force : !document.body.classList.contains('nav-open');
-    document.body.classList.toggle('nav-open', open);
-    var b = $('#navToggle'); if (b) { b.setAttribute('aria-expanded', open ? 'true' : 'false'); b.setAttribute('aria-label', open ? 'Close menu' : 'Open menu'); }
+  K.confirm = function (opts) {
+    if (typeof opts === 'string') return window.confirmDialog ? window.confirmDialog({ title: opts }) : Promise.resolve(false);
+    var o = opts || {};
+    return window.confirmDialog ? window.confirmDialog({
+      title: o.title || 'Confirm',
+      text: o.message || o.text || '',
+      okText: o.confirmText || o.okText || 'Confirm',
+      cancelText: o.cancelText || 'Cancel',
+      danger: !!o.danger
+    }) : Promise.resolve(false);
   };
-  document.addEventListener('DOMContentLoaded', function () {
-    var nb = $('#navToggle'); if (nb) nb.addEventListener('click', function (e) { e.stopPropagation(); toggleNav(); });
-    var ns = $('#navScrim'); if (ns) ns.addEventListener('click', function () { toggleNav(false); });
-  });
-  document.addEventListener('click', function (e) {
-    if (document.body.classList.contains('nav-open') && !e.target.closest('#appSidebar') && !e.target.closest('#navToggle')) toggleNav(false);
-  });
+
+  /* ---------- Escape handling, theme & sound ---------- */
   window.__escStack = [];
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
     if (selCur) { closeAllSelects(); return; }
     if (menuPop && menuPop.getAttribute('data-open') === 'true') { KMenu.close(); return; }
     for (var i = window.__escStack.length - 1; i >= 0; i--) { if (window.__escStack[i]()) return; }
-    if (document.body.classList.contains('nav-open')) toggleNav(false);
   });
   window.applyTheme = function (mode) {
     var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -299,11 +298,7 @@ CORE_JS_PART2 = r"""
       '.ck-body .row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--border-hairline,var(--border-subtle))}.ck-body .row:last-child{border-bottom:0}' +
       '.ck-body .row-main{flex:1;min-width:0}.ck-body .row-title{font-size:14px;font-weight:500;color:var(--ink-primary,var(--fg))}.ck-body .row-desc{font-size:12.5px;color:var(--ink-secondary,var(--fg-3));margin-top:3px;line-height:1.45}' +
       '.ck-pill{font-size:12px;color:var(--ink-muted,var(--fg-3));white-space:nowrap}.ck-foot{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px 22px 18px;border-top:1px solid var(--border-hairline,var(--border-subtle))}.ck-foot .btn{width:100%;height:42px;justify-content:center;border-radius:999px;font-size:13.5px}' +
-      '.ck-body .sw{position:relative;display:inline-flex;align-items:center;width:38px;height:22px;flex:0 0 auto;cursor:pointer}.ck-body .sw input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}' +
-      '.ck-body .sw-track{width:100%;height:100%;border-radius:9999px;background:var(--bg-surface-3,#2F2F2C);border:1px solid var(--border-subtle);transition:background-color 180ms ease,border-color 180ms ease}' +
-      '.ck-body .sw-thumb{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--ink-primary,#ECEBE6);transition:transform 180ms cubic-bezier(.16,1,.3,1);pointer-events:none}' +
-      '.ck-body .sw input:checked+.sw-track{background:var(--accent-focus,#5B9CF6);border-color:transparent}.ck-body .sw input:checked~.sw-thumb{transform:translateX(16px);background:#fff}' +
-      '.ck-body .sw input:focus-visible+.sw-track{outline:2px solid var(--accent-focus,#5B9CF6);outline-offset:2px}';
+      '';
     document.head.appendChild(st);
   }
   function getCookiePrefs() { try { var raw = localStorage.getItem(COOKIE_KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
