@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Environment
 import android.os.IBinder
@@ -45,7 +46,7 @@ class KyokoService : Service() {
         }
 
         createNotificationChannel()
-        val notification = buildNotification("Starting local BitTorrent hub…")
+        val notification = buildNotification("Starting local workstation…")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -100,7 +101,7 @@ class KyokoService : Service() {
             isReady = true
 
             val statusText = if (errVal.isBlank()) {
-                "Local hub running on 127.0.0.1:$DEFAULT_PORT"
+                "Local workstation running on 127.0.0.1:$DEFAULT_PORT"
             } else {
                 "Running in WebRTC fallback mode"
             }
@@ -140,7 +141,7 @@ class KyokoService : Service() {
                 "Background Engine",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps the local KYOKO BitTorrent engine active in the background."
+                description = "Keeps the local KYOKO workstation active in the background."
                 setShowBadge(false)
             }
             val transferChannel = NotificationChannel(
@@ -157,8 +158,11 @@ class KyokoService : Service() {
     }
 
     private fun updateNotification(text: String) {
-        val mgr = getSystemService(NotificationManager::class.java) ?: return
-        mgr.notify(NOTIFICATION_ID, buildNotification(text))
+        try {
+            val mgr = getSystemService(NotificationManager::class.java) ?: return
+            mgr.notify(NOTIFICATION_ID, buildNotification(text))
+        } catch (_: Throwable) {
+        }
     }
 
     private fun buildNotification(text: String): Notification {
@@ -174,17 +178,25 @@ class KyokoService : Service() {
             Intent(this, KyokoService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val largeIcon = try {
+            BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher_round)
+        } catch (_: Throwable) {
+            null
+        }
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("KYOKO")
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setColor(0xFFC6613F.toInt())
+            .setSmallIcon(R.drawable.ic_stat_kyoko)
+            .setColor(0xFFD77757.toInt())
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOngoing(true)
             .setSilent(true)
             .setShowWhen(false)
             .setContentIntent(openIntent)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopIntent)
-            .build()
+        if (largeIcon != null) {
+            builder.setLargeIcon(largeIcon)
+        }
+        return builder.build()
     }
 }

@@ -51,7 +51,8 @@ MOBILE_UI_JS = r"""
     if (!sb || !shell) return;
     var sx = 0, sy = 0, tracking = false;
     sb.addEventListener('touchstart', function (e) {
-      if (!shell.classList.contains('mobile-open') || !e.touches || !e.touches.length) return;
+      var isOpen = shell.classList.contains('mobile-open') || shell.getAttribute('data-mobile-sidebar') === 'open';
+      if (!isOpen || !e.touches || !e.touches.length) return;
       sx = e.touches[0].clientX;
       sy = e.touches[0].clientY;
       tracking = true;
@@ -61,8 +62,13 @@ MOBILE_UI_JS = r"""
       tracking = false;
       var dx = e.changedTouches[0].clientX - sx;
       var dy = Math.abs(e.changedTouches[0].clientY - sy);
-      if (dx < -55 && dy < 70) {
-        shell.classList.remove('mobile-open');
+      if (dx < -50 && dy < 80) {
+        if (window.toggleSidebar) window.toggleSidebar(false);
+        else {
+          shell.classList.remove('mobile-open');
+          shell.setAttribute('data-mobile-sidebar', 'closed');
+          document.body.classList.remove('nav-open');
+        }
       }
     }, { passive: true });
   }

@@ -105,7 +105,7 @@ class TestUpdaterAndMobileFixes(unittest.TestCase):
         self.assertNotIn('id="mbNew"', set_html)
 
     def test_mobile_claude_theme_cookie_native_suppression_and_android_logo(self):
-        self.assertIn("--bg-canvas: #0D0D0D;", UI_CSS)
+        self.assertIn("--bg-canvas: #0B0B0B;", UI_CSS)
         self.assertIn("mobile-set-detail", UI_CSS)
         self.assertIn("initRecentSearchToggle", CORE_JS)
         self.assertIn("KyokoAndroid", CORE_JS)
