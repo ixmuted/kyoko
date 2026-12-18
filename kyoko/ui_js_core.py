@@ -171,6 +171,32 @@ CORE_JS_PART1 = r"""
     try { node.focus(); } catch (e) {}
   };
 
+
+  /* ---------- Typography (Anthropic Serif default) & Low-End Tier ---------- */
+  window.applyFont = K.applyFont = function (font) {
+    var valid = (font === 'sans' || font === 'system') ? font : 'serif';
+    document.documentElement.setAttribute('data-font', valid);
+    try { localStorage.setItem('kyoko-font', valid); } catch (e) {}
+    return valid;
+  };
+  (function initFontAndPerf() {
+    try {
+      var savedFont = localStorage.getItem('kyoko-font');
+      if (savedFont === 'serif' || savedFont === 'sans' || savedFont === 'system') {
+        document.documentElement.setAttribute('data-font', savedFont);
+      } else if (!document.documentElement.getAttribute('data-font')) {
+        document.documentElement.setAttribute('data-font', 'serif');
+      }
+    } catch (e) {}
+    try {
+      var lowMem = navigator.deviceMemory && navigator.deviceMemory <= 4;
+      var lowCpu = navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4;
+      if (lowMem || lowCpu) document.documentElement.classList.add('is-low-end');
+    } catch (e) {}
+  })();
+  K.safeFocus = window.safeFocus;
+  K.toast = window.toast;
+
   /* ---------- Clipboard (Native Android Bridge + Web API + Fallback) ---------- */
   window.copyText = async function (text) {
     text = String(text == null ? '' : text);
