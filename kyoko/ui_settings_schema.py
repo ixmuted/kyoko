@@ -1,10 +1,11 @@
-# kyoko/ui_settings_schema.py — Claude-style 2-pane Settings schema, 5 canonical row templates,
-# relocated Hub defaults (Sequential, Start paused, Engine mode, WebRTC), and Shortcuts reference.
+# kyoko/ui_settings_schema.py — Claude-style Settings schema, row templates (including
+# Anthropic Serif/Sans/System font picker & stacked Download Folder card), and category metadata.
 
 import html as html_lib
 
 from kyoko.config import IN_COLAB
 from kyoko.ui_icons import icon, theme_preview_svg
+from kyoko.ui_settings_widgets import SHORTCUT_GROUPS, render_widget
 
 E = html_lib.escape
 
@@ -27,28 +28,9 @@ NAV_GROUPS = [
         ("notifications", "Notifications", "bell"),
         ("shortcuts", "Shortcuts", "keyboard"),
         ("privacy", "Privacy & Security", "shield"),
-        ("updates", "Updates", "refresh-cw"),
+        ("cookies", "Cookie Choices", "sliders"),
+        ("updates", "Updates & Version", "refresh-cw"),
     ],
-]
-
-SHORTCUT_GROUPS = [
-    ("Navigation", [
-        ("Ctrl K", "Open Command Palette"),
-        ("[", "Toggle sidebar"),
-        ("G D", "Go to Workstation"),
-        ("G U", "Go to Upload"),
-        ("G Y", "Go to Library"),
-        ("G S", "Go to Settings"),
-    ]),
-    ("Workstation", [
-        ("N", "Focus New Transfer bar"),
-        ("Space", "Pause or resume selected transfer"),
-        ("T", "Import .torrent file"),
-    ]),
-    ("Search & Overlays", [
-        ("/", "Focus search or open Search Torrents"),
-        ("Esc", "Close modal, drawer, or popover"),
-    ]),
 ]
 
 SECTIONS = [
@@ -70,9 +52,10 @@ SECTIONS = [
     },
     {
         "id": "appearance", "icon": "palette", "title": "Appearance",
-        "sub": "Theme and transfer row density.",
+        "sub": "Theme, typography, and transfer row density.",
         "rows": [
             ("theme", "theme", "Theme", "Choose dark, light, or match your system.", {}),
+            ("ui_font", "font", "Typography", "Switch between Anthropic Serif, Inter Sans, or System UI.", {}),
             ("card_detail_level", "select", "Transfer row detail", "Minimal hides stats; detailed shows folder paths.", {
                 "options": [("minimal", "Minimal"), ("balanced", "Balanced"), ("detailed", "Detailed")]
             }),
@@ -85,11 +68,14 @@ SECTIONS = [
     },
     {
         "id": "downloads", "icon": "download", "title": "Downloads",
-        "sub": "Default transfer behavior, concurrency, and organization.",
+        "sub": "Default transfer behavior, battery & background controls, and organization.",
         "rows": [
             ("sequential", "switch", "Sequential download by default", "Fetch pieces in order so media can play early.", {}),
             ("start_paused", "switch", "Start new transfers paused", "Queue new transfers without starting them immediately.", {}),
             ("max_parallel", "num", "Parallel downloads", "Maximum concurrent active transfers (1–16).", {"min": 1, "max": 16}),
+            ("auto_close_idle", "switch", "Auto-close engine when idle", "Stop background service after 2 minutes of inactivity to save battery.", {}),
+            ("pause_on_low_battery", "switch", "Pause on low battery", "Automatically pause active transfers below 15% battery.", {}),
+            ("wifi_only_downloads", "switch", "Wi-Fi only downloads", "Pause transfers automatically on metered cellular networks.", {}),
             ("save_device_zip_mode", "select", "ZIP archive behavior", "Single files stream directly unless set to Always ZIP.", {
                 "options": [("multi_only", "ZIP multi-file only"), ("always_zip", "Always ZIP"), ("never_zip", "Never ZIP")]
             }),
@@ -185,7 +171,7 @@ SECTIONS = [
     },
     {
         "id": "privacy", "icon": "shield", "title": "Privacy & Security",
-        "sub": "Loopback auth token, privacy preferences, backups, and network hardening.",
+        "sub": "Loopback auth token, backups, and network hardening.",
         "rows": [
             ("ephemeral_mode", "switch", "Don't save search history", "Keep torrent searches in memory only.", {}),
             ("dedupe_downloads", "switch", "Skip duplicate transfers", "Ignore magnets already present in the queue.", {}),
@@ -207,17 +193,24 @@ SECTIONS = [
         "widgets": ["access", "backups"],
     },
     {
+        "id": "cookies", "icon": "sliders", "title": "Cookie Choices",
+        "sub": "Control local storage used for preferences and search caching.",
+        "rows": [],
+        "widgets": ["cookies"],
+    },
+    {
         "id": "updates", "icon": "refresh-cw", "title": "Updates & Version",
         "sub": "Check GitHub Releases, review changes, and update Windows, Linux, or Android.",
         "rows": [
             ("auto_update_check", "switch", "Check for updates automatically", "Quietly check GitHub Releases when Settings opens.", {}),
+            ("include_prereleases", "switch", "Include pre-releases", "Receive beta and release-candidate builds from GitHub.", {}),
             ("auto_update_install", "switch", "Auto-install desktop updates", "Automatically download and install new releases on Windows and Linux.", {}),
         ],
         "widgets": ["updates"],
     },
     {
         "id": "danger", "icon": "triangle-alert", "title": "Danger Zone",
-        "sub": "Irreversible actions protected by typed confirmation.",
+        "sub": "Advanced mode and irreversible actions protected by confirmation.",
         "rows": [],
         "widgets": ["danger"],
     },
@@ -225,7 +218,7 @@ SECTIONS = [
 
 
 def render_row(sec_id, key, kind, title, desc, ex, val):
-    if IN_COLAB and key in ("auto_update_check", "auto_update_install"):
+    if IN_COLAB and key in ("auto_update_check", "auto_update_install", "include_prereleases"):
         return ""
     if key == "auto_update_install":
         from kyoko.updater import detect_platform
@@ -236,7 +229,8 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
     colab_only_off = bool((not IN_COLAB) and key in COLAB_ONLY)
     row_disabled = colab_off or colab_only_off
     dis = " disabled" if row_disabled else ""
-    row_cls = f"row{adv}{' colab-disabled' if row_disabled else ''}"
+    colab_tag = " colab-only drive-only" if key in COLAB_ONLY else ""
+    row_cls = f"row{adv}{colab_tag}{' colab-disabled' if row_disabled else ''}"
     id_attr = f' id="{E(ex["id"])}"' if ex.get("id") else ""
     data = f'data-key="{key}" data-kind="{kind}"' + (' data-int="1"' if ex.get("int") else "")
     restart = ' data-restart="1"' if ex.get("restart") else ""
@@ -258,6 +252,23 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
             for m in ("dark", "light", "system")
         )
         ctl = f'<input type="hidden" {data} value="{E(cur)}"><div class="theme-picker" id="themePicker">{cards}</div>'
+    elif kind == "font":
+        cur = str(val or "serif")
+        if cur not in ("serif", "sans", "system"):
+            cur = "serif"
+        font_opts = [
+            ("serif", "Anthropic Serif", "Aa", "Editorial serif"),
+            ("sans", "Inter Sans", "Aa", "Clean geometric"),
+            ("system", "System", "Aa", "Device default"),
+        ]
+        cards = "".join(
+            f'<button type="button" class="font-opt{" active" if cur == fid else ""}" data-font-val="{fid}" aria-label="{E(flbl)}">'
+            f'<span class="font-sample font-sample-{fid}">{E(fsamp)}</span>'
+            f'<span class="font-opt-name">{E(flbl)}</span>'
+            f'<span class="font-opt-sub">{E(fsub)}</span></button>'
+            for fid, flbl, fsamp, fsub in font_opts
+        )
+        ctl = f'<input type="hidden" {data} value="{E(cur)}"><div class="font-picker" id="fontPicker">{cards}</div>'
     elif kind == "select":
         opts = "".join(f'<option value="{E(str(v))}"{" selected" if str(val) == str(v) else ""}>{E(l)}</option>' for v, l in ex["options"])
         ctl = f'<select {data}{restart}{dis} aria-label="{E(title)}" data-w="220px">{opts}</select>'
@@ -268,14 +279,18 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
         ctl = f'<input class="input mono" type="time" style="width:140px" {data}{restart}{dis} value="{E(str(val or ""))}" aria-label="{E(title)}">'
     elif kind == "path":
         ctl = (
-            f'<div class="cluster" style="flex-wrap:nowrap;width:100%">'
-            f'<input class="input mono" type="text" {data} value="{E(str(val or ""))}" aria-label="{E(title)}" autocomplete="off">'
-            f'<button class="btn sm" type="button" id="pickDir">{icon("folder", 15)}<span>Browse</span></button></div>'
+            '<div class="dl-folder-card">'
+            f'<div class="dl-folder-path">{icon("folder", 16)}'
+            f'<input class="claude-input mono dl-folder-input" type="text" {data} value="{E(str(val or ""))}" aria-label="{E(title)}" autocomplete="off"></div>'
+            '<div class="dl-folder-actions">'
+            f'<button class="btn sm" type="button" id="pickDir">{icon("folder-open", 15)}<span>Change folder</span></button>'
+            f'<button class="btn sm ghost" type="button" id="resetDirBtn">{icon("rotate-ccw", 14)}<span>Reset default</span></button>'
+            '</div></div>'
         )
     else:
         ctl = f'<input class="input mono" type="text" style="width:220px" {data}{restart}{dis} value="{E(str(val if val is not None else ""))}" placeholder="{E(ex.get("ph", ""))}" aria-label="{E(title)}" autocomplete="off">'
 
-    fill = " fill" if kind == "path" else ""
+    fill = " fill" if kind in ("path", "font", "theme") else ""
     rest = ' <span class="badge warn" title="Applies after restarting Kyoko">restart</span>' if ex.get("restart") and not colab_off else ""
     colab_badge = (' <span class="badge" title="Disabled in Google Colab">Colab unavailable</span>' if colab_off else (' <span class="badge" title="Only available in Google Colab">Colab only</span>' if colab_only_off else ''))
     extra = ' <span class="badge" id="notifPermBadge"></span>' if (key == "notify_browser_desktop" and not colab_off) else ""
@@ -287,195 +302,3 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
         + err_slot
         + f'</div><div class="row-ctl{fill}">{ctl}</div></div>'
     )
-
-
-def _render_engine_table(s, port):
-    mode_map = {"auto": "Auto", "normal": "Normal (aria2c)", "webtorrent": "WebRTC", "both": "Normal + WebRTC"}
-    mode_lbl = mode_map.get(str(s.get("torrent_engine_mode") or "auto"), "Auto")
-    host = "0.0.0.0 (LAN)" if s.get("lan_enabled") and not IN_COLAB else "127.0.0.1 (Loopback)"
-    return (
-        '<div data-setting-row="engine_status" data-cat="engine" data-label="Local status" data-hay="local hub endpoint mode status port rpc">'
-        '<div class="set-section-head" style="margin-top:16px">'
-        '<span class="set-section-title">Local endpoint</span>'
-        f'<button class="btn btn-ghost sm" type="button" data-do="viewLog">{icon("file-text", 14)}<span>Engine log</span></button>'
-        '</div>'
-        '<table class="set-table"><thead><tr><th>Endpoint</th><th>Mode</th><th>Status</th><th>Port</th></tr></thead><tbody>'
-        f'<tr><td class="mono">{E(host)}</td><td id="engModeCell">{E(mode_lbl)}</td>'
-        '<td><span class="badge info">Current</span></td>'
-        f'<td class="mono">{E(str(port))}</td></tr>'
-        '</tbody></table></div>'
-    )
-
-
-def _render_shortcuts_widget():
-    tables = []
-    for grp, pairs in SHORTCUT_GROUPS:
-        rows = "".join(
-            f'<tr><td><kbd>{E(k)}</kbd></td><td>{E(lbl)}</td></tr>'
-            for k, lbl in pairs
-        )
-        tables.append(
-            f'<div style="margin-top:12px"><div class="row-desc" style="font-weight:500;color:var(--ink-muted);margin-bottom:4px">{E(grp)}</div>'
-            f'<table class="set-table"><thead><tr><th style="width:140px">Shortcut</th><th>Action</th></tr></thead><tbody>{rows}</tbody></table></div>'
-        )
-    return (
-        '<div data-setting-row="shortcuts_ref" data-cat="shortcuts" data-label="Keyboard shortcuts reference" data-hay="keyboard shortcuts navigation transfers search command palette">'
-        + "".join(tables)
-        + '</div>'
-        '<div class="set-section-head" style="margin-top:24px"><span class="set-section-title">Custom bindings</span>'
-        f'<button class="btn btn-ghost sm" type="button" id="scReset">{icon("rotate-ccw", 14)}<span>Reset defaults</span></button></div>'
-        '<div id="scList"></div>'
-    )
-
-
-def render_widget(kind, s, port=6888):
-    if kind == "engine_table":
-        return _render_engine_table(s, port)
-    if kind == "shortcuts":
-        return _render_shortcuts_widget()
-    if kind == "sound":
-        cur_name = E(str(s.get("notify_custom_sound_name") or ""))
-        cur_b64 = E(str(s.get("notify_custom_sound_b64") or ""))
-        return (
-            f'<input type="hidden" data-key="notify_custom_sound_name" data-kind="text" id="soundNameVal" value="{cur_name}">'
-            f'<input type="hidden" data-key="notify_custom_sound_b64" data-kind="text" id="soundB64Val" value="{cur_b64}">'
-            '<input type="file" id="soundFile" accept="audio/*" class="hidden">'
-            '<div class="row" data-setting-row="custom_sound" data-cat="notifications" data-label="Custom notification sound" data-hay="custom notification sound audio test chime">'
-            f'<div class="row-main"><div class="row-title">Custom notification sound</div>'
-            f'<div class="row-desc" id="soundStatus">{("Using " + cur_name) if cur_name else "Default chime (upload MP3, WAV, or OGG)"}</div></div>'
-            '<div class="row-ctl">'
-            f'<button class="btn sm" type="button" id="btnAddSound">{icon("music", 14)}<span>Add sound</span></button>'
-            f'<button class="btn sm" type="button" id="btnTestSound">{icon("volume-2", 14)}<span>Test sound</span></button>'
-            f'<button class="btn sm" type="button" id="btnTestNotif">{icon("bell", 14)}<span>Test alert</span></button>'
-            f'<button class="icon-btn sm{" hidden" if not cur_name else ""}" type="button" id="btnClearSound" aria-label="Reset sound">{icon("x", 14)}</button>'
-            '</div></div>'
-        )
-    if kind == "drive":
-        if not IN_COLAB:
-            return (
-                '<div class="row colab-disabled" data-setting-row="drive_status" data-cat="general" data-label="Google Drive status" data-hay="google drive colab mount status cloud">'
-                '<div class="row-main"><div class="row-title">Google Drive status <span class="badge" title="Only available in Google Colab">Colab only</span></div>'
-                '<div class="row-desc" id="driveState">Disabled outside Google Colab.</div></div>'
-                '<div class="row-ctl"></div></div>'
-            )
-        return (
-            '<div class="row" data-setting-row="drive_status" data-cat="general" data-label="Google Drive status" data-hay="google drive colab mount status cloud">'
-            '<div class="row-main"><div class="row-title">Google Drive status</div><div class="row-desc" id="driveState">Checking…</div></div>'
-            '<div class="row-ctl">'
-            f'<button class="btn sm hidden" id="driveMount" type="button">{icon("google-drive", 14)}<span>Mount Drive</span></button>'
-            f'<button class="btn sm hidden" id="driveSync" type="button">{icon("cloud-sync", 14)}<span>Sync now</span></button></div></div>'
-        )
-    if kind == "desktop_shortcut":
-        return (
-            '<div class="row hidden" id="desktopShortcutRow" data-setting-row="desktop_shortcut" data-cat="general" data-label="Desktop shortcut" data-hay="desktop shortcut launcher start menu app icon magnet">'
-            '<div class="row-main"><div class="row-title">Desktop shortcut</div>'
-            '<div class="row-desc">Add a KYOKO launcher shortcut to your desktop.</div></div>'
-            f'<div class="row-ctl"><button class="btn sm" type="button" id="btnAddShortcut">{icon("plus", 14)}<span>Add shortcut</span></button></div></div>'
-        )
-    if kind == "sources":
-        return (
-            '<div class="row" data-setting-row="custom_sources" data-cat="general" data-label="Custom search sources" data-hay="custom search sources url site rss">'
-            '<div class="row-main"><div class="row-title">Custom search sources</div>'
-            '<div class="row-desc">Use <span class="inline-code">{query}</span> or <span class="inline-code">{q}</span> in the URL.</div></div></div>'
-            '<div id="srcList"></div>'
-            '<div class="cluster" style="margin-top:10px"><input class="input" id="srcName" placeholder="Name" aria-label="Source name" style="max-width:160px">'
-            '<input class="input mono" id="srcUrl" placeholder="https://site/search?q={query}" aria-label="Source URL" style="flex:1;min-width:180px">'
-            f'<button class="btn sm" id="srcAdd" type="button">{icon("plus", 14)}<span>Add</span></button></div>'
-        )
-    if kind == "categories":
-        return (
-            '<div class="row" data-setting-row="categories" data-cat="downloads" data-label="Categories" data-hay="categories names tags subfolders">'
-            '<div class="row-main"><div class="row-title">Categories</div><div class="row-desc">Organize transfers into subfolders.</div></div></div>'
-            '<div class="chips" id="catChips" style="margin:8px 0"></div>'
-            f'<div class="cluster"><input class="input" id="catNew" placeholder="New category" aria-label="New category" style="max-width:220px"><button class="btn sm" id="catAdd" type="button">{icon("plus", 14)}<span>Add</span></button></div>'
-            '<div class="row adv-only" data-setting-row="auto_rules" data-cat="downloads" data-label="Automatic category rules" data-hay="auto category rules file extensions">'
-            '<div class="row-main"><div class="row-title">Automatic rules</div><div class="row-desc">Route transfers into a category by file extension.</div></div>'
-            f'<div class="row-ctl"><button class="btn sm" id="ruleAdd" type="button">{icon("plus", 14)}<span>Add rule</span></button></div></div>'
-            '<div class="stack adv-only" id="ruleList" style="gap:8px;margin-top:8px"></div>'
-        )
-    if kind == "rss":
-        return (
-            '<div class="adv-only" data-setting-row="rss_feeds" data-cat="downloads" data-label="RSS feeds" data-hay="rss feeds auto download">'
-            '<div id="rssList" style="margin-top:8px"></div>'
-            '<div class="stack" style="gap:8px;margin-top:10px"><div class="cluster"><input class="input" id="rssName" placeholder="Feed name" aria-label="Feed name" style="max-width:180px">'
-            '<input class="input mono" id="rssUrl" placeholder="https://example.com/feed.xml" aria-label="Feed URL" style="flex:1;min-width:180px"></div>'
-            '<div class="cluster"><input class="input mono" id="rssPat" placeholder="Pattern, e.g. 1080p.*x265" aria-label="Match pattern" style="flex:1;min-width:160px">'
-            '<select id="rssCat" aria-label="Category" data-w="140px"></select>'
-            f'<button class="btn sm" id="rssAdd" type="button">{icon("plus", 14)}<span>Add feed</span></button>'
-            f'<button class="btn sm" id="rssPoll" type="button">{icon("refresh-cw", 14)}<span>Check now</span></button></div></div></div>'
-        )
-    if kind == "access":
-        return (
-            '<div class="row" data-setting-row="rpc_token" data-cat="privacy" data-label="RPC Auth Token" data-hay="rpc auth access token extension pairing rotate copy">'
-            '<div class="row-main"><div class="row-title">RPC Auth Token</div><div class="row-desc">Used by the browser extension and local API calls.</div></div>'
-            '<div class="row-ctl fill"><div class="cluster" style="flex-wrap:nowrap;width:100%">'
-            '<input class="input mono" id="tokVal" type="password" readonly value="" aria-label="RPC Auth Token">'
-            f'<button class="icon-btn sm" id="tokEye" type="button" aria-label="Show token">{icon("eye", 15)}</button>'
-            f'<button class="icon-btn sm" id="tokCopy" type="button" aria-label="Copy token">{icon("copy", 15)}</button>'
-            f'<button class="btn sm" id="tokRot" type="button">{icon("key-round", 14)}<span>Rotate</span></button></div></div></div>'
-            '<div class="row" data-setting-row="privacy_prefs" data-cat="privacy" data-label="Privacy preferences" data-hay="privacy preferences cookies storage consent">'
-            '<div class="row-main"><div class="row-title">Privacy preferences</div><div class="row-desc">Manage local session and UI preference storage.</div></div>'
-            '<div class="row-ctl"><button class="btn sm" type="button" data-open-cookies>Privacy preferences</button></div></div>'
-            '<div class="row adv-only" data-setting-row="signing_key" data-cat="privacy" data-label="Signing key and audit log" data-hay="rsa signing key rotate security log audit">'
-            '<div class="row-main"><div class="row-title">Signing key and audit log</div><div class="row-desc">Regenerate RSA key or inspect security events.</div></div>'
-            f'<div class="row-ctl"><button class="btn sm" id="rsaRot" type="button">{icon("fingerprint", 14)}<span>New key</span></button>'
-            f'<button class="btn sm" id="secLog" type="button">{icon("file-text", 14)}<span>Security log</span></button></div></div>'
-        )
-    if kind == "backups":
-        rows = [
-            ("export_settings", "Export settings", "Save current preferences as JSON.", "Export", "exportSettings"),
-            ("import_settings", "Import settings", "Restore preferences from a JSON file.", "Import", "importSettings"),
-            ("e2ee_export", "Encrypted backup", "Passphrase-protected settings and history vault.", "Export vault", "e2eeExport"),
-            ("e2ee_import", "Restore encrypted backup", "Load a vault file with its passphrase.", "Restore", "e2eeImport"),
-            ("clear_searches", "Clear search history", "Remove saved local torrent search queries.", "Clear", "clearSearches"),
-        ]
-        return "".join(
-            f'<div class="row" data-setting-row="{rid}" data-cat="privacy" data-label="{E(t)}" data-hay="{E((t + " " + d).lower())}">'
-            f'<div class="row-main"><div class="row-title">{E(t)}</div><div class="row-desc">{E(d)}</div></div>'
-            f'<div class="row-ctl"><button class="btn sm" type="button" data-do="{fn}">{E(lbl)}</button></div></div>'
-            for rid, t, d, lbl, fn in rows
-        )
-    if kind == "updates":
-        from kyoko.updater import APP_VERSION, RELEASES_URL, detect_platform
-        plat_label = {"windows": "Windows", "linux": "Linux", "android": "Android", "colab": "Colab"}.get(detect_platform(), "Web")
-        return (
-            '<div class="row" data-setting-row="version_status" data-cat="updates" data-label="Version and updates" data-hay="version update github release auto check download install">'
-            '<div class="row-main">'
-            f'<div class="row-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
-            f'<span>KYOKO v<span id="updCurVer">{E(APP_VERSION)}</span></span>'
-            f'<span class="badge" id="updPlatBadge">{E(plat_label)}</span>'
-            f'<span class="badge" id="updStatusBadge">Not checked</span></div>'
-            '<div class="row-desc" id="updDesc">Check GitHub Releases for newer builds.</div></div>'
-            '<div class="row-ctl" style="display:flex;gap:8px;flex-wrap:wrap">'
-            f'<button class="btn sm" type="button" id="btnCheckUpd">{icon("refresh-cw", 14)}<span>Check for updates</span></button>'
-            f'<button class="btn sm primary hidden" type="button" id="btnInstallUpd">{icon("download", 14)}<span id="btnInstallUpdLbl">Download &amp; install</span></button>'
-            f'<a class="btn btn-ghost sm" id="updRelLink" href="{E(RELEASES_URL)}" target="_blank" rel="noopener">{icon("external-link", 14)}<span>Releases</span></a>'
-            '</div></div>'
-            '<div class="row hidden" id="updProgRow" data-setting-row="version_progress" data-cat="updates" data-label="Update progress" data-hay="update progress download">'
-            '<div class="row-main" style="width:100%">'
-            '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-muted);margin-bottom:6px">'
-            '<span id="updProgLbl">Downloading update…</span>'
-            '<span id="updProgPct" class="mono">0%</span></div>'
-            '<div style="height:4px;border-radius:999px;background:var(--bg-hover);overflow:hidden">'
-            '<div id="updProgBar" style="height:100%;width:0%;background:var(--accent);border-radius:999px;transition:width .22s ease"></div>'
-            '</div></div></div>'
-            '<div class="row hidden" id="updNotesRow" data-setting-row="version_notes" data-cat="updates" data-label="Release notes" data-hay="release notes changelog">'
-            '<div class="row-main" style="width:100%">'
-            '<div class="row-title" id="updNotesTitle">Release notes</div>'
-            '<pre id="updNotesBody" class="hash" style="margin:8px 0 0;padding:12px;max-height:220px;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.5;border-radius:10px"></pre>'
-            '</div></div>'
-        )
-    if kind == "danger":
-        rows = [
-            ("clear_history", "Clear transfer history", "Remove all past transfer entries. Files remain on disk.", "Clear history", "clearHistory"),
-            ("reset_settings", "Reset settings", "Restore every setting to factory defaults.", "Reset settings", "resetSettings"),
-            ("delete_all", "Delete all Kyoko data", "Erase history, searches, saved uploads, and temp archives.", "Delete data", "deleteAll"),
-            ("panic_wipe", "Panic wipe", "Immediately erase history, logs, and local auth keys.", "Panic wipe", "panic"),
-        ]
-        return "".join(
-            f'<div class="row" data-setting-row="{rid}" data-cat="danger" data-label="{E(t)}" data-hay="{E((t + " " + d).lower())}">'
-            f'<div class="row-main"><div class="row-title danger">{E(t)}</div><div class="row-desc">{E(d)}</div></div>'
-            f'<div class="row-ctl"><button class="btn sm danger" type="button" data-do="{fn}">{E(lbl)}</button></div></div>'
-            for rid, t, d, lbl, fn in rows
-        )
-    return ""
