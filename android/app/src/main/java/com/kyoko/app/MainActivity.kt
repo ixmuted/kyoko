@@ -13,7 +13,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -165,15 +164,14 @@ class MainActivity : AppCompatActivity() {
         )
         val isErr = kind == "error"
         val accent = when (kind) {
-            "error" -> 0xFFE56B5E.toInt()
-            "upload" -> 0xFFD77757.toInt()
-            else -> 0xFF63BC94.toInt()
+            "error" -> 0xFFE5604F.toInt()
+            "upload" -> 0xFFC6613F.toInt()
+            else -> 0xFF3FA878.toInt()
         }
-        val smallIcon = R.drawable.ic_stat_kyoko
-        val largeIcon = try {
-            BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher_round)
-        } catch (_: Throwable) {
-            null
+        val smallIcon = if (isErr) {
+            android.R.drawable.stat_notify_error
+        } else {
+            android.R.drawable.stat_sys_download_done
         }
         val builder = NotificationCompat.Builder(this, KyokoService.TRANSFERS_CHANNEL_ID)
             .setSmallIcon(smallIcon)
@@ -184,9 +182,6 @@ class MainActivity : AppCompatActivity() {
             .setContentIntent(openIntent)
             .setCategory(if (isErr) NotificationCompat.CATEGORY_ERROR else NotificationCompat.CATEGORY_STATUS)
             .setPriority(if (isErr) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-        if (largeIcon != null) {
-            builder.setLargeIcon(largeIcon)
-        }
         if (body.length > 48) {
             builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
         }
@@ -306,26 +301,10 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (!::webView.isInitialized) {
+                if (webView.canGoBack()) {
+                    webView.goBack()
+                } else {
                     moveTaskToBack(true)
-                    return
-                }
-                val js = "(function(){try{" +
-                    "var sh=document.getElementById('appShell');" +
-                    "if(sh&&(sh.classList.contains('mobile-open')||sh.getAttribute('data-mobile-sidebar')==='open')){" +
-                    "var b=document.getElementById('mobileSidebarBackdrop');if(b){b.click();return 'handled';}}" +
-                    "var st=document.getElementById('view-settings');" +
-                    "if(st&&st.classList.contains('active')&&st.getAttribute('data-mset')==='detail'){" +
-                    "var sb=document.getElementById('msetBack');if(sb){sb.click();return 'handled';}}" +
-                    "if(window.__escStack&&window.__escStack.length){var fn=window.__escStack.pop();if(typeof fn==='function'){fn();return 'handled';}}" +
-                    "return 'none';}catch(e){return 'none';}})();"
-                webView.evaluateJavascript(js) { res ->
-                    if (res != null && res.contains("handled")) return@evaluateJavascript
-                    if (webView.canGoBack()) {
-                        webView.goBack()
-                    } else {
-                        moveTaskToBack(true)
-                    }
                 }
             }
         })
@@ -336,7 +315,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyThemeColors(isLight: Boolean) {
-        val bgColor = Color.parseColor(if (isLight) "#FAF9F5" else "#0B0B0B")
+        val bgColor = Color.parseColor(if (isLight) "#FAF9F5" else "#0D0D0D")
         rootView.setBackgroundColor(bgColor)
         webView.setBackgroundColor(bgColor)
         @Suppress("DEPRECATION")
@@ -575,8 +554,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val MAX_SPLASH_MS = 12000L
         private const val THEME_SYNC_JS =
-            "(function(){try{document.documentElement.setAttribute('data-android','1');" +
-                "if(window.__kyokoThemeObs)return;window.__kyokoThemeObs=true;" +
+            "(function(){try{if(window.__kyokoThemeObs)return;window.__kyokoThemeObs=true;" +
                 "var send=function(){var t=document.documentElement.getAttribute('data-theme')||'dark';" +
                 "if(window.KyokoNative&&window.KyokoNative.setTheme)window.KyokoNative.setTheme(t);};" +
                 "send();new MutationObserver(send).observe(document.documentElement," +

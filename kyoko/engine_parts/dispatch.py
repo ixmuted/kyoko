@@ -39,7 +39,8 @@ def dispatch_api(manager, endpoint, payload):
             tags=tags,
             start_paused=start_paused,
         )
-        res["state"] = manager.snapshot()
+        if act not in ("update_progress", "check_update"):
+            res["state"] = manager.snapshot()
         return res
 
     if endpoint in ("action", "api/action"):
