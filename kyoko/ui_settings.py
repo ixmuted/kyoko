@@ -1,5 +1,5 @@
-# kyoko/ui_settings.py — Settings (/settings): page header with the Standard/Advanced mode button, a sticky
-# category rail with live search, and one card of rows per section in the right pane.
+# kyoko/ui_settings.py — Settings (/settings): Claude-style grouped category rail with live search,
+# Resources & Legal links below Danger Zone, no top-level Advanced button (moved into Danger Zone).
 
 import html as html_lib
 
@@ -12,22 +12,41 @@ from kyoko.ui_tokens import page_shell
 
 E = html_lib.escape
 
+RESOURCES_LINKS = [
+    ("/help", "Help & Documentation", "help-circle"),
+    ("/terms", "Terms of Service", "file-text"),
+    ("/privacy", "Privacy Policy", "shield"),
+    ("/security", "Security", "shield-check"),
+]
+
 
 def _render_nav_rail():
     groups_html = []
     for g_idx, group in enumerate(NAV_GROUPS):
-        btns = "".join(
-            f'<button type="button" class="set-nav-btn{" active" if (g_idx == 0 and i == 0) else ""}" '
-            f'data-cat-btn="{E(cid)}" aria-current="{"true" if (g_idx == 0 and i == 0) else "false"}">'
-            f'{icon(ico, 16)}<span class="set-nav-lbl">{E(lbl)}</span><span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></button>'
-            for i, (cid, lbl, ico) in enumerate(group)
-        )
-        groups_html.append(btns)
-    group3 = (
-        f'<button type="button" class="set-nav-btn" data-cat-btn="danger" aria-current="false">'
-        f'{icon("triangle-alert", 16)}<span class="set-nav-lbl">Danger zone</span><span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></button>'
+        btns = []
+        for i, (cid, lbl, ico) in enumerate(group):
+            dot = '<span class="upd-dot" id="updNavDot" hidden aria-label="Update available"></span>' if cid == "updates" else ""
+            btns.append(
+                f'<button type="button" class="set-nav-btn{" active" if (g_idx == 0 and i == 0) else ""}" '
+                f'data-cat-btn="{E(cid)}" aria-current="{"true" if (g_idx == 0 and i == 0) else "false"}">'
+                f'{icon(ico, 18)}<span class="set-nav-lbl">{E(lbl)}</span>{dot}'
+                f'<span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></button>'
+            )
+        groups_html.append("".join(btns))
+
+    group_danger = (
+        f'<button type="button" class="set-nav-btn is-danger-nav" data-cat-btn="danger" aria-current="false">'
+        f'{icon("triangle-alert", 18)}<span class="set-nav-lbl">Danger Zone</span>'
+        f'<span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></button>'
     )
-    groups = groups_html + [group3]
+    group_legal = "".join(
+        f'<a class="set-nav-btn" href="{E(href)}">'
+        f'{icon(ico, 18)}<span class="set-nav-lbl">{E(lbl)}</span>'
+        f'<span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></a>'
+        for href, lbl, ico in RESOURCES_LINKS
+    )
+
+    groups = groups_html + [group_danger, group_legal]
     return '<div class="set-nav-sep"></div>'.join(f'<div class="set-nav-group">{g}</div>' for g in groups)
 
 
@@ -49,7 +68,7 @@ def render_settings_page(manager, port, token):
         )
 
     colab_banner = (
-        f'<div class="banner" style="margin-bottom:20px"><div class="b-l">{icon("colab", 16)}'
+        f'<div class="banner colab-only" style="margin-bottom:20px"><div class="b-l">{icon("colab", 16)}'
         '<span><strong>Google Colab mode active.</strong> Local LAN binding, desktop alerts, and OS folder actions are disabled automatically.</span></div></div>'
     ) if IN_COLAB else ""
 
@@ -59,9 +78,6 @@ def render_settings_page(manager, port, token):
   <div class="page-head-text">
     <h1 class="page-title">Settings</h1>
     <p class="page-sub">Tune how Kyoko downloads, looks and behaves.</p>
-  </div>
-  <div class="page-actions">
-    <button type="button" class="btn" id="modeBtn" aria-label="Switch settings mode">{icon("sliders-horizontal", 16)}<span>Switch to Advanced settings</span></button>
   </div>
 </header>
 <div class="set-shell">
@@ -79,9 +95,6 @@ def render_settings_page(manager, port, token):
     </nav>
   </aside>
   <div class="set-pane" id="panels">
-    <div class="set-mobile-back" id="setMobileBack">
-      <button type="button" class="btn btn-ghost sm set-back-btn" id="setMobileBackBtn">{icon("chevron-left", 16)}<span>Settings</span></button>
-    </div>
     {colab_banner}
     {"".join(panes)}
   </div>
