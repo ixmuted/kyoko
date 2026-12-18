@@ -1,4 +1,4 @@
-# tests/test_workstation_redesign.py — Workstation rename, sidebar chrome, and page-level UI patterns.
+# tests/test_workstation_redesign.py — Workstation rename, topbar chrome, and page-level UI patterns.
 
 import unittest
 
@@ -21,51 +21,52 @@ class TestWorkstationRedesign(unittest.TestCase):
         self.mgr = _Mgr()
         self.tok = "tok"
 
-    def _sidebar(self, html):
-        a = html.index('<aside class="sidebar"')
-        return html[a:html.index("</aside>", a)]
+    def _topbar(self, html):
+        a = html.index('<header class="desktop-topbar"')
+        return html[a:html.index("</header>", a)]
 
     def test_transfers_renamed_to_workstation(self):
         html = build_ui_html(6888, self.tok, settings=self.mgr.settings)
-        sb = self._sidebar(html)
-        self.assertIn(">Workstation<", sb)
-        self.assertNotIn(">Transfers<", sb)
-        self.assertIn('href="/workstation"', sb)
+        tb = self._topbar(html)
+        self.assertIn(">Workstation<", tb)
+        self.assertNotIn(">Transfers<", tb)
+        self.assertIn('href="/workstation"', tb)
         self.assertIn('<h1 class="page-title">Workstation</h1>', html)
+        self.assertNotIn('id="appSidebar"', html)
 
-    def test_sidebar_has_no_ctrl_k_hint(self):
+    def test_topbar_has_no_ctrl_k_hint(self):
         for html in (
             build_ui_html(6888, self.tok, settings=self.mgr.settings),
             render_upload_page(self.mgr, 6888, self.tok),
         ):
-            sb = self._sidebar(html)
-            self.assertNotIn("Ctrl K", sb)
-            self.assertNotIn("<kbd", sb)
-            self.assertIn('id="sbSearch"', sb)
+            tb = self._topbar(html)
+            self.assertNotIn("Ctrl K", tb)
+            self.assertNotIn("<kbd", tb)
+            self.assertIn('id="dtSearchBtn"', tb)
 
     def test_library_has_clear_history_and_select_in_page_header(self):
         html = render_history_page(self.mgr, 6888, self.tok)
-        head = html[html.index('<header class="page-head">'):html.index("</header>", html.index('<header class="page-head">'))]
-        self.assertIn('id="hClear"', head)
-        self.assertIn('id="hSelectMode"', head)
+        self.assertIn('id="hClear"', html)
+        self.assertIn('id="hClearInline"', html)
+        self.assertIn('id="hFloatBar"', html)
         self.assertIn("bulk_delete_history", html)
         self.assertIn("delete_history_range", html)
         self.assertIn('id="hBulkDelete"', html)
 
     def test_upload_published_list_supports_multi_select(self):
         html = render_upload_page(self.mgr, 6888, self.tok)
-        for needle in ('id="upSelectMode"', 'id="upBulkStop"', "bulk_delete_uploads"):
+        for needle in ('id="upSelectMode"', 'id="upBulkStop"', "bulk_delete_uploads", 'id="createTorrentSheet"'):
             self.assertIn(needle, html)
 
     def test_workstation_toolbar_has_select_sort_and_composer_actions(self):
         html = build_ui_html(6888, self.tok, settings=self.mgr.settings)
-        for needle in ('id="btnSelectMode"', 'id="qSort"', 'id="btnPaste"', 'id="btnImportFile"', 'id="queueToolbar"'):
+        for needle in ('id="btnSelectMode"', 'id="qSortDd"', 'id="wsFilterDd"', 'id="btnPaste"', 'id="btnImportFile"', 'id="queueToolbar"'):
             self.assertIn(needle, html)
 
-    def test_settings_mode_button_lives_in_page_header(self):
+    def test_settings_advanced_mode_lives_in_danger_zone(self):
         html = render_settings_page(self.mgr, 6888, self.tok)
-        head = html[html.index('<header class="page-head">'):html.index("</header>", html.index('<header class="page-head">'))]
-        self.assertIn('id="modeBtn"', head)
+        self.assertNotIn('id="modeBtn"', html)
+        self.assertIn('id="advModeSwitch"', html)
 
     def test_docs_and_home_use_single_minimal_footer(self):
         for html in (render_home_page(self.mgr, 6888, self.tok), render_help_page(self.mgr.settings, 6888, self.tok), render_not_found_page("/x", self.mgr.settings)):
@@ -74,7 +75,7 @@ class TestWorkstationRedesign(unittest.TestCase):
 
     def test_no_native_select_styles_leak_without_custom_dropdown(self):
         html = build_ui_html(6888, self.tok, settings=self.mgr.settings)
-        self.assertIn("kdd-trigger", html)
+        self.assertIn("ky-dd-trigger", html)
 
 
 if __name__ == "__main__":

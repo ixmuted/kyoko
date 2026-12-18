@@ -107,7 +107,7 @@ class TestUpdaterAndMobileFixes(unittest.TestCase):
     def test_mobile_claude_theme_cookie_native_suppression_and_android_logo(self):
         self.assertIn("--bg-canvas: #0B0B0B;", UI_CSS)
         self.assertIn("mobile-set-detail", UI_CSS)
-        self.assertIn("initRecentSearchToggle", CORE_JS)
+        self.assertIn("attachSheetDrag", CORE_JS)
         self.assertIn("KyokoAndroid", CORE_JS)
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         self.assertFalse(os.path.exists(os.path.join(repo_root, "android/app/src/main/res/drawable/ic_launcher_foreground.xml")))
@@ -141,7 +141,7 @@ class TestUpdaterAndMobileFixes(unittest.TestCase):
         mgr = _DummyManager()
         dash_html = build_ui_html(6888, "tok", settings=mgr.settings)
         self.assertIn('id="mobileDock"', dash_html)
-        self.assertIn('class="icon-btn sb-mobile-settings-btn"', dash_html)
+        self.assertIn('id="mdockActive"', dash_html)
         self.assertIn("readClipboardText", CORE_JS)
         self.assertIn("safeFocus", CORE_JS)
         self.assertIn("KyokoNative.pickFolder", CORE_JS)

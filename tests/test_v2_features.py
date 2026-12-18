@@ -77,7 +77,7 @@ class TestKyokoV2Features(unittest.TestCase):
         ):
             html = fn(settings={"theme": "dark"})
             self.assertIn(f"<title>{title}</title>", html)
-            self.assertIn('class="toc"', html)
+            self.assertIn('class="doc-toc-card"', html)
 
     def test_custom_search_extracts_v1_and_v2_hashes(self):
         h1 = "a" * 40
