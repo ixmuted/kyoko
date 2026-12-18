@@ -278,6 +278,110 @@ CORE_JS_PART3 = r"""
     if (palPrevFocus && palPrevFocus.focus) { try { palPrevFocus.focus(); } catch (e) {} }
   };
 
+  /* ---------- Persistent Left Sidebar Collapse & Mobile Off-Canvas Drawer ---------- */
+  var SB_KEY = 'kyoko_sb_collapsed';
+  function isMobileViewport() { return window.innerWidth < 900; }
+  function applySidebarState(collapsed, persist) {
+    var shell = $('.app-shell');
+    if (!shell) return;
+    shell.setAttribute('data-sidebar', collapsed ? 'collapsed' : 'open');
+    document.documentElement.setAttribute('data-sb-init', collapsed ? 'collapsed' : 'open');
+    var btn = $('#sbToggle');
+    if (btn) {
+      btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      btn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+    }
+    if (persist) {
+      try { localStorage.setItem(SB_KEY, collapsed ? '1' : '0'); } catch (e) {}
+    }
+  }
+  function setMobileSidebar(open) {
+    var shell = $('.app-shell');
+    if (!shell) return;
+    shell.setAttribute('data-mobile-sidebar', open ? 'open' : 'closed');
+    document.body.classList.toggle('nav-open', !!open);
+  }
+  window.toggleSidebar = function (force) {
+    var shell = $('.app-shell');
+    if (!shell) return;
+    if (isMobileViewport()) {
+      var curOpen = shell.getAttribute('data-mobile-sidebar') === 'open';
+      setMobileSidebar(typeof force === 'boolean' ? force : !curOpen);
+      return;
+    }
+    var isCol = shell.getAttribute('data-sidebar') === 'collapsed';
+    var nextCol = typeof force === 'boolean' ? force : !isCol;
+    applySidebarState(nextCol, true);
+  };
+  function initSidebar() {
+    var shell = $('.app-shell');
+    if (!shell) return;
+    var saved = null;
+    try { saved = localStorage.getItem(SB_KEY); } catch (e) {}
+    var inColabFrame = !!(K.inColab || (window.self !== window.top));
+    var startCollapsed = saved !== null ? (saved === '1') : (inColabFrame && window.innerWidth < 1100);
+    applySidebarState(startCollapsed, false);
+    requestAnimationFrame(function () { requestAnimationFrame(function () { document.documentElement.removeAttribute('data-no-anim'); }); });
+
+    var sbBtn = $('#sbToggle'), mobBtn = $('#mobileSbToggle'), scrim = $('#sbScrim') || $('#navScrim');
+    if (sbBtn) sbBtn.addEventListener('click', function (e) { e.stopPropagation(); window.toggleSidebar(); });
+    if (mobBtn) mobBtn.addEventListener('click', function (e) { e.stopPropagation(); setMobileSidebar(true); });
+    if (scrim) scrim.addEventListener('click', function () { setMobileSidebar(false); });
+    var newBtn = $('#sbNewTransfer');
+    if (newBtn) newBtn.addEventListener('click', function () { setMobileSidebar(false); focusComposer(); });
+    var mbNew = $('#mbNew');
+    if (mbNew) mbNew.addEventListener('click', function () { focusComposer(); });
+    var srchBtn = $('#sbSearch') || $('[data-action="open-search"]');
+    if (srchBtn) srchBtn.addEventListener('click', function () { setMobileSidebar(false); openPalette(); });
+    window.__escStack.push(function () {
+      if (shell.getAttribute('data-mobile-sidebar') === 'open') { setMobileSidebar(false); return true; }
+      return false;
+    });
+  }
+
+
+  /* ---------- Sidebar recents search & View all threshold ---------- */
+  var sbRecentJobs = [], sbRecentHist = [], SB_RECENT_MAX = 10, sbRecentQuery = '', sbRecentsBound = false, sbHistFetched = false;
+  function mergedRecents() {
+    var seen = {}, out = [];
+    sbRecentJobs.concat(sbRecentHist).forEach(function (j) {
+      if (!j || !j.name) return;
+      var k = String(j.info_hash || j.name).toLowerCase();
+      if (!seen[k]) { seen[k] = true; out.push(j); }
+    });
+    return out;
+  }
+  function drawSidebarRecents() {
+    var ul = $('#sbRecentsList'), va = $('#sbViewAll'); if (!ul) return;
+    var all = mergedRecents(), q = sbRecentQuery.trim().toLowerCase();
+    var filtered = q ? all.filter(function (j) { return String(j.name || '').toLowerCase().indexOf(q) >= 0; }) : all;
+    if (va) va.hidden = filtered.length <= SB_RECENT_MAX;
+    if (!filtered.length) { ul.innerHTML = '<li class="sb-recent-empty">' + (q ? 'No matches' : 'Nothing here yet') + '</li>'; return; }
+    ul.innerHTML = filtered.slice(0, SB_RECENT_MAX).map(function (j) {
+      var attr = j._hist ? ('data-sb-hist="' + esc(j.name) + '"') : ('data-sb-job="' + esc(j.id) + '"');
+      return '<li><button type="button" class="sb-recent-item" ' + attr + ' title="' + esc(j.name) + '"><span class="sb-recent-bullet" aria-hidden="true"></span><span class="sb-recent-name">' + esc(j.name) + '</span></button></li>';
+    }).join('');
+  }
+  window.renderSidebarRecents = function (jobs) {
+    sbRecentJobs = Array.isArray(jobs) ? jobs : [];
+    if (!sbRecentsBound) {
+      sbRecentsBound = true;
+      var inp = $('#sbRecentSearch'), ul = $('#sbRecentsList');
+      if (inp) inp.addEventListener('input', function () { sbRecentQuery = inp.value || ''; drawSidebarRecents(); });
+      if (ul) {
+        ul.addEventListener('click', function (e) {
+          var h = e.target.closest('[data-sb-hist]'); if (h) location.href = '/history?q=' + encodeURIComponent(h.getAttribute('data-sb-hist') || '');
+        });
+      }
+      if (!sbHistFetched) {
+        sbHistFetched = true;
+        act('get_history', { query: '', category: 'all', status: 'all', sort: 'newest', page: 1, page_size: 50 }).then(function (r) {
+          if (r && Array.isArray(r.items)) { sbRecentHist = r.items.map(function (x) { return Object.assign({ _hist: true }, x); }); drawSidebarRecents(); }
+        }).catch(function () {});
+      }
+    }
+    drawSidebarRecents();
+  };
   function initTooltips() {
     if (!window.matchMedia || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
     var tip = document.createElement('div'); tip.className = 'k-tip'; tip.id = 'kTip'; tip.setAttribute('role', 'tooltip');
@@ -306,13 +410,33 @@ CORE_JS_PART3 = r"""
     document.addEventListener('pointerdown', hide, true);
     document.addEventListener('scroll', hide, true);
   }
-  window.updateDockBadge = function (count) {
-    var dst = $('#mdockActive');
-    if (!dst) return;
-    var n = Number(count || 0);
-    dst.textContent = String(n);
-    dst.hidden = n <= 0;
-  };
+  function sbDotState(j) { return j.status === 'complete' ? 'ok' : (j.status === 'error' ? 'err' : ((j.status === 'paused' || j.status === 'queued') ? 'warn' : 'active')); }
+  function sbRender(r) {
+    var jobs = (r && r.jobs) || [];
+    window.__kyokoJobs = jobs; K.jobs = jobs;
+    var act = jobs.filter(function (j) { return ['downloading', 'resolving', 'syncing_drive', 'packaging'].indexOf(j.status) > -1; }).length;
+    var b = $('#sbActiveCount'); if (b) { b.textContent = String(act); b.hidden = act === 0; }
+    var d = $('#sbConnDot'); if (d) d.setAttribute('data-state', 'ok');
+    var sp = $('#sbSpeed'); if (sp) sp.textContent = (r.agg_dl > 0 || r.agg_ul > 0) ? '\u2193 ' + fmtRate(r.agg_dl) + '  \u2191 ' + fmtRate(r.agg_ul) : 'Idle';
+    window.renderSidebarRecents(jobs);
+  }
+  function startSidebarSync() {
+    if (!$('#sbRecentsList') || $('#addForm')) return;
+    var busy = false;
+    async function tick() {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        var r = await api('poll', {});
+        if (r && Array.isArray(r.jobs)) sbRender(r);
+        else { var d = $('#sbConnDot'); if (d) d.setAttribute('data-state', 'warn'); var t = $('#sbStatusText'); if (t) t.textContent = 'Engine offline'; }
+      } catch (e) {}
+      busy = false;
+    }
+    tick(); setInterval(tick, 4000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
+    document.addEventListener('click', function (e) { if (e.target.closest('[data-sb-job]')) location.href = '/workstation'; });
+  }
 
   function focusComposer() {
     var inp = $('#magnetInput') || $('#addInput');
@@ -331,7 +455,9 @@ CORE_JS_PART3 = r"""
 
   document.addEventListener('DOMContentLoaded', function () {
     initAccordions(document);
+    initSidebar();
     initTooltips();
+    startSidebarSync();
     document.addEventListener('input', function (e) {
       var box = e.target.closest && e.target.closest('.search-field, .search');
       if (box) box.classList.toggle('has-value', !!e.target.value);
@@ -342,12 +468,6 @@ CORE_JS_PART3 = r"""
       var box = clr.closest('.search-field, .search'), inp = box && box.querySelector('input');
       if (inp) { inp.value = ''; box.classList.remove('has-value'); inp.dispatchEvent(new Event('input', { bubbles: true })); inp.focus(); }
     });
-    var dtNew = $('#dtNewTransfer');
-    if (dtNew) dtNew.addEventListener('click', function () { focusComposer(); });
-    var dtSrch = $('#dtSearchBtn');
-    if (dtSrch) dtSrch.addEventListener('click', function () { openPalette(); });
-    var mbNew = $('#mbNew');
-    if (mbNew) mbNew.addEventListener('click', function () { focusComposer(); });
     var cb = $('#cmdBtn');
     if (cb) cb.addEventListener('click', function () { openPalette(); });
     if (location.search.indexOf('new=1') >= 0) {
@@ -367,7 +487,8 @@ CORE_JS_PART3 = r"""
     var t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (k === 'n') { e.preventDefault(); focusComposer(); }
+    if (k === '[') { e.preventDefault(); window.toggleSidebar(); }
+    else if (k === 'n') { e.preventDefault(); focusComposer(); }
     else if (k === '/') { e.preventDefault(); triggerOpenSearch(); }
     else if (e.key === '?') { e.preventDefault(); openShortcutsModal(); }
   });
