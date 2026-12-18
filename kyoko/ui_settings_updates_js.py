@@ -16,11 +16,6 @@ SETTINGS_UPDATES_JS = r"""
   var progBar = document.getElementById('updProgBar');
   var progLbl = document.getElementById('updProgLbl');
   var progPct = document.getElementById('updProgPct');
-  var updBanner = document.getElementById('updBanner');
-  var updBannerTitle = document.getElementById('updBannerTitle');
-  var updBannerSub = document.getElementById('updBannerSub');
-  var updBannerBtn = document.getElementById('updBannerBtn');
-  var updNavDot = document.getElementById('updNavDot');
   var progTimer = null;
   if (!btnCheck || !badge) return;
 
@@ -72,8 +67,6 @@ SETTINGS_UPDATES_JS = r"""
       desc.textContent = (res && res.error) ? res.error : 'Unable to reach GitHub Releases.';
       btnInstall.classList.add('hidden');
       notesRow.classList.add('hidden');
-      if (updBanner) updBanner.classList.add('hidden');
-      if (updNavDot) updNavDot.hidden = true;
       if (manual && window.toast) window.toast(desc.textContent, 'error');
       return;
     }
@@ -85,13 +78,7 @@ SETTINGS_UPDATES_JS = r"""
     if (res.has_update) {
       var sz = fmtSize(res.asset_size);
       setBadge('v' + res.latest + ' available', 'ok');
-      desc.textContent = 'New release ready' + (res.asset_name ? ' \u00b7 ' + res.asset_name + (sz ? ' (' + sz + ')' : '') : '') + '.';
-      if (updNavDot) updNavDot.hidden = false;
-      if (updBanner) {
-        updBanner.classList.remove('hidden');
-        if (updBannerTitle) updBannerTitle.textContent = 'KYOKO v' + res.latest + ' is available';
-        if (updBannerSub) updBannerSub.textContent = res.asset_name ? (res.asset_name + (sz ? ' (' + sz + ')' : '')) : 'Tap to install the latest release.';
-      }
+      desc.textContent = 'New release ready' + (res.asset_name ? ' · ' + res.asset_name + (sz ? ' (' + sz + ')' : '') : '') + '.';
       if (res.platform === 'colab') {
         btnInstall.classList.add('hidden');
       } else {
@@ -119,8 +106,6 @@ SETTINGS_UPDATES_JS = r"""
       desc.textContent = 'You are running the latest release (v' + (res.current || '1.0.0') + ').';
       btnInstall.classList.add('hidden');
       notesRow.classList.add('hidden');
-      if (updBanner) updBanner.classList.add('hidden');
-      if (updNavDot) updNavDot.hidden = true;
       if (manual && window.toast) window.toast('KYOKO is up to date', 'success');
     }
   }
@@ -129,7 +114,7 @@ SETTINGS_UPDATES_JS = r"""
     if (busy) return;
     busy = true;
     setSpin(true);
-    setBadge('Checking\u2026', '');
+    setBadge('Checking…', '');
     postAction('check_update', { force: !!force })
       .then(function (res) { renderStatus(res, manual); })
       .catch(function () { renderStatus({ ok: false, error: 'Network error while checking for updates.' }, manual); })
@@ -146,7 +131,7 @@ SETTINGS_UPDATES_JS = r"""
     progRow.classList.remove('hidden');
     progBar.style.width = '0%';
     progPct.textContent = '0%';
-    progLbl.textContent = latestData && latestData.is_git ? 'Pulling changes\u2026' : 'Starting download\u2026';
+    progLbl.textContent = latestData && latestData.is_git ? 'Pulling changes…' : 'Starting download…';
     stopProgPoll(false);
     progTimer = setInterval(function () {
       postAction('update_progress', {}).then(function (p) {
@@ -154,7 +139,7 @@ SETTINGS_UPDATES_JS = r"""
         var pct = Math.max(0, Math.min(100, Number(p.pct || 0)));
         if (p.phase === 'restarting' || p.phase === 'done') pct = 100;
         progBar.style.width = pct + '%';
-        var txt = p.msg || 'Updating\u2026';
+        var txt = p.msg || 'Updating…';
         if (p.total > 0 && p.phase === 'downloading') {
           txt = fmtSize(p.done) + ' / ' + fmtSize(p.total);
         }
@@ -169,13 +154,13 @@ SETTINGS_UPDATES_JS = r"""
     if (latestData.platform === 'android' || !latestData.can_self_update) {
       var target = latestData.asset_url || latestData.html_url || latestData.releases_url;
       if (target) window.open(target, '_blank', 'noopener');
-      if (window.toast) window.toast(latestData.platform === 'android' ? 'Downloading latest APK\u2026' : 'Opening GitHub release\u2026', 'info');
+      if (window.toast) window.toast(latestData.platform === 'android' ? 'Downloading latest APK…' : 'Opening GitHub release…', 'info');
       return;
     }
     busy = true;
     btnInstall.disabled = true;
-    btnInstallLbl.textContent = latestData.is_git ? 'Updating\u2026' : 'Downloading\u2026';
-    setBadge(latestData.is_git ? 'Pulling\u2026' : 'Downloading\u2026', '');
+    btnInstallLbl.textContent = latestData.is_git ? 'Updating…' : 'Downloading…';
+    setBadge(latestData.is_git ? 'Pulling…' : 'Downloading…', '');
     startProgPoll();
     postAction('apply_update', { asset_url: latestData.asset_url || '', asset_name: latestData.asset_name || '' })
       .then(function (res) {
@@ -183,14 +168,14 @@ SETTINGS_UPDATES_JS = r"""
           stopProgPoll(false);
           if (progBar) progBar.style.width = '100%';
           if (progPct) progPct.textContent = '100%';
-          if (progLbl) progLbl.textContent = 'Restarting KYOKO\u2026';
-          setBadge('Restarting\u2026', 'ok');
-          desc.textContent = res.msg || 'Update applied. Restarting KYOKO\u2026';
+          if (progLbl) progLbl.textContent = 'Restarting KYOKO…';
+          setBadge('Restarting…', 'ok');
+          desc.textContent = res.msg || 'Update applied. Restarting KYOKO…';
           if (window.toast) window.toast(desc.textContent, 'success');
         } else if (res && res.manual && res.open_url) {
           stopProgPoll(true);
           window.open(res.open_url, '_blank', 'noopener');
-          if (window.toast) window.toast(res.msg || 'Opening release download\u2026', 'info');
+          if (window.toast) window.toast(res.msg || 'Opening release download…', 'info');
         } else if (res && res.ok) {
           stopProgPoll(true);
           setBadge('Up to date', 'ok');
@@ -216,7 +201,6 @@ SETTINGS_UPDATES_JS = r"""
 
   btnCheck.addEventListener('click', function () { runCheck(true, true); });
   btnInstall.addEventListener('click', runInstall);
-  if (updBannerBtn) updBannerBtn.addEventListener('click', runInstall);
 
   var initCheck = function () {
     if (platBadge && platBadge.textContent.trim().toLowerCase() === 'colab') return;
