@@ -53,8 +53,7 @@ class TestUiPages(unittest.TestCase):
             ("History", render_history_page(self.mgr, 6888, self.tok)),
             ("Settings", render_settings_page(self.mgr, 6888, self.tok)),
         ]:
-            self.assertIn('id="desktopTopbar"', html, f"{label} missing desktop topbar")
-            self.assertNotIn('id="appSidebar"', html, f"{label} should not render legacy sidebar")
+            self.assertIn('id="appSidebar"', html, f"{label} missing persistent left sidebar")
             self.assertNotIn('<footer class="page-foot"', html, f"{label} should not render homepage footer")
 
     def test_hub_is_clean_and_has_webrtc_fallback_and_search_history_clear(self):
@@ -75,8 +74,7 @@ class TestUiPages(unittest.TestCase):
     def test_settings_has_claude_layout_search_popover_shortcuts_and_relocated_toggles(self):
         html = render_settings_page(self.mgr, 6888, self.tok)
         self.assertIn("themePicker", html)
-        self.assertIn("advModeSwitch", html)
-        self.assertIn("fontPicker", html)
+        self.assertIn("Switch to Advanced settings", html)
         self.assertIn("btnAddSound", html)
         self.assertIn("btnTestSound", html)
         self.assertIn("addWebRtc", html)

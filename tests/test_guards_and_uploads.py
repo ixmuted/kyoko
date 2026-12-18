@@ -119,9 +119,9 @@ class GuardsAndUploadsTest(unittest.TestCase):
 
     def test_ui_contracts_for_view_all_and_2gb_uploads(self):
         self.assertNotIn("sb-more-btn", CORE_JS)
-        self.assertIn("updateDockBadge", CORE_JS)
+        self.assertIn("va.hidden = filtered.length <= SB_RECENT_MAX", CORE_JS)
         html = page_shell("Test", "upload", "", standalone=True)
-        self.assertIn('id="mobileDock"', html)
+        self.assertIn('id="sbViewAll" href="/history" hidden', html)
         self.assertIn("/api/upload_file", UPLOAD_JS)
         self.assertIn("2 * 1024 * 1024 * 1024", UPLOAD_JS)
 

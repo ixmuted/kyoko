@@ -83,27 +83,26 @@ class TestAndroidAndMobileSupport(unittest.TestCase):
             self.assertIn("viewport-fit=cover", html)
             self.assertIn("mobile-web-app-capable", html)
             self.assertIn("env(safe-area-inset-top", html)
-            self.assertIn(".mobile-dock", html)
-            self.assertIn("--bg-canvas: #0B0B0B;", html)
+            self.assertIn(".set-table { display: block;", html)
+            self.assertIn(".doc-nav { order: 3;", html)
 
     def test_real_qr_instant_theme_7_sources_and_android_release_setup(self):
         from pathlib import Path
         from kyoko.ui_js import CORE_JS
         from kyoko.web_ui import build_ui_html
         from kyoko.web_ui_js_drawers import DASH_JS_DRAWERS
-        from kyoko.web_ui_js_inspect import DASH_JS_INSPECT
         from kyoko.ui_css_pages import UI_CSS_PAGES
 
         self.assertIn("makeRealQrSvg", CORE_JS)
         self.assertIn("classList.toggle('light', !dark)", CORE_JS)
         self.assertNotIn("h.slice(0, 18)", DASH_JS_DRAWERS)
-        self.assertIn("insp-btn-grid", DASH_JS_INSPECT)
-        self.assertIn("syncFilesBar", DASH_JS_INSPECT)
+        self.assertIn("insp-btn-grid", DASH_JS_DRAWERS)
+        self.assertIn("syncFilesBar", DASH_JS_DRAWERS)
         self.assertIn(".page.settings-page", UI_CSS_PAGES)
 
         html = build_ui_html(6888, "tok")
         for src in ("apibay", "archive", "yts", "torrentscsv", "nyaa", "solidtorrents", "knaben"):
-            self.assertIn(f"'{src}'", html)
+            self.assertIn(f'value="{src}"', html)
         self.assertIn("sr-custom-card", html)
 
         gradle_txt = Path("android/app/build.gradle.kts").read_text(encoding="utf-8")
