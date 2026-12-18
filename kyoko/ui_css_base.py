@@ -32,13 +32,6 @@ html.dark {
   --btn-primary-ink: #FFFFFF;
   --btn-primary-fg: #FFFFFF;
 
-  --bg-sheet: #161616;
-  --bg-elevated: #2A2A2A;
-  --bg-hover: #333333;
-  --accent-toggle: #2F7CF6;
-  --accent-toggle-off: #3F3F42;
-  --danger: #F0645A;
-  --success: #34C759;
   --accent-brand: #D97757;
   --accent-brand-ink: #E58F72;
   --accent-brand-soft: rgba(217, 119, 87, 0.15);
@@ -90,13 +83,6 @@ html.light,
   --btn-primary-ink: #FFFFFF;
   --btn-primary-fg: #FFFFFF;
 
-  --bg-sheet: #FFFFFF;
-  --bg-elevated: #EFECE6;
-  --bg-hover: #E6E2DA;
-  --accent-toggle: #2563EB;
-  --accent-toggle-off: #D1D1D6;
-  --danger: #DC2626;
-  --success: #16A34A;
   --accent-brand: #C6613F;
   --accent-brand-ink: #B5532F;
   --accent-brand-soft: rgba(198, 97, 63, 0.11);
@@ -148,17 +134,7 @@ html.light,
 
   --font-serif: 'Newsreader', 'Source Serif 4', 'Iowan Old Style', Georgia, serif;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
-  --font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --font-ui: var(--font-serif);
-  --font-display: var(--font-serif);
-  --ease-sheet-in: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-sheet-out: cubic-bezier(0.4, 0, 1, 1);
-  --ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
-  --ease-out: cubic-bezier(0.2, 0, 0, 1);
-  --dur-fast: 150ms;
-  --dur-med: 260ms;
-  --dur-sheet: 320ms;
 
   --rad-xs: 6px;
   --rad-sm: 8px;
@@ -187,18 +163,13 @@ a, button, input, select, textarea, label { -webkit-tap-highlight-color: transpa
 body {
   background: var(--bg-canvas);
   color: var(--ink-primary);
-  font-family: var(--font-ui);
-  font-optical-sizing: auto;
+  font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
-html[data-font="serif"] { --font-ui: var(--font-serif); --font-display: var(--font-serif); }
-html[data-font="sans"] { --font-ui: var(--font-sans); --font-display: var(--font-sans); }
-html[data-font="system"] { --font-ui: var(--font-system); --font-display: var(--font-system); }
-.stat-val, .job-speed, .job-pct, .mono, code, pre { font-variant-numeric: tabular-nums; }
 h1, h2, h3, h4, p { margin: 0; }
 a { color: inherit; }
 button { font: inherit; color: inherit; }
@@ -302,33 +273,16 @@ input[type="number"].input { -moz-appearance: textfield; }
 .search-field.has-value .clear, .search.has-value .clear, .search-clear-btn:not(.clear):not([hidden]) { display: inline-grid; }
 .search-clear-btn:hover, .search .clear:hover, .search-field .clear:hover { background: var(--hover); color: var(--ink-primary); }
 
-/* ---------- Claude-style tactile toggle switch & checkbox ---------- */
-.sw { position: relative; display: inline-flex; align-items: center; flex: none; width: 50px; height: 30px; cursor: pointer; vertical-align: middle; -webkit-tap-highlight-color: transparent; }
-.sw input { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.sw-track { position: relative; display: block; width: 50px; height: 30px; border-radius: 999px; background: var(--accent-toggle-off); border: none; transition: background-color 200ms var(--ease-out); }
-.sw-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32); transform: translate3d(0, 0, 0); transition: transform 240ms var(--ease-spring), width 140ms var(--ease-out); }
-.sw:has(.sw-thumb) .sw-track::after { display: none; }
-.sw-thumb { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32); transform: translate3d(0, 0, 0); transition: transform 240ms var(--ease-spring), width 140ms var(--ease-out); pointer-events: none; z-index: 1; }
-.sw input:checked + .sw-track { background: var(--accent-toggle); }
-.sw input:checked + .sw-track::after, .sw input:checked ~ .sw-thumb { transform: translate3d(20px, 0, 0); background: #FFFFFF; }
-.sw input:focus-visible + .sw-track { outline: 2px solid var(--accent-toggle); outline-offset: 2px; }
+/* ---------- Switch & checkbox ---------- */
+.sw { position: relative; display: inline-block; flex: none; width: 38px; height: 22px; cursor: pointer; vertical-align: middle; }
+.sw input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.sw-track { position: absolute; inset: 0; border-radius: var(--rad-pill); background: var(--bg-surface-3); border: 1px solid var(--border-subtle); transition: background-color 160ms var(--ease), border-color 160ms var(--ease); }
+.sw-thumb { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink-secondary); transition: transform 180ms var(--ease), background-color 160ms var(--ease); pointer-events: none; }
+.sw input:checked + .sw-track { background: var(--btn-primary-bg); border-color: transparent; }
+.sw input:checked ~ .sw-thumb { transform: translateX(16px); background: #fff; }
+.sw input:focus-visible + .sw-track { outline: 2px solid var(--accent-focus); outline-offset: 2px; }
 .sw input:disabled { cursor: not-allowed; }
-.sw input:disabled + .sw-track, .sw input:disabled ~ .sw-thumb { opacity: 0.42; }
-/* ---------- Claude stacked card & input primitives ---------- */
-.claude-group { display: flex; flex-direction: column; gap: 3px; margin-bottom: 18px; }
-.claude-group-label { font-size: 13.5px; font-weight: 500; color: var(--ink-secondary); padding: 0 6px 8px; letter-spacing: 0.01em; }
-.claude-card { background: var(--bg-surface); border-radius: 6px; padding: 16px 18px; border: 1px solid var(--border-hairline); transition: background-color 140ms var(--ease-out); contain: layout style; }
-.claude-group > .claude-card:first-child { border-top-left-radius: 20px; border-top-right-radius: 20px; }
-.claude-group > .claude-card:last-child { border-bottom-left-radius: 20px; border-bottom-right-radius: 20px; }
-.claude-group > .claude-card:only-child { border-radius: 20px; }
-.claude-input, .claude-textarea { width: 100%; min-width: 0; min-height: 48px; padding: 12px 16px; border-radius: 16px; background: var(--bg-surface); border: 1px solid var(--border-hairline); color: var(--ink-primary); font-family: var(--font-ui); font-size: 15px; transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out); }
-.claude-textarea { min-height: 82px; resize: vertical; line-height: 1.5; }
-.claude-input:focus, .claude-textarea:focus { outline: none; border-color: var(--accent-toggle); background: var(--bg-surface-2); }
-.claude-inline-add { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 12px; }
-.claude-inline-add .claude-input { flex: 1; min-width: 0; height: 46px; min-height: 46px; border-radius: 14px; padding: 0 14px; }
-.claude-inline-add .claude-inline-btn { height: 46px; padding: 0 18px; border-radius: 14px; flex-shrink: 0; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-html.is-low-end { --dur-fast: 110ms; --dur-med: 180ms; --dur-sheet: 220ms; }
-html.is-low-end * { text-rendering: optimizeSpeed; }
+.sw input:disabled + .sw-track, .sw input:disabled ~ .sw-thumb { opacity: 0.45; }
 .sw-label { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink-secondary); cursor: pointer; }
 
 input[type="checkbox"]:not(.sw input):not([role="switch"]) {
