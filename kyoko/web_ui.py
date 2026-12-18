@@ -1,6 +1,6 @@
 # kyoko/web_ui.py — Workstation (/workstation, legacy /dashboard) HTML builder.
-# Page header with actions, add-transfer composer (Paste / Import / Add), live stats strip,
-# filter tabs + sort + Select mode toolbar, grouped transfer list, Search torrents drawer and Inspect drawer.
+# Claude-aligned Workstation: custom status filter dropdown, top-right Queue Order menu,
+# draggable Search Torrents bottom sheet with kebab menu, and zero redundant empty-state buttons.
 
 from kyoko.config import IN_COLAB
 from kyoko.ui_icons import icon
@@ -10,49 +10,58 @@ from kyoko.web_ui_js import DASH_JS
 
 def _drawers_html():
     return f"""
-<div class="drawer-bg" id="drawerBg" data-open="false"></div>
-<aside class="drawer" id="searchDrawer" data-open="false" aria-label="Search torrents">
-  <div class="sr-top">
-    <div class="drawer-head">
-      <h2 class="drawer-title"><span>Search torrents</span></h2>
-      <button class="icon-btn sm" type="button" data-close aria-label="Close">{icon("x", 18)}</button>
+<div class="sheet-scrim" id="searchScrim" hidden></div>
+<aside class="ky-bottom-sheet search-sheet" id="searchDrawer" role="dialog" aria-modal="true" aria-label="Search torrents" data-open="false" hidden>
+  <div class="sheet-drag-zone" id="searchDragZone"><span class="sheet-grabber"></span></div>
+  <div class="sheet-head">
+    <button class="icon-btn sheet-close" id="sClose" type="button" data-close aria-label="Close">{icon("x", 20)}</button>
+    <h2 class="sheet-title">Search torrents</h2>
+    <div class="ky-kebab" id="sKebabWrap">
+      <button type="button" class="icon-btn ky-kebab-trigger" id="sKebabBtn" aria-label="Search options" aria-haspopup="menu" aria-expanded="false">{icon("more-vertical", 20)}</button>
+      <div class="ky-kebab-menu" id="sKebabMenu" role="menu" hidden>
+        <div class="ky-menu-header">Search options</div>
+        <button type="button" class="ky-kebab-item" id="sUrlBtn" role="menuitem">{icon("globe", 16)}<span>Add custom URL / feed</span></button>
+        <div class="ky-menu-sep"></div>
+        <div class="ky-menu-header">Minimum seeders</div>
+        <div class="s-seed-pills" id="sSeedPills" role="group" aria-label="Minimum seeders">
+          <button type="button" class="s-seed-pill is-active" data-min-seeds="0">Any</button>
+          <button type="button" class="s-seed-pill" data-min-seeds="5">5+</button>
+          <button type="button" class="s-seed-pill" data-min-seeds="20">20+</button>
+          <button type="button" class="s-seed-pill" data-min-seeds="50">50+</button>
+        </div>
+        <div class="ky-menu-sep"></div>
+        <button type="button" class="ky-kebab-item" id="sClearCacheBtn" role="menuitem">{icon("refresh", 16)}<span>Clear cached searches</span></button>
+        <button type="button" class="ky-kebab-item is-danger" id="sHistClearAll" role="menuitem">{icon("trash", 16)}<span>Clear search history</span></button>
+      </div>
     </div>
-    <form class="search-field block" id="torrentSearchForm" role="search">
-      <span class="search-ico" aria-hidden="true">{icon("search", 16)}</span>
-      <input type="search" id="sInput" placeholder="Search torrents" aria-label="Search public torrent indexes" autocomplete="off" spellcheck="false">
+  </div>
+  <div class="sr-top">
+    <form class="sheet-search-bar" id="torrentSearchForm" role="search">
+      <span class="search-ico" aria-hidden="true">{icon("search", 17)}</span>
+      <input type="search" id="sInput" placeholder="Search public torrents" aria-label="Search public torrent indexes" autocomplete="off" spellcheck="false">
       <button type="button" class="search-clear-btn" id="sClearBtn" aria-label="Clear search" hidden>{icon("x", 15)}</button>
-      <kbd aria-hidden="true">&crarr;</kbd>
     </form>
-    <div class="sr-filters">
-      <select id="sSource" class="sm" aria-label="Torrent search source" data-w="164px">
-        <option value="all">All sources</option>
-        <option value="apibay">APIBay</option>
-        <option value="archive">Internet Archive</option>
-        <option value="yts">YTS Movies</option>
-        <option value="torrentscsv">Torrents-CSV</option>
-        <option value="nyaa">Nyaa</option>
-        <option value="solidtorrents">SolidTorrents</option>
-        <option value="knaben">Knaben</option>
-      </select>
-      <select id="sSort" class="sm" aria-label="Sort search results" data-w="136px">
-        <option value="seeders">Sort: Seeders</option>
-        <option value="size">Sort: Size</option>
-        <option value="name">Sort: Name</option>
-      </select>
-      <select id="sSeeders" class="sm" aria-label="Minimum seeders" data-w="118px">
-        <option value="0">Seeders: Any</option>
-        <option value="1">Seeders: 1+</option>
-        <option value="5">Seeders: 5+</option>
-        <option value="20">Seeders: 20+</option>
-        <option value="50">Seeders: 50+</option>
-      </select>
-      <button class="btn btn-ghost sm" id="sUrlBtn" type="button">{icon("link", 14)}<span>Custom URL</span></button>
+    <div class="sheet-filter-row">
+      <div class="ky-dd is-left" id="sSourceDd" data-value="all">
+        <button type="button" class="ky-dd-trigger" id="sSourceBtn" aria-haspopup="listbox" aria-expanded="false">
+          <span class="ky-dd-label" id="sSourceLabel">All sources</span>
+          <span class="ky-dd-chev">{icon("chevron-down", 15)}</span>
+        </button>
+        <div class="ky-dd-menu" id="sSourceMenu" role="listbox" hidden></div>
+      </div>
+      <div class="ky-dd" id="sSortDd" data-value="seeders">
+        <button type="button" class="ky-dd-trigger" id="sSortBtn" aria-haspopup="listbox" aria-expanded="false">
+          <span class="ky-dd-label" id="sSortLabel">Most seeders</span>
+          <span class="ky-dd-chev">{icon("chevron-down", 15)}</span>
+        </button>
+        <div class="ky-dd-menu" id="sSortMenu" role="listbox" hidden>
+          <button type="button" class="ky-dd-opt is-active" role="option" aria-selected="true" data-ssort="seeders"><span>Most seeders</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-ssort="size"><span>Largest first</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-ssort="name"><span>Name (A–Z)</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+        </div>
+      </div>
     </div>
     <div class="shist-wrap" id="sHistWrap" hidden>
-      <div class="shist-head">
-        <span class="shist-label">Recent</span>
-        <button type="button" class="shist-clear-all" id="sHistClearAll">Clear all</button>
-      </div>
       <div class="shist-chips" id="sHistChips" role="list"></div>
     </div>
     <div class="sr-custom-card hidden" id="sCustom">
@@ -61,7 +70,7 @@ def _drawers_html():
         <span class="sr-custom-hint">Use <span class="inline-code">{{query}}</span> or <span class="inline-code">{{q}}</span></span>
       </div>
       <div class="sr-custom-row">
-        <input id="sUrl" class="input mono" type="url" placeholder="https://index.example/search?q={{query}}" aria-label="Custom search URL" spellcheck="false">
+        <input id="sUrl" class="claude-input mono" type="url" placeholder="https://index.example/search?q={{query}}" aria-label="Custom search URL" spellcheck="false">
         <button class="btn primary sm" id="sCustomFetch" type="button">{icon("search", 14)}<span>Fetch</span></button>
       </div>
       <div class="sr-custom-foot">
@@ -71,8 +80,8 @@ def _drawers_html():
     </div>
     <div class="sr-progress" id="sProgress"></div>
   </div>
-  <div class="drawer-body">
-    <div class="text-muted" style="font-size:12.5px" id="sStatus"></div>
+  <div class="sheet-body drawer-body">
+    <div class="sr-status-bar" id="sStatus"></div>
     <div id="sResults"></div>
   </div>
   <div class="sr-foot hidden" id="sPager">
@@ -81,6 +90,7 @@ def _drawers_html():
     <button class="pager-btn" id="sNext" type="button" aria-label="Next page">{icon("chevron-right", 15)}</button>
   </div>
 </aside>
+<div class="drawer-bg" id="drawerBg" data-open="false"></div>
 <aside class="drawer" id="insp" data-open="false" aria-label="Transfer details">
   <div class="drawer-head">
     <h2 class="drawer-title"><span>Transfer details</span></h2>
@@ -92,7 +102,7 @@ def _drawers_html():
 
 def _colab_bar_html(auto_sync_chk):
     return f"""
-  <div class="colab-bar" id="colabBar">
+  <div class="colab-bar colab-only desktop-only" id="colabBar">
     <div class="colab-bar-l">
       <span class="badge acc">{icon("colab", 14)}Google Colab</span>
       <span id="colabStatus">Cloud runtime active &middot; desktop folder actions disabled</span>
@@ -174,30 +184,44 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
     </div>
   </section>
 
-  <div class="toolbar" id="queueToolbar">
-    <div class="tb-group" data-when="normal">
-      <div class="utabs" role="tablist" aria-label="Filter transfers">
-        <button class="utab active" data-tab="all" role="tab" aria-selected="true" type="button">All <span class="n" id="n-all">0</span></button>
-        <button class="utab" data-tab="active" role="tab" aria-selected="false" type="button">Active <span class="n" id="n-active">0</span></button>
-        <button class="utab" data-tab="paused" role="tab" aria-selected="false" type="button">Paused <span class="n" id="n-paused">0</span></button>
-        <button class="utab" data-tab="done" role="tab" aria-selected="false" type="button">Completed <span class="n" id="n-done">0</span></button>
-        <button class="utab" data-tab="error" role="tab" aria-selected="false" type="button">Errors <span class="n" id="n-error">0</span></button>
+  <div class="toolbar ws-toolbar" id="queueToolbar">
+    <div class="tb-group ws-tb-main" data-when="normal">
+      <div class="ky-dd is-left" id="wsFilterDd" data-value="all">
+        <button type="button" class="ky-dd-trigger" id="wsFilterBtn" aria-haspopup="listbox" aria-expanded="false">
+          <span class="ky-dd-label" id="wsFilterLabel">All</span>
+          <span class="ky-dd-badge" id="wsFilterCount">0</span>
+          <span class="ky-dd-chev">{icon("chevron-down", 15)}</span>
+        </button>
+        <div class="ky-dd-menu" id="wsFilterMenu" role="listbox" hidden>
+          <div class="ky-menu-header">Filter queue</div>
+          <button type="button" class="ky-dd-opt is-active" role="option" aria-selected="true" data-tab="all"><span>All transfers</span><span class="ky-dd-opt-count" id="n-all">0</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-tab="active"><span>Active</span><span class="ky-dd-opt-count" id="n-active">0</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-tab="paused"><span>Paused</span><span class="ky-dd-opt-count" id="n-paused">0</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-tab="done"><span>Completed</span><span class="ky-dd-opt-count" id="n-done">0</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-tab="error"><span>Errors</span><span class="ky-dd-opt-count" id="n-error">0</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+        </div>
       </div>
-    </div>
-    <div class="tb-group" data-when="normal">
-      <div class="search-field" id="qSearchWrap">
+      <div class="search-field ws-search-wrap" id="qSearchWrap">
         <span class="search-ico" aria-hidden="true">{icon("search", 15)}</span>
-        <input id="qSearch" type="text" placeholder="Filter transfers" aria-label="Filter transfers" autocomplete="off">
+        <input id="qSearch" type="search" placeholder="Filter transfers" aria-label="Filter transfers" autocomplete="off">
         <button type="button" class="search-clear-btn clear" aria-label="Clear filter">{icon("x", 15)}</button>
       </div>
-      <select id="qSort" aria-label="Sort transfers" data-w="150px">
-        <option value="queue">Queue order</option>
-        <option value="name">Name</option>
-        <option value="progress">Progress</option>
-        <option value="size">Size</option>
-        <option value="speed">Speed</option>
-      </select>
-      <button type="button" class="btn" id="btnSelectMode">{icon("list-checks", 16)}<span>Select</span></button>
+      <div class="ky-dd desktop-only" id="qSortDd" data-value="queue">
+        <button type="button" class="ky-dd-trigger" id="qSortBtn" aria-haspopup="listbox" aria-expanded="false">
+          <span class="ky-dd-label" id="qSortLabel">Queue order</span>
+          <span class="ky-dd-chev">{icon("chevron-down", 15)}</span>
+        </button>
+        <div class="ky-dd-menu" id="qSortMenu" role="listbox" hidden>
+          <div class="ky-menu-header">Queue order</div>
+          <button type="button" class="ky-dd-opt is-active" role="option" aria-selected="true" data-ws-sort="queue"><span>Queue order</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-ws-sort="added_desc"><span>Newest added</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-ws-sort="speed_desc"><span>Fastest first</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-ws-sort="name"><span>Name (A–Z)</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-ws-sort="progress"><span>Progress</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-ws-sort="size"><span>Size</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+        </div>
+      </div>
+      <button type="button" class="btn desktop-only" id="btnSelectMode">{icon("list-checks", 16)}<span>Select</span></button>
     </div>
     <div class="tb-group" data-when="select">
       <span class="sel-count" id="bulkN">0 selected</span>
