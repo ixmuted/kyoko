@@ -27,7 +27,8 @@ def _render_nav_rail():
         f'<button type="button" class="set-nav-btn" data-cat-btn="danger" aria-current="false">'
         f'{icon("triangle-alert", 16)}<span class="set-nav-lbl">Danger zone</span><span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></button>'
     )
-    return '<div class="set-nav-sep"></div>'.join(groups_html + [group3])
+    groups = groups_html + [group3]
+    return '<div class="set-nav-sep"></div>'.join(f'<div class="set-nav-group">{g}</div>' for g in groups)
 
 
 def render_settings_page(manager, port, token):

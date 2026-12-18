@@ -132,7 +132,12 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
     <button class="btn sm" id="wrReconnect" type="button">Retry connection</button>
   </div>
 
-  <form class="composer" id="addForm" autocomplete="off">
+  <div class="sheet-scrim" id="addScrim" aria-hidden="true"></div>
+  <form class="composer" id="addForm" autocomplete="off" aria-label="Add transfer">
+    <div class="sheet-head">
+      <h2 class="sheet-title">Add transfer</h2>
+      <button type="button" class="icon-btn sheet-close" id="addClose" aria-label="Close">{icon("x", 18)}</button>
+    </div>
     <span class="composer-ico" aria-hidden="true">{icon("torrent", 18)}</span>
     <input type="text" id="magnetInput" placeholder="Paste a magnet link or infohash" aria-label="Paste magnet link, infohash, or drop .torrent file" spellcheck="false">
     <input type="file" id="torrentFileInput" accept=".torrent" multiple hidden>
@@ -141,6 +146,7 @@ def build_ui_html(port, token, standalone=True, default_theme="dark", time_forma
       <button type="button" class="btn" id="btnImportFile" title="Import .torrent files">{icon("file-archive", 16)}<span>Import</span></button>
       <button type="submit" class="btn primary" id="btnAddTransfer" disabled>{icon("plus", 16)}<span>Add</span></button>
     </div>
+    <p class="sheet-hint">Paste one link or many, or import .torrent files.</p>
   </form>
   <p class="composer-hint">Add several links at once, or drop .torrent files anywhere on this page.</p>
 

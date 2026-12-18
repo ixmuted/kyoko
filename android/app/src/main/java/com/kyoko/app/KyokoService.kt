@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Environment
 import android.os.IBinder
@@ -33,6 +34,7 @@ class KyokoService : Service() {
     }
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val largeIcon by lazy { BitmapFactory.decodeResource(resources, R.drawable.kyoko_logo) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -45,7 +47,7 @@ class KyokoService : Service() {
         }
 
         createNotificationChannel()
-        val notification = buildNotification("Starting local BitTorrent hub…")
+        val notification = buildNotification("Starting local workstation…")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -100,9 +102,9 @@ class KyokoService : Service() {
             isReady = true
 
             val statusText = if (errVal.isBlank()) {
-                "Local hub running on 127.0.0.1:$DEFAULT_PORT"
+                "Local workstation running"
             } else {
-                "Running in WebRTC fallback mode"
+                "Local workstation running (WebRTC mode)"
             }
             updateNotification(statusText)
 
@@ -177,11 +179,13 @@ class KyokoService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("KYOKO")
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(R.drawable.ic_stat_kyoko)
+            .setLargeIcon(largeIcon)
             .setColor(0xFFC6613F.toInt())
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOngoing(true)
             .setSilent(true)
+            .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setContentIntent(openIntent)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopIntent)

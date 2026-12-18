@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -168,13 +169,9 @@ class MainActivity : AppCompatActivity() {
             "upload" -> 0xFFC6613F.toInt()
             else -> 0xFF3FA878.toInt()
         }
-        val smallIcon = if (isErr) {
-            android.R.drawable.stat_notify_error
-        } else {
-            android.R.drawable.stat_sys_download_done
-        }
         val builder = NotificationCompat.Builder(this, KyokoService.TRANSFERS_CHANNEL_ID)
-            .setSmallIcon(smallIcon)
+            .setSmallIcon(R.drawable.ic_stat_kyoko)
+            .setLargeIcon(BitmapFactory.decodeResource(resources, R.drawable.kyoko_logo))
             .setColor(accent)
             .setContentTitle(title.ifBlank { "KYOKO" })
             .setContentText(body)
@@ -193,6 +190,8 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setTheme(mode: String?) {
             val isLight = mode?.lowercase() == "light"
+            getSharedPreferences("kyoko_ui", Context.MODE_PRIVATE).edit()
+                .putString("theme", if (isLight) "light" else "dark").apply()
             runOnUiThread { applyThemeColors(isLight) }
         }
 
@@ -260,9 +259,8 @@ class MainActivity : AppCompatActivity() {
         splash.setKeepOnScreenCondition { holdSplash }
         handler.postDelayed({ holdSplash = false }, MAX_SPLASH_MS)
 
-        val systemIsLight = (resources.configuration.uiMode and
-            android.content.res.Configuration.UI_MODE_NIGHT_MASK) !=
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val systemIsLight = getSharedPreferences("kyoko_ui", Context.MODE_PRIVATE)
+            .getString("theme", "dark") == "light"
 
         rootView = FrameLayout(this)
         webView = WebView(this).apply {
@@ -315,7 +313,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyThemeColors(isLight: Boolean) {
-        val bgColor = Color.parseColor(if (isLight) "#FAF9F5" else "#0D0D0D")
+        val bgColor = Color.parseColor(if (isLight) "#FAF9F5" else "#0B0B0B")
         rootView.setBackgroundColor(bgColor)
         webView.setBackgroundColor(bgColor)
         @Suppress("DEPRECATION")
@@ -362,12 +360,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var pollCount = 0
+
     private fun pollUntilReady() {
         if (KyokoService.isReady) {
             onServerReady()
             return
         }
+        pollCount++
+        if (pollCount > 100 && KyokoService.lastError.isNotBlank() && !loaded) {
+            showStartError()
+            return
+        }
         handler.postDelayed({ pollUntilReady() }, 200)
+    }
+
+    private fun showStartError() {
+        holdSplash = false
+        val msg = android.text.Html.escapeHtml(KyokoService.lastError.take(300))
+        val html = "<html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>" +
+            "body{margin:0;background:#0B0B0B;color:#F4F4F4;font-family:sans-serif;display:flex;flex-direction:column;" +
+            "align-items:center;justify-content:center;min-height:100vh;padding:24px;box-sizing:border-box;text-align:center}" +
+            "h1{font-size:22px;font-weight:600;margin:0 0 8px}p{color:#A3A3A3;font-size:14px;line-height:1.5;margin:0 0 22px;word-break:break-word}" +
+            "a{display:block;width:100%;max-width:320px;padding:15px;border-radius:999px;background:#EFEFEF;color:#111;" +
+            "font-size:16px;font-weight:600;text-decoration:none}</style></head><body><h1>Kyoko couldn't start</h1><p>" +
+            msg + "</p><a href=\"kyoko://retry\">Try again</a></body></html>"
+        webView.loadDataWithBaseURL("http://127.0.0.1/", html, "text/html", "utf-8", null)
+    }
+
+    private fun retryStart() {
+        pollCount = 0
+        KyokoService.lastError = ""
+        ContextCompat.startForegroundService(this, Intent(this, KyokoService::class.java))
+        pollUntilReady()
     }
 
     private fun onServerReady() {
@@ -483,6 +508,10 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest?
             ): Boolean {
                 val uri = request?.url ?: return false
+                if (uri.scheme == "kyoko") {
+                    retryStart()
+                    return true
+                }
                 val host = uri.host ?: ""
                 if (host == "127.0.0.1" || host == "localhost") {
                     return false
@@ -528,6 +557,11 @@ class MainActivity : AppCompatActivity() {
                 val req = DownloadManager.Request(Uri.parse(url)).apply {
                     setMimeType(mimeType)
                     addRequestHeader("User-Agent", userAgent)
+                    if (url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost")) {
+                        val cookie = CookieManager.getInstance().getCookie(url)
+                        if (!cookie.isNullOrBlank()) addRequestHeader("Cookie", cookie)
+                        if (KyokoService.authToken.isNotBlank()) addRequestHeader("X-Kyoko-Token", KyokoService.authToken)
+                    }
                     val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
                     setTitle(fileName)
                     setDescription("Downloaded via Kyoko")

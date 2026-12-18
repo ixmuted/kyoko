@@ -93,12 +93,20 @@ def _render_sidebar(active):
     <ul class="sb-recents" id="sbRecentsList" role="list"></ul>
     <a class="sb-view-all" id="sbViewAll" href="/history" hidden><span>View all</span>{icon("chevron-right", 14)}</a>
   </div>
+  <div class="sb-more" aria-label="More">
+    <div class="sb-more-head">More</div>
+    <a class="sb-item" href="/help">{icon("circle-help", 18)}<span class="sb-label">Help center</span></a>
+    <a class="sb-item" href="/security">{icon("shield-check", 18)}<span class="sb-label">Security</span></a>
+    <a class="sb-item" href="/privacy">{icon("eye-off", 18)}<span class="sb-label">Privacy</span></a>
+    <a class="sb-item" href="/terms">{icon("file-text", 18)}<span class="sb-label">Terms</span></a>
+  </div>
   <div class="sb-foot">
     <a href="/settings" class="icon-btn sb-mobile-settings-btn" aria-label="Settings" data-tip="Settings">{icon("settings", 18)}</a>
     <a href="/settings#sec-engine" class="sb-status-pill" id="sbStatusLink" data-tip="Local engine settings">
       <span class="status-dot" id="sbConnDot" data-state="ok"></span>
       <span class="sb-status-text"><span id="sbStatusText">Local</span><small id="sbSpeed">Idle</small></span>
     </a>
+    <button type="button" class="sb-fab" id="sbNewFab" aria-label="New transfer">{icon("plus", 20)}</button>
     <div class="sb-foot-actions">
       <a href="/help" class="icon-btn" aria-label="Help center" data-tip="Help center" data-kbd="?">{icon("circle-help", 17)}</a>
     </div>
@@ -107,26 +115,39 @@ def _render_sidebar(active):
 
 
 def _render_mobile_bar(active="dashboard"):
+    """Phone top bar: menu circle, page title, and page-specific circle actions (all equal size)."""
     menu_svg = (
-        '<svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" '
-        'stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">'
-        '<line x1="4" y1="9" x2="20" y2="9" /><line x1="4" y1="15" x2="14" y2="15" /></svg>'
+        '<svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="14" y2="15"/></svg>'
     )
-    titles = {"dashboard": "KYOKO", "upload": "Upload", "history": "Library", "settings": "Settings"}
+    menu = f'<button type="button" class="icon-btn mb-circle-btn" id="mobileSbToggle" aria-label="Open navigation" aria-controls="appSidebar">{menu_svg}</button>'
+    back = ""
+    actions = ""
+
+    def circle(cid, ico, label, proxy="", cls=""):
+        px = f' data-proxy="{proxy}"' if proxy else ""
+        return (f'<button type="button" class="icon-btn mb-circle-btn{cls}" id="{cid}" aria-label="{label}"{px}>'
+                f'{icon(ico, 20)}</button>')
+
     if active == "dashboard":
-        center = f'<a href="/workstation" class="sb-brand" aria-label="KYOKO Workstation">{BRAND_SVG}<span class="sb-wordmark">KYOKO</span></a>'
-        right = f'<button type="button" class="icon-btn mb-circle-btn" id="mbNew" aria-label="New transfer">{icon("plus", 19)}</button>'
+        title = f'<a href="/workstation" class="mb-title mb-brand" aria-label="KYOKO Workstation">{BRAND_SVG}<span class="sb-wordmark">KYOKO</span></a>'
+        actions = (circle("mbSearch", "search", "Search torrents", "#btnSearch")
+                   + circle("mbNew", "plus", "New transfer"))
+    elif active == "history":
+        title = '<span class="mb-title" id="mbTitle">Library</span>'
+        actions = (circle("mbSelect", "list-checks", "Select entries", "#hSelectMode")
+                   + circle("mbClear", "eraser", "Clear history", "#hClear", " is-danger"))
     elif active == "settings":
-        center = '<span class="mb-page-title">Settings</span>'
-        right = f'<a href="/help" class="icon-btn mb-circle-btn" aria-label="Help and info">{icon("info", 18)}</a>'
+        back = f'<button type="button" class="icon-btn mb-circle-btn mb-back" id="mbBack" aria-label="Back to settings">{icon("chevron-left", 20)}</button>'
+        title = '<span class="mb-title" id="mbTitle" data-root-title="Settings">Settings</span>'
+        actions = f'<a href="/help" class="icon-btn mb-circle-btn" id="mbHelp" aria-label="Help and info">{icon("info", 19)}</a>'
     else:
-        center = f'<span class="mb-page-title">{html_lib.escape(titles.get(active, "KYOKO"))}</span>'
-        right = '<span class="mb-spacer" aria-hidden="true"></span>'
+        title = f'<span class="mb-title" id="mbTitle">{html_lib.escape({"upload": "Upload"}.get(active, "KYOKO"))}</span>'
     return f"""
 <header class="mobile-bar" data-route-active="{html_lib.escape(active)}">
-  <button type="button" class="icon-btn mb-circle-btn" id="mobileSbToggle" aria-label="Open navigation" aria-controls="appSidebar">{menu_svg}</button>
-  {center}
-  {right}
+  {menu}{back}
+  {title}
+  <div class="mb-actions">{actions}</div>
 </header>"""
 
 
@@ -216,21 +237,18 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
     doc_title = "Kyoko" if active == "home" or not title else f"Kyoko - {html_lib.escape(title)}"
 
     if standalone and active in APP_ROUTES:
-        dock_items = [
-            ("dashboard", "/workstation", "Workstation", "workstation"),
-            ("history", "/history", "Library", "library"),
-            ("upload", "/upload", "Upload", "upload"),
-        ]
-        cur_dock = ' aria-current="page"'
+        dock_links = []
+        for k, href, lbl, ico, _kbd in NAV_ITEMS:
+            on = active == k
+            cur = ' aria-current="page"' if on else ""
+            badge = '<span class="mdock-badge" id="mdockActive" hidden>0</span>' if k == "dashboard" else ""
+            dock_links.append(
+                f'<a class="mdock-item{" active" if on else ""}" href="{href}" data-route="{href}"{cur}>'
+                f'<span class="mdock-ico">{icon(ico, 22)}</span><span class="mdock-lbl">{lbl}</span>{badge}</a>'
+            )
         dock_html = (
             '<nav class="mobile-dock" id="mobileDock" aria-label="Mobile navigation">'
-            + "".join(
-                f'<a class="mdock-item{" active" if active == k else ""}" href="{href}"'
-                f'{cur_dock if active == k else ""}>'
-                f'{icon(ico, 20)}<span>{lbl}</span></a>'
-                for k, href, lbl, ico in dock_items
-            )
-            + '</nav>'
+            + "".join(dock_links) + '</nav>'
         )
         shell_html = (
             f'{render_header(active, standalone, right_html)}'
