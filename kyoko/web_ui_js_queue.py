@@ -68,8 +68,7 @@ DASH_JS_QUEUE = r"""
     window.__kyokoJobs = list;
     K.jobs = list;
     var actCnt = list.filter(function (j) { return ACTIVE.indexOf(j.status) > -1 || j.status === 'webrtc'; }).length;
-    var badge = el('sbActiveCount');
-    if (badge) { badge.textContent = String(actCnt); badge.hidden = actCnt === 0; }
+    if (window.updateDockBadge) window.updateDockBadge(actCnt);
     var dot = el('sbConnDot'), stxt = el('sbStatusText'), sp = el('sbSpeed');
     if (dot) dot.setAttribute('data-state', connState === 'offline' ? 'warn' : 'ok');
     if (stxt) stxt.textContent = connState === 'offline' ? 'Offline \u00b7 WebRTC' : (getEnginePref() === 'webtorrent' ? 'WebRTC' : 'Local');
@@ -113,10 +112,13 @@ DASH_JS_QUEUE = r"""
     var c = { all: jobs.length, active: 0, paused: 0, done: 0, error: 0 };
     jobs.forEach(function (j) { c[groupOf(j)]++; });
     Object.keys(c).forEach(function (k) { var n = el('n-' + k); if (n) n.textContent = c[k]; });
+    var fc = el('wsFilterCount'); if (fc) fc.textContent = String(c[tab] != null ? c[tab] : c.all);
     var qm = el('btnQueueMenu');
     if (qm) qm.classList.toggle('hidden', connState !== 'live' || (c.active + c.paused + c.done) === 0);
   }
+  var _pendingState = null;
   function apply(r) {
+    if (window.KYOKO_ANIMATING) { _pendingState = r; setTimeout(function () { if (_pendingState && !window.KYOKO_ANIMATING) { var p = _pendingState; _pendingState = null; apply(p); } }, 340); return; }
     var wr = loadWr(), pref = getEnginePref();
     var merged = pref === 'webtorrent' ? [] : r.jobs.slice();
     if (pref !== 'normal' && wr.length) {
@@ -253,7 +255,7 @@ DASH_JS_QUEUE = r"""
     if (!all.length) {
       pager.classList.add('hidden');
       box.className = base;
-      box.innerHTML = '<div class="empty">' + ILL_WS + '<h3>Your workstation is clear</h3><p>Paste a magnet link above, import a .torrent file, or search public indexes to start your first transfer.</p><button class="btn primary" type="button" data-empty-search>' + I('search', 16) + '<span>Search torrents</span></button></div>';
+      box.innerHTML = '<div class="empty">' + ILL_WS + '<h3>Your workstation is clear</h3><p>Tap + to add a magnet or .torrent file, or search public indexes from the top bar.</p></div>';
       return;
     }
     var list = filtered();
@@ -331,11 +333,29 @@ DASH_JS_QUEUE = r"""
     if (!r.ok && r.error) toast(r.error, 'error');
     return r;
   }
+  window.__onNativeSaveResult = function (ok, msg) {
+    toast(ok ? ('Saved to ' + (msg || 'Downloads/Kyoko')) : ('Save failed: ' + (msg || 'Unknown error')), ok ? 'success' : 'error');
+  };
   async function saveToDevice(ids, name) {
     toast('Preparing download\u2026');
     var r = await act('zip_items', { job_ids: ids, archive_name: name || 'kyoko_download.zip' });
-    if (r.ok && r.url) { download(r.url, r.path); toast('Saving ' + (r.filename || 'file'), 'success'); }
-    else if (r.open_inspector) { toast(r.error, 'error'); openInspector(ids[0]); }
+    if (r.ok && r.url) {
+      if (r.scan_risk && r.scan_risk !== 'clean') {
+        var proceed = await dialog({
+          title: 'Quarantined files detected',
+          text: 'Security scan flagged potential risk (' + r.scan_risk + '). Save to your device anyway?',
+          danger: true, confirm: 'Save anyway'
+        });
+        if (!proceed) return;
+      }
+      var fn = r.filename || name || 'kyoko_download';
+      if (window.KyokoNative && typeof window.KyokoNative.saveToDevice === 'function') {
+        window.KyokoNative.saveToDevice(r.url, fn, r.mime || '');
+      } else {
+        download(r.url, r.path);
+        toast('Saving ' + fn, 'success');
+      }
+    } else if (r.open_inspector) { toast(r.error, 'error'); openInspector(ids[0]); }
     else toast(r.error || 'No finished files found yet', 'error');
   }
   async function openFolder(id) {
