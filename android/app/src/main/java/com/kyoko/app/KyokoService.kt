@@ -7,14 +7,18 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.Executors
 
 class KyokoService : Service() {
@@ -26,20 +30,54 @@ class KyokoService : Service() {
         const val ACTION_STOP = "com.kyoko.app.ACTION_STOP"
         const val ACTION_READY = "com.kyoko.app.ACTION_READY"
         const val DEFAULT_PORT = 6888
+        private const val IDLE_CHECK_MS = 30_000L
+        private const val IDLE_LIMIT_MS = 120_000L
 
         @Volatile var isReady: Boolean = false
+        @Volatile var isUiForeground: Boolean = true
         @Volatile var baseUrl: String = "http://127.0.0.1:$DEFAULT_PORT/workstation"
         @Volatile var authToken: String = ""
         @Volatile var lastError: String = ""
     }
 
     private val executor = Executors.newSingleThreadExecutor()
-    private val largeIcon by lazy { BitmapFactory.decodeResource(resources, R.drawable.kyoko_logo) }
+    private val idleHandler = Handler(Looper.getMainLooper())
+    private var idleSinceMs: Long = 0L
+
+    private val idleWatchdog = object : Runnable {
+        override fun run() {
+            if (!isReady) return
+            if (isUiForeground) {
+                idleSinceMs = 0L
+                idleHandler.postDelayed(this, IDLE_CHECK_MS)
+                return
+            }
+            executor.execute {
+                val (hasActive, autoClose) = checkEngineActivity()
+                if (hasActive || !autoClose) {
+                    idleSinceMs = 0L
+                } else {
+                    val now = System.currentTimeMillis()
+                    if (idleSinceMs == 0L) idleSinceMs = now
+                    if (now - idleSinceMs >= IDLE_LIMIT_MS) {
+                        idleHandler.post {
+                            stopKyokoEngine()
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelf()
+                        }
+                        return@execute
+                    }
+                }
+                idleHandler.postDelayed(this, IDLE_CHECK_MS)
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            idleHandler.removeCallbacks(idleWatchdog)
             stopKyokoEngine()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -47,7 +85,7 @@ class KyokoService : Service() {
         }
 
         createNotificationChannel()
-        val notification = buildNotification("Starting local workstation…")
+        val notification = buildNotification("Locally working")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -61,7 +99,42 @@ class KyokoService : Service() {
         if (!isReady) {
             executor.execute { bootKyokoEngine() }
         }
-        return START_STICKY
+        idleHandler.removeCallbacks(idleWatchdog)
+        idleHandler.postDelayed(idleWatchdog, IDLE_CHECK_MS)
+        return START_NOT_STICKY
+    }
+
+    private fun checkEngineActivity(): Pair<Boolean, Boolean> {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL("http://127.0.0.1:$DEFAULT_PORT/api/poll").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2000
+                readTimeout = 2000
+                if (authToken.isNotBlank()) setRequestProperty("X-Kyoko-Token", authToken)
+            }
+            if (conn.responseCode !in 200..299) return Pair(false, true)
+            val txt = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val obj = JSONObject(txt)
+            val jobs = obj.optJSONArray("jobs")
+            var active = false
+            if (jobs != null) {
+                for (i in 0 until jobs.length()) {
+                    val st = jobs.optJSONObject(i)?.optString("status") ?: ""
+                    if (st == "downloading" || st == "seeding" || st == "queued" || st == "metadata" || st == "checking") {
+                        active = true
+                        break
+                    }
+                }
+            }
+            val settings = obj.optJSONObject("settings")
+            val autoClose = settings?.optBoolean("auto_close_idle", true) ?: true
+            Pair(active, autoClose)
+        } catch (_: Throwable) {
+            Pair(false, true)
+        } finally {
+            try { conn?.disconnect() } catch (_: Throwable) {}
+        }
     }
 
     private fun bootKyokoEngine() {
@@ -101,13 +174,7 @@ class KyokoService : Service() {
             lastError = errVal
             isReady = true
 
-            val statusText = if (errVal.isBlank()) {
-                "Local workstation running"
-            } else {
-                "Local workstation running (WebRTC mode)"
-            }
-            updateNotification(statusText)
-
+            updateNotification("Locally working")
             sendBroadcast(Intent(ACTION_READY).setPackage(packageName))
         } catch (t: Throwable) {
             lastError = t.message ?: t.toString()
@@ -129,6 +196,7 @@ class KyokoService : Service() {
     }
 
     override fun onDestroy() {
+        idleHandler.removeCallbacks(idleWatchdog)
         stopKyokoEngine()
         executor.shutdownNow()
         super.onDestroy()
@@ -180,7 +248,6 @@ class KyokoService : Service() {
             .setContentTitle("KYOKO")
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_stat_kyoko)
-            .setLargeIcon(largeIcon)
             .setColor(0xFFC6613F.toInt())
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOngoing(true)
