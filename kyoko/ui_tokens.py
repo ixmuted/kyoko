@@ -115,7 +115,12 @@ def _render_mobile_bar(active="dashboard"):
     titles = {"dashboard": "KYOKO", "upload": "Upload", "history": "Library", "settings": "Settings"}
     if active == "dashboard":
         center = f'<a href="/workstation" class="sb-brand" aria-label="KYOKO Workstation">{BRAND_SVG}<span class="sb-wordmark">KYOKO</span></a>'
-        right = f'<button type="button" class="icon-btn mb-circle-btn" id="mbNew" aria-label="New transfer">{icon("plus", 19)}</button>'
+        right = (
+            f'<div class="mb-pill-group">'
+            f'<button type="button" class="icon-btn mb-pill-btn" id="mbSearch" aria-label="Search">{icon("search", 18)}</button>'
+            f'<button type="button" class="icon-btn mb-pill-btn" id="mbNew" aria-label="New transfer">{icon("plus", 19)}</button>'
+            f'</div>'
+        )
     elif active == "settings":
         center = '<span class="mb-page-title">Settings</span>'
         right = f'<a href="/help" class="icon-btn mb-circle-btn" aria-label="Help and info">{icon("info", 18)}</a>'
@@ -124,7 +129,7 @@ def _render_mobile_bar(active="dashboard"):
         right = '<span class="mb-spacer" aria-hidden="true"></span>'
     return f"""
 <header class="mobile-bar" data-route-active="{html_lib.escape(active)}">
-  <button type="button" class="icon-btn mb-circle-btn" id="mobileSbToggle" aria-label="Open navigation" aria-controls="appSidebar">{menu_svg}</button>
+  <button type="button" class="icon-btn mb-circle-btn" id="mobileSbToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="appSidebar">{menu_svg}</button>
   {center}
   {right}
 </header>"""
@@ -236,7 +241,7 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
             f'{render_header(active, standalone, right_html)}'
             f'<div class="app-shell" id="appShell" data-sidebar="open">'
             f'{_render_sidebar(active)}'
-            f'<main class="app-main" id="mainContent">{_render_mobile_bar(active)}{body}</main>'
+            f'<main class="app-main" id="mainContent">{_render_mobile_bar(active)}<div class="app-sheet">{body}</div></main>'
             f'{dock_html}'
             f'</div>'
         )

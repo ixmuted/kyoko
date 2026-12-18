@@ -296,16 +296,16 @@ CORE_JS_PART3 = r"""
     }
   }
   function setMobileSidebar(open) {
-    var shell = $('.app-shell');
+    var shell = $('.app-shell'), on = !!open, mobBtn = $('#mobileSbToggle');
     if (!shell) return;
-    shell.setAttribute('data-mobile-sidebar', open ? 'open' : 'closed');
-    document.body.classList.toggle('nav-open', !!open);
+    shell.setAttribute('data-mobile-sidebar', on ? 'open' : 'closed'); shell.classList.toggle('mobile-open', on); document.body.classList.toggle('nav-open', on);
+    if (mobBtn) mobBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
   }
   window.toggleSidebar = function (force) {
     var shell = $('.app-shell');
     if (!shell) return;
     if (isMobileViewport()) {
-      var curOpen = shell.getAttribute('data-mobile-sidebar') === 'open';
+      var curOpen = shell.getAttribute('data-mobile-sidebar') === 'open' || shell.classList.contains('mobile-open');
       setMobileSidebar(typeof force === 'boolean' ? force : !curOpen);
       return;
     }
@@ -329,8 +329,9 @@ CORE_JS_PART3 = r"""
     if (scrim) scrim.addEventListener('click', function () { setMobileSidebar(false); });
     var newBtn = $('#sbNewTransfer');
     if (newBtn) newBtn.addEventListener('click', function () { setMobileSidebar(false); focusComposer(); });
-    var mbNew = $('#mbNew');
+    var mbNew = $('#mbNew'), mbSrch = $('#mbSearch');
     if (mbNew) mbNew.addEventListener('click', function () { focusComposer(); });
+    if (mbSrch) mbSrch.addEventListener('click', function () { openPalette(); });
     var srchBtn = $('#sbSearch') || $('[data-action="open-search"]');
     if (srchBtn) srchBtn.addEventListener('click', function () { setMobileSidebar(false); openPalette(); });
     window.__escStack.push(function () {
