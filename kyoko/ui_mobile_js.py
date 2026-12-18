@@ -1,12 +1,12 @@
-# kyoko/ui_mobile_js.py — Phone controller: back-button aware layers (drawer, add sheet, settings detail),
-# edge-swipe drawer, add-transfer bottom sheet, top-bar proxy buttons, dock badge, card tap-to-inspect,
-# on-screen keyboard offset, and the Claude-style Settings drill-down with a back arrow in the bar.
+# kyoko/ui_mobile_js.py — Phone & unified UI controller: back-button aware layers,
+# 60fps draggable bottom-sheet physics, Claude custom dropdowns & kebab popovers,
+# add-transfer sheet, top-bar proxies, card tap-to-inspect, keyboard offset, and Settings drill-down.
 
 MOBILE_UI_JS = r"""
   var mqPhone = window.matchMedia('(max-width: 899px)');
   function isPhone() { return mqPhone.matches; }
 
-  /* ---------- Layers: Android back closes the top-most sheet / drawer / detail before leaving the page ---------- */
+  /* ---------- Layers: Android back closes the top-most sheet / menu / detail before leaving ---------- */
   var layers = [], skipPops = 0;
   function pushLayer(id, close) {
     if (layers.some(function (l) { return l.id === id; })) return;
@@ -25,78 +25,126 @@ MOBILE_UI_JS = r"""
     if (l) l.close(true);
   });
 
-  /* ---------- Modern Collapsible Recents Search ---------- */
-  function initRecentSearchToggle() {
-    var btn = $('#sbRecentSearchBtn'), wrap = $('#sbRecentSearchWrap'), inp = $('#sbRecentSearch'), clr = $('#sbRecentSearchClear');
-    if (!btn || !wrap) return;
-    function syncClr() { if (clr && inp) clr.hidden = !inp.value; }
-    function setOpen(open) {
-      wrap.setAttribute('data-open', open ? 'true' : 'false');
-      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      syncClr();
-      if (open && inp && window.safeFocus) setTimeout(function () { safeFocus(inp); }, 60);
+  /* ---------- 60fps Transient-GPU Bottom Sheet Animation & Drag-to-Dismiss Engine ---------- */
+  window.KYOKO_ANIMATING = false;
+  function animateSheet(sheetEl, open, scrimEl) {
+    if (!sheetEl) return;
+    window.KYOKO_ANIMATING = true;
+    sheetEl.style.willChange = 'transform';
+    if (scrimEl) {
+      if (open) { scrimEl.hidden = false; void scrimEl.offsetWidth; scrimEl.classList.add('is-open'); }
+      else { scrimEl.classList.remove('is-open'); }
     }
-    btn.addEventListener('click', function () {
-      var isOpen = wrap.getAttribute('data-open') === 'true';
-      if (isOpen && inp && inp.value) {
-        inp.value = '';
-        inp.dispatchEvent(new Event('input', { bubbles: true }));
+    if (open) {
+      sheetEl.hidden = false;
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () { sheetEl.classList.add('is-open'); });
+      });
+    } else {
+      sheetEl.classList.remove('is-open');
+    }
+    var settled = false;
+    function done() {
+      if (settled) return;
+      settled = true;
+      sheetEl.style.willChange = 'auto';
+      window.KYOKO_ANIMATING = false;
+      if (!open && !sheetEl.classList.contains('is-open')) {
+        sheetEl.hidden = true;
+        if (scrimEl) scrimEl.hidden = true;
       }
-      setOpen(!isOpen);
-    });
-    if (clr && inp) {
-      clr.addEventListener('click', function () {
-        inp.value = '';
-        inp.dispatchEvent(new Event('input', { bubbles: true }));
-        syncClr();
-        if (window.safeFocus) safeFocus(inp);
-      });
+      sheetEl.removeEventListener('transitionend', onEnd);
     }
-    if (inp) {
-      inp.addEventListener('input', syncClr);
-      inp.addEventListener('focus', function () { setOpen(true); });
-      inp.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') {
-          inp.value = '';
-          inp.dispatchEvent(new Event('input', { bubbles: true }));
-          syncClr();
-          setOpen(false);
-          btn.focus();
-        }
-      });
-      syncClr();
-    }
+    function onEnd(e) { if (e.target === sheetEl) done(); }
+    sheetEl.addEventListener('transitionend', onEnd);
+    setTimeout(done, 380);
   }
 
-  /* ---------- Drawer: swipe from the left edge to open, swipe left or press Back to close ---------- */
-  function initDrawer() {
-    var shell = $('#appShell');
-    if (!shell) return;
-    function isOpen() { return shell.getAttribute('data-mobile-sidebar') === 'open'; }
-    function setOpen(v) { if (window.toggleSidebar) window.toggleSidebar(!!v); }
-    var sx = 0, sy = 0, mode = '';
-    document.addEventListener('touchstart', function (e) {
-      mode = '';
-      if (!isPhone() || !e.touches || e.touches.length !== 1) return;
-      sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-      if (isOpen()) mode = 'close';
-      else if (sx <= 20 && !document.body.classList.contains('add-sheet-open')) mode = 'open';
+  function attachSheetDrag(sheetEl, handleEl, onClose) {
+    if (!sheetEl || !handleEl || sheetEl.dataset.dragWired) return;
+    sheetEl.dataset.dragWired = '1';
+    var startY = 0, currentY = 0, startTime = 0, dragging = false;
+    handleEl.addEventListener('touchstart', function (e) {
+      if (!isPhone() || e.touches.length !== 1) return;
+      if (e.target.closest('button, a, input, [role="menuitem"], [role="option"]')) return;
+      startY = e.touches[0].clientY; currentY = startY; startTime = Date.now();
+      dragging = true; window.KYOKO_ANIMATING = true;
+      sheetEl.setAttribute('data-dragging', 'true');
+      sheetEl.style.willChange = 'transform';
     }, { passive: true });
-    document.addEventListener('touchend', function (e) {
-      if (!mode || !e.changedTouches || !e.changedTouches.length) return;
-      var dx = e.changedTouches[0].clientX - sx, dy = Math.abs(e.changedTouches[0].clientY - sy);
-      if (mode === 'open' && dx > 64 && dy < 56) setOpen(true);
-      else if (mode === 'close' && dx < -56 && dy < 70) setOpen(false);
-      mode = '';
+    handleEl.addEventListener('touchmove', function (e) {
+      if (!dragging) return;
+      currentY = e.touches[0].clientY;
+      var dy = currentY - startY;
+      if (dy < 0) dy = dy * 0.18;
+      sheetEl.style.transform = 'translate3d(0, ' + Math.round(dy) + 'px, 0)';
     }, { passive: true });
-    new MutationObserver(function () {
-      if (isOpen()) pushLayer('drawer', function () { setOpen(false); });
-      else popLayer('drawer');
-    }).observe(shell, { attributes: true, attributeFilter: ['data-mobile-sidebar'] });
-    shell.addEventListener('click', function (e) {
-      if (isPhone() && isOpen() && e.target.closest('.sb-recent-item, .sb-more .sb-item, .sb-view-all, #sbStatusLink, .sb-mobile-settings-btn')) setOpen(false);
-    });
+    function finishDrag() {
+      if (!dragging) return;
+      dragging = false;
+      sheetEl.removeAttribute('data-dragging');
+      sheetEl.style.willChange = 'auto';
+      window.KYOKO_ANIMATING = false;
+      var dy = currentY - startY;
+      var dt = Math.max(1, Date.now() - startTime);
+      var velocity = dy / dt;
+      sheetEl.style.transform = '';
+      if (dy > 110 || (dy > 36 && velocity > 0.55)) {
+        if (typeof onClose === 'function') onClose();
+      }
+    }
+    handleEl.addEventListener('touchend', finishDrag, { passive: true });
+    handleEl.addEventListener('touchcancel', finishDrag, { passive: true });
   }
+
+  /* ---------- Claude Custom Dropdowns & Top-Right Kebab Popovers ---------- */
+  function closeAllMenus(exceptEl) {
+    var closedAny = false;
+    $$('.ky-dd.is-open, .ky-kebab.is-open').forEach(function (el) {
+      if (exceptEl && el === exceptEl) return;
+      el.classList.remove('is-open');
+      closedAny = true;
+      var btn = el.querySelector('[aria-expanded]');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+      var menu = el.querySelector('.ky-dd-menu, .ky-kebab-menu');
+      if (menu) setTimeout(function () { if (!el.classList.contains('is-open')) menu.hidden = true; }, 210);
+    });
+    if (closedAny && !exceptEl) popLayer('menu');
+  }
+
+  function initMenus() {
+    document.addEventListener('click', function (e) {
+      var trigger = e.target.closest('.ky-dd-trigger, .ky-kebab-trigger');
+      if (trigger) {
+        e.preventDefault(); e.stopPropagation();
+        var wrap = trigger.closest('.ky-dd, .ky-kebab');
+        if (!wrap) return;
+        var willOpen = !wrap.classList.contains('is-open');
+        closeAllMenus(willOpen ? wrap : null);
+        if (willOpen) {
+          var menu = wrap.querySelector('.ky-dd-menu, .ky-kebab-menu');
+          if (menu) menu.hidden = false;
+          void wrap.offsetWidth;
+          wrap.classList.add('is-open');
+          trigger.setAttribute('aria-expanded', 'true');
+          pushLayer('menu', function () { closeAllMenus(); });
+        } else {
+          closeAllMenus();
+        }
+        return;
+      }
+      if (!e.target.closest('.ky-dd-menu, .ky-kebab-menu')) closeAllMenus();
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeAllMenus(); });
+  }
+
+  window.KYOKO_UI = {
+    pushLayer: pushLayer,
+    popLayer: popLayer,
+    animateSheet: animateSheet,
+    attachSheetDrag: attachSheetDrag,
+    closeAllMenus: closeAllMenus
+  };
 
   /* ---------- Add transfer: bottom sheet on phones ---------- */
   function initAddSheet() {
@@ -112,24 +160,23 @@ MOBILE_UI_JS = r"""
       if (isOpen()) return;
       body.classList.add('add-sheet-open');
       pushLayer('add', function () { close(true); });
-      setTimeout(function () { if (input && window.safeFocus) safeFocus(input); }, 340);
+      setTimeout(function () { if (input && window.safeFocus) safeFocus(input); }, 320);
     }
     window.openAddSheet = function () { if (form && isPhone()) { open(); return true; } return false; };
-    function intercept(id) {
-      var b = $('#' + id);
-      if (!b) return;
-      b.addEventListener('click', function (e) {
+    var mbNew = $('#mbNew');
+    if (mbNew) {
+      mbNew.addEventListener('click', function (e) {
         if (!isPhone()) return;
         e.preventDefault(); e.stopImmediatePropagation();
-        if (window.toggleSidebar) window.toggleSidebar(false);
         if (form) open(); else location.href = '/workstation?new=1';
       }, true);
     }
-    ['mbNew', 'sbNewFab', 'sbNewTransfer'].forEach(intercept);
     if (!form) return;
     var scrim = $('#addScrim'), closeBtn = $('#addClose'), fileIn = $('#torrentFileInput');
     if (scrim) scrim.addEventListener('click', function () { close(); });
     if (closeBtn) closeBtn.addEventListener('click', function () { close(); });
+    var head = form.querySelector('.sheet-head');
+    if (head) attachSheetDrag(form, head, function () { close(); });
     form.addEventListener('submit', function () { setTimeout(function () { if (input && !input.value.trim()) close(); }, 450); });
     if (fileIn) fileIn.addEventListener('change', function () { setTimeout(close, 350); });
     window.__escStack.push(function () { if (isOpen()) { close(); return true; } return false; });
@@ -139,25 +186,19 @@ MOBILE_UI_JS = r"""
     }
   }
 
-  /* ---------- Top-bar buttons that trigger the page's own (hidden) controls ---------- */
+  /* ---------- Top-bar proxy buttons ---------- */
   function initProxies() {
     $$('[data-proxy]').forEach(function (b) {
       var t = $(b.getAttribute('data-proxy'));
       if (!t) { b.hidden = true; return; }
-      b.addEventListener('click', function () { t.click(); });
+      b.addEventListener('click', function () {
+        if (t.tagName === 'INPUT') { t.focus(); t.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+        else t.click();
+      });
       function sync() { b.hidden = t.classList.contains('hidden') || t.hidden; }
       sync();
       new MutationObserver(sync).observe(t, { attributes: true, attributeFilter: ['class', 'hidden'] });
     });
-  }
-
-  /* ---------- Live badge on the Workstation tab ---------- */
-  function initDockBadge() {
-    var src = $('#sbActiveCount'), dst = $('#mdockActive');
-    if (!src || !dst) return;
-    function sync() { dst.textContent = src.textContent; dst.hidden = src.hidden || src.textContent === '0'; }
-    new MutationObserver(sync).observe(src, { childList: true, characterData: true, subtree: true, attributes: true });
-    sync();
   }
 
   /* ---------- Tap a transfer card to open its details ---------- */
@@ -165,13 +206,13 @@ MOBILE_UI_JS = r"""
     document.addEventListener('click', function (e) {
       if (!isPhone()) return;
       var job = e.target.closest('.app-shell .job');
-      if (!job || e.target.closest('button, a, input, label, .job-actions') || job.closest('.selecting')) return;
+      if (!job || e.target.closest('button, a, input, label, .job-actions') || job.closest('.selecting') || document.body.classList.contains('history-selecting')) return;
       var btn = job.querySelector('[data-inspect]');
       if (btn) btn.click();
     });
   }
 
-  /* ---------- On-screen keyboard: lift the sheet and tuck the dock away ---------- */
+  /* ---------- On-screen keyboard: lift sheet & tuck dock ---------- */
   function initKeyboard() {
     var vv = window.visualViewport;
     if (!vv) return;
@@ -183,6 +224,18 @@ MOBILE_UI_JS = r"""
     vv.addEventListener('resize', sync);
     vv.addEventListener('scroll', sync);
     sync();
+  }
+
+  /* ---------- Docs Back Button ---------- */
+  function initDocBack() {
+    var btn = $('#docBackBtn');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      try {
+        if (document.referrer && new URL(document.referrer).origin === location.origin) { history.back(); return; }
+      } catch (e) {}
+      location.href = '/settings';
+    });
   }
 
   /* ---------- Claude-Style Mobile Settings Drill-Down ---------- */
@@ -236,13 +289,12 @@ MOBILE_UI_JS = r"""
   }
 
   document.addEventListener('DOMContentLoaded', function () {
-    initRecentSearchToggle();
-    initDrawer();
+    initMenus();
     initAddSheet();
     initProxies();
-    initDockBadge();
     initCardTap();
     initKeyboard();
+    initDocBack();
     initMobileSettings();
   });
 """
