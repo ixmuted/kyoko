@@ -5,13 +5,14 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Environment
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -27,273 +28,252 @@ class KyokoService : Service() {
         const val TRANSFERS_CHANNEL_ID = "kyoko_transfers_channel"
         const val NOTIFICATION_ID = 6888
         const val ACTION_STOP = "com.kyoko.app.ACTION_STOP"
+        const val ACTION_IDLE_STOP = "com.kyoko.app.ACTION_IDLE_STOP"
         const val ACTION_READY = "com.kyoko.app.ACTION_READY"
-        const val ACTION_APP_FOREGROUND = "com.kyoko.app.ACTION_APP_FOREGROUND"
-        const val ACTION_APP_BACKGROUND = "com.kyoko.app.ACTION_APP_BACKGROUND"
         const val DEFAULT_PORT = 6888
-        private const val POLL_INTERVAL_SEC = 5L
-        private const val IDLE_SHUTDOWN_MS = 45_000L
 
         @Volatile var isReady: Boolean = false
+        @Volatile var isForegroundActive: Boolean = false
+        @Volatile var appInForeground: Boolean = false
         @Volatile var baseUrl: String = "http://127.0.0.1:$DEFAULT_PORT/workstation"
         @Volatile var authToken: String = ""
         @Volatile var lastError: String = ""
+
+        private val engineExecutor = Executors.newSingleThreadExecutor()
+        private val watcherExecutor = Executors.newSingleThreadScheduledExecutor()
+        private var watcherFuture: ScheduledFuture<*>? = null
+        @Volatile private var booting = false
+
+        fun ensureEngineStarted(context: Context) {
+            val appCtx = context.applicationContext
+            createNotificationChannels(appCtx)
+            if (!isReady && !booting) {
+                booting = true
+                engineExecutor.execute { bootKyokoEngine(appCtx) }
+            }
+            startTransferWatcher(appCtx)
+        }
+
+        fun setAppInForeground(inForeground: Boolean, context: Context) {
+            appInForeground = inForeground
+            val appCtx = context.applicationContext
+            if (inForeground) {
+                startTransferWatcher(appCtx)
+            } else if (!isForegroundActive) {
+                // App went to background with no active downloads: stop polling to save battery
+                watcherFuture?.cancel(false)
+                watcherFuture = null
+            }
+        }
+
+        private fun startTransferWatcher(appCtx: Context) {
+            if (watcherFuture != null && watcherFuture?.isCancelled == false) return
+            watcherFuture = watcherExecutor.scheduleWithFixedDelay({
+                if (!isReady) return@scheduleWithFixedDelay
+                try {
+                    val py = Python.getInstance()
+                    val status = py.getModule("kyoko.android_entry")
+                        .callAttr("get_active_transfer_status")
+                        .asMap()
+                    val active = status[PyObject.fromJava("active")]?.toBoolean() ?: false
+                    val count = status[PyObject.fromJava("active_cnt")]?.toInt() ?: 0
+                    val dlSpeed = status[PyObject.fromJava("dl_speed")]?.toLong() ?: 0L
+
+                    if (active && count > 0) {
+                        val label = buildDownloadLabel(count, dlSpeed)
+                        if (!isForegroundActive) {
+                            if (appInForeground || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                                val intent = Intent(appCtx, KyokoService::class.java)
+                                    .putExtra("status_text", label)
+                                ContextCompat.startForegroundService(appCtx, intent)
+                            }
+                        } else {
+                            updateForegroundNotification(appCtx, label)
+                        }
+                    } else if (isForegroundActive) {
+                        // All downloads finished: stop background service & remove notification
+                        val stopIdle = Intent(appCtx, KyokoService::class.java).apply {
+                            action = ACTION_IDLE_STOP
+                        }
+                        appCtx.startService(stopIdle)
+                        if (!appInForeground) {
+                            watcherFuture?.cancel(false)
+                            watcherFuture = null
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }, 2500L, 3000L, TimeUnit.MILLISECONDS)
+        }
+
+        private fun buildDownloadLabel(count: Int, dlSpeed: Long): String {
+            val plural = if (count == 1) "transfer" else "transfers"
+            if (dlSpeed <= 0L) return "Downloading $count $plural"
+            val speedStr = when {
+                dlSpeed >= 1024L * 1024L -> String.format("%.1f MB/s", dlSpeed / (1024.0 * 1024.0))
+                dlSpeed >= 1024L -> String.format("%.0f KB/s", dlSpeed / 1024.0)
+                else -> "$dlSpeed B/s"
+            }
+            return "Downloading $count $plural · ↓ $speedStr"
+        }
+
+        private fun bootKyokoEngine(appCtx: Context) {
+            try {
+                if (!Python.isStarted()) {
+                    Python.start(AndroidPlatform(appCtx))
+                }
+
+                val downloadsBase = appCtx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: appCtx.filesDir
+                val workDir = File(downloadsBase, "KYOKO").apply { mkdirs() }
+                val stateDir = File(appCtx.filesDir, "kyoko_state").apply { mkdirs() }
+
+                val aria2Candidate = File(appCtx.applicationInfo.nativeLibraryDir, "libaria2c.so")
+                val aria2Path = if (aria2Candidate.exists() && aria2Candidate.canExecute()) {
+                    aria2Candidate.absolutePath
+                } else {
+                    ""
+                }
+
+                val py = Python.getInstance()
+                val entry = py.getModule("kyoko.android_entry")
+                val result = entry.callAttr(
+                    "start_server",
+                    workDir.absolutePath,
+                    stateDir.absolutePath,
+                    aria2Path,
+                    DEFAULT_PORT
+                ).asMap()
+
+                val urlVal = result[PyObject.fromJava("url")]?.toString()
+                    ?: "http://127.0.0.1:$DEFAULT_PORT/workstation"
+                val tokVal = result[PyObject.fromJava("token")]?.toString() ?: ""
+                val errVal = result[PyObject.fromJava("error")]?.toString() ?: ""
+
+                baseUrl = urlVal
+                authToken = tokVal
+                lastError = errVal
+                isReady = true
+                booting = false
+
+                appCtx.sendBroadcast(Intent(ACTION_READY).setPackage(appCtx.packageName))
+            } catch (t: Throwable) {
+                lastError = t.message ?: t.toString()
+                isReady = false
+                booting = false
+            }
+        }
+
+        fun stopKyokoEngine() {
+            isReady = false
+            booting = false
+            watcherFuture?.cancel(false)
+            watcherFuture = null
+            engineExecutor.execute {
+                try {
+                    if (Python.isStarted()) {
+                        Python.getInstance().getModule("kyoko.android_entry").callAttr("stop_server")
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
+        fun createNotificationChannels(context: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val mgr = context.getSystemService(NotificationManager::class.java) ?: return
+                val engineChannel = NotificationChannel(
+                    CHANNEL_ID,
+                    "Active Downloads",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Shows progress only while KYOKO is actively downloading in the background."
+                    setShowBadge(false)
+                }
+                val transferChannel = NotificationChannel(
+                    TRANSFERS_CHANNEL_ID,
+                    "Transfer Alerts",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "Alerts when downloads complete, torrents publish, or errors occur."
+                    enableVibration(true)
+                }
+                mgr.createNotificationChannel(engineChannel)
+                mgr.createNotificationChannel(transferChannel)
+            }
+        }
+
+        private fun buildServiceNotification(context: Context, statusText: String): Notification {
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val openPending = PendingIntent.getActivity(
+                context, 0, openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val stopIntent = Intent(context, KyokoService::class.java).apply {
+                action = ACTION_STOP
+            }
+            val stopPending = PendingIntent.getService(
+                context, 1, stopIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            return NotificationCompat.Builder(context, CHANNEL_ID)
+                .setContentTitle("KYOKO")
+                .setContentText(statusText)
+                .setSmallIcon(R.drawable.ic_stat_kyoko)
+                .setOngoing(true)
+                .setSilent(true)
+                .setContentIntent(openPending)
+                .addAction(0, "Stop", stopPending)
+                .build()
+        }
+
+        private fun updateForegroundNotification(context: Context, text: String) {
+            val mgr = context.getSystemService(NotificationManager::class.java) ?: return
+            mgr.notify(NOTIFICATION_ID, buildServiceNotification(context, text))
+        }
     }
-
-    private val executor = Executors.newSingleThreadExecutor()
-    private val scheduler = Executors.newSingleThreadScheduledExecutor()
-    private var monitorTask: ScheduledFuture<*>? = null
-
-    @Volatile private var isForegroundActive: Boolean = false
-    @Volatile private var appInForeground: Boolean = true
-    @Volatile private var idleSinceMs: Long = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        createNotificationChannel()
         when (intent?.action) {
             ACTION_STOP -> {
-                shutdownService()
+                isForegroundActive = false
+                stopKyokoEngine()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
                 return START_NOT_STICKY
             }
-            ACTION_APP_BACKGROUND -> {
-                appInForeground = false
-                if (idleSinceMs == 0L) idleSinceMs = System.currentTimeMillis()
-                executor.execute { checkTransferLifecycle() }
-                return START_NOT_STICKY
-            }
-            ACTION_APP_FOREGROUND, null -> {
-                appInForeground = true
-                idleSinceMs = 0L
-                if (!isReady) {
-                    executor.execute { bootKyokoEngine() }
-                } else {
-                    executor.execute { checkTransferLifecycle() }
-                }
-                ensureMonitorRunning()
+            ACTION_IDLE_STOP -> {
+                // Downloads finished: shut off background service without killing in-app Python server
+                isForegroundActive = false
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
                 return START_NOT_STICKY
             }
         }
+
+        createNotificationChannels(this)
+        val statusText = intent?.getStringExtra("status_text") ?: "Downloading…"
+        val notification = buildServiceNotification(this, statusText)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+        isForegroundActive = true
+        ensureEngineStarted(applicationContext)
         return START_NOT_STICKY
     }
 
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        appInForeground = false
-        executor.execute {
-            val counts = readTransferCounts()
-            if (counts.first + counts.second == 0) {
-                shutdownService()
-            }
-        }
-        super.onTaskRemoved(rootIntent)
-    }
-
-    private fun ensureMonitorRunning() {
-        if (monitorTask != null && !monitorTask!!.isCancelled) return
-        monitorTask = scheduler.scheduleAtFixedRate(
-            { executor.execute { checkTransferLifecycle() } },
-            POLL_INTERVAL_SEC,
-            POLL_INTERVAL_SEC,
-            TimeUnit.SECONDS
-        )
-    }
-
-    private fun readTransferCounts(): Pair<Int, Int> {
-        if (!isReady || !Python.isStarted()) return Pair(0, 0)
-        return try {
-            val entry = Python.getInstance().getModule("kyoko.android_entry")
-            val res = entry.callAttr("get_transfer_status").asMap()
-            val active = res[PyObject.fromJava("active")]?.toInt() ?: 0
-            val queued = res[PyObject.fromJava("queued")]?.toInt() ?: 0
-            Pair(active, queued)
-        } catch (_: Throwable) {
-            Pair(0, 0)
-        }
-    }
-
-    private fun checkTransferLifecycle() {
-        if (!isReady) return
-        val (active, queued) = readTransferCounts()
-        val total = active + queued
-        if (total > 0) {
-            idleSinceMs = 0L
-            val label = if (active > 0) {
-                "Locally working · $active active"
-            } else {
-                "Locally working · $queued queued"
-            }
-            promoteForeground(label)
-            return
-        }
-        demoteForeground()
-        if (!appInForeground) {
-            val now = System.currentTimeMillis()
-            if (idleSinceMs == 0L) {
-                idleSinceMs = now
-            } else if (now - idleSinceMs >= IDLE_SHUTDOWN_MS) {
-                shutdownService()
-            }
-        } else {
-            idleSinceMs = 0L
-        }
-    }
-
-    private fun promoteForeground(text: String) {
-        val notification = buildNotification(text)
-        if (!isForegroundActive) {
-            val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            } else {
-                0
-            }
-            try {
-                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgType)
-                isForegroundActive = true
-            } catch (_: Throwable) {
-            }
-        } else {
-            updateNotification(text)
-        }
-    }
-
-    private fun demoteForeground() {
-        if (!isForegroundActive) return
-        isForegroundActive = false
-        try {
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        } catch (_: Throwable) {
-        }
-        getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
-    }
-
-    private fun shutdownService() {
-        monitorTask?.cancel(true)
-        monitorTask = null
-        demoteForeground()
-        stopKyokoEngine()
-        stopSelf()
-    }
-
-    private fun bootKyokoEngine() {
-        try {
-            if (!Python.isStarted()) {
-                Python.start(AndroidPlatform(applicationContext))
-            }
-
-            val downloadsBase = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
-            val workDir = File(downloadsBase, "KYOKO").apply { mkdirs() }
-            val stateDir = File(filesDir, "kyoko_state").apply { mkdirs() }
-
-            val aria2Candidate = File(applicationInfo.nativeLibraryDir, "libaria2c.so")
-            val aria2Path = if (aria2Candidate.exists() && aria2Candidate.canExecute()) {
-                aria2Candidate.absolutePath
-            } else {
-                ""
-            }
-
-            val py = Python.getInstance()
-            val entry = py.getModule("kyoko.android_entry")
-            val result = entry.callAttr(
-                "start_server",
-                workDir.absolutePath,
-                stateDir.absolutePath,
-                aria2Path,
-                DEFAULT_PORT
-            ).asMap()
-
-            val urlVal = result[PyObject.fromJava("url")]?.toString()
-                ?: "http://127.0.0.1:$DEFAULT_PORT/workstation"
-            val tokVal = result[PyObject.fromJava("token")]?.toString() ?: ""
-            val errVal = result[PyObject.fromJava("error")]?.toString() ?: ""
-
-            baseUrl = urlVal
-            authToken = tokVal
-            lastError = errVal
-            isReady = true
-
-            sendBroadcast(Intent(ACTION_READY).setPackage(packageName))
-            checkTransferLifecycle()
-        } catch (t: Throwable) {
-            lastError = t.message ?: t.toString()
-            isReady = false
-        }
-    }
-
-    private fun stopKyokoEngine() {
-        isReady = false
-        try {
-            if (Python.isStarted()) {
-                Python.getInstance().getModule("kyoko.android_entry").callAttr("stop_server")
-            }
-        } catch (_: Throwable) {
-        }
-    }
-
     override fun onDestroy() {
-        monitorTask?.cancel(true)
-        monitorTask = null
-        demoteForeground()
-        stopKyokoEngine()
-        scheduler.shutdownNow()
-        executor.shutdownNow()
+        isForegroundActive = false
         super.onDestroy()
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val mgr = getSystemService(NotificationManager::class.java) ?: return
-            val engineChannel = NotificationChannel(
-                CHANNEL_ID,
-                "Active Transfers",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Shown only while KYOKO is actively downloading or seeding in the background."
-                setShowBadge(false)
-            }
-            val transferChannel = NotificationChannel(
-                TRANSFERS_CHANNEL_ID,
-                "Transfer Alerts",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Alerts when downloads complete, torrents publish, or errors occur."
-                enableVibration(true)
-            }
-            mgr.createNotificationChannel(engineChannel)
-            mgr.createNotificationChannel(transferChannel)
-        }
-    }
-
-    private fun updateNotification(text: String) {
-        val mgr = getSystemService(NotificationManager::class.java) ?: return
-        mgr.notify(NOTIFICATION_ID, buildNotification(text))
-    }
-
-    private fun buildNotification(text: String): Notification {
-        val openIntent = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val stopIntent = PendingIntent.getService(
-            this,
-            1,
-            Intent(this, KyokoService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("KYOKO")
-            .setContentText(text)
-            .setSmallIcon(R.drawable.ic_stat_kyoko)
-            .setColor(0xFFC6613F.toInt())
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setOngoing(true)
-            .setSilent(true)
-            .setOnlyAlertOnce(true)
-            .setShowWhen(false)
-            .setContentIntent(openIntent)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopIntent)
-            .build()
     }
 }

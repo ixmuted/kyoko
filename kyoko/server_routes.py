@@ -244,8 +244,25 @@ def build_handler_class(server_ref_obj):
                     self.wfile.write(raw)
                 return
 
-            valid_routes = ("/", "/home", "/dashboard", "/workstation", "/hub", "/index.html", "/upload", "/history", "/settings", "/info", "/help", "/privacy", "/terms", "/tos", "/security", "/cookies")
+            valid_routes = ("/", "/home", "/dashboard", "/workstation", "/hub", "/index.html", "/upload", "/history", "/settings", "/help", "/privacy", "/terms", "/tos", "/security", "/cookies", "/info")
             if path in valid_routes and self.server_ref.page_provider:
+                ua = (self.headers.get("User-Agent") or "").lower()
+                is_mobile_ua = any(tok in ua for tok in ("kyokoandroid", "android", "iphone", "mobile"))
+                mobile_info_map = {
+                    "/help": "/info#help",
+                    "/terms": "/info#terms",
+                    "/tos": "/info#terms",
+                    "/privacy": "/info#privacy",
+                    "/cookies": "/info#privacy",
+                    "/security": "/info#security",
+                }
+                if is_mobile_ua and path in mobile_info_map:
+                    self.send_response(302)
+                    self._send_cors()
+                    self.send_header("Location", mobile_info_map[path])
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 route = "/terms" if path == "/tos" else ("/dashboard" if path in ("/hub", "/workstation") else ("/" if path in ("/index.html", "/home") else path))
                 html_text = self.server_ref.page_provider(route)
                 self._send_html(html_text, 200, head_only=head_only, set_cookie=True)

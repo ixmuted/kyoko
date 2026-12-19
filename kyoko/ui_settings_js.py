@@ -5,6 +5,7 @@
 SETTINGS_JS = r"""
 (function () {
   var K = window.KYOKO, el = function (id) { return document.getElementById(id); };
+  function isPhone() { return window.matchMedia && window.matchMedia('(max-width: 899px)').matches; }
   var cats = [], rules = [], serverSettings = {}, activeCat = 'general';
   var MODE_LABELS = { auto: 'Auto', normal: 'Normal (aria2c)', webtorrent: 'WebRTC', both: 'Normal + WebRTC' };
   var DANGEROUS = {
@@ -14,7 +15,6 @@ SETTINGS_JS = r"""
     csp_strict: { on: false, msg: 'Disabling strict CSP relaxes script and resource restrictions.' },
     malware_magic_scan: { on: false, msg: 'Disabling header inspection turns off disguised binary detection.' }
   };
-
   /* Category navigation & hash deep links */
   function activateCat(id) {
     if (!document.querySelector('[data-cat-pane="' + id + '"]')) id = 'general';
@@ -47,12 +47,9 @@ SETTINGS_JS = r"""
       b.innerHTML = I('sliders-horizontal', 15) + '<span>' + (mode === 'standard' ? 'Switch to Advanced settings' : 'Switch to Standard settings') + '</span>';
       b.classList.toggle('active', mode === 'advanced');
     }
-    var mt = el('modeToggleMobile'); if (mt) mt.checked = (mode === 'advanced');
-    if (window.KYOKO_UI && window.KYOKO_UI.syncMobileCardCorners) window.KYOKO_UI.syncMobileCardCorners();
     try { localStorage.setItem('kyoko-settings-mode', mode); } catch (e) {}
   }
   if (el('modeBtn')) el('modeBtn').onclick = function () { setMode(mode === 'standard' ? 'advanced' : 'standard'); };
-  if (el('modeToggleMobile')) el('modeToggleMobile').onchange = function () { setMode(this.checked ? 'advanced' : 'standard'); };
   /* Live search popover with blue character-match highlighting */
   var sInput = el('settingsSearchInput'), sPop = el('settingsSearchPopover'), sClear = el('settingsSearchClear');
   var sIndex = [], sMatches = [], sCursor = -1;
@@ -63,9 +60,8 @@ SETTINGS_JS = r"""
       catMeta[b.dataset.catBtn] = { label: (b.textContent || '').trim(), icon: svg ? svg.outerHTML : '' };
     });
     sIndex = [];
-    var _ph = window.matchMedia && matchMedia('(max-width: 899px)').matches;
     $$('[data-setting-row]').forEach(function (row) {
-      if (_ph && row.dataset.settingRow === 'rpc_token') return;
+      if (isPhone() && (row.dataset.settingRow === 'rpc_token' || row.dataset.settingRow === 'privacy_prefs')) return;
       var cid = row.dataset.cat || 'general', meta = catMeta[cid] || { label: cid, icon: '' };
       var descEl = row.querySelector('.row-desc');
       sIndex.push({
@@ -141,9 +137,9 @@ SETTINGS_JS = r"""
   }
   function writeCtl(c, v) {
     if (c.dataset.kind === 'switch') c.checked = !!v; else c.value = v == null ? '' : v;
-    if (c.tagName === 'SELECT') { refreshSelect(c); $$('[data-mradio="' + c.dataset.key + '"]').forEach(function (b) { var on = b.dataset.val === String(c.value); b.classList.toggle('is-selected', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); }); }
-    if (c.dataset.key === 'download_dir' && el('downloadDirDisplay')) el('downloadDirDisplay').textContent = v || '';
+    if (c.tagName === 'SELECT') refreshSelect(c);
     if (c.dataset.key === 'theme') syncThemeCards(c.value || 'dark');
+    if (c.dataset.key === 'download_dir' && el('downloadDirDisplay')) el('downloadDirDisplay').textContent = String(v || '');
   }
   function syncThemeCards(m) { $$('#themePicker .theme-opt').forEach(function (b) { b.classList.toggle('active', b.dataset.themeVal === m); }); }
   function setFieldErr(c, msg) {
@@ -171,7 +167,6 @@ SETTINGS_JS = r"""
     return true;
   }
   document.addEventListener('click', function (e) {
-    var mr = e.target.closest('[data-mradio]'); if (mr) { var s = document.querySelector('select[data-key="' + mr.dataset.mradio + '"]'); if (s) { s.value = mr.dataset.val; s.dispatchEvent(new Event('change', { bubbles: true })); } return; }
     var b = e.target.closest('[data-theme-val]'); if (!b) return;
     var val = b.dataset.themeVal, inp = document.querySelector('[data-key="theme"]');
     if (inp) inp.value = val; syncThemeCards(val); applyTheme(val); savePatch({ theme: val });
@@ -339,9 +334,13 @@ SETTINGS_JS = r"""
   /* Categories, Rules, Sources, RSS, Drive, Token */
   function saveCatsRules() { savePatch({ categories: cats.slice(), auto_cat_rules: rules.filter(function (r) { return r.ext.trim(); }) }); }
   function renderCats() {
-    var ph = window.matchMedia && matchMedia('(max-width: 899px)').matches;
-    var list = ph ? cats.filter(function (c) { return c !== 'Default'; }) : cats;
-    el('catChips').innerHTML = list.length ? list.map(function (c) { return '<span class="chip">' + I('tag', 13) + esc(c) + (c === 'Default' ? '' : '<button type="button" class="x" data-rmcat="' + esc(c) + '" aria-label="Remove ' + esc(c) + '">' + I('x', 14) + '</button>') + '</span>'; }).join('') : '<span class="row-desc">No custom categories yet.</span>';
+    var phone = isPhone();
+    el('catChips').innerHTML = cats.map(function (c) {
+      var canRm = phone ? (cats.length > 1 || c !== 'Default') : (c !== 'Default');
+      var icoSz = phone ? 16 : 12;
+      return '<span class="chip"><span class="chip-lbl">' + I('tag', phone ? 15 : 13) + '<span>' + esc(c) + '</span></span>' +
+        (canRm ? '<button type="button" class="x" data-rmcat="' + esc(c) + '" aria-label="Remove ' + esc(c) + '">' + I('x', icoSz) + '</button>' : '') + '</span>';
+    }).join('');
   }
   function addCat() {
     var v = el('catNew').value.trim(); if (!v) return;
@@ -367,7 +366,9 @@ SETTINGS_JS = r"""
   el('ruleAdd').onclick = function () { rules.push({ ext: '', category: cats[0] || 'Default' }); renderRules(); };
   function renderSources() {
     var list = serverSettings.custom_search_urls || [];
-    el('srcList').innerHTML = list.length ? list.map(function (c) {
+    var box = el('srcList'); if (!box) return;
+    box.hidden = !list.length;
+    box.innerHTML = list.length ? list.map(function (c) {
       return '<div class="row"><div class="row-main"><div class="row-title">' + esc(c.name) + '</div><div class="row-desc mono" style="overflow-wrap:anywhere">' + esc(c.url) + '</div></div><div class="row-ctl"><button class="btn sm danger" type="button" data-rmsrc="' + esc(c.id) + '">Remove</button></div></div>';
     }).join('') : '';
   }
@@ -484,7 +485,12 @@ SETTINGS_JS = r"""
     cats = (s.categories || ['Default']).slice();
     rules = (s.auto_cat_rules || []).map(function (x) { return { ext: x.ext || '', category: x.category || 'Default' }; });
     renderCats(); renderRules(); renderSources(); renderRss(); fillRssCats(); syncSoundUi(); updateNotifBadge();
-    driveState(); loadTok(); loadShortcutsPanel();
+    driveState(); if (!isPhone()) loadTok(); loadShortcutsPanel();
+    if (isPhone()) {
+      if (el('srcName')) { el('srcName').value = ''; el('srcName').placeholder = 'Name'; }
+      if (el('srcUrl')) { el('srcUrl').value = ''; el('srcUrl').placeholder = 'URL'; }
+      if (el('catNew')) { el('catNew').value = ''; }
+    }
   }
   function initShortcutRow() { var r = el('desktopShortcutRow'), b = el('btnAddShortcut'), api = window.pywebview && window.pywebview.api; if (!r || !b || !api || !api.create_shortcut) return; r.classList.remove('hidden'); b.onclick = async function () { b.disabled = true; try { var res = await api.create_shortcut(); toast(res && res.ok ? (res.msg || 'Shortcut created') : ((res && res.error) || 'Failed to create shortcut'), res && res.ok ? 'success' : 'error'); } catch (e) { toast('Failed to create shortcut', 'error'); } b.disabled = false; }; }
   window.addEventListener('pywebviewready', initShortcutRow);

@@ -38,13 +38,16 @@ CORE_JS_PART2 = r"""
     },
     place: function () {
       var pop = menuPop, anchor = this.anchor; if (!pop || !anchor) return;
-      var r = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
-      var left = Math.min(Math.max(8, r.right - pw), window.innerWidth - pw - 8);
-      var top = r.bottom + 6; if (top + ph > window.innerHeight - 8) top = Math.max(8, r.top - ph - 6);
-      pop.style.left = left + 'px'; pop.style.top = top + 'px';
+      var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());
+      var r = anchor.getBoundingClientRect(), pw = pop.offsetWidth || 230, ph = pop.offsetHeight || 180;
+      var margin = isMob ? 18 : 8;
+      var left = Math.min(Math.max(12, r.right - pw), window.innerWidth - pw - margin);
+      var top = r.bottom + 6, flipUp = false;
+      if (top + ph > window.innerHeight - 12 && r.top > ph + 12) { top = Math.max(12, r.top - ph - 6); flipUp = true; }
+      pop.style.transformOrigin = flipUp ? 'bottom right' : 'top right';
+      pop.style.left = Math.round(left) + 'px'; pop.style.top = Math.round(top) + 'px';
     }
   };
-
   /* ---------- Custom dropdown: replaces every native <select> ---------- */
   var selPop = null, selCur = null, valueDesc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
   function ensureSelPop() {
@@ -64,29 +67,59 @@ CORE_JS_PART2 = r"""
     st.trigger.disabled = sel.disabled;
   }
   function selPosition(st) {
-    var pop = selPop, r = st.trigger.getBoundingClientRect(), mobile = window.innerWidth < 900;
-    pop.style.minWidth = mobile ? Math.max(196, Math.min(r.width, 260)) + 'px' : r.width + 'px';
-    pop.style.maxWidth = mobile ? Math.min(280, window.innerWidth - 24) + 'px' : Math.max(r.width, 320) + 'px';
-    var pw = pop.offsetWidth, ph = pop.offsetHeight, top = r.bottom + 6;
-    if (top + ph > window.innerHeight - 12 && r.top > ph + 12) top = r.top - ph - 6;
-    var left = mobile ? Math.min(Math.max(12, r.right - pw), window.innerWidth - pw - 12) : Math.max(8, Math.min(r.left, window.innerWidth - pw - 8));
-    pop.style.top = Math.max(8, top) + 'px'; pop.style.left = left + 'px';
+    var pop = selPop, r = st.trigger.getBoundingClientRect();
+    var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());
+    if (isMob) {
+      var pw = Math.min(Math.max(220, Math.round(window.innerWidth * 0.56)), window.innerWidth - 36);
+      pop.style.width = pw + 'px';
+      pop.style.minWidth = pw + 'px';
+      pop.style.maxWidth = (window.innerWidth - 36) + 'px';
+      var ph = Math.min(pop.offsetHeight || 260, Math.round(window.innerHeight * 0.62));
+      var top = r.bottom + 6, flipUp = false;
+      if (top + ph > window.innerHeight - 16 && r.top > ph + 16) { top = Math.max(12, r.top - ph - 6); flipUp = true; }
+      var left = Math.max(12, Math.min(r.right - pw, window.innerWidth - pw - 18));
+      pop.style.transformOrigin = flipUp ? 'bottom right' : 'top right';
+      pop.style.right = 'auto'; pop.style.bottom = 'auto';
+      pop.style.top = Math.round(Math.max(12, top)) + 'px';
+      pop.style.left = Math.round(left) + 'px';
+    } else {
+      pop.style.width = '';
+      pop.style.minWidth = r.width + 'px'; pop.style.maxWidth = Math.max(r.width, 320) + 'px';
+      var phD = pop.offsetHeight, topD = r.bottom + 6;
+      if (topD + phD > window.innerHeight - 8 && r.top > phD + 12) topD = r.top - phD - 6;
+      pop.style.top = Math.max(8, topD) + 'px'; pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+    }
+  }
+  function selRenderOptions(st, pop) {
+    var key = Array.prototype.map.call(st.sel.options, function (o) { return o.value + '|' + o.text + '|' + (o.disabled ? 1 : 0); }).join('\n');
+    if (pop.__stRef === st && pop.__optsKey === key) {
+      Array.prototype.forEach.call(pop.children, function (d, idx) {
+        var o = st.sel.options[idx];
+        if (o) d.classList.toggle('selected', !!o.selected);
+      });
+      return;
+    }
+    pop.innerHTML = '';
+    pop.__stRef = st; pop.__optsKey = key;
+    Array.prototype.forEach.call(st.sel.options, function (o, idx) {
+      var d = document.createElement('div'); d.className = 'kdd-opt' + (o.selected ? ' selected' : '');
+      d.setAttribute('role', 'option'); d.setAttribute('data-i', idx);
+      if (o.disabled) d.setAttribute('aria-disabled', 'true');
+      d.innerHTML = '<span>' + esc(o.text) + '</span><span class="ck">' + I('check', 18) + '</span>';
+      d.addEventListener('click', function () { if (!o.disabled) selChoose(st, idx); });
+      pop.appendChild(d);
+    });
   }
   function selOpen(st) {
     if (st.sel.disabled) return;
     if (selCur === st) { closeAllSelects(); return; }
     closeAllSelects(); KMenu.close();
-    var pop = ensureSelPop(); pop.innerHTML = '';
-    Array.prototype.forEach.call(st.sel.options, function (o, idx) {
-      var d = document.createElement('div'); d.className = 'kdd-opt' + (o.selected ? ' selected' : '');
-      d.setAttribute('role', 'option'); d.setAttribute('data-i', idx);
-      if (o.disabled) d.setAttribute('aria-disabled', 'true');
-      d.innerHTML = '<span>' + esc(o.text) + '</span><span class="ck">' + I('check', 15) + '</span>';
-      d.addEventListener('click', function () { if (!o.disabled) selChoose(st, idx); });
-      pop.appendChild(d);
-    });
-    pop.classList.add('active'); st.wrap.classList.add('open'); st.trigger.setAttribute('aria-expanded', 'true'); selCur = st;
+    var pop = ensureSelPop();
+    selRenderOptions(st, pop);
+    selCur = st;
+    st.wrap.classList.add('open'); st.trigger.setAttribute('aria-expanded', 'true');
     selPosition(st);
+    pop.classList.add('active');
     var cur = pop.querySelector('.selected'); if (cur) cur.scrollIntoView({ block: 'nearest' });
   }
   function selChoose(st, idx) {
@@ -123,7 +156,7 @@ CORE_JS_PART2 = r"""
     trigger.addEventListener('click', function (e) { e.stopPropagation(); selOpen(st); });
     trigger.addEventListener('keydown', function (e) { selKey(st, e); });
     sel.addEventListener('change', function () { selSync(st); });
-    new MutationObserver(function () { selSync(st); }).observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'aria-label'] });
+    new MutationObserver(function () { selSync(st); if (selCur === st && selPop) selRenderOptions(st, selPop); }).observe(sel, { childList: true, subtree: true, attributes: true });
     selSync(st);
   };
   window.refreshSelect = function (sel) { if (sel && sel.__kdd) selSync(sel.__kdd); };
@@ -146,7 +179,6 @@ CORE_JS_PART2 = r"""
       if (n.nodeType !== 1) return; if (n.tagName === 'SELECT') upgradeSelect(n); else if (n.querySelectorAll) upgradeAll(n);
     }); });
   }).observe(document.documentElement, { childList: true, subtree: true });
-
   /* ---------- Compact Dialogs ---------- */
   window.dialog = function (o) {
     o = o || {}; var prevFocus = document.activeElement;
@@ -205,7 +237,6 @@ CORE_JS_PART2 = r"""
     var ok = await dialog({ title: o.title, text: o.text, html: html, confirm: o.confirm || 'Save', onOpen: function (card) { var i = card.querySelector('input'); i.addEventListener('input', function () { val = i.value; }); val = i.value; i.select(); } });
     return ok ? (val == null ? '' : val).trim() : null;
   };
-
   /* ---------- Navigation menu, escape handling, theme & sound ---------- */
   window.toggleNav = function (force) {
     var open = typeof force === 'boolean' ? force : !document.body.classList.contains('nav-open');
@@ -224,8 +255,7 @@ CORE_JS_PART2 = r"""
     for (var i = window.__escStack.length - 1; i >= 0; i--) { if (window.__escStack[i]()) return; }
   });
   window.applyFont = function (font) {
-    var defFont = window.innerWidth < 900 ? 'system' : 'serif';
-    var valid = (font === 'sans' || font === 'system' || font === 'serif') ? font : defFont;
+    var valid = (font === 'sans' || font === 'system') ? font : 'serif';
     document.documentElement.setAttribute('data-font', valid);
     try { localStorage.setItem('kyoko-font', valid); } catch (e) {}
     K.uiFont = valid;
@@ -237,7 +267,7 @@ CORE_JS_PART2 = r"""
     document.documentElement.classList.toggle('dark', !!dark);
     document.documentElement.classList.toggle('light', !dark);
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-    var mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.setAttribute('content', dark ? (window.innerWidth < 900 ? '#0B0B0B' : '#262624') : '#FAF9F5');
+    var mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.setAttribute('content', dark ? '#262624' : '#FAF9F5');
     K.theme = mode;
   };
   if (window.matchMedia) {
@@ -288,7 +318,6 @@ CORE_JS_PART2 = r"""
       } catch (e4) {}
     }
   };
-
   /* ---------- Restrained First-Visit Notice & Anthropic Privacy Preferences Modal ---------- */
   var COOKIE_KEY = 'kyoko_cookie_consent_v1', ckModal = null, ckPrevFocus = null;
   function ensureCookieStyle() {
@@ -342,14 +371,14 @@ CORE_JS_PART2 = r"""
         '<div class="ck-foot"><button type="button" class="btn btn-ghost" id="ckRejectBtn">Reject optional</button><button type="button" class="btn btn-primary" id="ckSaveBtn">Save preferences</button></div>' +
       '</div>';
     document.body.appendChild(ckModal);
-    ckModal.addEventListener('mousedown', function (e) { if (e.target === ckModal) closeCookieModal(); });
+    ckModal.addEventListener('click', function (e) { if (e.target === ckModal) closeCookieModal(); });
     ckModal.querySelector('#ckCloseBtn').addEventListener('click', closeCookieModal);
     ckModal.querySelector('#ckRejectBtn').addEventListener('click', function () {
-      saveCookiePrefs({ essential: true, preferences: false, searchHistory: false }); closeCookieModal(); toast('Saved', 'success');
+      saveCookiePrefs({ essential: true, preferences: false, searchHistory: false }); closeCookieModal();
     });
     ckModal.querySelector('#ckSaveBtn').addEventListener('click', function () {
       saveCookiePrefs({ essential: true, preferences: ckModal.querySelector('#ckPrefToggle').checked, searchHistory: ckModal.querySelector('#ckSearchToggle').checked });
-      closeCookieModal(); toast('Saved', 'success');
+      closeCookieModal();
     });
     window.__escStack.push(closeCookieModal);
     return ckModal;
@@ -362,10 +391,11 @@ CORE_JS_PART2 = r"""
     m.setAttribute('data-open', 'true');
     setTimeout(function () { m.querySelector('#ckCloseBtn').focus(); }, 20);
   };
-  document.addEventListener('click', function (e) { if (window.innerWidth >= 900 && e.target.closest('[data-open-cookies]')) { e.preventDefault(); window.openCookiePrefs(); } });
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-open-cookies]')) { e.preventDefault(); window.openCookiePrefs(); } });
   function maybeShowCookieBanner() {
-    var isNativeApp = !!(window.KyokoNative || window.pywebview || window.innerWidth < 900 || /KyokoAndroid/i.test(navigator.userAgent || ''));
-    if (!K.standalone || isNativeApp || getCookiePrefs()) return;
+    var isNativeApp = !!(window.KyokoNative || window.pywebview || /KyokoAndroid/i.test(navigator.userAgent || ''));
+    var isMobileVp = !!(window.matchMedia && window.matchMedia('(max-width: 899px)').matches);
+    if (!K.standalone || isNativeApp || isMobileVp || getCookiePrefs()) return;
     ensureCookieStyle();
     var bar = document.createElement('div');
     bar.id = 'cookieBanner'; bar.className = 'cookie-notice';
@@ -380,7 +410,6 @@ CORE_JS_PART2 = r"""
     bar.querySelector('#ckAccept').addEventListener('click', function () { saveCookiePrefs({ essential: true, preferences: true, searchHistory: true }); });
     bar.querySelector('#ckCustomize').addEventListener('click', function () { window.openCookiePrefs(); });
   }
-
   /* ---------- Global Keyboard Shortcuts ---------- */
   var DEFAULT_SHORTCUTS = {
     go_home: 'g h', go_hub: 'g d', go_upload: 'g u', go_history: 'g y', go_settings: 'g s',
@@ -419,7 +448,6 @@ CORE_JS_PART2 = r"""
     else if (isPrefix && !chordKey) { chordKey = combo; clearTimeout(chordTimer); chordTimer = setTimeout(function () { chordKey = ''; }, 750); }
     else { chordKey = ''; clearTimeout(chordTimer); }
   });
-
   /* ---------- Folder / file picker ---------- */
   window.pickPath = async function (o) {
     o = o || {};
@@ -428,12 +456,7 @@ CORE_JS_PART2 = r"""
         window.__onNativeFolderPicked = function (p) { window.__onNativeFolderPicked = null; resolve(p || ''); };
         try { window.KyokoNative.pickFolder(); } catch (e) { window.__onNativeFolderPicked = null; resolve(''); }
       });
-      if (nativePath) return nativePath;
-      if (window.innerWidth < 900) return null;
-    }
-    if (!o.files && window.innerWidth < 900) {
-      toast('Open Kyoko on Android to choose a device folder', 'info');
-      return null;
+      return nativePath || null;
     }
     var state = { cur: o.start || '', sel: null };
     var ok = await dialog({
@@ -471,6 +494,5 @@ CORE_JS_PART2 = r"""
     });
     return ok ? (o.files ? (state.sel || state.cur) : state.cur) : null;
   };
-
   document.addEventListener('DOMContentLoaded', function () { upgradeAll(document); maybeShowCookieBanner(); loadShortcuts(); });
 """
