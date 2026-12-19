@@ -27,12 +27,16 @@ def _render_nav_rail():
         f'<button type="button" class="set-nav-btn" data-cat-btn="danger" aria-current="false">'
         f'{icon("triangle-alert", 16)}<span class="set-nav-lbl">Danger zone</span><span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></button>'
     )
-    links = (("/info", "Help & Legal Info", "help-circle"), ("/privacy", "Privacy Policy", "shield"),
-             ("/terms", "Terms of Service", "file-text"), ("/security", "Security", "shield-check"))
+    links = (("/help", "Help", "help-circle"), ("/terms", "Terms of Service", "file-text"), ("/privacy", "Privacy Policy", "shield"),
+             ("/security", "Security", "shield-check"), ("/cookies", "Cookie choices", "cookie"))
     group4 = "".join(
         f'<a class="set-nav-btn set-legal-link" href="{h}">{icon(ico, 16)}<span class="set-nav-lbl">{E(lbl)}</span>'
         f'<span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></a>'
         for h, lbl, ico in links
+    ) + (
+        f'<a class="set-nav-btn set-info-link" href="/info">{icon("info", 16)}'
+        f'<span class="set-nav-lbl">Info</span>'
+        f'<span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></a>'
     )
     groups = groups_html + [group3, group4]
     return '<div class="set-nav-sep"></div>'.join(
@@ -70,9 +74,7 @@ def render_settings_page(manager, port, token):
     <h1 class="page-title">Settings</h1>
     <p class="page-sub">Tune how Kyoko downloads, looks and behaves.</p>
   </div>
-  <div class="page-actions">
-    <button type="button" class="btn" id="modeBtn" aria-label="Switch settings mode">{icon("sliders-horizontal", 16)}<span>Switch to Advanced settings</span></button>
-  </div>
+
 </header>
 <div class="set-shell">
   <aside class="set-rail" aria-label="Settings categories">

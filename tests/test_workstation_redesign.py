@@ -64,8 +64,8 @@ class TestWorkstationRedesign(unittest.TestCase):
 
     def test_settings_mode_button_lives_in_page_header(self):
         html = render_settings_page(self.mgr, 6888, self.tok)
-        head = html[html.index('<header class="page-head">'):html.index("</header>", html.index('<header class="page-head">'))]
-        self.assertIn('id="modeBtn"', head)
+        danger = html[html.index('id="sec-danger"'):]
+        self.assertIn('id="modeBtn"', danger)
 
     def test_docs_and_home_use_single_minimal_footer(self):
         for html in (render_home_page(self.mgr, 6888, self.tok), render_help_page(self.mgr.settings, 6888, self.tok), render_not_found_page("/x", self.mgr.settings)):

@@ -13,20 +13,20 @@ _STATE = {
     "aria2_ok": False,
     "error": "",
 }
-_ACTIVE_STATUSES = frozenset({"downloading", "resolving", "syncing_drive", "packaging", "seeding"})
 
 
 def _build_page_provider(manager, http_srv):
     from kyoko.web_ui import build_ui_html
     from kyoko.ui_pages import (
+        render_home_page,
         render_upload_page,
         render_history_page,
         render_settings_page,
-        render_info_page,
         render_help_page,
         render_privacy_page,
         render_security_page,
         render_terms_page,
+        render_info_page,
         render_not_found_page,
     )
 
@@ -35,22 +35,24 @@ def _build_page_provider(manager, http_srv):
         port_, tok_ = http_srv.port, http_srv.token
         if route in ("/", "/home", "/workstation", "/dashboard"):
             return build_ui_html(port_, tok_, settings=st)
+        if route == "/dashboard":
+            return build_ui_html(port_, tok_, settings=st)
         if route == "/upload":
             return render_upload_page(manager, port_, tok_)
         if route == "/history":
             return render_history_page(manager, port_, tok_)
         if route == "/settings":
             return render_settings_page(manager, port_, tok_)
-        if route == "/info":
-            return render_info_page("help", st, port_, tok_)
         if route == "/help":
             return render_help_page(st, port_, tok_)
         if route in ("/privacy", "/cookies"):
             return render_privacy_page(st, port_, tok_)
-        if route in ("/terms", "/tos"):
+        if route == "/terms":
             return render_terms_page(st, port_, tok_)
         if route == "/security":
             return render_security_page(st, port_, tok_)
+        if route == "/info":
+            return render_info_page(st, port_, tok_)
         if route.startswith("__404__:"):
             return render_not_found_page(route[len("__404__:"):], st)
         return build_ui_html(port_, tok_, standalone=True, settings=st)
@@ -117,6 +119,7 @@ def start_server(work_dir, state_dir, aria2_bin="", port=6888, token=None):
 
         threading.Thread(target=_load_trackers_async, daemon=True).start()
 
+        http_srv = None
         http_srv = KyokoHttpServer(
             CONFIG["WORK_DIR"],
             api_handler=lambda ep, pl: dispatch_api(manager, ep, pl),
@@ -145,27 +148,6 @@ def start_server(work_dir, state_dir, aria2_bin="", port=6888, token=None):
         }
 
 
-def get_transfer_status():
-    """Return active and queued transfer counts for Android foreground-service lifecycle."""
-    with _LOCK:
-        mgr = _STATE.get("manager")
-    if mgr is None:
-        return {"active": 0, "queued": 0, "total": 0}
-    try:
-        jobs = list(getattr(mgr, "jobs", {}).values()) if isinstance(getattr(mgr, "jobs", None), dict) else list(getattr(mgr, "jobs", []) or [])
-        active = 0
-        queued = 0
-        for job in jobs:
-            st = (job.get("status") if isinstance(job, dict) else getattr(job, "status", "")) or ""
-            if st in _ACTIVE_STATUSES:
-                active += 1
-            elif st == "queued":
-                queued += 1
-        return {"active": active, "queued": queued, "total": active + queued}
-    except Exception:
-        return {"active": 0, "queued": 0, "total": 0}
-
-
 def stop_server():
     """Gracefully shut down the Android KYOKO server, manager, and aria2c daemon."""
     with _LOCK:
@@ -185,3 +167,23 @@ def stop_server():
 def is_running():
     with _LOCK:
         return _STATE["http"] is not None
+
+
+def get_active_transfer_status():
+    """Return active download count and speed so Android KyokoService runs ONLY while downloading."""
+    mgr = _STATE.get("manager")
+    if mgr is None:
+        return {"active": False, "active_cnt": 0, "dl_speed": 0}
+    try:
+        snap = mgr.snapshot()
+        jobs = snap.get("jobs") or []
+        active_states = ("resolving", "downloading", "syncing_drive", "packaging", "queued")
+        active_jobs = [j for j in jobs if str(j.get("status", "")).lower() in active_states]
+        dl_speed = sum(int(j.get("download_speed") or 0) for j in active_jobs)
+        return {
+            "active": len(active_jobs) > 0,
+            "active_cnt": len(active_jobs),
+            "dl_speed": dl_speed,
+        }
+    except Exception:
+        return {"active": False, "active_cnt": 0, "dl_speed": 0}

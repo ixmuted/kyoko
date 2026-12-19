@@ -201,9 +201,9 @@ CORE_JS_PART1 = r"""
     throw new Error('Clipboard read unavailable');
   };
   document.addEventListener('click', function (e) {
-    if (e.target.closest && e.target.closest('[data-action="print"]')) {
+    if (e.target.closest && e.target.closest('[data-open-cookies]')) {
       e.preventDefault();
-      window.print();
+      if (window.openCookiePrefs) window.openCookiePrefs();
       return;
     }
     var b = e.target.closest ? e.target.closest('[data-copy],[data-copy-target]') : null;

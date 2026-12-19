@@ -129,11 +129,14 @@ HISTORY_JS = r"""
   }
   function renderList() {
     var box = el('libList');
+    var filtered = q || statusFilter !== 'all';
+    document.body.classList.toggle('lib-is-empty', !items.length && !filtered);
     if (!items.length) {
       box.className = '';
-      var filtered = q || statusFilter !== 'all';
-      box.innerHTML = '<div class="empty">' + ILL + '<h3>' + (filtered ? 'No matching entries' : 'Your library is empty') + '</h3><p>' +
-        (filtered ? 'Try a different filter or search term.' : 'Finished, failed and removed transfers are kept here so you can find or re-add them later.') + '</p></div>';
+      var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());
+      box.innerHTML = isMob && !filtered
+        ? '<div class="empty"><div class="empty-ico-circle">' + I('library', 24) + '</div><h3>Your library is empty</h3><p>Finished and past transfers will appear here.</p></div>'
+        : '<div class="empty">' + ILL + '<h3>' + (filtered ? 'No matching entries' : 'Your library is empty') + '</h3><p>' + (filtered ? 'Try a different filter or search term.' : 'Finished, failed and removed transfers are kept here so you can find or re-add them later.') + '</p></div>';
       return;
     }
     box.className = 'list-card' + (selecting ? ' selecting' : '');
@@ -178,6 +181,25 @@ HISTORY_JS = r"""
     if (c) toggleSel(c);
   });
   document.addEventListener('click', function (e) {
+    if (e.target.closest('#mbHistSearch')) {
+      var openS = !document.body.classList.contains('hist-search-open');
+      document.body.classList.toggle('hist-search-open', openS);
+      var hsi = el('hSearch');
+      if (openS && hsi) setTimeout(function () { try { hsi.focus(); } catch (err) {} }, 40);
+      return;
+    }
+    var hfilt = e.target.closest('[data-hfilter]');
+    if (hfilt) {
+      statusFilter = hfilt.getAttribute('data-hfilter') || 'all';
+      $$('[data-hfilter]').forEach(function (x) { x.classList.toggle('is-active', x === hfilt); });
+      $$('[data-lib-status]').forEach(function (t) {
+        var on = t.dataset.libStatus === statusFilter;
+        t.classList.toggle('active', on);
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      sel.clear(); load(1);
+      return;
+    }
     var tab = e.target.closest('[data-lib-status]');
     if (tab) {
       statusFilter = tab.dataset.libStatus;
@@ -292,18 +314,6 @@ HISTORY_JS = r"""
   bindSearch(el('hSearchDesk'), function (v) { q = v; sel.clear(); load(1); }, 220);
   /* phone top bar: search pill, sort/clear/select kebab (drives the same state as the desktop toolbar) */
   var barQ = el('hSearch'), barClr = el('hSearchClear'), barTimer = null;
-  function closeHistSearch(fromPop) {
-    if (!document.body.classList.contains('hist-search-open')) return;
-    document.body.classList.remove('hist-search-open');
-    if (barQ && barQ.value) { barQ.value = ''; if (barClr) barClr.hidden = true; q = ''; sel.clear(); load(1); }
-    if (!fromPop && window.KYOKO_UI && KYOKO_UI.popLayer) KYOKO_UI.popLayer('hsearch');
-  }
-  if (el('hSearchToggle')) el('hSearchToggle').addEventListener('click', function () {
-    document.body.classList.add('hist-search-open');
-    if (window.KYOKO_UI && KYOKO_UI.pushLayer) KYOKO_UI.pushLayer('hsearch', function () { closeHistSearch(true); });
-    if (barQ) barQ.focus();
-  });
-  if (el('hSearchBack')) el('hSearchBack').addEventListener('click', function () { closeHistSearch(false); });
   if (barQ) {
     barQ.addEventListener('input', function () {
       if (barClr) barClr.hidden = !barQ.value;
@@ -319,13 +329,6 @@ HISTORY_JS = r"""
       el('hSort').value = HSORT[b.dataset.hsort] || 'newest'; el('hSort').dispatchEvent(new Event('change', { bubbles: true }));
       $$('[data-hsort]', sortWrap).forEach(function (x) { x.classList.toggle('is-active', x === b); });
       return;
-    }
-    var stBtn = e.target.closest('[data-hstatus]');
-    if (stBtn) {
-      statusFilter = stBtn.dataset.hstatus || 'all';
-      $$('[data-hstatus]', sortWrap).forEach(function (x) { x.classList.toggle('is-active', x === stBtn); });
-      $$('[data-lib-status]').forEach(function (x) { x.classList.toggle('active', x.dataset.libStatus === statusFilter); });
-      sel.clear(); load(1); return;
     }
     if (e.target.closest('[data-hselect]')) setSelecting(true);
   });
@@ -358,6 +361,13 @@ def render_history_page(manager, port, token, search_box_fn=None, pager_fn=None)
     </div>
   </header>
 
+  <div class="hist-mobile-search-wrap" id="hMobSearchWrap">
+    <label class="mb-search" for="hSearch">
+      <span class="mb-search-ico" aria-hidden="true">{icon("search", 18)}</span>
+      <input type="search" id="hSearch" placeholder="Search library" aria-label="Search library" autocomplete="off" spellcheck="false">
+      <button type="button" class="mb-search-clear" id="hSearchClear" aria-label="Clear search" hidden>{icon("x", 16)}</button>
+    </label>
+  </div>
   <div class="toolbar" id="hToolbar">
     <div class="tb-group" data-when="normal">
       <div class="utabs" role="tablist" aria-label="Filter library">
