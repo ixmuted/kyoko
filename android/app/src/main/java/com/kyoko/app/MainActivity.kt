@@ -316,7 +316,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         captureIncomingIntent(intent)
-        KyokoService.ensureEngineStarted(applicationContext)
+        startService(Intent(this, KyokoService::class.java).setAction(KyokoService.ACTION_APP_FOREGROUND))
         pollUntilReady()
     }
 
@@ -335,7 +335,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        KyokoService.setAppInForeground(true, applicationContext)
         val filter = IntentFilter(KyokoService.ACTION_READY)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(readyReceiver, filter, RECEIVER_NOT_EXPORTED)
@@ -343,12 +342,22 @@ class MainActivity : AppCompatActivity() {
             @Suppress("DEPRECATION")
             registerReceiver(readyReceiver, filter)
         }
+        try {
+            startService(Intent(this, KyokoService::class.java).setAction(KyokoService.ACTION_APP_FOREGROUND))
+        } catch (_: Throwable) {
+        }
+        if (!KyokoService.isReady) {
+            pollUntilReady()
+        }
     }
 
     override fun onStop() {
-        KyokoService.setAppInForeground(false, applicationContext)
         try {
             unregisterReceiver(readyReceiver)
+        } catch (_: Throwable) {
+        }
+        try {
+            startService(Intent(this, KyokoService::class.java).setAction(KyokoService.ACTION_APP_BACKGROUND))
         } catch (_: Throwable) {
         }
         super.onStop()
@@ -401,7 +410,7 @@ class MainActivity : AppCompatActivity() {
     private fun retryStart() {
         pollCount = 0
         KyokoService.lastError = ""
-        KyokoService.ensureEngineStarted(applicationContext)
+        startService(Intent(this, KyokoService::class.java).setAction(KyokoService.ACTION_APP_FOREGROUND))
         pollUntilReady()
     }
 

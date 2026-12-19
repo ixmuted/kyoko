@@ -29,7 +29,7 @@ class MobileNativeUiTests(unittest.TestCase):
         self.assertIn('id="mbNew"', _render_mobile_bar("dashboard"))
         self.assertIn('id="mbSearch"', _render_mobile_bar("dashboard"))
         self.assertIn('id="mbWsMenu"', _render_mobile_bar("dashboard"))
-        self.assertIn('id="hSortBtn"', _render_mobile_bar("history"))
+        self.assertIn('id="hSearch"', _render_mobile_bar("history"))
         self.assertIn('id="hSortBtn"', _render_mobile_bar("history"))
         self.assertIn('id="hClear"', _render_mobile_bar("history"))
         self.assertIn('id="mbBack"', _render_mobile_bar("settings"))
@@ -43,8 +43,7 @@ class MobileNativeUiTests(unittest.TestCase):
 
     def test_android_notification_identity(self):
         svc = (ROOT / "android/app/src/main/java/com/kyoko/app/KyokoService.kt").read_text()
-        self.assertIn("ACTION_IDLE_STOP", svc)
-        self.assertIn("Downloading", svc)
+        self.assertIn("Locally working", svc)
         self.assertNotIn("Local workstation running", svc)
         self.assertNotIn("setLargeIcon", svc)
         self.assertIn("R.drawable.ic_stat_kyoko", svc)

@@ -54,7 +54,7 @@ class ClaudeMobileRedesignTests(unittest.TestCase):
 
     def test_history_bar_owns_search_sort_clear(self):
         bar = _render_mobile_bar("history")
-        for needle in ('data-hsort="size_desc"', 'id="hClear"', "data-hselect"):
+        for needle in ('id="hSearch"', 'data-hsort="size_desc"', 'id="hClear"', "data-hselect"):
             self.assertIn(needle, bar)
 
     def test_android_downloads_use_mediastore_not_download_manager(self):

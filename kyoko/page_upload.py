@@ -99,26 +99,19 @@ UPLOAD_JS = r"""
   if (advBtn && advBody) {
     advBtn.addEventListener('click', function () {
       var open = advBody.getAttribute('data-open') === 'true';
-      var next = !open;
-      advBody.setAttribute('data-open', next ? 'true' : 'false');
-      advBody.classList.toggle('is-open', next);
-      advBtn.setAttribute('aria-expanded', next ? 'true' : 'false');
-      var wrap = advBtn.closest('.accordion'); if (wrap) wrap.classList.toggle('open', next);
-      if (next && window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) {
-        if (KYOKO_UI.createSheetSnap && KYOKO_UI.createSheetSnap.getMode() !== 'full') {
-          KYOKO_UI.createSheetSnap.snapTo('full', true);
-        }
-        setTimeout(function () {
-          var sheetBody = document.querySelector('#createTorrentSheet .ky-sheet-body');
-          if (sheetBody) sheetBody.scrollTo({ top: Math.max(0, advBtn.offsetTop - 12), behavior: 'smooth' });
-        }, 120);
+      advBody.setAttribute('data-open', open ? 'false' : 'true');
+      advBtn.setAttribute('aria-expanded', open ? 'false' : 'true');
+      var wrap = advBtn.closest('.accordion'); if (wrap) wrap.classList.toggle('open', !open);
+      if (!open && window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) {
+        var cs = el('createTorrentSheet'); if (cs) cs.setAttribute('data-snap', 'full');
+        setTimeout(function () { advBody.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 140);
       }
     });
   }
-  if (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) {
-    if (el('trackers')) el('trackers').value = '';
-    if (el('tname')) el('tname').placeholder = '';
-    if (el('comment')) el('comment').placeholder = '';
+  var tnameIn = el('tname'), tnameCnt = el('tnameCount');
+  if (tnameIn && tnameCnt) {
+    var syncTname = function () { tnameCnt.textContent = tnameIn.value.length + ' / 120'; tnameCnt.classList.toggle('is-near', tnameIn.value.length >= 105); };
+    tnameIn.addEventListener('input', syncTname); syncTname();
   }
 
   document.addEventListener('click', function (e) {
@@ -216,7 +209,7 @@ UPLOAD_JS = r"""
       btn.innerHTML = I('sprout', 16) + '<span>Create &amp; seed</span>';
     }
     if (!r.ok) { toast(r.error || 'Could not create torrent', 'error'); return; }
-    var pubName = (r.upload && r.upload.name) || el('tname').value.trim() || 'Torrent';
+    var pubName = (r.upload && r.upload.name) || (el('tname') && el('tname').value.trim()) || 'Torrent'; if (el('tname')) { el('tname').value = ''; if (el('tnameCount')) el('tnameCount').textContent = '0 / 120'; }
     notifyEvent('Torrent published', pubName + (r.seeding_queued ? ' is now seeding.' : ' is ready.'), 'upload');
     picked = [];
     renderPicked();
@@ -373,7 +366,7 @@ def render_upload_page(manager, port, token, search_box_fn, pager_fn):
     <div class="ky-sheet-head" id="createHead">
       <button type="button" class="icon-btn" id="createClose" aria-label="Close">{icon("x", 20)}</button>
       <h2 class="ky-sheet-title">Create a torrent</h2>
-      <button type="button" class="sheet-chevron-btn mb-only" data-sheet-chevron aria-label="Expand or minimize sheet">{icon("chevron-up", 18)}</button>
+      <span class="ky-sheet-spacer" aria-hidden="true"></span>
     </div>
     <div class="ky-sheet-body">
     <div class="form-card-head">
@@ -407,15 +400,15 @@ def render_upload_page(manager, port, token, search_box_fn, pager_fn):
     </div>
 
     <div class="field">
-      <label for="tname">Torrent name</label>
-      <input id="tname" class="input" maxlength="180" placeholder="Optional. Defaults to the file or folder name">
+      <div class="field-label-row"><label for="tname">Torrent name</label><span class="char-count" id="tnameCount" aria-live="polite">0 / 120</span></div>
+      <input id="tname" class="input" maxlength="120" autocomplete="off" placeholder="Optional. Defaults to file name">
     </div>
 
     <div class="accordion">
       <button type="button" class="accordion-head" id="advToggle" aria-expanded="false" aria-controls="advAccordion">
         <span>Advanced options</span><span class="chev">{icon("chevron-down", 16)}</span>
       </button>
-      <div class="accordion-body adv-anim-wrap" id="advAccordion" data-open="false"><div class="adv-anim-inner">
+      <div class="accordion-body" id="advAccordion" data-open="false"><div class="acc-inner">
         <div class="form-row-2">
           <div class="field">
             <label for="piece">Piece size</label>

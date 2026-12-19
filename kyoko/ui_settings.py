@@ -25,18 +25,14 @@ def _render_nav_rail():
         groups_html.append(btns)
     group3 = (
         f'<button type="button" class="set-nav-btn" data-cat-btn="danger" aria-current="false">'
-        f'{icon("triangle-alert", 16)}<span class="set-nav-lbl"><span class="desk-only-lbl">Danger zone</span><span class="mob-only-lbl">Advanced settings</span></span><span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></button>'
+        f'{icon("triangle-alert", 16)}<span class="set-nav-lbl">Danger zone</span><span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></button>'
     )
-    links = (("/help", "Help", "help-circle"), ("/terms", "Terms of Service", "file-text"), ("/privacy", "Privacy Policy", "shield"),
-             ("/security", "Security", "shield-check"), ("/cookies", "Cookie choices", "cookie"))
+    links = (("/info", "Help & Legal Info", "help-circle"), ("/privacy", "Privacy Policy", "shield"),
+             ("/terms", "Terms of Service", "file-text"), ("/security", "Security", "shield-check"))
     group4 = "".join(
         f'<a class="set-nav-btn set-legal-link" href="{h}">{icon(ico, 16)}<span class="set-nav-lbl">{E(lbl)}</span>'
         f'<span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></a>'
         for h, lbl, ico in links
-    ) + (
-        f'<a class="set-nav-btn set-info-link" href="/info">{icon("info", 16)}'
-        f'<span class="set-nav-lbl">Info</span>'
-        f'<span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></a>'
     )
     groups = groups_html + [group3, group4]
     return '<div class="set-nav-sep"></div>'.join(

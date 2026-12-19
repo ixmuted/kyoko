@@ -253,7 +253,7 @@ CORE_JS_PART3 = r"""
     palList.innerHTML = out.join('');
     $$('.pal-row', palList).forEach(function (b) {
       b.addEventListener('click', function () { var c = palFiltered[Number(b.getAttribute('data-pi'))]; closePalette(); if (c) c.run(); });
-      b.addEventListener('pointerenter', function () { palIdx = Number(b.getAttribute('data-pi')); paintPalActive(); });
+      b.addEventListener('pointerenter', function (ev) { if (ev.pointerType !== 'mouse') return; palIdx = Number(b.getAttribute('data-pi')); paintPalActive(); });
     });
   }
   window.openPalette = function (cat) {

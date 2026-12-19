@@ -17,13 +17,11 @@ def _drawers_html():
     <div class="drawer-head sr-head" id="searchHead">
       <button class="icon-btn sm sr-close" type="button" id="sClose" data-close aria-label="Close">{icon("x", 20)}</button>
       <h2 class="drawer-title"><span>Search torrents</span></h2>
-      <div class="sr-head-acts">
-        <button type="button" class="sheet-chevron-btn mb-only" data-sheet-chevron aria-label="Expand or minimize sheet">{icon("chevron-up", 18)}</button>
-        <div class="ky-kebab sr-kebab" id="sKebabWrap">
-          <button type="button" class="icon-btn sm ky-kebab-trigger" id="sKebabBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Search options">{icon("more-vertical", 20)}<span class="ky-badge-dot" id="sKebabDot" hidden></span></button>
-          <div class="ky-kebab-menu" id="sKebabMenu" role="menu" hidden>
-            <button type="button" class="ky-kebab-item" role="menuitem" data-skebab="custom">{icon("globe", 20)}<span class="ky-item-label">Custom</span></button>
-            <div class="ky-menu-header sr-seed-header">Minimum seeders</div>
+      <div class="ky-kebab sr-kebab" id="sKebabWrap">
+        <button type="button" class="icon-btn sm ky-kebab-trigger" id="sKebabBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Search options">{icon("more-vertical", 20)}<span class="ky-badge-dot" id="sKebabDot" hidden></span></button>
+        <div class="ky-kebab-menu" id="sKebabMenu" role="menu" hidden>
+          <button type="button" class="ky-kebab-item" role="menuitem" data-skebab="custom">{icon("globe", 20)}<span class="ky-item-label">Add custom URL / feed</span></button>
+          <div class="ky-menu-header">Minimum seeders</div>
           <div class="ky-seg" id="sSeedSeg" role="group" aria-label="Minimum seeders">
             <button type="button" class="ky-seg-btn is-active" data-seeds="0">Any</button>
             <button type="button" class="ky-seg-btn" data-seeds="5">5+</button>
@@ -33,7 +31,6 @@ def _drawers_html():
           <div class="ky-menu-sep"></div>
           <button type="button" class="ky-kebab-item" role="menuitem" data-skebab="clear-cache">{icon("refresh", 20)}<span class="ky-item-label">Clear cached searches</span></button>
           <button type="button" class="ky-kebab-item is-danger" role="menuitem" data-skebab="clear-history">{icon("trash", 20)}<span class="ky-item-label">Clear search history</span></button>
-          </div>
         </div>
       </div>
     </div>

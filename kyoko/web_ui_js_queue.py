@@ -124,8 +124,13 @@ DASH_JS_QUEUE = r"""
     var act0 = document.querySelector('#wsFilterMenu .is-active [data-count-for]'); if (act0 && el('wsFilterCount')) el('wsFilterCount').textContent = act0.textContent;
     var qm = el('btnQueueMenu');
     if (qm) qm.classList.toggle('hidden', connState !== 'live' || (c.active + c.paused + c.done) === 0);
-    var clrBtn = document.querySelector('#mbWsMenuWrap [data-qact="clear_done"]');
-    if (clrBtn) { clrBtn.disabled = c.done === 0; clrBtn.classList.toggle('is-disabled', c.done === 0); clrBtn.setAttribute('aria-disabled', c.done === 0 ? 'true' : 'false'); }
+    var cd = el('mbClearDone') || document.querySelector('#mbWsMenuWrap [data-qact="clear_done"]');
+    if (cd) {
+      var noDone = c.done === 0;
+      cd.disabled = noDone;
+      cd.setAttribute('aria-disabled', noDone ? 'true' : 'false');
+      cd.classList.toggle('is-disabled', noDone);
+    }
   }
   var pendingApply = null, pendingTimer = null;
   function apply(r) {
@@ -256,14 +261,8 @@ DASH_JS_QUEUE = r"""
         '<button class="icon-btn sm" type="button" data-kebab="' + esc(j.id) + '" aria-label="More actions" aria-expanded="false">' + KEBAB_SVG + '</button>' +
       '</div></div>';
   }
-  var __qTapBusy = false;
-  document.addEventListener('pointerdown', function (e) { if (e.target && e.target.closest && e.target.closest('#queue')) __qTapBusy = true; }, true);
-  document.addEventListener('pointerup', function () { setTimeout(function () { __qTapBusy = false; }, 120); }, true);
-  document.addEventListener('pointercancel', function () { __qTapBusy = false; }, true);
   function renderQueue() {
-    if (__qTapBusy) return;
     var box = el('queue'), pager = el('qPager'), all = (st && st.jobs) || [];
-    document.body.classList.toggle('ws-is-empty', !all.length);
     var valid = new Set(all.map(function (j) { return j.id; }));
     selected.forEach(function (id) { if (!valid.has(id)) selected.delete(id); });
     var hasLive = all.some(function (j) { return !j.is_webrtc; });
@@ -275,14 +274,15 @@ DASH_JS_QUEUE = r"""
     ['bPause', 'bResume', 'bZip', 'bRemove'].forEach(function (id) { var b = el(id); if (b) b.disabled = selected.size === 0; });
     var base = 'queue-list' + (selOn ? ' selecting' : '');
     if (!all.length) {
+      document.body.classList.add('ws-is-empty');
+      var mc = el('mainContent'); if (mc) mc.scrollTop = 0;
+      var sh = el('appShell'); if (sh) sh.classList.remove('is-scrolled');
       pager.classList.add('hidden');
       box.className = base;
-      var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());
-      box.innerHTML = isMob
-        ? '<div class="empty"><div class="empty-ico-circle">' + I('inbox', 24) + '</div><h3>No active transfers<br>Add a torrent to begin</h3></div>'
-        : '<div class="empty">' + ILL_WS + '<h3>Your workstation is clear</h3><p>Add a magnet link or .torrent file, or use the search button to find public torrents.</p></div>';
+      box.innerHTML = '<div class="empty">' + ILL_WS + '<h3>Your workstation is clear</h3><p>Add a magnet link or .torrent file, or use the search button to find public torrents.</p></div>';
       return;
     }
+    document.body.classList.remove('ws-is-empty');
     var list = filtered();
     if (!list.length) {
       pager.classList.add('hidden');

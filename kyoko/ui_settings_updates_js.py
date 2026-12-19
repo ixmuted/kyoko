@@ -44,23 +44,21 @@ SETTINGS_UPDATES_JS = r"""
   function setBadge(text, cls) {
     badge.textContent = text;
     badge.className = 'badge' + (cls ? ' ' + cls : '');
-    if (typeof syncModalUi === 'function') syncModalUi();
   }
 
   function ensureAnimStyle() {
     if (document.getElementById('kyUpdAnimStyle')) return;
     var st = document.createElement('style');
     st.id = 'kyUpdAnimStyle';
-    st.textContent = '@keyframes kyUpdSpin{to{transform:rotate(360deg)}}#updStatusBadge{transition:background-color .2s ease,color .2s ease,opacity .2s ease}#btnCheckUpd .ico,#btnInstallUpd .ico{transform-origin:center;transition:transform .2s ease}';
+    st.textContent = '@keyframes kyUpdSpin{to{transform:rotate(360deg)}}#updStatusBadge{transition:background-color .2s ease,color .2s ease,opacity .2s ease}#btnCheckUpd svg,#btnInstallUpd svg{width:16px;height:16px;flex:none;transform-origin:50% 50%}.upd-modal-card{display:flex;flex-direction:column;gap:14px}.upd-modal-hero{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:var(--bg-surface-1)}.upd-modal-ico{width:42px;height:42px;border-radius:9999px;background:var(--accent-blue-soft,rgba(45,127,249,.16));color:var(--accent-blue-ink,#6AA8FF);display:grid;place-items:center;flex:none}.upd-modal-notes{max-height:36dvh;overflow-y:auto;padding:12px;border-radius:14px;background:var(--bg-surface-1);font-size:13px;line-height:1.5;white-space:pre-wrap;margin:0}.upd-modal-acts{display:flex;flex-direction:column;gap:8px}.upd-modal-acts .btn{width:100%}';
     document.head.appendChild(st);
   }
   ensureAnimStyle();
 
   function setSpin(on) {
-    var ico = btnCheck.querySelector('.ico');
+    var ico = btnCheck.querySelector('svg') || btnCheck.querySelector('.ico');
     if (ico) ico.style.animation = on ? 'kyUpdSpin 0.85s linear infinite' : '';
     btnCheck.disabled = !!on;
-    if (typeof syncModalUi === 'function') syncModalUi();
   }
 
   function renderStatus(res, manual) {
@@ -97,7 +95,7 @@ SETTINGS_UPDATES_JS = r"""
       } else {
         notesRow.classList.add('hidden');
       }
-      if (manual && window.toast) window.toast('Update v' + res.latest + ' available', 'success');
+      if (manual) openUpdatePopup(res);
       var s = (window.KYOKO && window.KYOKO.settings) || {};
       if (!manual && !autoTriggered && s.auto_update_install && res.frozen && (res.platform === 'windows' || res.platform === 'linux')) {
         autoTriggered = true;
@@ -108,9 +106,8 @@ SETTINGS_UPDATES_JS = r"""
       desc.textContent = 'You are running the latest release (v' + (res.current || '1.0.0') + ').';
       btnInstall.classList.add('hidden');
       notesRow.classList.add('hidden');
-      if (manual && window.toast) window.toast('KYOKO is up to date', 'success');
+      if (manual) openUpdatePopup(res);
     }
-    if (typeof syncModalUi === 'function') syncModalUi();
   }
 
   function runCheck(force, manual) {
@@ -148,7 +145,6 @@ SETTINGS_UPDATES_JS = r"""
         }
         progLbl.textContent = txt;
         progPct.textContent = pct + '%';
-        if (typeof syncModalUi === 'function') syncModalUi();
       }).catch(function () {});
     }, 300);
   }
@@ -203,74 +199,20 @@ SETTINGS_UPDATES_JS = r"""
       });
   }
 
-
-  /* Mobile Updates Popup Modal sync */
-  var btnOpenModal = document.getElementById('btnOpenUpdModal');
-  var btnCloseModal = document.getElementById('btnCloseUpdModal');
-  var modalScrim = document.getElementById('updModalScrim');
-  var mobileSummary = document.getElementById('updMobileSummary');
-  var mPlat = document.getElementById('updModalPlat');
-  var mStatus = document.getElementById('updModalStatus');
-  var mDesc = document.getElementById('updModalDesc');
-  var mProgWrap = document.getElementById('updModalProgWrap');
-  var mProgBar = document.getElementById('updModalProgBar');
-  var mProgLbl = document.getElementById('updModalProgLbl');
-  var mProgPct = document.getElementById('updModalProgPct');
-  var mNotes = document.getElementById('updModalNotes');
-  var btnMCheck = document.getElementById('btnModalCheckUpd');
-  var btnMInstall = document.getElementById('btnModalInstallUpd');
-  var btnMInstallLbl = document.getElementById('btnModalInstallLbl');
-  var mRelLink = document.getElementById('updModalRelLink');
-
-  function syncModalUi() {
-    if (mPlat && platBadge) mPlat.textContent = platBadge.textContent;
-    if (mStatus && badge) { mStatus.textContent = badge.textContent; mStatus.className = badge.className; }
-    if (mDesc && desc) mDesc.textContent = desc.textContent;
-    if (mobileSummary && badge) {
-      var pTxt = platBadge ? platBadge.textContent.trim() : '';
-      mobileSummary.textContent = (pTxt ? pTxt + ' · ' : '') + badge.textContent.trim();
-    }
-    if (btnMCheck) btnMCheck.disabled = btnCheck.disabled;
-    if (btnMInstall && btnInstall) {
-      btnMInstall.classList.toggle('hidden', btnInstall.classList.contains('hidden'));
-      btnMInstall.disabled = btnInstall.disabled;
-      if (btnMInstallLbl && btnInstallLbl) btnMInstallLbl.textContent = btnInstallLbl.textContent;
-    }
-    if (mRelLink && relLink) mRelLink.href = relLink.href;
-    if (mNotes && notesRow && notesBody) {
-      mNotes.classList.toggle('hidden', notesRow.classList.contains('hidden'));
-      mNotes.textContent = notesBody.textContent || '';
-    }
-    if (mProgWrap && progRow) {
-      mProgWrap.classList.toggle('hidden', progRow.classList.contains('hidden'));
-      if (mProgBar && progBar) mProgBar.style.width = progBar.style.width;
-      if (mProgLbl && progLbl) mProgLbl.textContent = progLbl.textContent;
-      if (mProgPct && progPct) mProgPct.textContent = progPct.textContent;
-    }
+  function openUpdatePopup(res) {
+    if (!window.dialog || !(window.matchMedia && matchMedia('(max-width: 899px)').matches)) return;
+    var cur = (res && res.current) || (document.getElementById('updCurVer') ? document.getElementById('updCurVer').textContent : '1.0.0');
+    var has = !!(res && res.has_update), latest = (res && res.latest) || cur;
+    var notes = (res && res.notes) ? '<pre class="upd-modal-notes">' + String(res.notes).replace(/</g, '&lt;') + '</pre>' : '';
+    var relHref = (res && res.html_url) || (relLink ? relLink.href : '#');
+    var html = '<div class="upd-modal-card"><div class="upd-modal-hero"><div class="upd-modal-ico">' + (window.I ? I(has ? 'download' : 'check-circle', 20) : '') + '</div>' +
+      '<div style="min-width:0"><div style="font-weight:600;font-size:15.5px">' + (has ? ('Update v' + latest + ' ready') : ('Kyoko v' + cur + ' is up to date')) + '</div>' +
+      '<div style="font-size:13px;color:var(--ink-secondary);margin-top:2px">' + String(desc.textContent || '').replace(/</g, '&lt;') + '</div></div></div>' + notes +
+      '<div class="upd-modal-acts">' + (has ? '<button type="button" class="btn primary" id="mUpdInstall">' + (window.I ? I('download', 16) : '') + '<span>' + String(btnInstallLbl ? btnInstallLbl.textContent : 'Download update') + '</span></button>' : '') +
+      '<a class="btn" href="' + relHref + '" target="_blank" rel="noopener">' + (window.I ? I('external-link', 16) : '') + '<span>View releases</span></a></div></div>';
+    dialog({ title: 'Updates', html: html, confirm: 'Done', cancel: '' });
+    setTimeout(function () { var b = document.getElementById('mUpdInstall'); if (b) b.onclick = function () { runInstall(); }; }, 40);
   }
-  function openUpdModal() {
-    if (!modalScrim) return;
-    syncModalUi();
-    modalScrim.classList.add('is-open');
-    document.body.classList.add('modal-open');
-  }
-  function closeUpdModal() {
-    if (!modalScrim) return;
-    modalScrim.classList.remove('is-open');
-    document.body.classList.remove('modal-open');
-  }
-  if (btnOpenModal) btnOpenModal.addEventListener('click', openUpdModal);
-  if (btnCloseModal) btnCloseModal.addEventListener('click', closeUpdModal);
-  if (modalScrim) modalScrim.addEventListener('click', function (e) { if (e.target === modalScrim) closeUpdModal(); });
-  if (btnMCheck) btnMCheck.addEventListener('click', function () { runCheck(true, true); });
-  if (btnMInstall) btnMInstall.addEventListener('click', runInstall);
-  if (window.__escStack) {
-    window.__escStack.push(function () {
-      if (modalScrim && modalScrim.classList.contains('is-open')) { closeUpdModal(); return true; }
-      return false;
-    });
-  }
-
   btnCheck.addEventListener('click', function () { runCheck(true, true); });
   btnInstall.addEventListener('click', runInstall);
 

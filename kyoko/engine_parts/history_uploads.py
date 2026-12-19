@@ -288,7 +288,7 @@ class HistoryUploadsMixin:
             res = build_torrent_from_path(
                 src_path,
                 out_dir,
-                name=(str(name).strip()[:180] if name and str(name).strip() else None),
+                name=name or None,
                 trackers=tr_list,
                 comment=comment or "",
                 piece_length=clamp_piece_length(piece_length),

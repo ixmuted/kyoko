@@ -78,52 +78,19 @@ DASH_JS_SEARCH = r"""
   }
 
   /* ---------- Drawers & Search ---------- */
-  var searchSnapCtrl = null;
-  function ensureSearchSnap() {
-    var sd = el('searchDrawer');
-    if (!sd || searchSnapCtrl || !(window.KYOKO_UI && KYOKO_UI.attachSnapSheet)) return searchSnapCtrl;
-    searchSnapCtrl = KYOKO_UI.attachSnapSheet(sd, [el('searchDragZone'), el('searchHead')], sd.querySelector('.drawer-body'), {
-      onClose: function () { closeDrawers(false, true); }
-    });
-    var inp = el('sInput');
-    if (inp) {
-      inp.addEventListener('focus', function () {
-        if (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone() && searchSnapCtrl && searchSnapCtrl.getMode() !== 'full') {
-          searchSnapCtrl.snapTo('full', true);
-        }
-      });
-    }
-    return searchSnapCtrl;
-  }
   function showDrawer(which, title, html) {
     var d = el(which), bg = el('drawerBg'); if (!d) return;
     d.classList.add('open'); d.setAttribute('data-open', 'true');
     if (bg) { bg.classList.add('open'); bg.setAttribute('data-open', 'true'); }
-    var isMob = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
-    if (isMob) {
-      if (which === 'searchDrawer') {
-        var ctrl = ensureSearchSnap();
-        if (ctrl) ctrl.open('half');
-      } else {
-        KYOKO_UI.promoteSheet(d, 360);
-      }
-      KYOKO_UI.pushLayer('drawer', function () { closeDrawers(true); });
-    }
+    if (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) { KYOKO_UI.promoteSheet(d, 360); KYOKO_UI.pushLayer('drawer', function () { closeDrawers(true); }); }
     if (title != null) { var sp = d.querySelector('.drawer-title span'); if (sp) sp.textContent = title; }
     if (html != null) { var bd = d.querySelector('.drawer-body'); if (bd) bd.innerHTML = html; }
   }
-  function closeDrawers(fromPop, alreadySnapped) {
+  function closeDrawers(fromPop) {
     var wasOpen = false;
-    var isMob = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
-    var sd = el('searchDrawer');
-    if (isMob && !alreadySnapped && sd && sd.getAttribute('data-open') === 'true' && searchSnapCtrl && searchSnapCtrl.getMode() !== 'closed') {
-      searchSnapCtrl.snapTo('closed', false);
-      return;
-    }
     $$('.drawer').forEach(function (d) {
-      if (d.getAttribute('data-open') === 'true') { wasOpen = true; if (window.KYOKO_UI && KYOKO_UI.promoteSheet) KYOKO_UI.promoteSheet(d, 220); }
-      d.classList.remove('open'); d.setAttribute('data-open', 'false');
-      if (!isMob || d.id !== 'searchDrawer') d.style.transform = '';
+      if (d.getAttribute('data-open') === 'true') { wasOpen = true; if (window.KYOKO_UI && KYOKO_UI.promoteSheet) KYOKO_UI.promoteSheet(d, 360); }
+      d.classList.remove('open'); d.setAttribute('data-open', 'false'); d.style.transform = '';
     });
     var bg = el('drawerBg'); if (bg) { bg.classList.remove('open'); bg.setAttribute('data-open', 'false'); }
     if (wasOpen && fromPop !== true && window.KYOKO_UI && KYOKO_UI.popLayer) KYOKO_UI.popLayer('drawer');
@@ -137,14 +104,20 @@ DASH_JS_SEARCH = r"""
 
   var sPage = 1, sSeq = 0, searchItems = [], added = {};
   function openSearch() {
-    var isMob = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
-    if (isMob && el('sInput')) el('sInput').value = '';
+    var d = el('searchDrawer');
+    if (d && window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) {
+      d.setAttribute('data-snap', 'half');
+      if (!new URLSearchParams(location.search).get('q') && el('sInput')) {
+        el('sInput').value = '';
+        if (el('sClearBtn')) el('sClearBtn').hidden = true;
+      }
+    }
     showDrawer('searchDrawer');
     requestAnimationFrame(function () { requestAnimationFrame(function () {
       renderSHist(); buildSourceMenu();
       if (!(el('sInput') && el('sInput').value.trim())) runSearch(0, { recordHistory: false });
     }); });
-    if (!isMob) setTimeout(function () { if (el('sInput') && window.safeFocus) safeFocus(el('sInput')); }, 340);
+    setTimeout(function () { if (el('sInput') && window.safeFocus) safeFocus(el('sInput')); }, 340);
   }
   function setSearchBusy(on) { var bar = el('sProgress'); if (bar) bar.classList.toggle('active', !!on); }
   function skelHtml() {
@@ -196,7 +169,7 @@ DASH_JS_SEARCH = r"""
       status.innerHTML = esc((r.total || searchItems.length) + ' result(s)') + (cachedAge != null ? ' <span class="sr-cache-chip">Cached ' + esc(ageLabel(cachedAge)) + '<button type="button" data-sr-refresh aria-label="Refresh results">' + I('refresh', 13) + '</button></span>' : '');
       box.innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="empty"><h3>No results found</h3></div>';
       if (totalPages > 1) {
-        pager.classList.remove('hidden'); el('sInfo').textContent = (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? (sPage + ' / ' + totalPages) : ('Page ' + sPage + ' of ' + totalPages);
+        pager.classList.remove('hidden'); el('sInfo').textContent = 'Page ' + sPage + ' of ' + totalPages;
         el('sPrev').disabled = sPage <= 1; el('sNext').disabled = sPage >= totalPages || !r.has_more;
       } else pager.classList.add('hidden');
       var db = el('searchDrawer').querySelector('.drawer-body'); if (db) db.scrollTop = 0;
@@ -226,15 +199,15 @@ DASH_JS_SEARCH = r"""
     if (!url) { toast('Enter a URL or RSS feed first', 'error'); safeFocus(el('sUrl')); return; }
     var seq = ++sSeq; setSearchBusy(true);
     el('sResults').innerHTML = skelHtml(); el('sPager').classList.add('hidden'); el('sStatus').textContent = '';
-    var isMob = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
-    var r = await act('search_custom_url', { url: url, query: q, save_source: isMob ? true : !!(el('sSave') && el('sSave').checked) });
+    var shouldSave = (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? true : !!(el('sSave') && el('sSave').checked);
+    var r = await act('search_custom_url', { url: url, query: q, save_source: shouldSave });
     if (seq !== sSeq) return;
     setSearchBusy(false); if (r.state) apply(r.state);
     if (!r.ok) { searchItems = []; el('sResults').innerHTML = '<div class="empty">' + esc(r.error || 'Could not read URL') + '</div>'; return; }
     searchItems = r.results || [];
     el('sStatus').textContent = searchItems.length + ' result(s) from custom URL';
     el('sResults').innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="empty"><h3>No torrents found at that URL</h3></div>';
-    if (!isMob && el('sSave') && el('sSave').checked) toast('Custom source saved', 'success');
+    if (shouldSave) toast('Custom source saved', 'success');
   }
 
 """

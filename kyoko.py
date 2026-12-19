@@ -20,8 +20,8 @@ from kyoko.ui_pages import (
     render_upload_page,
     render_history_page,
     render_settings_page,
-    render_help_page,
     render_info_page,
+    render_help_page,
     render_privacy_page,
     render_security_page,
     render_terms_page,
@@ -70,6 +70,8 @@ def _bootstrap_services(max_parallel=None, speed_limit=None, standalone_web=Fals
             return render_history_page(manager, port_, tok_)
         if route == "/settings":
             return render_settings_page(manager, port_, tok_)
+        if route == "/info":
+            return render_info_page("help", st, port_, tok_)
         if route == "/help":
             return render_help_page(st, port_, tok_)
         if route in ("/privacy", "/cookies"):
@@ -78,8 +80,6 @@ def _bootstrap_services(max_parallel=None, speed_limit=None, standalone_web=Fals
             return render_terms_page(st, port_, tok_)
         if route == "/security":
             return render_security_page(st, port_, tok_)
-        if route == "/info":
-            return render_info_page(st, port_, tok_)
         if route.startswith("__404__:"):
             return render_not_found_page(route[len("__404__:"):], st)
         return build_ui_html(port_, tok_, standalone=True, settings=st)
