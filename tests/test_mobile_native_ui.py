@@ -36,7 +36,7 @@ class MobileNativeUiTests(unittest.TestCase):
 
     def test_android_notification_identity(self):
         svc = (ROOT / "android/app/src/main/java/com/kyoko/app/KyokoService.kt").read_text()
-        self.assertIn("Local workstation running", svc)
+        self.assertIn("Locally working", svc)
         self.assertNotIn("Local hub running", svc)
         self.assertIn("R.drawable.ic_stat_kyoko", svc)
         self.assertNotIn("stat_sys_download_done", svc)
