@@ -36,7 +36,6 @@ SETTINGS_JS = r"""
     if (h && document.querySelector('[data-cat-pane="' + h + '"]')) activateCat(h);
   }
   window.addEventListener('hashchange', syncHash);
-
   /* Standard / Advanced mode */
   var mode = 'standard';
   try { mode = localStorage.getItem('kyoko-settings-mode') || 'standard'; } catch (e) {}
@@ -48,10 +47,12 @@ SETTINGS_JS = r"""
       b.innerHTML = I('sliders-horizontal', 15) + '<span>' + (mode === 'standard' ? 'Switch to Advanced settings' : 'Switch to Standard settings') + '</span>';
       b.classList.toggle('active', mode === 'advanced');
     }
+    var mt = el('modeToggleMobile'); if (mt) mt.checked = (mode === 'advanced');
+    if (window.KYOKO_UI && window.KYOKO_UI.syncMobileCardCorners) window.KYOKO_UI.syncMobileCardCorners();
     try { localStorage.setItem('kyoko-settings-mode', mode); } catch (e) {}
   }
   if (el('modeBtn')) el('modeBtn').onclick = function () { setMode(mode === 'standard' ? 'advanced' : 'standard'); };
-
+  if (el('modeToggleMobile')) el('modeToggleMobile').onchange = function () { setMode(this.checked ? 'advanced' : 'standard'); };
   /* Live search popover with blue character-match highlighting */
   var sInput = el('settingsSearchInput'), sPop = el('settingsSearchPopover'), sClear = el('settingsSearchClear');
   var sIndex = [], sMatches = [], sCursor = -1;
@@ -62,7 +63,9 @@ SETTINGS_JS = r"""
       catMeta[b.dataset.catBtn] = { label: (b.textContent || '').trim(), icon: svg ? svg.outerHTML : '' };
     });
     sIndex = [];
+    var _ph = window.matchMedia && matchMedia('(max-width: 899px)').matches;
     $$('[data-setting-row]').forEach(function (row) {
+      if (_ph && row.dataset.settingRow === 'rpc_token') return;
       var cid = row.dataset.cat || 'general', meta = catMeta[cid] || { label: cid, icon: '' };
       var descEl = row.querySelector('.row-desc');
       sIndex.push({
@@ -128,7 +131,6 @@ SETTINGS_JS = r"""
   if (sClear) sClear.onclick = function () { sInput.value = ''; sClear.hidden = true; closePop(); sInput.focus(); };
   if (sPop) sPop.addEventListener('click', function (e) { var b = e.target.closest('.spop-row'); if (b) jumpToSetting(b.dataset.cat, b.dataset.field); });
   document.addEventListener('click', function (e) { if (sPop && sPop.getAttribute('data-open') === 'true' && !e.target.closest('#setSearchWrap')) closePop(); });
-
   /* Instant auto-save & field validation */
   function readCtl(c) {
     var k = c.dataset.kind;
@@ -139,7 +141,8 @@ SETTINGS_JS = r"""
   }
   function writeCtl(c, v) {
     if (c.dataset.kind === 'switch') c.checked = !!v; else c.value = v == null ? '' : v;
-    if (c.tagName === 'SELECT') refreshSelect(c);
+    if (c.tagName === 'SELECT') { refreshSelect(c); $$('[data-mradio="' + c.dataset.key + '"]').forEach(function (b) { var on = b.dataset.val === String(c.value); b.classList.toggle('is-selected', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); }); }
+    if (c.dataset.key === 'download_dir' && el('downloadDirDisplay')) el('downloadDirDisplay').textContent = v || '';
     if (c.dataset.key === 'theme') syncThemeCards(c.value || 'dark');
   }
   function syncThemeCards(m) { $$('#themePicker .theme-opt').forEach(function (b) { b.classList.toggle('active', b.dataset.themeVal === m); }); }
@@ -164,10 +167,11 @@ SETTINGS_JS = r"""
     K.timeFormat = serverSettings.time_format || K.timeFormat;
     if (patch.torrent_engine_mode && el('engModeCell')) el('engModeCell').textContent = MODE_LABELS[patch.torrent_engine_mode] || patch.torrent_engine_mode;
     if (window.postExtToken) window.postExtToken();
-    toast((r.restart_needed || restartHint) ? 'Saved · restart Kyoko to apply' : 'Saved', 'success');
+    if (r.restart_needed || restartHint) toast('Restart Kyoko to apply', 'info');
     return true;
   }
   document.addEventListener('click', function (e) {
+    var mr = e.target.closest('[data-mradio]'); if (mr) { var s = document.querySelector('select[data-key="' + mr.dataset.mradio + '"]'); if (s) { s.value = mr.dataset.val; s.dispatchEvent(new Event('change', { bubbles: true })); } return; }
     var b = e.target.closest('[data-theme-val]'); if (!b) return;
     var val = b.dataset.themeVal, inp = document.querySelector('[data-key="theme"]');
     if (inp) inp.value = val; syncThemeCards(val); applyTheme(val); savePatch({ theme: val });
@@ -263,7 +267,6 @@ SETTINGS_JS = r"""
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.key && e.target.tagName === 'INPUT') { e.preventDefault(); commitTextCtl(e.target); e.target.blur(); }
   });
-
   /* Sound, Folder Picker, Shortcuts */
   function syncSoundUi() {
     var name = el('soundNameVal').value;
@@ -287,9 +290,8 @@ SETTINGS_JS = r"""
   if (el('pickDir')) el('pickDir').onclick = async function () {
     var i = document.querySelector('[data-key="download_dir"]');
     var p = await pickPath({ start: i ? i.value : '', title: 'Select download folder' });
-    if (p && i) { i.value = p; savePatch({ download_dir: p }); }
+    if (p && i) { i.value = p; if (el('downloadDirDisplay')) el('downloadDirDisplay').textContent = p; savePatch({ download_dir: p }); }
   };
-
   var SC_LABELS = [
     ['go_home', 'Go to Home'], ['go_hub', 'Go to Workstation'], ['go_upload', 'Go to Upload'],
     ['go_history', 'Go to Library'], ['go_settings', 'Go to Settings'], ['focus_search', 'Focus page search'],
@@ -317,7 +319,7 @@ SETTINGS_JS = r"""
       window.__recordingShortcut = false; document.removeEventListener('keydown', onKey, true); b.classList.remove('recording');
       if (combo) {
         shortcuts[key] = combo; K.shortcuts = Object.assign(K.shortcuts || {}, shortcuts); b.textContent = combo;
-        act('save_shortcuts', { shortcuts: shortcuts }).then(function (r) { toast(r.ok ? 'Saved' : (r.error || 'Could not save'), r.ok ? 'success' : 'error'); });
+        act('save_shortcuts', { shortcuts: shortcuts }).then(function (r) { if (!r.ok) toast(r.error || 'Could not save', 'error'); });
       } else b.textContent = shortcuts[key] || 'Unset';
     }
     function onKey(ev) {
@@ -332,15 +334,14 @@ SETTINGS_JS = r"""
   if (el('scReset')) el('scReset').onclick = async function () {
     if (!await dialog({ title: 'Reset keyboard shortcuts?', confirm: 'Reset' })) return;
     var r = await act('reset_shortcuts');
-    if (r.ok && r.shortcuts) { shortcuts = Object.assign({}, r.shortcuts); K.shortcuts = Object.assign({}, shortcuts); renderShortcuts(); toast('Saved', 'success'); }
+    if (r.ok && r.shortcuts) { shortcuts = Object.assign({}, r.shortcuts); K.shortcuts = Object.assign({}, shortcuts); renderShortcuts(); }
   };
-
   /* Categories, Rules, Sources, RSS, Drive, Token */
   function saveCatsRules() { savePatch({ categories: cats.slice(), auto_cat_rules: rules.filter(function (r) { return r.ext.trim(); }) }); }
   function renderCats() {
-    el('catChips').innerHTML = cats.map(function (c) {
-      return '<span class="chip">' + I('tag', 13) + esc(c) + (c === 'Default' ? '' : '<button type="button" class="x" data-rmcat="' + esc(c) + '" aria-label="Remove ' + esc(c) + '">' + I('x', 12) + '</button>') + '</span>';
-    }).join('');
+    var ph = window.matchMedia && matchMedia('(max-width: 899px)').matches;
+    var list = ph ? cats.filter(function (c) { return c !== 'Default'; }) : cats;
+    el('catChips').innerHTML = list.length ? list.map(function (c) { return '<span class="chip">' + I('tag', 13) + esc(c) + (c === 'Default' ? '' : '<button type="button" class="x" data-rmcat="' + esc(c) + '" aria-label="Remove ' + esc(c) + '">' + I('x', 14) + '</button>') + '</span>'; }).join('') : '<span class="row-desc">No custom categories yet.</span>';
   }
   function addCat() {
     var v = el('catNew').value.trim(); if (!v) return;
@@ -364,7 +365,6 @@ SETTINGS_JS = r"""
   document.addEventListener('blur', function (e) { var i = e.target.dataset && e.target.dataset.rext; if (i != null) { rules[Number(i)].ext = e.target.value; saveCatsRules(); } }, true);
   document.addEventListener('change', function (e) { var i = e.target.dataset && e.target.dataset.rcat; if (i != null) { rules[Number(i)].category = e.target.value; saveCatsRules(); } });
   el('ruleAdd').onclick = function () { rules.push({ ext: '', category: cats[0] || 'Default' }); renderRules(); };
-
   function renderSources() {
     var list = serverSettings.custom_search_urls || [];
     el('srcList').innerHTML = list.length ? list.map(function (c) {
@@ -374,14 +374,13 @@ SETTINGS_JS = r"""
   el('srcAdd').onclick = async function () {
     var r = await act('add_custom_search', { name: el('srcName').value, url: el('srcUrl').value });
     if (!r.ok) { toast(r.error || 'Could not add source', 'error'); return; }
-    serverSettings.custom_search_urls = r.custom_search_urls; el('srcName').value = ''; el('srcUrl').value = ''; renderSources(); toast('Saved', 'success');
+    serverSettings.custom_search_urls = r.custom_search_urls; el('srcName').value = ''; el('srcUrl').value = ''; renderSources();
   };
   document.addEventListener('click', async function (e) {
     var b = e.target.closest('[data-rmsrc]'); if (!b) return;
     var r = await act('remove_custom_search', { id: b.dataset.rmsrc });
-    if (r.ok) { serverSettings.custom_search_urls = r.custom_search_urls; renderSources(); toast('Saved', 'success'); }
+    if (r.ok) { serverSettings.custom_search_urls = r.custom_search_urls; renderSources(); }
   });
-
   function fillRssCats() { var s = el('rssCat'); if (s) s.innerHTML = cats.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join(''); }
   function renderRss() {
     var list = serverSettings.rss_feeds || [];
@@ -392,7 +391,7 @@ SETTINGS_JS = r"""
   el('rssAdd').onclick = async function () {
     var r = await act('add_rss', { name: el('rssName').value, url: el('rssUrl').value, pattern: el('rssPat').value, category: el('rssCat').value });
     if (!r.ok) { toast(r.error || 'Could not add feed', 'error'); return; }
-    var s = await api('settings', {}); serverSettings = s.settings || serverSettings; el('rssName').value = el('rssUrl').value = el('rssPat').value = ''; renderRss(); toast('Saved', 'success');
+    var s = await api('settings', {}); serverSettings = s.settings || serverSettings; el('rssName').value = el('rssUrl').value = el('rssPat').value = ''; renderRss();
   };
   el('rssPoll').onclick = async function () {
     toast('Checking feeds…'); var r = await act('poll_rss'); var s = await api('settings', {}); serverSettings = s.settings || serverSettings; renderRss();
@@ -401,9 +400,8 @@ SETTINGS_JS = r"""
   document.addEventListener('click', async function (e) {
     var b = e.target.closest('[data-rmrss]'); if (!b) return;
     var r = await act('remove_rss', { feed_id: b.dataset.rmrss });
-    if (r.ok) { var s = await api('settings', {}); serverSettings = s.settings || serverSettings; renderRss(); toast('Saved', 'success'); }
+    if (r.ok) { var s = await api('settings', {}); serverSettings = s.settings || serverSettings; renderRss(); }
   });
-
   async function driveState() {
     var p = await api('poll', {}), box = el('driveState'); if (!box) return;
     if (!K.inColab) { box.textContent = 'Disabled outside Google Colab.'; return; }
@@ -414,7 +412,6 @@ SETTINGS_JS = r"""
   }
   if (el('driveMount')) el('driveMount').onclick = async function () { var r = await act('mount_drive'); toast(r.ok ? 'Google Drive mounted' : 'Could not mount Drive', r.ok ? 'success' : 'error'); driveState(); };
   if (el('driveSync')) el('driveSync').onclick = async function () { var r = await act('sync_all_drive'); toast(r.ok ? 'Syncing ' + (r.started || 0) + ' item(s)' : (r.error || 'Sync failed'), r.ok ? 'success' : 'error'); };
-
   var tokShown = false, tok = '';
   async function loadTok() { var r = await api('security_info', {}); if (r.ok) { tok = r.token_full || ''; el('tokVal').value = tok; } }
   el('tokEye').onclick = function () { tokShown = !tokShown; el('tokVal').type = tokShown ? 'text' : 'password'; };
@@ -428,7 +425,6 @@ SETTINGS_JS = r"""
     var r = await api('security_logs', {}); var lines = (r.logs || []).slice(-120).reverse();
     dialog({ title: 'Security log', wide: true, flushHead: true, hideCancel: true, confirm: 'Close', html: '<div class="hash"><pre style="max-height:340px;overflow:auto;font-size:12px">' + (lines.length ? esc(lines.join('\n')) : 'No events recorded yet.') + '</pre></div>' });
   };
-
   /* Typed confirmation modal for Danger Zone & Data actions */
   async function typedConfirm(o) {
     var word = String(o.word || 'CONFIRM').toUpperCase(), typed = '';
@@ -480,7 +476,6 @@ SETTINGS_JS = r"""
       if (r2.ok) setTimeout(function () { location.reload(); }, 600);
     }
   });
-
   async function load() {
     var r = await api('settings', {});
     if (r && r.ok && r.settings) { serverSettings = r.settings; K.settings = Object.assign(K.settings || {}, r.settings); }

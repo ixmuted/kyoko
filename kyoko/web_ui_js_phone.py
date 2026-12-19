@@ -33,12 +33,8 @@ DASH_JS_PHONE = r"""
   });
   var wsMenu = el('mbWsMenuWrap');
   if (wsMenu) wsMenu.addEventListener('click', async function (e) {
-    var srt = e.target.closest('[data-sort]'), act2 = e.target.closest('[data-qact]');
-    if (srt) {
-      var sel = el('qSort'); if (sel) { sel.value = srt.dataset.sort; sel.dispatchEvent(new Event('change', { bubbles: true })); }
-      markActive(wsMenu, 'data-sort', srt.dataset.sort); return;
-    }
-    if (!act2) return;
+    var act2 = e.target.closest('[data-qact]');
+    if (!act2 || act2.disabled || act2.getAttribute('aria-disabled') === 'true') return;
     var a = act2.dataset.qact;
     if (a === 'pause_all') { run('pause_all'); toast('Paused all'); }
     else if (a === 'resume_all') { run('resume_all'); toast('Resumed all'); }
@@ -76,9 +72,14 @@ DASH_JS_PHONE = r"""
     var r = e.target.closest('[data-sr-refresh]'); if (r) runSearch(sPage, { recordHistory: false, force: true });
   });
   syncSeedUi();
+  if (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) {
+    var cLbl = document.querySelector('#sKebabMenu [data-skebab="custom"] .ky-item-label');
+    if (cLbl) cLbl.textContent = 'Custom';
+    if (el('sUrl')) el('sUrl').setAttribute('enterkeyhint', 'search');
+  }
   if (window.KYOKO_UI && KYOKO_UI.attachSheetDrag) {
-    KYOKO_UI.attachSheetDrag(el('searchDrawer'), el('searchDragZone'), function () { closeDrawers(); });
-    KYOKO_UI.attachSheetDrag(el('searchDrawer'), el('searchHead'), function () { closeDrawers(); });
+    KYOKO_UI.attachSheetDrag(el('searchDrawer'), el('searchDragZone'), function () { closeDrawers(); }, { snaps: true });
+    KYOKO_UI.attachSheetDrag(el('searchDrawer'), el('searchHead'), function () { closeDrawers(); }, { snaps: true });
   }
   if (location.search.indexOf('search=1') >= 0) setTimeout(openSearch, 250);
   window.openInspector = openInspector;

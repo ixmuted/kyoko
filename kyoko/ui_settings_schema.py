@@ -243,6 +243,7 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
     restart = ' data-restart="1"' if ex.get("restart") else ""
     hay = E(f"{title} {desc} {key.replace('_', ' ')}".lower())
 
+    m_radio = ""
     if kind == "switch":
         chk = " checked" if (val and not row_disabled) else ""
         ctl = (
@@ -262,6 +263,16 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
     elif kind == "select":
         opts = "".join(f'<option value="{E(str(v))}"{" selected" if str(val) == str(v) else ""}>{E(l)}</option>' for v, l in ex["options"])
         ctl = f'<select {data}{restart}{dis} aria-label="{E(title)}" data-w="220px">{opts}</select>'
+        if key in ("time_format", "ui_font", "card_detail_level", "show_save_to_device_btn", "save_device_zip_mode", "zip_compression_level", "torrent_engine_mode"):
+            row_cls += " has-m-radio"
+            r_opts = "".join(
+                f'<button type="button" class="m-radio-opt{" is-selected" if str(val) == str(v) else ""}" role="radio" '
+                f'data-mradio="{E(key)}" data-val="{E(str(v))}" aria-checked="{"true" if str(val) == str(v) else "false"}">'
+                f'<span class="m-radio-text"><span class="m-radio-title">{E(l)}</span></span>'
+                f'<span class="m-radio-ck">{icon("check", 16)}</span></button>'
+                for v, l in ex["options"]
+            )
+            m_radio = f'<div class="m-radio-group" role="radiogroup" data-radio-for="{E(key)}">{r_opts}</div>'
     elif kind == "num":
         step = f' step="{ex["step"]}"' if ex.get("step") else ""
         ctl = f'<input class="input mono" type="number" style="width:140px" {data}{restart}{dis} min="{ex.get("min", 0)}" max="{ex.get("max", 999999)}"{step} value="{E(str(val if val is not None else ""))}" aria-label="{E(title)}">'
@@ -285,8 +296,9 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
         f'<div class="{row_cls}" data-setting-row="{E(key)}" data-cat="{E(sec_id)}" data-label="{E(title)}" data-hay="{hay}">'
         f'<div class="row-main"><div class="row-title">{E(title)}{rest}{colab_badge}{extra}</div>'
         + (f'<div class="row-desc">{E(desc)}</div>' if desc else "")
+        + (f'<div class="m-path-readonly mono" id="downloadDirDisplay">{E(str(val or ""))}</div>' if kind == "path" else "")
         + err_slot
-        + f'</div><div class="row-ctl{fill}">{ctl}</div></div>'
+        + f'</div><div class="row-ctl{fill}">{ctl}</div>{m_radio}</div>'
     )
 
 
@@ -344,10 +356,10 @@ def render_widget(kind, s, port=6888):
             '<div class="row" data-setting-row="custom_sound" data-cat="notifications" data-label="Custom notification sound" data-hay="custom notification sound audio test chime">'
             f'<div class="row-main"><div class="row-title">Custom notification sound</div>'
             f'<div class="row-desc" id="soundStatus">{("Using " + cur_name) if cur_name else "Default chime (upload MP3, WAV, or OGG)"}</div></div>'
-            '<div class="row-ctl">'
-            f'<button class="btn sm" type="button" id="btnAddSound">{icon("music", 14)}<span>Add sound</span></button>'
-            f'<button class="btn sm" type="button" id="btnTestSound">{icon("volume-2", 14)}<span>Test sound</span></button>'
-            f'<button class="btn sm" type="button" id="btnTestNotif">{icon("bell", 14)}<span>Test alert</span></button>'
+            '<div class="row-ctl m-sound-ctl">'
+            f'<button class="btn sm" type="button" id="btnAddSound">{icon("music", 18)}<span>Choose sound file</span></button>'
+            f'<button class="btn sm" type="button" id="btnTestSound">{icon("volume-2", 18)}<span>Preview sound</span></button>'
+            f'<button class="btn sm" type="button" id="btnTestNotif">{icon("bell", 18)}<span>Send test notification</span></button>'
             f'<button class="icon-btn sm{" hidden" if not cur_name else ""}" type="button" id="btnClearSound" aria-label="Reset sound">{icon("x", 14)}</button>'
             '</div></div>'
         )
@@ -375,20 +387,20 @@ def render_widget(kind, s, port=6888):
         )
     if kind == "sources":
         return (
-            '<div class="row" data-setting-row="custom_sources" data-cat="general" data-label="Custom search sources" data-hay="custom search sources url site rss">'
-            '<div class="row-main"><div class="row-title">Custom search sources</div>'
-            '<div class="row-desc">Use <span class="inline-code">{query}</span> or <span class="inline-code">{q}</span> in the URL.</div></div></div>'
+            '<div class="m-group-card" id="srcCard" data-setting-row="custom_sources" data-cat="general" data-label="Custom search sources" data-hay="custom search sources url site rss">'
+            '<div class="row"><div class="row-main"><div class="row-title">Custom search sources</div>'
+            '<div class="row-desc">Use <span class="inline-code">{query}</span> in the URL.</div></div></div>'
             '<div id="srcList"></div>'
-            '<div class="cluster" style="margin-top:10px"><input class="input" id="srcName" placeholder="Name" aria-label="Source name" style="max-width:160px">'
-            '<input class="input mono" id="srcUrl" placeholder="https://site/search?q={query}" aria-label="Source URL" style="flex:1;min-width:180px">'
-            f'<button class="btn sm" id="srcAdd" type="button">{icon("plus", 14)}<span>Add</span></button></div>'
+            '<div class="cluster m-src-form" style="margin-top:6px"><input class="input" id="srcName" placeholder="Name" autocomplete="off" aria-label="Source name" style="max-width:160px">'
+            '<input class="input mono" id="srcUrl" placeholder="URL" autocomplete="off" aria-label="Source URL" style="flex:1;min-width:180px">'
+            f'<div class="m-form-foot"><button class="btn sm" id="srcAdd" type="button">{icon("plus", 14)}<span>Add</span></button></div></div></div>'
         )
     if kind == "categories":
         return (
-            '<div class="row" data-setting-row="categories" data-cat="downloads" data-label="Categories" data-hay="categories names tags subfolders">'
-            '<div class="row-main"><div class="row-title">Categories</div><div class="row-desc">Organize transfers into subfolders.</div></div></div>'
-            '<div class="chips" id="catChips" style="margin:8px 0"></div>'
-            f'<div class="cluster"><input class="input" id="catNew" placeholder="New category" aria-label="New category" style="max-width:220px"><button class="btn sm" id="catAdd" type="button">{icon("plus", 14)}<span>Add</span></button></div>'
+            '<div class="m-group-card" id="catCard" data-setting-row="categories" data-cat="downloads" data-label="Categories" data-hay="categories names tags subfolders">'
+            '<div class="row"><div class="row-main"><div class="row-title">Categories</div><div class="row-desc">Organize transfers into subfolders.</div></div></div>'
+            '<div class="chips" id="catChips"></div>'
+            f'<div class="cluster"><input class="input" id="catNew" placeholder="New category" autocomplete="off" aria-label="New category" style="max-width:220px"><button class="btn sm" id="catAdd" type="button">{icon("plus", 14)}<span>Add</span></button></div></div>'
             '<div class="row adv-only" data-setting-row="auto_rules" data-cat="downloads" data-label="Automatic category rules" data-hay="auto category rules file extensions">'
             '<div class="row-main"><div class="row-title">Automatic rules</div><div class="row-desc">Route transfers into a category by file extension.</div></div>'
             f'<div class="row-ctl"><button class="btn sm" id="ruleAdd" type="button">{icon("plus", 14)}<span>Add rule</span></button></div></div>'
@@ -414,9 +426,6 @@ def render_widget(kind, s, port=6888):
             f'<button class="icon-btn sm" id="tokEye" type="button" aria-label="Show token">{icon("eye", 15)}</button>'
             f'<button class="icon-btn sm" id="tokCopy" type="button" aria-label="Copy token">{icon("copy", 15)}</button>'
             f'<button class="btn sm" id="tokRot" type="button">{icon("key-round", 14)}<span>Rotate</span></button></div></div></div>'
-            '<div class="row" data-setting-row="privacy_prefs" data-cat="privacy" data-label="Privacy preferences" data-hay="privacy preferences cookies storage consent">'
-            '<div class="row-main"><div class="row-title">Privacy preferences</div><div class="row-desc">Manage local session and UI preference storage.</div></div>'
-            '<div class="row-ctl"><button class="btn sm" type="button" data-open-cookies>Privacy preferences</button></div></div>'
             '<div class="row adv-only" data-setting-row="signing_key" data-cat="privacy" data-label="Signing key and audit log" data-hay="rsa signing key rotate security log audit">'
             '<div class="row-main"><div class="row-title">Signing key and audit log</div><div class="row-desc">Regenerate RSA key or inspect security events.</div></div>'
             f'<div class="row-ctl"><button class="btn sm" id="rsaRot" type="button">{icon("fingerprint", 14)}<span>New key</span></button>'
@@ -447,8 +456,8 @@ def render_widget(kind, s, port=6888):
             f'<span class="badge" id="updPlatBadge">{E(plat_label)}</span>'
             f'<span class="badge" id="updStatusBadge">Not checked</span></div>'
             '<div class="row-desc" id="updDesc">Check GitHub Releases for newer builds.</div></div>'
-            '<div class="row-ctl" style="display:flex;gap:8px;flex-wrap:wrap">'
-            f'<button class="btn sm" type="button" id="btnCheckUpd">{icon("refresh-cw", 14)}<span>Check for updates</span></button>'
+            '<div class="row-ctl upd-ctl">'
+            f'<button class="btn sm" type="button" id="btnCheckUpd">{icon("refresh-cw", 15)}<span>Check</span></button>'
             f'<button class="btn sm primary hidden" type="button" id="btnInstallUpd">{icon("download", 14)}<span id="btnInstallUpdLbl">Download &amp; install</span></button>'
             f'<a class="btn btn-ghost sm" id="updRelLink" href="{E(RELEASES_URL)}" target="_blank" rel="noopener">{icon("external-link", 14)}<span>Releases</span></a>'
             '</div></div>'
@@ -473,7 +482,12 @@ def render_widget(kind, s, port=6888):
             ("delete_all", "Delete all Kyoko data", "Erase history, searches, saved uploads, and temp archives.", "Delete data", "deleteAll"),
             ("panic_wipe", "Panic wipe", "Immediately erase history, logs, and local auth keys.", "Panic wipe", "panic"),
         ]
-        return "".join(
+        adv_sw = (
+            '<div class="row mobile-only" data-setting-row="mobile_mode_switch" data-cat="danger" data-label="Advanced settings" data-hay="advanced standard mode settings switch">'
+            '<div class="row-main"><div class="row-title">Advanced settings</div><div class="row-desc">Show low-level engine, network, and security options.</div></div>'
+            '<div class="row-ctl"><label class="sw"><input type="checkbox" role="switch" id="modeToggleMobile" aria-label="Advanced settings"><span class="sw-track"></span><span class="sw-thumb"></span></label></div></div>'
+        )
+        return adv_sw + "".join(
             f'<div class="row" data-setting-row="{rid}" data-cat="danger" data-label="{E(t)}" data-hay="{E((t + " " + d).lower())}">'
             f'<div class="row-main"><div class="row-title danger">{E(t)}</div><div class="row-desc">{E(d)}</div></div>'
             f'<div class="row-ctl"><button class="btn sm danger" type="button" data-do="{fn}">{E(lbl)}</button></div></div>'

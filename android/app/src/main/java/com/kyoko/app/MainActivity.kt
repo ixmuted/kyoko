@@ -316,7 +316,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         captureIncomingIntent(intent)
-        ContextCompat.startForegroundService(this, Intent(this, KyokoService::class.java))
+        startService(Intent(this, KyokoService::class.java).setAction(KyokoService.ACTION_APP_FOREGROUND))
         pollUntilReady()
     }
 
@@ -342,11 +342,22 @@ class MainActivity : AppCompatActivity() {
             @Suppress("DEPRECATION")
             registerReceiver(readyReceiver, filter)
         }
+        try {
+            startService(Intent(this, KyokoService::class.java).setAction(KyokoService.ACTION_APP_FOREGROUND))
+        } catch (_: Throwable) {
+        }
+        if (!KyokoService.isReady) {
+            pollUntilReady()
+        }
     }
 
     override fun onStop() {
         try {
             unregisterReceiver(readyReceiver)
+        } catch (_: Throwable) {
+        }
+        try {
+            startService(Intent(this, KyokoService::class.java).setAction(KyokoService.ACTION_APP_BACKGROUND))
         } catch (_: Throwable) {
         }
         super.onStop()
@@ -399,7 +410,7 @@ class MainActivity : AppCompatActivity() {
     private fun retryStart() {
         pollCount = 0
         KyokoService.lastError = ""
-        ContextCompat.startForegroundService(this, Intent(this, KyokoService::class.java))
+        startService(Intent(this, KyokoService::class.java).setAction(KyokoService.ACTION_APP_FOREGROUND))
         pollUntilReady()
     }
 

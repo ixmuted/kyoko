@@ -292,6 +292,18 @@ HISTORY_JS = r"""
   bindSearch(el('hSearchDesk'), function (v) { q = v; sel.clear(); load(1); }, 220);
   /* phone top bar: search pill, sort/clear/select kebab (drives the same state as the desktop toolbar) */
   var barQ = el('hSearch'), barClr = el('hSearchClear'), barTimer = null;
+  function closeHistSearch(fromPop) {
+    if (!document.body.classList.contains('hist-search-open')) return;
+    document.body.classList.remove('hist-search-open');
+    if (barQ && barQ.value) { barQ.value = ''; if (barClr) barClr.hidden = true; q = ''; sel.clear(); load(1); }
+    if (!fromPop && window.KYOKO_UI && KYOKO_UI.popLayer) KYOKO_UI.popLayer('hsearch');
+  }
+  if (el('hSearchToggle')) el('hSearchToggle').addEventListener('click', function () {
+    document.body.classList.add('hist-search-open');
+    if (window.KYOKO_UI && KYOKO_UI.pushLayer) KYOKO_UI.pushLayer('hsearch', function () { closeHistSearch(true); });
+    if (barQ) barQ.focus();
+  });
+  if (el('hSearchBack')) el('hSearchBack').addEventListener('click', function () { closeHistSearch(false); });
   if (barQ) {
     barQ.addEventListener('input', function () {
       if (barClr) barClr.hidden = !barQ.value;
@@ -307,6 +319,13 @@ HISTORY_JS = r"""
       el('hSort').value = HSORT[b.dataset.hsort] || 'newest'; el('hSort').dispatchEvent(new Event('change', { bubbles: true }));
       $$('[data-hsort]', sortWrap).forEach(function (x) { x.classList.toggle('is-active', x === b); });
       return;
+    }
+    var stBtn = e.target.closest('[data-hstatus]');
+    if (stBtn) {
+      statusFilter = stBtn.dataset.hstatus || 'all';
+      $$('[data-hstatus]', sortWrap).forEach(function (x) { x.classList.toggle('is-active', x === stBtn); });
+      $$('[data-lib-status]').forEach(function (x) { x.classList.toggle('active', x.dataset.libStatus === statusFilter); });
+      sel.clear(); load(1); return;
     }
     if (e.target.closest('[data-hselect]')) setSelecting(true);
   });

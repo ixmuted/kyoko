@@ -50,13 +50,13 @@ SETTINGS_UPDATES_JS = r"""
     if (document.getElementById('kyUpdAnimStyle')) return;
     var st = document.createElement('style');
     st.id = 'kyUpdAnimStyle';
-    st.textContent = '@keyframes kyUpdSpin{to{transform:rotate(360deg)}}#updStatusBadge{transition:background-color .2s ease,color .2s ease,opacity .2s ease}#btnCheckUpd .ico,#btnInstallUpd .ico{transform-origin:center;transition:transform .2s ease}';
+    st.textContent = '@keyframes kyUpdSpin{to{transform:rotate(360deg)}}#updStatusBadge{transition:background-color .2s ease,color .2s ease,opacity .2s ease}#btnCheckUpd svg,#btnInstallUpd svg{width:16px;height:16px;flex:none;transform-origin:50% 50%}.upd-modal-card{display:flex;flex-direction:column;gap:14px}.upd-modal-hero{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:var(--bg-surface-1)}.upd-modal-ico{width:42px;height:42px;border-radius:9999px;background:var(--accent-blue-soft,rgba(45,127,249,.16));color:var(--accent-blue-ink,#6AA8FF);display:grid;place-items:center;flex:none}.upd-modal-notes{max-height:36dvh;overflow-y:auto;padding:12px;border-radius:14px;background:var(--bg-surface-1);font-size:13px;line-height:1.5;white-space:pre-wrap;margin:0}.upd-modal-acts{display:flex;flex-direction:column;gap:8px}.upd-modal-acts .btn{width:100%}';
     document.head.appendChild(st);
   }
   ensureAnimStyle();
 
   function setSpin(on) {
-    var ico = btnCheck.querySelector('.ico');
+    var ico = btnCheck.querySelector('svg') || btnCheck.querySelector('.ico');
     if (ico) ico.style.animation = on ? 'kyUpdSpin 0.85s linear infinite' : '';
     btnCheck.disabled = !!on;
   }
@@ -95,7 +95,7 @@ SETTINGS_UPDATES_JS = r"""
       } else {
         notesRow.classList.add('hidden');
       }
-      if (manual && window.toast) window.toast('Update v' + res.latest + ' available', 'success');
+      if (manual) openUpdatePopup(res);
       var s = (window.KYOKO && window.KYOKO.settings) || {};
       if (!manual && !autoTriggered && s.auto_update_install && res.frozen && (res.platform === 'windows' || res.platform === 'linux')) {
         autoTriggered = true;
@@ -106,7 +106,7 @@ SETTINGS_UPDATES_JS = r"""
       desc.textContent = 'You are running the latest release (v' + (res.current || '1.0.0') + ').';
       btnInstall.classList.add('hidden');
       notesRow.classList.add('hidden');
-      if (manual && window.toast) window.toast('KYOKO is up to date', 'success');
+      if (manual) openUpdatePopup(res);
     }
   }
 
@@ -199,6 +199,20 @@ SETTINGS_UPDATES_JS = r"""
       });
   }
 
+  function openUpdatePopup(res) {
+    if (!window.dialog || !(window.matchMedia && matchMedia('(max-width: 899px)').matches)) return;
+    var cur = (res && res.current) || (document.getElementById('updCurVer') ? document.getElementById('updCurVer').textContent : '1.0.0');
+    var has = !!(res && res.has_update), latest = (res && res.latest) || cur;
+    var notes = (res && res.notes) ? '<pre class="upd-modal-notes">' + String(res.notes).replace(/</g, '&lt;') + '</pre>' : '';
+    var relHref = (res && res.html_url) || (relLink ? relLink.href : '#');
+    var html = '<div class="upd-modal-card"><div class="upd-modal-hero"><div class="upd-modal-ico">' + (window.I ? I(has ? 'download' : 'check-circle', 20) : '') + '</div>' +
+      '<div style="min-width:0"><div style="font-weight:600;font-size:15.5px">' + (has ? ('Update v' + latest + ' ready') : ('Kyoko v' + cur + ' is up to date')) + '</div>' +
+      '<div style="font-size:13px;color:var(--ink-secondary);margin-top:2px">' + String(desc.textContent || '').replace(/</g, '&lt;') + '</div></div></div>' + notes +
+      '<div class="upd-modal-acts">' + (has ? '<button type="button" class="btn primary" id="mUpdInstall">' + (window.I ? I('download', 16) : '') + '<span>' + String(btnInstallLbl ? btnInstallLbl.textContent : 'Download update') + '</span></button>' : '') +
+      '<a class="btn" href="' + relHref + '" target="_blank" rel="noopener">' + (window.I ? I('external-link', 16) : '') + '<span>View releases</span></a></div></div>';
+    dialog({ title: 'Updates', html: html, confirm: 'Done', cancel: '' });
+    setTimeout(function () { var b = document.getElementById('mUpdInstall'); if (b) b.onclick = function () { runInstall(); }; }, 40);
+  }
   btnCheck.addEventListener('click', function () { runCheck(true, true); });
   btnInstall.addEventListener('click', runInstall);
 

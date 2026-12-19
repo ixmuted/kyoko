@@ -104,6 +104,14 @@ DASH_JS_SEARCH = r"""
 
   var sPage = 1, sSeq = 0, searchItems = [], added = {};
   function openSearch() {
+    var d = el('searchDrawer');
+    if (d && window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) {
+      d.setAttribute('data-snap', 'half');
+      if (!new URLSearchParams(location.search).get('q') && el('sInput')) {
+        el('sInput').value = '';
+        if (el('sClearBtn')) el('sClearBtn').hidden = true;
+      }
+    }
     showDrawer('searchDrawer');
     requestAnimationFrame(function () { requestAnimationFrame(function () {
       renderSHist(); buildSourceMenu();
@@ -191,14 +199,15 @@ DASH_JS_SEARCH = r"""
     if (!url) { toast('Enter a URL or RSS feed first', 'error'); safeFocus(el('sUrl')); return; }
     var seq = ++sSeq; setSearchBusy(true);
     el('sResults').innerHTML = skelHtml(); el('sPager').classList.add('hidden'); el('sStatus').textContent = '';
-    var r = await act('search_custom_url', { url: url, query: q, save_source: !!(el('sSave') && el('sSave').checked) });
+    var shouldSave = (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? true : !!(el('sSave') && el('sSave').checked);
+    var r = await act('search_custom_url', { url: url, query: q, save_source: shouldSave });
     if (seq !== sSeq) return;
     setSearchBusy(false); if (r.state) apply(r.state);
     if (!r.ok) { searchItems = []; el('sResults').innerHTML = '<div class="empty">' + esc(r.error || 'Could not read URL') + '</div>'; return; }
     searchItems = r.results || [];
     el('sStatus').textContent = searchItems.length + ' result(s) from custom URL';
     el('sResults').innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="empty"><h3>No torrents found at that URL</h3></div>';
-    if (el('sSave') && el('sSave').checked) toast('Custom source saved', 'success');
+    if (shouldSave) toast('Custom source saved', 'success');
   }
 
 """

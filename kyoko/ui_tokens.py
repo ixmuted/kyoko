@@ -28,7 +28,7 @@ JS_ICON_NAMES = [
 ]
 
 APP_ROUTES = ("dashboard", "upload", "history", "settings")
-DOCS_ROUTES = ("help", "privacy", "terms", "cookies", "security", "not_found")
+DOCS_ROUTES = ("info", "help", "privacy", "terms", "cookies", "security", "not_found")
 
 BRAND_SVG = f'<img class="brand-avatar" src="{KYOKO_LOGO_DATA_URI}" alt="KYOKO">'
 FAVICON_TAG = f'<link rel="icon" type="image/jpeg" href="{KYOKO_LOGO_DATA_URI}">'
@@ -122,38 +122,45 @@ def _kebab_item(label, ico, attrs, cls=""):
 
 
 def _ws_menu_html():
-    """Queue order + bulk actions popover for the Workstation top bar (Claude kebab pattern)."""
-    sorts = (("queue", "Queue order", "queue"), ("speed", "Fastest first", "zap"),
-             ("name", "Name (A-Z)", "arrow-up-down"), ("progress", "Progress", "activity"), ("size", "Size", "hard-drive"))
-    sort_items = "".join(
-        _kebab_item(lbl, ico, f'data-sort="{val}"', " is-active" if val == "queue" else "") for val, lbl, ico in sorts
-    )
+    """Bulk actions popover for the Workstation top bar (mobile: no queue order/sort clutter)."""
     acts = (_kebab_item("Pause all", "pause", 'data-qact="pause_all"')
             + _kebab_item("Resume all", "play", 'data-qact="resume_all"')
             + _kebab_item("Select transfers", "list-checks", 'data-qact="select_mode"'))
-    clear_item = _kebab_item("Clear completed", "trash", 'data-qact="clear_done"', " is-danger")
+    clear_item = (
+        '<button type="button" class="ky-kebab-item is-danger is-disabled" role="menuitem" '
+        'id="mbClearDone" data-qact="clear_done" disabled aria-disabled="true">'
+        f'{icon("trash", 20)}<span class="ky-item-label">Clear completed</span>'
+        f'<span class="ky-dd-check">{icon("check", 16)}</span></button>'
+    )
     return (
         '<div class="ky-kebab" id="mbWsMenuWrap">'
-        f'<button type="button" class="icon-btn mb-circle-btn ky-kebab-trigger" id="mbWsMenu" aria-haspopup="menu" aria-expanded="false" aria-label="Queue options">{icon("more-vertical", 20)}</button>'
+        f'<button type="button" class="icon-btn mb-circle-btn ky-kebab-trigger" id="mbWsMenu" aria-haspopup="menu" aria-expanded="false" aria-label="Transfer actions">{icon("more-vertical", 20)}</button>'
         '<div class="ky-kebab-menu" role="menu" hidden>'
-        f'<div class="ky-menu-header">Queue order</div>{sort_items}'
-        f'<div class="ky-menu-sep"></div>{acts}'
+        f'{acts}'
         f'<div class="ky-menu-sep"></div>{clear_item}'
         '</div></div>'
     )
 
 
 def _history_menu_html():
-    sorts = (("added_desc", "Newest first"), ("added_asc", "Oldest first"), ("name", "Name (A-Z)"), ("size_desc", "Largest first"))
-    items = "".join(
+    sorts = (("added_desc", "Newest"), ("added_asc", "Oldest"), ("name", "Name"), ("size_desc", "Largest"))
+    sort_items = "".join(
         _kebab_item(lbl, "arrow-up-down", f'data-hsort="{val}"', " is-active" if val == "added_desc" else "")
         for val, lbl in sorts
     )
+    statuses = (("all", "All", "layers"), ("complete", "Completed", "check-circle"),
+                ("error", "Failed", "alert-circle"), ("removed", "Removed", "trash"))
+    status_items = "".join(
+        _kebab_item(lbl, ico, f'data-hstatus="{val}"', " is-active" if val == "all" else "")
+        for val, lbl, ico in statuses
+    )
     return (
         '<div class="ky-kebab" id="hSortWrap">'
-        f'<button type="button" class="icon-btn mb-circle-btn ky-kebab-trigger" id="hSortBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Sort library">{icon("sort-lines", 20)}</button>'
+        f'<button type="button" class="icon-btn mb-circle-btn ky-kebab-trigger" id="hSortBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Sort and filter library">{icon("sort-lines", 20)}</button>'
         '<div class="ky-kebab-menu" role="menu" hidden>'
-        f'<div class="ky-menu-header">Sort library</div>{items}'
+        f'<div class="ky-menu-header">Sort by</div>{sort_items}'
+        '<div class="ky-menu-sep"></div>'
+        f'<div class="ky-menu-header">Filter</div>{status_items}'
         '<div class="ky-menu-sep"></div>'
         f'<button type="button" class="ky-kebab-item" role="menuitem" data-hselect>{icon("list-checks", 20)}<span class="ky-item-label">Select items</span></button>'
         '<button type="button" class="ky-kebab-item is-danger" role="menuitem" id="hClear" data-hclear>'
@@ -176,33 +183,39 @@ def _render_mobile_bar(active="dashboard"):
         return (f'<button type="button" class="icon-btn mb-circle-btn{cls}" id="{cid}" aria-label="{label}"{px}>'
                 f'{icon(ico, 20)}</button>')
 
+    large_title = ""
     if active == "dashboard":
         title = f'<a href="/workstation" class="mb-title mb-brand" aria-label="KYOKO Workstation">{BRAND_SVG}<span class="sb-wordmark">Kyoko</span></a>'
-        actions = ('<div class="mb-pair">' + circle("mbSearch", "search", "Search torrents", "#btnSearch")
-                   + circle("mbNew", "plus", "New transfer") + '</div>' + _ws_menu_html())
+        actions = ('<div class="mb-pair mb-triple">' + circle("mbSearch", "search", "Search torrents", "#btnSearch")
+                   + circle("mbNew", "plus", "New transfer") + _ws_menu_html() + '</div>')
     elif active == "history":
+        back = f'<button type="button" class="icon-btn mb-circle-btn mb-h-back" id="hSearchBack" aria-label="Close search">{icon("arrow-left", 20)}</button>'
         title = (
-            '<label class="mb-search" for="hSearch">'
+            '<span class="mb-title mb-collapse-title" id="mbTitle">Library</span>'
+            '<label class="mb-search mb-h-search" id="hSearchWrap" for="hSearch">'
             f'<span class="mb-search-ico" aria-hidden="true">{icon("search", 18)}</span>'
             '<input type="search" id="hSearch" placeholder="Search library" aria-label="Search library" autocomplete="off" spellcheck="false">'
             f'<button type="button" class="mb-search-clear" id="hSearchClear" aria-label="Clear search" hidden>{icon("x", 16)}</button>'
             '</label>'
         )
-        actions = _history_menu_html()
+        actions = '<div class="mb-pair">' + circle("hSearchToggle", "search", "Search library") + _history_menu_html() + '</div>'
+        large_title = '<div class="m-large-title" id="mLargeTitle">Library</div>'
     elif active == "upload":
-        title = '<span class="mb-title" id="mbTitle">Upload</span>'
+        title = '<span class="mb-title mb-collapse-title" id="mbTitle">Upload</span>'
         actions = circle("mbCreateTorrent", "plus", "Create a torrent")
+        large_title = '<div class="m-large-title" id="mLargeTitle">Upload</div>'
     elif active == "settings":
         back = f'<button type="button" class="icon-btn mb-circle-btn mb-back" id="mbBack" aria-label="Back to settings">{icon("arrow-left", 20)}</button>'
-        title = '<span class="mb-title" id="mbTitle" data-root-title="Settings">Settings</span>'
+        title = '<span class="mb-title mb-collapse-title" id="mbTitle" data-root-title="Settings">Settings</span>'
         actions = circle("mbSetSearch", "search", "Search settings")
+        large_title = '<div class="m-large-title" id="mLargeTitle" data-root-title="Settings">Settings</div>'
     else:
         title = f'<span class="mb-title" id="mbTitle">{html_lib.escape("KYOKO")}</span>'
     return f"""
 <header class="mobile-bar" data-route-active="{html_lib.escape(active)}">
   {back}{title}
   <div class="mb-actions">{actions}</div>
-</header>"""
+</header>{large_title}"""
 
 
 def _render_home_nav():
@@ -214,8 +227,8 @@ def _render_home_nav():
 </header>"""
 
 
-DOC_TITLES = {"help": "Help", "privacy": "Privacy Policy", "terms": "Terms of Service", "security": "Security",
-              "cookies": "Cookie choices", "not_found": "Not found"}
+DOC_TITLES = {"info": "Info", "help": "Help", "privacy": "Privacy Policy", "terms": "Terms of Service", "security": "Security",
+              "cookies": "Privacy Policy", "not_found": "Not found"}
 
 
 def _render_docs_topbar(active):
@@ -265,8 +278,7 @@ def render_footer(active, standalone=True):
         '<footer class="page-foot">'
         '<nav class="foot-links" aria-label="Footer">'
         '<a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/security">Security</a><a href="/help">Help</a>'
-        '<button type="button" class="link-btn" data-open-cookies>Cookie choices</button>'
-        '</nav>'
+                '</nav>'
         '<div>&copy; 2026 Kyoko &middot; Open source</div>'
         '</footer>'
     )
@@ -299,13 +311,13 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
     }
     resolved = "light" if theme == "light" else "dark"
     html_attrs = f' data-theme="{resolved}" data-font="{ui_font}" class="{resolved}"'
-    theme_color = "#262624" if resolved == "dark" else "#FAF9F5"
+    theme_color = "#0B0B0B" if resolved == "dark" else "#FAF9F5"
     init = (
         "(function(){var t=%s,r=t;if(t==='system'&&window.matchMedia){"
         "r=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}"
         "var d=document.documentElement;d.setAttribute('data-theme',r);"
         "d.classList.toggle('dark',r==='dark');d.classList.toggle('light',r==='light');"
-        "try{var f=localStorage.getItem('kyoko-font');if(f==='serif'||f==='sans'||f==='system')d.setAttribute('data-font',f);}catch(e){}"
+        "try{var f=localStorage.getItem('kyoko-font');if(f==='serif'||f==='sans'||f==='system'){d.setAttribute('data-font',f);}else if(window.matchMedia&&matchMedia('(max-width: 899px)').matches){d.setAttribute('data-font','system');}}catch(e){}"
         "try{if(/KyokoAndroid/i.test(navigator.userAgent||''))d.classList.add('is-android-app');"
         "var m=navigator.deviceMemory,c=navigator.hardwareConcurrency,co=window.matchMedia&&matchMedia('(pointer: coarse)').matches;"
         "if(co&&((m&&m<=4)||(c&&c<=4)))d.classList.add('is-low-end');}catch(e){}"
@@ -335,7 +347,8 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
             f'{render_header(active, standalone, right_html)}'
             f'<div class="app-shell" id="appShell" data-sidebar="open">'
             f'{_render_sidebar(active)}'
-            f'<main class="app-main" id="mainContent">{_render_mobile_bar(active)}{body}</main>'
+            f'{_render_mobile_bar(active)}'
+            f'<div class="m-sheet-frame"><main class="app-main" id="mainContent">{body}</main></div>'
             f'{dock_html}'
             f'</div>'
         )
@@ -343,7 +356,7 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
         shell_html = (
             f'<div class="app">'
             f'{render_header(active, standalone, right_html)}'
-            f'<main class="main" id="mainContent">{body}{render_footer(active, standalone)}</main>'
+            f'<div class="m-sheet-frame"><main class="main" id="mainContent">{body}{render_footer(active, standalone)}</main></div>'
             f'</div>'
         )
 

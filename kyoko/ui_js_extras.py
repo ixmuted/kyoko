@@ -132,9 +132,9 @@ CORE_JS_PART3 = r"""
       { cat: 'Pages', grp: 'Pages', label: 'Library', meta: 'History', icon: 'library', run: function () { location.href = '/history'; } },
       { cat: 'Pages', grp: 'Pages', label: 'Settings', meta: 'Preferences', icon: 'sliders-horizontal', run: function () { location.href = '/settings'; } },
       { cat: 'Pages', grp: 'Pages', label: 'Help Center', meta: 'Docs', icon: 'circle-help', run: function () { location.href = '/help'; } },
-      { cat: 'Settings', grp: 'Settings', label: 'Theme: Dark', meta: 'Appearance', icon: 'settings', run: function () { applyTheme('dark'); act('save_settings', { settings: { theme: 'dark' } }); toast('Saved', 'success'); } },
-      { cat: 'Settings', grp: 'Settings', label: 'Theme: Light', meta: 'Appearance', icon: 'settings', run: function () { applyTheme('light'); act('save_settings', { settings: { theme: 'light' } }); toast('Saved', 'success'); } },
-      { cat: 'Settings', grp: 'Settings', label: 'Theme: System', meta: 'Appearance', icon: 'settings', run: function () { applyTheme('system'); act('save_settings', { settings: { theme: 'system' } }); toast('Saved', 'success'); } },
+      { cat: 'Settings', grp: 'Settings', label: 'Theme: Dark', meta: 'Appearance', icon: 'settings', run: function () { applyTheme('dark'); act('save_settings', { settings: { theme: 'dark' } }); } },
+      { cat: 'Settings', grp: 'Settings', label: 'Theme: Light', meta: 'Appearance', icon: 'settings', run: function () { applyTheme('light'); act('save_settings', { settings: { theme: 'light' } }); } },
+      { cat: 'Settings', grp: 'Settings', label: 'Theme: System', meta: 'Appearance', icon: 'settings', run: function () { applyTheme('system'); act('save_settings', { settings: { theme: 'system' } }); } },
       { cat: 'Settings', grp: 'Settings', label: 'Engine Mode: Auto', meta: 'Engine', icon: 'zap', run: function () { setEngineMode('auto'); } },
       { cat: 'Settings', grp: 'Settings', label: 'Engine Mode: Normal', meta: 'Engine', icon: 'torrent', run: function () { setEngineMode('normal'); } },
       { cat: 'Settings', grp: 'Settings', label: 'Engine Mode: WebRTC', meta: 'Engine', icon: 'globe', run: function () { setEngineMode('webtorrent'); } },
@@ -253,7 +253,7 @@ CORE_JS_PART3 = r"""
     palList.innerHTML = out.join('');
     $$('.pal-row', palList).forEach(function (b) {
       b.addEventListener('click', function () { var c = palFiltered[Number(b.getAttribute('data-pi'))]; closePalette(); if (c) c.run(); });
-      b.addEventListener('pointerenter', function () { palIdx = Number(b.getAttribute('data-pi')); paintPalActive(); });
+      b.addEventListener('pointerenter', function (ev) { if (ev.pointerType !== 'mouse') return; palIdx = Number(b.getAttribute('data-pi')); paintPalActive(); });
     });
   }
   window.openPalette = function (cat) {
