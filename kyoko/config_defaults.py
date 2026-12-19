@@ -88,10 +88,6 @@ DEFAULT_SETTINGS = {
     "developer_mode": False,
     "default_sort": "added_desc",
     "theme": "dark",
-    "ui_font": "sans",
-    "android_auto_close_idle": True,
-    "android_pause_low_battery": True,
-    "android_wifi_only": False,
     # Display & UX preferences
     "time_format": "12h",
     "ext_landing_page": "/",

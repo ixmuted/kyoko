@@ -126,17 +126,6 @@ LUCIDE = {
     'sprout': '<path d="M7 20h10" /><path d="M10 20c5.5-2.5.8-6.4 3-10" /><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z" /><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z" />',
     'queue': '<rect x="3" y="4" width="18" height="5" rx="1.8" /><rect x="3" y="11" width="18" height="5" rx="1.8" /><path d="M3 20h10" /><path d="M7 6.5h6M7 13.5h4" />',
     'check-all': '<path d="M18 6 7 17l-5-5" /><path d="m22 10-7.5 7.5L13 16" />',
-    # Android-only Claude-style icons (web workstation/library icons remain untouched)
-    'workstation-android': '<rect x="3.5" y="3.5" width="7" height="8.5" rx="2" /><rect x="13.5" y="3.5" width="7" height="5" rx="2" /><rect x="13.5" y="11.5" width="7" height="9" rx="2" /><rect x="3.5" y="15" width="7" height="5.5" rx="2" />',
-    'workstation-filled': '<rect x="3.5" y="3.5" width="7" height="8.5" rx="2" fill="currentColor" stroke="none" /><rect x="13.5" y="3.5" width="7" height="5" rx="2" fill="currentColor" stroke="none" /><rect x="13.5" y="11.5" width="7" height="9" rx="2" fill="currentColor" stroke="none" /><rect x="3.5" y="15" width="7" height="5.5" rx="2" fill="currentColor" stroke="none" />',
-    'library-android': '<path d="M8.5 5h7" /><path d="M6.5 8.2h11" /><path d="M4.5 11.5h15l-1.1 7.2a2 2 0 0 1-2 1.7H7.6a2 2 0 0 1-2-1.7l-1.1-7.2z" />',
-    'library-filled': '<path d="M8.5 5h7" stroke-width="2" /><path d="M6.5 8.2h11" stroke-width="2" /><path d="M4.5 11.5h15l-1.1 7.2a2 2 0 0 1-2 1.7H7.6a2 2 0 0 1-2-1.7l-1.1-7.2z" fill="currentColor" stroke="currentColor" stroke-width="1.4" />',
-    'upload-filled': '<rect x="3.5" y="14.5" width="17" height="5.5" rx="2.2" fill="currentColor" stroke="none" /><path d="M12 13V4.5" stroke-width="2.2" /><path d="m7.5 8.8 4.5-4.5 4.5 4.5" stroke-width="2.2" />',
-    'settings-filled': '<path d="M12 3.2l1.6 1.2a2 2 0 0 0 2.1.2l1.9-.6 1.4 2.4-1.3 1.5a2 2 0 0 0 0 2.2l1.3 1.5-1.4 2.4-1.9-.6a2 2 0 0 0-2.1.2L12 20.8l-1.6-1.2a2 2 0 0 0-2.1-.2l-1.9.6-1.4-2.4 1.3-1.5a2 2 0 0 0 0-2.2L5 12.4l1.4-2.4 1.9.6a2 2 0 0 0 2.1-.2z" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="3" fill="var(--bg-elevated, #2A2A2A)" stroke="none" />',
-    'sort-lines': '<path d="M4.5 7h15" /><path d="M7.5 12h9" /><path d="M10.5 17h3" />',
-    'more-vertical': '<circle cx="12" cy="5.5" r="1.4" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" /><circle cx="12" cy="18.5" r="1.4" fill="currentColor" stroke="none" />',
-    'sparkles': '<path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7z" /><path d="M19 3v3M20.5 4.5h-3" />',
-    'arrow-left': '<path d="M19 12H5" /><path d="m12 19-7-7 7-7" />',
 }
 
 ICONS = LUCIDE
