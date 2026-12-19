@@ -5,7 +5,7 @@ import html as html_lib
 from kyoko.page_history import render_history_page as _render_history
 from kyoko.page_home import render_home_page  # noqa: F401
 from kyoko.page_upload import render_upload_page as _render_upload
-from kyoko.ui_docs import render_help_page, render_privacy_page, render_security_page, render_terms_page  # noqa: F401
+from kyoko.ui_docs import render_help_page, render_info_page, render_privacy_page, render_security_page, render_terms_page  # noqa: F401
 from kyoko.ui_icons import icon, illustration
 from kyoko.ui_settings import render_settings_page  # noqa: F401
 from kyoko.ui_tokens import page_shell

@@ -27,8 +27,8 @@ def _render_nav_rail():
         f'<button type="button" class="set-nav-btn" data-cat-btn="danger" aria-current="false">'
         f'{icon("triangle-alert", 16)}<span class="set-nav-lbl">Danger zone</span><span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></button>'
     )
-    links = (("/help", "Help", "help-circle"), ("/terms", "Terms of Service", "file-text"), ("/privacy", "Privacy Policy", "shield"),
-             ("/security", "Security", "shield-check"), ("/cookies", "Cookie choices", "cookie"))
+    links = (("/info", "Help & Legal Info", "help-circle"), ("/privacy", "Privacy Policy", "shield"),
+             ("/terms", "Terms of Service", "file-text"), ("/security", "Security", "shield-check"))
     group4 = "".join(
         f'<a class="set-nav-btn set-legal-link" href="{h}">{icon(ico, 16)}<span class="set-nav-lbl">{E(lbl)}</span>'
         f'<span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></a>'

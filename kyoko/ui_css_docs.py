@@ -1,5 +1,4 @@
-# kyoko/ui_css_docs.py — Help center and legal pages: top bar, hero search, topic cards,
-# three-column article layout, serif legal prose, metadata strip, sticky contents menu and print rules.
+# kyoko/ui_css_docs.py — Help center, legal pages, and unified mobile Info Hub styling.
 
 CSS_DOCS = r"""
 .doc-util-bar { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 62px; padding: 0 28px; background: color-mix(in srgb, var(--bg-canvas) 88%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-bottom: 1px solid var(--border-hairline); }
@@ -9,20 +8,51 @@ CSS_DOCS = r"""
 .doc-brand-sub { padding-left: 12px; margin-left: 2px; border-left: 1px solid var(--border-subtle); font-size: 13.5px; color: var(--ink-muted); }
 .doc-nav { display: flex; align-items: center; gap: 2px; }
 .doc-back-btn, .doc-switch, .doc-topbar-title { display: none; }
-.doc-util-bar { justify-content: space-between; }
 .doc-nav a { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border-radius: var(--rad-sm); color: var(--ink-secondary); font-size: 14px; text-decoration: none; transition: background-color 120ms, color 120ms; }
 .doc-nav a:hover { background: var(--hover); color: var(--ink-primary); }
 .doc-nav a.active { color: var(--ink-primary); font-weight: 500; background: var(--bg-surface-2); }
+
+/* Unified Info Hub (hidden on desktop except /info, primary view on mobile) */
+.m-info-hub { display: none; }
+body[data-page="info"] .m-info-hub { display: flex; flex-direction: column; max-width: 740px; margin: 24px auto 64px; padding: 0 20px; gap: 14px; }
+.m-info-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 999px; background: var(--bg-surface-1, #1C1C1C); border: 1px solid var(--border-hairline); }
+.m-info-tab { height: 38px; border: 0; border-radius: 999px; background: transparent; color: var(--ink-secondary); font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out), transform 120ms var(--ease-out); }
+.m-info-tab.is-active { background: #2D2D2D; color: #F5F5F5; font-weight: 600; }
+html[data-theme="light"] .m-info-tab.is-active { background: #FFFFFF; color: #141413; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08); }
+.m-info-tab:active { transform: scale(0.96); }
+.m-info-sheet { display: flex; flex-direction: column; gap: 14px; padding: 18px 16px 28px; border-radius: 24px; background: var(--bg-surface, #161616); border: 1px solid var(--border-hairline); }
+.m-info-search-wrap { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border-radius: 999px; background: var(--bg-surface-2, #222222); color: var(--ink-muted); }
+.m-info-search-wrap input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink-primary); font: inherit; font-size: 15px; }
+.m-info-search-wrap input::placeholder { color: var(--ink-muted); }
+.m-info-sec-label { padding: 4px 4px 8px; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+.m-info-group { display: flex; flex-direction: column; gap: 2px; }
+.m-info-card { background: var(--bg-surface-1, #1C1C1C); border-radius: 4px; overflow: hidden; transition: background-color 140ms var(--ease-out); }
+.m-info-card:first-child { border-top-left-radius: 20px; border-top-right-radius: 20px; }
+.m-info-card:last-child { border-bottom-left-radius: 20px; border-bottom-right-radius: 20px; }
+.m-info-sum { list-style: none; display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 14px 16px; cursor: pointer; -webkit-user-select: none; user-select: none; }
+.m-info-sum::-webkit-details-marker { display: none; }
+.m-info-ico { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: rgba(255, 255, 255, 0.06); color: var(--ink-primary); flex: none; }
+html[data-theme="light"] .m-info-ico { background: rgba(20, 20, 19, 0.06); }
+.m-info-title { flex: 1; min-width: 0; font-size: 15.5px; font-weight: 500; color: var(--ink-primary); }
+.m-info-chev { display: inline-flex; color: var(--ink-muted); transition: transform 200ms var(--ease-sheet-in); }
+.m-info-card[open] .m-info-chev { transform: rotate(180deg); }
+.m-info-body { padding: 0 16px 16px 60px; font-size: 14px; line-height: 1.6; color: var(--ink-secondary); }
+.m-info-body p { margin: 0 0 8px; }
+.m-info-body p:last-child { margin-bottom: 0; }
+.m-info-body a { color: #6EA8FE; text-decoration: underline; text-underline-offset: 3px; }
+
 @media (max-width: 899px) {
   /* Claude-style utility bar: circular back | centred page title | circular page-switch kebab */
-  .doc-util-bar { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; height: auto; min-height: 56px; gap: 8px; padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px; background: var(--bg-canvas); border: 0; }
-  .doc-util-left, .doc-nav, .doc-brand-sub { display: none; }
+  .doc-util-bar { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; height: auto; min-height: 56px; gap: 8px; padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px; background: var(--bg-canvas); border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .doc-util-left, .doc-nav, .doc-brand-sub, .doc-desktop-view, .legal-back { display: none !important; }
   .doc-back-btn, .doc-switch-btn { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--bg-surface-2); border: 0; color: var(--ink-primary); }
   .doc-topbar-title { display: block; min-width: 0; text-align: center; font-size: 17px; font-weight: 600; color: var(--ink-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .doc-switch { display: inline-flex; justify-self: end; }
+  .m-info-hub { display: flex; flex-direction: column; flex: 1; gap: 12px; padding: 6px 0 0; min-height: calc(100dvh - 64px); }
+  .m-info-tabs { margin: 0 14px; }
+  .m-info-sheet { flex: 1; border-radius: 24px 24px 0 0; border-bottom: 0; border-left: 0; border-right: 0; padding: 18px 16px calc(32px + env(safe-area-inset-bottom, 0px)); }
   .legal-wrap { padding: 28px 16px 64px; }
-  .legal-sticky-toc { top: 0; }
-  .cookie-tbl { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .legal-sticky-toc { top: 60px; }
 }
 
 .help-hero { max-width: 760px; margin: 0 auto; padding: 64px 24px 40px; text-align: center; }
@@ -77,8 +107,6 @@ CSS_DOCS = r"""
 
 .legal-wrap { max-width: 740px; margin: 0 auto; padding: 48px 24px 88px; }
 .legal-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 26px; }
-.legal-back { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--ink-secondary); text-decoration: none; }
-.legal-back:hover { color: var(--ink-primary); }
 .legal-nav-links { display: inline-flex; align-items: center; gap: 4px; }
 .legal-nav-links a { padding: 5px 11px; border-radius: var(--rad-pill); font-size: 13px; color: var(--ink-muted); text-decoration: none; }
 .legal-nav-links a:hover { color: var(--ink-primary); }
@@ -99,11 +127,6 @@ CSS_DOCS = r"""
 .legal-prose.doc p, .legal-prose.doc li { font-family: var(--font-serif); font-size: 17.5px; line-height: 1.65; color: var(--ink-primary); opacity: 0.92; }
 .legal-prose.doc h2 { font-size: 27px; }
 .doc .btn { font-family: var(--font-sans); }
-.cookie-tbl { width: 100%; margin: 18px 0 20px; border-collapse: collapse; font-size: 14px; }
-.cookie-tbl th, .cookie-tbl td { padding: 12px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border-hairline); }
-.cookie-tbl th { font-size: 12px; font-weight: 600; color: var(--ink-muted); }
-.cookie-tbl td:first-child { width: 32%; font-weight: 500; color: var(--ink-primary); }
-.cookie-tbl td { font-family: var(--font-sans); font-size: 14px; color: var(--ink-secondary); }
 @media print { .doc-util-bar, .legal-sticky-toc, .page-foot, .legal-top { display: none !important; } body { background: #fff; color: #000; } }
 """
 

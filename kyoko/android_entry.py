@@ -13,15 +13,16 @@ _STATE = {
     "aria2_ok": False,
     "error": "",
 }
+_ACTIVE_STATUSES = frozenset({"downloading", "resolving", "syncing_drive", "packaging", "seeding"})
 
 
 def _build_page_provider(manager, http_srv):
     from kyoko.web_ui import build_ui_html
     from kyoko.ui_pages import (
-        render_home_page,
         render_upload_page,
         render_history_page,
         render_settings_page,
+        render_info_page,
         render_help_page,
         render_privacy_page,
         render_security_page,
@@ -34,19 +35,19 @@ def _build_page_provider(manager, http_srv):
         port_, tok_ = http_srv.port, http_srv.token
         if route in ("/", "/home", "/workstation", "/dashboard"):
             return build_ui_html(port_, tok_, settings=st)
-        if route == "/dashboard":
-            return build_ui_html(port_, tok_, settings=st)
         if route == "/upload":
             return render_upload_page(manager, port_, tok_)
         if route == "/history":
             return render_history_page(manager, port_, tok_)
         if route == "/settings":
             return render_settings_page(manager, port_, tok_)
+        if route == "/info":
+            return render_info_page("help", st, port_, tok_)
         if route == "/help":
             return render_help_page(st, port_, tok_)
         if route in ("/privacy", "/cookies"):
             return render_privacy_page(st, port_, tok_)
-        if route == "/terms":
+        if route in ("/terms", "/tos"):
             return render_terms_page(st, port_, tok_)
         if route == "/security":
             return render_security_page(st, port_, tok_)
@@ -116,7 +117,6 @@ def start_server(work_dir, state_dir, aria2_bin="", port=6888, token=None):
 
         threading.Thread(target=_load_trackers_async, daemon=True).start()
 
-        http_srv = None
         http_srv = KyokoHttpServer(
             CONFIG["WORK_DIR"],
             api_handler=lambda ep, pl: dispatch_api(manager, ep, pl),
@@ -143,6 +143,27 @@ def start_server(work_dir, state_dir, aria2_bin="", port=6888, token=None):
             "aria2_ok": aria2_ok,
             "error": err_msg,
         }
+
+
+def get_transfer_status():
+    """Return active and queued transfer counts for Android foreground-service lifecycle."""
+    with _LOCK:
+        mgr = _STATE.get("manager")
+    if mgr is None:
+        return {"active": 0, "queued": 0, "total": 0}
+    try:
+        jobs = list(getattr(mgr, "jobs", {}).values()) if isinstance(getattr(mgr, "jobs", None), dict) else list(getattr(mgr, "jobs", []) or [])
+        active = 0
+        queued = 0
+        for job in jobs:
+            st = (job.get("status") if isinstance(job, dict) else getattr(job, "status", "")) or ""
+            if st in _ACTIVE_STATUSES:
+                active += 1
+            elif st == "queued":
+                queued += 1
+        return {"active": active, "queued": queued, "total": active + queued}
+    except Exception:
+        return {"active": 0, "queued": 0, "total": 0}
 
 
 def stop_server():

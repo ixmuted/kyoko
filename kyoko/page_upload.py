@@ -102,7 +102,16 @@ UPLOAD_JS = r"""
       advBody.setAttribute('data-open', open ? 'false' : 'true');
       advBtn.setAttribute('aria-expanded', open ? 'false' : 'true');
       var wrap = advBtn.closest('.accordion'); if (wrap) wrap.classList.toggle('open', !open);
+      if (!open && window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) {
+        var cs = el('createTorrentSheet'); if (cs) cs.setAttribute('data-snap', 'full');
+        setTimeout(function () { advBody.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 140);
+      }
     });
+  }
+  var tnameIn = el('tname'), tnameCnt = el('tnameCount');
+  if (tnameIn && tnameCnt) {
+    var syncTname = function () { tnameCnt.textContent = tnameIn.value.length + ' / 120'; tnameCnt.classList.toggle('is-near', tnameIn.value.length >= 105); };
+    tnameIn.addEventListener('input', syncTname); syncTname();
   }
 
   document.addEventListener('click', function (e) {
@@ -200,7 +209,7 @@ UPLOAD_JS = r"""
       btn.innerHTML = I('sprout', 16) + '<span>Create &amp; seed</span>';
     }
     if (!r.ok) { toast(r.error || 'Could not create torrent', 'error'); return; }
-    var pubName = (r.upload && r.upload.name) || el('upName').value.trim() || 'Torrent';
+    var pubName = (r.upload && r.upload.name) || (el('tname') && el('tname').value.trim()) || 'Torrent'; if (el('tname')) { el('tname').value = ''; if (el('tnameCount')) el('tnameCount').textContent = '0 / 120'; }
     notifyEvent('Torrent published', pubName + (r.seeding_queued ? ' is now seeding.' : ' is ready.'), 'upload');
     picked = [];
     renderPicked();
@@ -391,15 +400,15 @@ def render_upload_page(manager, port, token, search_box_fn, pager_fn):
     </div>
 
     <div class="field">
-      <label for="tname">Torrent name</label>
-      <input id="tname" class="input" placeholder="Optional. Defaults to the file or folder name">
+      <div class="field-label-row"><label for="tname">Torrent name</label><span class="char-count" id="tnameCount" aria-live="polite">0 / 120</span></div>
+      <input id="tname" class="input" maxlength="120" autocomplete="off" placeholder="Optional. Defaults to file name">
     </div>
 
     <div class="accordion">
       <button type="button" class="accordion-head" id="advToggle" aria-expanded="false" aria-controls="advAccordion">
         <span>Advanced options</span><span class="chev">{icon("chevron-down", 16)}</span>
       </button>
-      <div class="accordion-body" id="advAccordion" data-open="false">
+      <div class="accordion-body" id="advAccordion" data-open="false"><div class="acc-inner">
         <div class="form-row-2">
           <div class="field">
             <label for="piece">Piece size</label>
@@ -435,7 +444,7 @@ def render_upload_page(manager, port, token, search_box_fn, pager_fn):
           <label for="comment">Comment</label>
           <input id="comment" class="input" placeholder="Optional notes or checksum reference">
         </div>
-      </div>
+      </div></div>
     </div>
 
     <div class="panel hidden" id="result">

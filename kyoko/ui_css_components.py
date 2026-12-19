@@ -111,7 +111,7 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
   .app-shell, .app-shell[data-sidebar="collapsed"] { grid-template-columns: minmax(0, 1fr); }
   .sidebar, .scrim { display: none !important; }
   .sb-toggle { display: none; }
-  .mobile-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: sticky; top: 0; z-index: 40; height: 54px; padding: 0 10px; background: color-mix(in srgb, var(--bg-canvas) 90%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border-hairline); }
+  .mobile-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: sticky; top: 0; z-index: 40; height: 54px; padding: 0 10px; background: var(--bg-canvas); border-bottom: 1px solid var(--border-hairline); }
   .mobile-bar .sb-brand { gap: 8px; }
   .page { padding: 24px 16px 96px; }
   .page-title { font-size: 28px; }

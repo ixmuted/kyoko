@@ -124,6 +124,13 @@ DASH_JS_QUEUE = r"""
     var act0 = document.querySelector('#wsFilterMenu .is-active [data-count-for]'); if (act0 && el('wsFilterCount')) el('wsFilterCount').textContent = act0.textContent;
     var qm = el('btnQueueMenu');
     if (qm) qm.classList.toggle('hidden', connState !== 'live' || (c.active + c.paused + c.done) === 0);
+    var cd = el('mbClearDone') || document.querySelector('#mbWsMenuWrap [data-qact="clear_done"]');
+    if (cd) {
+      var noDone = c.done === 0;
+      cd.disabled = noDone;
+      cd.setAttribute('aria-disabled', noDone ? 'true' : 'false');
+      cd.classList.toggle('is-disabled', noDone);
+    }
   }
   var pendingApply = null, pendingTimer = null;
   function apply(r) {
@@ -267,11 +274,15 @@ DASH_JS_QUEUE = r"""
     ['bPause', 'bResume', 'bZip', 'bRemove'].forEach(function (id) { var b = el(id); if (b) b.disabled = selected.size === 0; });
     var base = 'queue-list' + (selOn ? ' selecting' : '');
     if (!all.length) {
+      document.body.classList.add('ws-is-empty');
+      var mc = el('mainContent'); if (mc) mc.scrollTop = 0;
+      var sh = el('appShell'); if (sh) sh.classList.remove('is-scrolled');
       pager.classList.add('hidden');
       box.className = base;
       box.innerHTML = '<div class="empty">' + ILL_WS + '<h3>Your workstation is clear</h3><p>Add a magnet link or .torrent file, or use the search button to find public torrents.</p></div>';
       return;
     }
+    document.body.classList.remove('ws-is-empty');
     var list = filtered();
     if (!list.length) {
       pager.classList.add('hidden');
