@@ -51,8 +51,12 @@ class SearchCoreMixin:
         q = _plain_query(q)
         cache_key = q.lower()
         cached = self._search_cache.get(cache_key)
+        was_cached = False
+        cached_at = int(time.time())
         if cached and (time.time() - cached["ts"]) < 180:
             all_items = list(cached["items"])
+            was_cached = True
+            cached_at = int(cached["ts"])
         else:
             all_items = []
             enc = urllib.parse.quote(q)
@@ -319,6 +323,8 @@ class SearchCoreMixin:
             "page_size": ps,
             "total_pages": total_pages,
             "has_more": (start + ps) < total,
+            "cached": was_cached,
+            "cached_at": cached_at,
         }
 
     def search_torrents(self, query):

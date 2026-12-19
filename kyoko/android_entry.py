@@ -75,6 +75,12 @@ def start_server(work_dir, state_dir, aria2_bin="", port=6888, token=None):
         os.makedirs(state_dir, exist_ok=True)
         os.environ["KYOKO_WORK_DIR"] = work_dir
         os.environ["KYOKO_STATE_DIR"] = state_dir
+        os.environ["KYOKO_ANDROID"] = "1"
+        sandbox_dir = os.path.join(work_dir, ".sandbox")
+        os.makedirs(sandbox_dir, exist_ok=True)
+        nomedia = os.path.join(sandbox_dir, ".nomedia")
+        if not os.path.exists(nomedia):
+            open(nomedia, "ab").close()
         if aria2_bin:
             os.environ["KYOKO_ARIA2_BIN"] = aria2_bin
 
@@ -93,6 +99,16 @@ def start_server(work_dir, state_dir, aria2_bin="", port=6888, token=None):
         settings = load_settings()
         settings["download_dir"] = CONFIG["WORK_DIR"]
         settings["auto_drive"] = False
+        # Apply Android-only defaults cleanly without altering web app defaults
+        if "ui_font" not in settings or settings.get("ui_font") not in ("serif", "sans", "system"):
+            settings["ui_font"] = "serif"
+        if not settings.get("categories") or settings.get("categories") == [
+            "Default", "Movies", "TV", "Anime", "Software", "Games", "Music"
+        ]:
+            settings["categories"] = ["Default"]
+        settings.setdefault("android_auto_close_idle", True)
+        settings.setdefault("android_pause_low_battery", True)
+        settings.setdefault("android_wifi_only", False)
         save_settings(settings)
 
         engine = Aria2Engine()
@@ -164,3 +180,17 @@ def stop_server():
 def is_running():
     with _LOCK:
         return _STATE["http"] is not None
+
+
+def get_active_transfer_count():
+    """Return count of actively downloading/seeding/resolving transfers on Android."""
+    with _LOCK:
+        mgr = _STATE.get("manager")
+    if mgr is None:
+        return 0
+    try:
+        snap = mgr.snapshot()
+        jobs = (snap or {}).get("jobs") or []
+        return sum(1 for j in jobs if j.get("status") in ("active", "downloading", "resolving", "seeding", "checking"))
+    except Exception:
+        return 0

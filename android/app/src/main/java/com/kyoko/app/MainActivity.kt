@@ -2,29 +2,34 @@ package com.kyoko.app
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.DownloadManager
+import android.app.ActivityManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.provider.DocumentsContract
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.util.Base64
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -46,6 +51,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
@@ -61,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var holdSplash = true
     private var loaded = false
+    private var lastLowBatteryFlag = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -146,6 +153,160 @@ class MainActivity : AppCompatActivity() {
 
     private var transferNotifSeq = 7000
 
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null) return
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
+            if (level < 0 || scale <= 0) return
+            val pct = (level * 100) / scale
+            val isLow = pct < 15 && !charging
+            if (isLow != lastLowBatteryFlag) {
+                lastLowBatteryFlag = isLow
+                if (::webView.isInitialized) {
+                    webView.post {
+                        webView.evaluateJavascript(
+                            "window.__onBatteryStatus && window.__onBatteryStatus($pct, $isLow, $charging);",
+                            null
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun isLowEndDevice(): Boolean {
+        return try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val lowRam = am?.isLowRamDevice ?: false
+            lowRam || Runtime.getRuntime().availableProcessors() <= 4
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun isTrustedLoopbackOrigin(): Boolean {
+        if (!::webView.isInitialized) return false
+        var currentUrl = ""
+        val latch = java.util.concurrent.CountDownLatch(1)
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            currentUrl = webView.url ?: ""
+            latch.countDown()
+        } else {
+            runOnUiThread {
+                currentUrl = webView.url ?: ""
+                latch.countDown()
+            }
+            try { latch.await(1, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Throwable) {}
+        }
+        return try {
+            val uri = Uri.parse(currentUrl)
+            val host = uri.host ?: ""
+            val port = uri.port
+            uri.scheme == "http" &&
+                (host == "127.0.0.1" || host == "localhost") &&
+                (port == KyokoService.DEFAULT_PORT || port == -1)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun resolveLocalUrl(rawUrl: String): String {
+        if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) return rawUrl
+        val path = if (rawUrl.startsWith("/")) rawUrl else "/$rawUrl"
+        return "http://127.0.0.1:${KyokoService.DEFAULT_PORT}$path"
+    }
+
+    private fun sanitizeDownloadName(name: String): String {
+        val base = name.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
+            .trim()
+            .take(140)
+        return base.ifBlank { "kyoko_download.bin" }
+    }
+
+    private fun guessMimeType(fileName: String): String {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        if (ext.isNotBlank()) {
+            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            if (!mime.isNullOrBlank()) return mime
+        }
+        return "application/octet-stream"
+    }
+
+    private fun streamLocalUrlToPublicDownloads(
+        urlStr: String,
+        fileName: String,
+        mimeType: String
+    ): Pair<Boolean, String> {
+        var conn: HttpURLConnection? = null
+        return try {
+            val uri = Uri.parse(urlStr)
+            val host = uri.host ?: ""
+            if (host != "127.0.0.1" && host != "localhost") {
+                return Pair(false, "Blocked non-local download host")
+            }
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 30000
+                if (KyokoService.authToken.isNotBlank()) {
+                    setRequestProperty("X-Kyoko-Token", KyokoService.authToken)
+                }
+                val cookie = CookieManager.getInstance().getCookie(urlStr)
+                if (!cookie.isNullOrBlank()) setRequestProperty("Cookie", cookie)
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                return Pair(false, "Server returned HTTP $code")
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Kyoko")
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val resolver = contentResolver
+                val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return Pair(false, "Could not create MediaStore entry")
+                try {
+                    resolver.openOutputStream(itemUri)?.use { out ->
+                        conn.inputStream.use { inp -> inp.copyTo(out, bufferSize = 64 * 1024) }
+                    } ?: return Pair(false, "Could not open output stream")
+                    val done = ContentValues().apply {
+                        put(MediaStore.Downloads.IS_PENDING, 0)
+                    }
+                    resolver.update(itemUri, done, null, null)
+                    Pair(true, "Downloads/Kyoko/$fileName")
+                } catch (e: Throwable) {
+                    try { resolver.delete(itemUri, null, null) } catch (_: Throwable) {}
+                    Pair(false, e.message ?: "Write error")
+                }
+            } else {
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "Kyoko"
+                ).apply { mkdirs() }
+                val target = File(dir, fileName)
+                target.outputStream().use { out ->
+                    conn.inputStream.use { inp -> inp.copyTo(out, bufferSize = 64 * 1024) }
+                }
+                MediaScannerConnection.scanFile(
+                    this@MainActivity, arrayOf(target.absolutePath), arrayOf(mimeType), null
+                )
+                Pair(true, "Downloads/Kyoko/$fileName")
+            }
+        } catch (t: Throwable) {
+            Pair(false, t.message ?: "Download failed")
+        } finally {
+            try { conn?.disconnect() } catch (_: Throwable) {}
+        }
+    }
+
     private fun canPostNotifications(): Boolean {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
@@ -189,6 +350,7 @@ class MainActivity : AppCompatActivity() {
     inner class NativeBridge {
         @JavascriptInterface
         fun setTheme(mode: String?) {
+            if (!isTrustedLoopbackOrigin()) return
             val isLight = mode?.lowercase() == "light"
             getSharedPreferences("kyoko_ui", Context.MODE_PRIVATE).edit()
                 .putString("theme", if (isLight) "light" else "dark").apply()
@@ -196,10 +358,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun hasNotifyPermission(): Boolean = canPostNotifications()
+        fun hasNotifyPermission(): Boolean = isTrustedLoopbackOrigin() && canPostNotifications()
 
         @JavascriptInterface
         fun requestNotifyPermission() {
+            if (!isTrustedLoopbackOrigin()) return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !canPostNotifications()) {
                 runOnUiThread { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
             }
@@ -207,6 +370,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun notify(title: String?, body: String?, kind: String?) {
+            if (!isTrustedLoopbackOrigin()) return
             val t = (title ?: "KYOKO").trim().take(120)
             val b = (body ?: "").trim().take(280)
             val k = (kind ?: "success").trim().lowercase()
@@ -215,6 +379,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun copyText(text: String?): Boolean {
+            if (!isTrustedLoopbackOrigin()) return false
             return try {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
                 cm.setPrimaryClip(ClipData.newPlainText("KYOKO", text ?: ""))
@@ -226,6 +391,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun readClipboard(): String {
+            if (!isTrustedLoopbackOrigin()) return ""
             return try {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return ""
                 val clip = cm.primaryClip ?: return ""
@@ -237,7 +403,46 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setBatteryPrefs(autoClose: Boolean) {
+            if (!isTrustedLoopbackOrigin()) return
+            KyokoService.autoCloseIdle = autoClose
+        }
+
+        @JavascriptInterface
+        fun setActiveTransfers(count: Int) {
+            if (!isTrustedLoopbackOrigin()) return
+            KyokoService.activeTransferCount = maxOf(0, count)
+        }
+
+        @JavascriptInterface
+        fun saveToDevice(rawUrl: String?, suggestedName: String?, mimeType: String?) {
+            if (!isTrustedLoopbackOrigin()) return
+            val urlStr = resolveLocalUrl(rawUrl ?: return)
+            val safeName = sanitizeDownloadName(suggestedName ?: "kyoko_download")
+            val safeMime = mimeType?.takeIf { it.isNotBlank() } ?: guessMimeType(safeName)
+            ioExecutor.execute {
+                val result = streamLocalUrlToPublicDownloads(urlStr, safeName, safeMime)
+                runOnUiThread {
+                    if (result.first) {
+                        Toast.makeText(this@MainActivity, "Saved to Downloads: ${result.second}", Toast.LENGTH_SHORT).show()
+                        webView.evaluateJavascript(
+                            "window.__onNativeSaveResult && window.__onNativeSaveResult(true, ${JSONObject.quote(result.second)});",
+                            null
+                        )
+                    } else {
+                        Toast.makeText(this@MainActivity, "Save failed: ${result.second}", Toast.LENGTH_LONG).show()
+                        webView.evaluateJavascript(
+                            "window.__onNativeSaveResult && window.__onNativeSaveResult(false, ${JSONObject.quote(result.second)});",
+                            null
+                        )
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun pickFolder() {
+            if (!isTrustedLoopbackOrigin()) return
             runOnUiThread {
                 try {
                     folderPickerLauncher.launch(null)
@@ -268,6 +473,7 @@ class MainActivity : AppCompatActivity() {
             isHapticFeedbackEnabled = true
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
+            setLayerType(View.LAYER_TYPE_NONE, null)
         }
         applyThemeColors(systemIsLight)
 
@@ -312,8 +518,24 @@ class MainActivity : AppCompatActivity() {
         pollUntilReady()
     }
 
+    private fun injectAndroidShellFlags(view: WebView?) {
+        val lowEnd = if (isLowEndDevice()) "true" else "false"
+        view?.evaluateJavascript(
+            """
+            (function(){
+              var r = document.documentElement;
+              r.classList.add('is-android-app');
+              r.style.setProperty('--safe-bottom', '0px');
+              window.KYOKO_ANDROID = true;
+              if ($lowEnd) r.classList.add('is-low-end');
+            })();
+            """.trimIndent(),
+            null
+        )
+    }
+
     private fun applyThemeColors(isLight: Boolean) {
-        val bgColor = Color.parseColor(if (isLight) "#FAF9F5" else "#0B0B0B")
+        val bgColor = Color.parseColor(if (isLight) "#F5F4F0" else "#0B0B0B")
         rootView.setBackgroundColor(bgColor)
         webView.setBackgroundColor(bgColor)
         @Suppress("DEPRECATION")
@@ -330,15 +552,42 @@ class MainActivity : AppCompatActivity() {
         val filter = IntentFilter(KyokoService.ACTION_READY)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(readyReceiver, filter, RECEIVER_NOT_EXPORTED)
+            registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("DEPRECATION")
             registerReceiver(readyReceiver, filter)
+            @Suppress("DEPRECATION")
+            registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        KyokoService.isAppForeground = true
+        if (::webView.isInitialized) {
+            webView.onResume()
+            webView.resumeTimers()
+        }
+    }
+
+    override fun onPause() {
+        KyokoService.isAppForeground = false
+        if (::webView.isInitialized) {
+            webView.onPause()
+            if (KyokoService.activeTransferCount == 0) {
+                webView.pauseTimers()
+            }
+        }
+        super.onPause()
     }
 
     override fun onStop() {
         try {
             unregisterReceiver(readyReceiver)
+        } catch (_: Throwable) {
+        }
+        try {
+            unregisterReceiver(batteryReceiver)
         } catch (_: Throwable) {
         }
         super.onStop()
@@ -497,9 +746,15 @@ class MainActivity : AppCompatActivity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false)
 
         wv.webViewClient = object : WebViewClient() {
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                injectAndroidShellFlags(view)
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 holdSplash = false
+                injectAndroidShellFlags(view)
                 view?.evaluateJavascript(THEME_SYNC_JS, null)
             }
 
@@ -552,30 +807,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            try {
-                val req = DownloadManager.Request(Uri.parse(url)).apply {
-                    setMimeType(mimeType)
-                    addRequestHeader("User-Agent", userAgent)
-                    if (url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost")) {
-                        val cookie = CookieManager.getInstance().getCookie(url)
-                        if (!cookie.isNullOrBlank()) addRequestHeader("Cookie", cookie)
-                        if (KyokoService.authToken.isNotBlank()) addRequestHeader("X-Kyoko-Token", KyokoService.authToken)
-                    }
-                    val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
-                    setTitle(fileName)
-                    setDescription("Downloaded via Kyoko")
-                    setNotificationVisibility(
-                        DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-                    )
-                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-                }
-                val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-                dm.enqueue(req)
-                Toast.makeText(this, "Saving to Downloads…", Toast.LENGTH_SHORT).show()
-            } catch (_: Throwable) {
-                Toast.makeText(this, "Download failed to start", Toast.LENGTH_SHORT).show()
-            }
+        wv.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
+            val guessed = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            NativeBridge().saveToDevice(url, guessed, mimeType)
         }
     }
 

@@ -4,6 +4,7 @@
 import html as html_lib
 
 from kyoko.ui_icons import icon
+from kyoko.android_mode import is_android_mode
 from kyoko.ui_tokens import page_shell
 
 DOCS_JS = r"""
@@ -93,6 +94,36 @@ def _legal_page(page_title, active, effective, doc_type, audience, scope, sectio
         '<a href="' + href + ('" class="active">' if active == key else '">') + lbl + "</a>"
         for href, lbl, key in (("/privacy", "Privacy", "privacy"), ("/terms", "Terms", "terms"), ("/security", "Security", "security"))
     )
+    if is_android_mode():
+        ico_map = {"privacy": "shield", "terms": "file-text", "security": "shield-check"}
+        hero_ico = ico_map.get(active, "file-text")
+        and_secs = "".join(
+            f'<section class="doc-section-card" id="{sid}"><h2>{html_lib.escape(st)}</h2>{body}</section>'
+            for num, sid, st, body in numbered
+        )
+        and_toc = "".join(
+            f'<a href="#{sid}">{html_lib.escape(st)}</a>'
+            for num, sid, st, _ in numbered
+        )
+        return f"""
+<div class="doc-container" style="padding:14px 14px 28px">
+  <div class="doc-hero-card">
+    <div class="doc-hero-icon">{icon(hero_ico, 20)}</div>
+    <h1>{html_lib.escape(page_title)}</h1>
+    <p>{html_lib.escape(doc_type)} &middot; Effective {html_lib.escape(effective)}</p>
+  </div>
+  <details class="doc-toc-card">
+    <summary>Contents</summary>
+    <div class="doc-toc-list">{and_toc}</div>
+  </details>
+  <article>{and_secs}</article>
+  <div class="claude-group" style="margin-top:14px">
+    <a class="claude-card" href="/help">Help &amp; Documentation</a>
+    <a class="claude-card" href="/terms">Terms of Service</a>
+    <a class="claude-card" href="/privacy">Privacy Policy</a>
+    <a class="claude-card" href="/security">Security</a>
+  </div>
+</div>"""
     return f"""
 <div class="legal-wrap">
   <div class="legal-top"><a class="legal-back" href="/">&larr; Back to Kyoko</a><div class="legal-nav-links">{nav_links}</div></div>

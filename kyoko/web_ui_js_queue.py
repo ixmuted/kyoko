@@ -253,7 +253,12 @@ DASH_JS_QUEUE = r"""
     if (!all.length) {
       pager.classList.add('hidden');
       box.className = base;
-      box.innerHTML = '<div class="empty">' + ILL_WS + '<h3>Your workstation is clear</h3><p>Paste a magnet link above, import a .torrent file, or search public indexes to start your first transfer.</p><button class="btn primary" type="button" data-empty-search>' + I('search', 16) + '<span>Search torrents</span></button></div>';
+      var _isAnd = document.documentElement.classList.contains('is-android-app');
+      box.innerHTML = '<div class="empty">' + ILL_WS + '<h3>Your workstation is clear</h3><p>' +
+        (_isAnd
+          ? 'Tap + to add a magnet or .torrent file, or search public indexes from the top bar.'
+          : 'Paste a magnet link above, import a .torrent file, or search public indexes to start your first transfer.') +
+        '</p>' + (_isAnd ? '' : '<button class="btn primary" type="button" data-empty-search>' + I('search', 16) + '<span>Search torrents</span></button>') + '</div>';
       return;
     }
     var list = filtered();
@@ -334,7 +339,25 @@ DASH_JS_QUEUE = r"""
   async function saveToDevice(ids, name) {
     toast('Preparing download\u2026');
     var r = await act('zip_items', { job_ids: ids, archive_name: name || 'kyoko_download.zip' });
-    if (r.ok && r.url) { download(r.url, r.path); toast('Saving ' + (r.filename || 'file'), 'success'); }
+    if (r.ok && r.url) {
+      var isAnd = document.documentElement.classList.contains('is-android-app');
+      if (isAnd && r.scan_risk && r.scan_risk !== 'clean') {
+        var proceed = await dialog({
+          title: 'Quarantined file review',
+          text: 'Security scan flagged this download (' + r.scan_risk + '). Save it to your device Downloads folder anyway?',
+          confirm: 'Save anyway',
+          cancel: 'Cancel',
+          danger: true
+        });
+        if (!proceed) return;
+      }
+      if (isAnd && window.KyokoNative && typeof window.KyokoNative.saveToDevice === 'function') {
+        window.KyokoNative.saveToDevice(r.url, r.filename || name || 'kyoko_download.zip', r.mime || '');
+        return;
+      }
+      download(r.url, r.path);
+      toast('Saving ' + (r.filename || 'file'), 'success');
+    }
     else if (r.open_inspector) { toast(r.error, 'error'); openInspector(ids[0]); }
     else toast(r.error || 'No finished files found yet', 'error');
   }

@@ -247,7 +247,13 @@ def build_handler_class(server_ref_obj):
             valid_routes = ("/", "/home", "/dashboard", "/workstation", "/hub", "/index.html", "/upload", "/history", "/settings", "/help", "/privacy", "/terms", "/tos", "/security")
             if path in valid_routes and self.server_ref.page_provider:
                 route = "/terms" if path == "/tos" else ("/dashboard" if path in ("/hub", "/workstation") else ("/" if path in ("/index.html", "/home") else path))
-                html_text = self.server_ref.page_provider(route)
+                from kyoko.android_mode import clear_android_request, set_android_request
+                ua = self.headers.get("User-Agent", "")
+                set_android_request("KyokoAndroid" in ua)
+                try:
+                    html_text = self.server_ref.page_provider(route)
+                finally:
+                    clear_android_request()
                 self._send_html(html_text, 200, head_only=head_only, set_cookie=True)
                 return
 
