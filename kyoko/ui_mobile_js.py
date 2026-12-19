@@ -68,33 +68,156 @@ MOBILE_UI_JS = r"""
     }
   }
 
-  /* ---------- Drawer: swipe from the left edge to open, swipe left or press Back to close ---------- */
-  function initDrawer() {
-    var shell = $('#appShell');
-    if (!shell) return;
-    function isOpen() { return shell.getAttribute('data-mobile-sidebar') === 'open'; }
-    function setOpen(v) { if (window.toggleSidebar) window.toggleSidebar(!!v); }
-    var sx = 0, sy = 0, mode = '';
-    document.addEventListener('touchstart', function (e) {
-      mode = '';
-      if (!isPhone() || !e.touches || e.touches.length !== 1) return;
-      sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-      if (isOpen()) mode = 'close';
-      else if (sx <= 20 && !document.body.classList.contains('add-sheet-open')) mode = 'open';
+  /* ---------- Shared menus: custom dropdowns (.ky-dd) and kebab popovers (.ky-kebab) ---------- */
+  var menuHideTimer = null;
+  function closeAllMenus(fromPop, exceptEl) {
+    var any = false;
+    $$('.ky-dd.is-open, .ky-kebab.is-open').forEach(function (el) {
+      if (exceptEl && el === exceptEl) return;
+      any = true;
+      el.classList.remove('is-open');
+      var btn = el.querySelector('[aria-expanded]');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+      var menu = el.querySelector('.ky-dd-menu, .ky-kebab-menu');
+      if (menu) setTimeout(function () { if (!el.classList.contains('is-open')) menu.hidden = true; }, 210);
+    });
+    if (any && !exceptEl && !fromPop) popLayer('menu');
+  }
+  function openMenu(wrap, trigger) {
+    var menu = wrap.querySelector('.ky-dd-menu, .ky-kebab-menu');
+    if (!menu) return;
+    closeAllMenus(true, wrap);
+    menu.hidden = false;
+    void menu.offsetWidth; /* flush so the scale/opacity transition animates */
+    wrap.classList.add('is-open');
+    trigger.setAttribute('aria-expanded', 'true');
+    pushLayer('menu', function () { closeAllMenus(true); });
+  }
+  function initMenus() {
+    document.addEventListener('click', function (e) {
+      var trigger = e.target.closest('.ky-dd-trigger, .ky-kebab-trigger');
+      if (trigger) {
+        var wrap = trigger.closest('.ky-dd, .ky-kebab');
+        if (!wrap) return;
+        e.preventDefault();
+        if (wrap.classList.contains('is-open')) closeAllMenus(false); else openMenu(wrap, trigger);
+        return;
+      }
+      var inMenu = e.target.closest('.ky-dd-menu, .ky-kebab-menu');
+      if (inMenu) {
+        if (e.target.closest('.ky-dd-opt, .ky-kebab-item')) setTimeout(function () { closeAllMenus(false); }, 30);
+        return;
+      }
+      if (document.querySelector('.ky-dd.is-open, .ky-kebab.is-open')) closeAllMenus(false);
+    });
+    window.__escStack.push(function () {
+      if (document.querySelector('.ky-dd.is-open, .ky-kebab.is-open')) { closeAllMenus(false); return true; }
+      return false;
+    });
+  }
+
+  /* ---------- Bottom sheets: 1:1 finger-tracking drag, dismiss on a 110px pull or a downward flick ---------- */
+  var animTimer = null;
+  function markAnimating(ms) {
+    window.KYOKO_ANIMATING = true;
+    clearTimeout(animTimer);
+    animTimer = setTimeout(function () { window.KYOKO_ANIMATING = false; }, ms || 340);
+  }
+  /* Transient GPU layer promotion: promoted only while the sheet moves, released right after (no idle VRAM cost) */
+  function promoteSheet(el, ms) {
+    if (!el) return;
+    markAnimating(ms);
+    el.style.willChange = 'transform';
+    setTimeout(function () { el.style.willChange = 'auto'; }, (ms || 340) + 60);
+  }
+  function attachSheetDrag(sheetEl, handleEl, onClose) {
+    if (!sheetEl || !handleEl || sheetEl.dataset.dragWired) return;
+    sheetEl.dataset.dragWired = '1';
+    var startY = 0, currentY = 0, startTime = 0, dragging = false;
+    handleEl.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1) return;
+      if (e.target.closest('button, a, input, [role="menuitem"]')) return;
+      startY = currentY = e.touches[0].clientY;
+      startTime = Date.now();
+      dragging = true;
+      window.KYOKO_ANIMATING = true;
+      sheetEl.style.willChange = 'transform';
+      sheetEl.setAttribute('data-dragging', 'true');
     }, { passive: true });
-    document.addEventListener('touchend', function (e) {
-      if (!mode || !e.changedTouches || !e.changedTouches.length) return;
-      var dx = e.changedTouches[0].clientX - sx, dy = Math.abs(e.changedTouches[0].clientY - sy);
-      if (mode === 'open' && dx > 64 && dy < 56) setOpen(true);
-      else if (mode === 'close' && dx < -56 && dy < 70) setOpen(false);
-      mode = '';
+    handleEl.addEventListener('touchmove', function (e) {
+      if (!dragging) return;
+      currentY = e.touches[0].clientY;
+      var dy = currentY - startY;
+      if (dy < 0) dy = dy * 0.18;
+      sheetEl.style.transform = 'translate3d(0, ' + Math.round(dy) + 'px, 0)';
     }, { passive: true });
-    new MutationObserver(function () {
-      if (isOpen()) pushLayer('drawer', function () { setOpen(false); });
-      else popLayer('drawer');
-    }).observe(shell, { attributes: true, attributeFilter: ['data-mobile-sidebar'] });
-    shell.addEventListener('click', function (e) {
-      if (isPhone() && isOpen() && e.target.closest('.sb-recent-item, .sb-more .sb-item, .sb-view-all, #sbStatusLink, .sb-mobile-settings-btn')) setOpen(false);
+    function finish() {
+      if (!dragging) return;
+      dragging = false;
+      sheetEl.removeAttribute('data-dragging');
+      var dy = currentY - startY, dt = Math.max(1, Date.now() - startTime), v = dy / dt;
+      sheetEl.style.transform = '';
+      markAnimating(340);
+      setTimeout(function () { sheetEl.style.willChange = 'auto'; }, 400);
+      if (dy > 110 || (dy > 36 && v > 0.55)) { if (typeof onClose === 'function') onClose(); }
+    }
+    handleEl.addEventListener('touchend', finish, { passive: true });
+    handleEl.addEventListener('touchcancel', finish, { passive: true });
+  }
+  window.KYOKO_UI = window.KYOKO_UI || {};
+  window.KYOKO_UI.attachSheetDrag = attachSheetDrag;
+  window.KYOKO_UI.promoteSheet = promoteSheet;
+  window.KYOKO_UI.closeAllMenus = function () { closeAllMenus(false); };
+  window.KYOKO_UI.pushLayer = pushLayer;
+  window.KYOKO_UI.popLayer = popLayer;
+  window.KYOKO_UI.isPhone = isPhone;
+
+  /* ---------- Upload: create-torrent bottom sheet (phones) / centred modal (desktop) ---------- */
+  function initCreateSheet() {
+    var sheet = $('#createTorrentSheet'), scrim = $('#createTorrentScrim');
+    if (!sheet || !scrim) return;
+    function open() {
+      sheet.classList.add('is-open'); sheet.setAttribute('aria-hidden', 'false');
+      scrim.setAttribute('data-open', 'true'); scrim.setAttribute('aria-hidden', 'false');
+      if (isPhone()) { promoteSheet(sheet, 360); pushLayer('createsheet', function () { close(true); }); }
+    }
+    function close(fromPop) {
+      if (!sheet.classList.contains('is-open')) return;
+      if (isPhone()) promoteSheet(sheet, 360);
+      sheet.classList.remove('is-open'); sheet.setAttribute('aria-hidden', 'true');
+      scrim.setAttribute('data-open', 'false'); scrim.setAttribute('aria-hidden', 'true');
+      sheet.style.transform = '';
+      if (fromPop !== true && isPhone()) popLayer('createsheet');
+    }
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('#mbCreateTorrent, #btnCreateTorrent')) { e.preventDefault(); open(); }
+      else if (e.target.closest('#createClose') || e.target === scrim) close();
+    });
+    window.__escStack.push(function () { if (sheet.classList.contains('is-open')) { close(); return true; } return false; });
+    attachSheetDrag(sheet, $('#createDragZone'), close);
+    attachSheetDrag(sheet, $('#createHead'), close);
+    window.KYOKO_UI.closeCreateSheet = close;
+  }
+
+  /* ---------- Settings: top-bar search button reveals the search field and focuses it ---------- */
+  function initSettingsSearch() {
+    var btn = $('#mbSetSearch'), inp = $('#settingsSearchInput');
+    if (!btn || !inp) return;
+    btn.addEventListener('click', function () {
+      var open = !document.body.classList.contains('set-search-open');
+      document.body.classList.toggle('set-search-open', open);
+      if (open) setTimeout(function () { try { inp.focus(); } catch (e) {} }, 40);
+    });
+  }
+
+  /* ---------- Docs pages: circular back button (history when same-origin, else Settings) ---------- */
+  function initDocBack() {
+    var b = $('#docBackBtn');
+    if (!b) return;
+    b.addEventListener('click', function () {
+      var same = false;
+      try { same = !!document.referrer && new URL(document.referrer).origin === location.origin; } catch (e) {}
+      if (same && history.length > 1) history.back(); else location.href = '/settings';
     });
   }
 
@@ -121,11 +244,10 @@ MOBILE_UI_JS = r"""
       b.addEventListener('click', function (e) {
         if (!isPhone()) return;
         e.preventDefault(); e.stopImmediatePropagation();
-        if (window.toggleSidebar) window.toggleSidebar(false);
         if (form) open(); else location.href = '/workstation?new=1';
       }, true);
     }
-    ['mbNew', 'sbNewFab', 'sbNewTransfer'].forEach(intercept);
+    ['mbNew'].forEach(intercept);
     if (!form) return;
     var scrim = $('#addScrim'), closeBtn = $('#addClose'), fileIn = $('#torrentFileInput');
     if (scrim) scrim.addEventListener('click', function () { close(); });
@@ -237,7 +359,10 @@ MOBILE_UI_JS = r"""
 
   document.addEventListener('DOMContentLoaded', function () {
     initRecentSearchToggle();
-    initDrawer();
+    initMenus();
+    initDocBack();
+    initCreateSheet();
+    initSettingsSearch();
     initAddSheet();
     initProxies();
     initDockBadge();

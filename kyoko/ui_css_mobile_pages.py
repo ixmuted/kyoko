@@ -8,8 +8,41 @@ UI_CSS_MOBILE_PAGES = r"""
   body[data-page="dashboard"] .page-head { height: 0; min-height: 0; margin: 0; padding: 0; overflow: visible; }
   body[data-page="dashboard"] .page-head-text, body[data-page="dashboard"] #btnSearch { display: none; }
   body[data-page="dashboard"] .page-actions { width: 0; height: 0; }
-  body[data-page="dashboard"] #btnQueueMenu { position: fixed; z-index: 41; top: calc(env(safe-area-inset-top, 0px) + (var(--m-bar) - var(--m-ctl)) / 2); right: calc(max(12px, env(safe-area-inset-right, 0px)) + 2 * var(--m-pair-w) + 4px + var(--m-gap)); width: var(--m-ctl); height: var(--m-ctl); border-radius: 50%; background: var(--m-circle); border: 0; }
+  body[data-page="dashboard"] #btnQueueMenu { display: none; }
   body[data-page="history"] .page-head, body[data-page="upload"] .page-head { display: none; }
+
+
+  body[data-page="history"] .hist-desk-only { display: none !important; }
+
+  /* ---------- Workstation: status dropdown + filter pill in one row (queue order lives in the top-right kebab) ---------- */
+  #queueToolbar { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  #queueToolbar .utabs, #queueToolbar .kdd, #queueToolbar #btnSelectMode { display: none; }
+  #queueToolbar .search-field { grid-column: auto; }
+  .ws-filter .ky-dd-trigger { height: var(--m-ctl); padding: 0 14px 0 16px; background: var(--bg-surface-2); border: 0; }
+  .ws-filter .ky-dd-menu { min-width: 250px; }
+  .app-shell .toolbar:not(.is-select) .tb-group.ws-toolbar[data-when="normal"] { display: contents; }
+  body[data-page="dashboard"] #colabBar, .colab-only, .drive-only, [data-setting-key="auto_drive"], [data-setting-kind="drive_status"] { display: none !important; }
+
+  /* ---------- Search torrents: bottom sheet (X | title | kebab), pill input, two dropdown pills ---------- */
+  #searchDrawer .sr-top { gap: 10px; padding: 0 16px; }
+  #searchDrawer .sr-head { display: grid; grid-template-columns: 38px minmax(0, 1fr) 38px; align-items: center; gap: 10px; padding: 0 0 4px; touch-action: none; }
+  #searchDrawer .sr-close, #searchDrawer .sr-kebab .ky-kebab-trigger { width: 38px; height: 38px; min-width: 38px; border-radius: 50%; background: var(--bg-surface-2); }
+  #searchDrawer .drawer-title { text-align: center; font-family: var(--font-ui); font-size: 17px; font-weight: 600; letter-spacing: 0; }
+  #searchDrawer .sr-kebab .ky-kebab-menu { max-width: min(300px, calc(100vw - 24px)); }
+  #searchDrawer .search-field.block { height: 46px; border-radius: 999px; background: var(--bg-surface-2); border: 0; }
+  #searchDrawer .sr-filters { display: none; }
+  .sheet-filter-row { display: flex; gap: var(--m-gap); }
+  .sheet-filter-row .ky-dd { flex: 1 1 0; min-width: 0; }
+  .sheet-filter-row .ky-dd-trigger { width: 100%; height: 42px; justify-content: space-between; background: var(--bg-surface-2); border: 0; }
+  .sheet-filter-row .ky-dd-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet-filter-row .ky-dd-menu { min-width: 100%; }
+  #searchDrawer .drawer-body { padding: 8px 16px calc(20px + var(--safe-bottom)); }
+  #searchDrawer .sr-item { content-visibility: auto; contain-intrinsic-size: auto 74px; }
+  #searchDrawer .sr-custom-card { border-radius: 18px; background: var(--bg-surface-2); border: 0; }
+  #searchDrawer .sr-custom-card .input { height: 46px; border-radius: 16px; background: var(--bg-surface); border: 0; }
+  #searchDrawer .sr-cache-chip { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; height: 26px; border-radius: 13px; background: var(--bg-surface-2); color: var(--ink-secondary); font-size: 12px; }
+  #searchDrawer .sr-cache-chip button { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: var(--ink-secondary); }
+  #searchDrawer .sr-sec-label { margin: 6px 0 2px; font-size: 13px; font-weight: 500; color: var(--ink-muted); }
 
   /* ---------- Notices ---------- */
   .app-shell .banner { display: flex; flex-direction: column; align-items: stretch; gap: 12px; margin: 4px 0 14px; padding: 14px 16px; border-radius: var(--m-card); font-size: 14px; line-height: 1.45; }
@@ -21,7 +54,7 @@ UI_CSS_MOBILE_PAGES = r"""
   /* ---------- Add transfer: bottom sheet ---------- */
   .app-shell .sheet-scrim { display: block; position: fixed; inset: 0; z-index: 310; background: var(--bg-scrim); opacity: 0; pointer-events: none; transition: opacity 260ms var(--m-ease); }
   body.add-sheet-open .app-shell .sheet-scrim { opacity: 1; pointer-events: auto; }
-  .app-shell .composer { position: fixed; left: 0; right: 0; bottom: var(--kb, 0px); z-index: 320; display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 22px max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); border: 0; border-radius: 30px 30px 0 0; background: var(--bg-surface); box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.6); transform: translateY(108%); visibility: hidden; transition: transform 340ms var(--m-ease), visibility 0s linear 340ms; max-height: 88dvh; overflow-y: auto; }
+  .app-shell .composer { position: fixed; left: 0; right: 0; bottom: var(--kb, 0px); z-index: 320; display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 22px max(16px, env(safe-area-inset-right, 0px)) calc(16px + var(--safe-bottom)) max(16px, env(safe-area-inset-left, 0px)); border: 0; border-radius: 30px 30px 0 0; background: var(--bg-surface); box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.6); transform: translateY(108%); visibility: hidden; transition: transform 340ms var(--m-ease), visibility 0s linear 340ms; max-height: 88dvh; overflow-y: auto; }
   .app-shell .composer::before { content: ""; position: absolute; top: 8px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: var(--border-strong); }
   body.add-sheet-open .app-shell .composer { transform: none; visibility: visible; transition-delay: 0s; }
   .app-shell .composer:focus-within { box-shadow: 0 -24px 70px rgba(0, 0, 0, 0.6); border-color: var(--border-subtle); }

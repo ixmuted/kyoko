@@ -8,15 +8,18 @@ CSS_DOCS = r"""
 .doc-brand .sb-wordmark { font-size: 23px; }
 .doc-brand-sub { padding-left: 12px; margin-left: 2px; border-left: 1px solid var(--border-subtle); font-size: 13.5px; color: var(--ink-muted); }
 .doc-nav { display: flex; align-items: center; gap: 2px; }
+.doc-back-btn, .doc-switch, .doc-topbar-title { display: none; }
+.doc-util-bar { justify-content: space-between; }
 .doc-nav a { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border-radius: var(--rad-sm); color: var(--ink-secondary); font-size: 14px; text-decoration: none; transition: background-color 120ms, color 120ms; }
 .doc-nav a:hover { background: var(--hover); color: var(--ink-primary); }
 .doc-nav a.active { color: var(--ink-primary); font-weight: 500; background: var(--bg-surface-2); }
-@media (max-width: 820px) {
-  .doc-util-bar { flex-wrap: wrap; height: auto; min-height: 56px; gap: 8px; padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px; }
-  .doc-brand-sub { display: none; }
-  .doc-nav { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; padding-top: 4px; border-top: 1px solid var(--border-hairline); }
-  .doc-nav::-webkit-scrollbar { display: none; }
-  .doc-nav a { flex: none; height: 34px; }
+@media (max-width: 899px) {
+  /* Claude-style utility bar: circular back | centred page title | circular page-switch kebab */
+  .doc-util-bar { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; height: auto; min-height: 56px; gap: 8px; padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px; background: var(--bg-canvas); border: 0; }
+  .doc-util-left, .doc-nav, .doc-brand-sub { display: none; }
+  .doc-back-btn, .doc-switch-btn { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--bg-surface-2); border: 0; color: var(--ink-primary); }
+  .doc-topbar-title { display: block; min-width: 0; text-align: center; font-size: 17px; font-weight: 600; color: var(--ink-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .doc-switch { display: inline-flex; justify-self: end; }
   .legal-wrap { padding: 28px 16px 64px; }
   .legal-sticky-toc { top: 0; }
   .cookie-tbl { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }

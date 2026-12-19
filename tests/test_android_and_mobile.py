@@ -84,7 +84,7 @@ class TestAndroidAndMobileSupport(unittest.TestCase):
             self.assertIn("mobile-web-app-capable", html)
             self.assertIn("env(safe-area-inset-top", html)
             self.assertIn(".set-table { display: block;", html)
-            self.assertIn(".doc-nav { order: 3;", html)
+            self.assertIn(".doc-topbar-title", html)
 
     def test_real_qr_instant_theme_7_sources_and_android_release_setup(self):
         from pathlib import Path

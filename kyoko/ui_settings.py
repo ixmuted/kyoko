@@ -7,7 +7,7 @@ from kyoko.config import IN_COLAB
 from kyoko.ui_icons import icon
 from kyoko.ui_settings_js import SETTINGS_JS
 from kyoko.ui_settings_updates_js import SETTINGS_UPDATES_JS
-from kyoko.ui_settings_schema import NAV_GROUPS, SECTIONS, render_row, render_widget
+from kyoko.ui_settings_schema import COLAB_ONLY, NAV_GROUPS, SECTIONS, render_row, render_widget
 from kyoko.ui_tokens import page_shell
 
 E = html_lib.escape
@@ -27,8 +27,17 @@ def _render_nav_rail():
         f'<button type="button" class="set-nav-btn" data-cat-btn="danger" aria-current="false">'
         f'{icon("triangle-alert", 16)}<span class="set-nav-lbl">Danger zone</span><span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></button>'
     )
-    groups = groups_html + [group3]
-    return '<div class="set-nav-sep"></div>'.join(f'<div class="set-nav-group">{g}</div>' for g in groups)
+    links = (("/help", "Help", "help-circle"), ("/terms", "Terms of Service", "file-text"), ("/privacy", "Privacy Policy", "shield"),
+             ("/security", "Security", "shield-check"), ("/cookies", "Cookie choices", "cookie"))
+    group4 = "".join(
+        f'<a class="set-nav-btn set-legal-link" href="{h}">{icon(ico, 16)}<span class="set-nav-lbl">{E(lbl)}</span>'
+        f'<span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 15)}</span></a>'
+        for h, lbl, ico in links
+    )
+    groups = groups_html + [group3, group4]
+    return '<div class="set-nav-sep"></div>'.join(
+        f'<div class="set-nav-group{" set-legal-group" if g is group4 else ""}">{g}</div>' for g in groups
+    )
 
 
 def render_settings_page(manager, port, token):
@@ -38,8 +47,9 @@ def render_settings_page(manager, port, token):
         rows = "".join(
             render_row(sec["id"], k, kind, t, d, ex, s.get(k))
             for k, kind, t, d, ex in sec["rows"]
+            if IN_COLAB or k not in COLAB_ONLY
         )
-        widgets = "".join(render_widget(w, s, port=port) for w in sec.get("widgets", ()))
+        widgets = "".join(render_widget(w, s, port=port) for w in sec.get("widgets", ()) if IN_COLAB or w != "drive")
         hidden = "" if idx == 0 else " hidden"
         panes.append(
             f'<section class="set-section" id="sec-{E(sec["id"])}" data-cat-pane="{E(sec["id"])}"{hidden}>'

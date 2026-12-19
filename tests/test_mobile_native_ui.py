@@ -10,10 +10,12 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 class MobileNativeUiTests(unittest.TestCase):
-    def test_drawer_uses_the_attribute_the_js_sets(self):
-        # Regression: CSS once listened for .mobile-open while JS set data-mobile-sidebar, so the drawer never opened.
-        self.assertIn('.app-shell[data-mobile-sidebar="open"] .sidebar', UI_CSS)
-        self.assertNotIn(".mobile-open .sidebar", UI_CSS.split("PHONE LAYER")[-1])
+    def test_phone_has_no_drawer_sidebar(self):
+        # The hamburger + off-canvas drawer are gone on phones: navigation lives in the bottom dock.
+        self.assertNotIn("data-mobile-sidebar", UI_CSS)
+        self.assertNotIn("data-mobile-sidebar", MOBILE_UI_JS)
+        self.assertIn(".sidebar, .scrim { display: none !important; }", UI_CSS)
+        self.assertNotIn("mobileSbToggle", _render_mobile_bar("dashboard"))
 
     def test_no_gpu_heavy_effects_on_phone_layer(self):
         phone = UI_CSS.split("PHONE LAYER")[-1]
@@ -26,18 +28,24 @@ class MobileNativeUiTests(unittest.TestCase):
     def test_bar_actions_per_page(self):
         self.assertIn('id="mbNew"', _render_mobile_bar("dashboard"))
         self.assertIn('id="mbSearch"', _render_mobile_bar("dashboard"))
-        self.assertIn('data-proxy="#hSelectMode"', _render_mobile_bar("history"))
+        self.assertIn('id="mbWsMenu"', _render_mobile_bar("dashboard"))
+        self.assertIn('id="hSearch"', _render_mobile_bar("history"))
+        self.assertIn('id="hSortBtn"', _render_mobile_bar("history"))
+        self.assertIn('id="hClear"', _render_mobile_bar("history"))
         self.assertIn('id="mbBack"', _render_mobile_bar("settings"))
+        self.assertIn('id="mbSetSearch"', _render_mobile_bar("settings"))
+        self.assertIn('id="mbCreateTorrent"', _render_mobile_bar("upload"))
         self.assertNotIn('id="mbNew"', _render_mobile_bar("upload"))
 
     def test_mobile_js_contracts(self):
-        for needle in ("initAddSheet", "pushLayer", "initRecentSearchToggle", "mobile-set-detail", "add-sheet-open"):
+        for needle in ("initAddSheet", "pushLayer", "initMenus", "attachSheetDrag", "initCreateSheet", "mobile-set-detail", "add-sheet-open"):
             self.assertIn(needle, MOBILE_UI_JS)
 
     def test_android_notification_identity(self):
         svc = (ROOT / "android/app/src/main/java/com/kyoko/app/KyokoService.kt").read_text()
-        self.assertIn("Local workstation running", svc)
-        self.assertNotIn("Local hub running", svc)
+        self.assertIn("Locally working", svc)
+        self.assertNotIn("Local workstation running", svc)
+        self.assertNotIn("setLargeIcon", svc)
         self.assertIn("R.drawable.ic_stat_kyoko", svc)
         self.assertNotIn("stat_sys_download_done", svc)
 

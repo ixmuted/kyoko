@@ -152,6 +152,33 @@ html.light,
   --sb-w: 264px;
   --sb-w-collapsed: 64px;
 }
+
+:root {
+  /* Claude Android parity: toggle, motion and typography tokens (consumed by the phone layer) */
+  --accent-toggle: #2F7CF6;
+  --accent-toggle-off: #3F3F42;
+  --danger: var(--status-danger);
+  --success: var(--status-ok);
+  --ease-sheet-in: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-sheet-out: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 150ms;
+  --dur-med: 260ms;
+  --dur-sheet: 320ms;
+
+  --font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-ui: var(--font-serif);
+  --font-display: var(--font-serif);
+}
+html[data-theme="light"], html.light { --accent-toggle: #2563EB; --accent-toggle-off: #D1D1D6; }
+html[data-font="serif"] { --font-ui: var(--font-serif); --font-display: var(--font-serif); }
+html[data-font="sans"] { --font-ui: var(--font-sans); --font-display: var(--font-sans); }
+html[data-font="system"] { --font-ui: var(--font-system); --font-display: var(--font-system); }
+html.is-low-end { --dur-fast: 110ms; --dur-med: 180ms; --dur-sheet: 220ms; }
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 1ms; --dur-med: 1ms; --dur-sheet: 1ms; }
+}
 """
 
 UI_CSS_BASE = UI_TOKENS_CSS + r"""

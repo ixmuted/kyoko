@@ -42,8 +42,15 @@ DASH_JS_QUEUE = r"""
   }
   function download(url, path) {
     if (!K.standalone && K.inColab && path && window.colabDownload) { window.colabDownload(path); return; }
+    var full = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(K.token);
+    if (window.KyokoNative && typeof window.KyokoNative.saveToDevice === 'function') {
+      /* Android: stream in-process into MediaStore.Downloads (system downloader rejects loopback URLs) */
+      var nm = String(path || url || '').split(/[\\/]/).pop().split('?')[0] || 'kyoko_download';
+      window.__onNativeSaveResult = function (ok, msg) { toast(ok ? 'Saved to Downloads: ' + msg : 'Save failed: ' + msg, ok ? 'success' : 'error'); };
+      try { window.KyokoNative.saveToDevice(full, nm, ''); return; } catch (e) {}
+    }
     var a = document.createElement('a');
-    a.href = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(K.token);
+    a.href = full;
     a.download = ''; document.body.appendChild(a); a.click(); a.remove();
   }
   function jobHash(j) { return j.info_hash || extractInfoHash(j.magnet || j.source || ''); }
@@ -113,10 +120,19 @@ DASH_JS_QUEUE = r"""
     var c = { all: jobs.length, active: 0, paused: 0, done: 0, error: 0 };
     jobs.forEach(function (j) { c[groupOf(j)]++; });
     Object.keys(c).forEach(function (k) { var n = el('n-' + k); if (n) n.textContent = c[k]; });
+    $$('[data-count-for]').forEach(function (n) { n.textContent = c[n.dataset.countFor] != null ? c[n.dataset.countFor] : 0; });
+    var act0 = document.querySelector('#wsFilterMenu .is-active [data-count-for]'); if (act0 && el('wsFilterCount')) el('wsFilterCount').textContent = act0.textContent;
     var qm = el('btnQueueMenu');
     if (qm) qm.classList.toggle('hidden', connState !== 'live' || (c.active + c.paused + c.done) === 0);
   }
+  var pendingApply = null, pendingTimer = null;
   function apply(r) {
+    /* never rebuild the queue DOM while a sheet/menu animation is running (keeps 60fps on low-end phones) */
+    if (window.KYOKO_ANIMATING) {
+      pendingApply = r;
+      if (!pendingTimer) pendingTimer = setTimeout(function () { pendingTimer = null; var x = pendingApply; pendingApply = null; if (x) apply(x); }, 380);
+      return;
+    }
     var wr = loadWr(), pref = getEnginePref();
     var merged = pref === 'webtorrent' ? [] : r.jobs.slice();
     if (pref !== 'normal' && wr.length) {
@@ -253,7 +269,7 @@ DASH_JS_QUEUE = r"""
     if (!all.length) {
       pager.classList.add('hidden');
       box.className = base;
-      box.innerHTML = '<div class="empty">' + ILL_WS + '<h3>Your workstation is clear</h3><p>Paste a magnet link above, import a .torrent file, or search public indexes to start your first transfer.</p><button class="btn primary" type="button" data-empty-search>' + I('search', 16) + '<span>Search torrents</span></button></div>';
+      box.innerHTML = '<div class="empty">' + ILL_WS + '<h3>Your workstation is clear</h3><p>Add a magnet link or .torrent file, or use the search button to find public torrents.</p></div>';
       return;
     }
     var list = filtered();

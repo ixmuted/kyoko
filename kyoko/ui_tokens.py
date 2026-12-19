@@ -24,6 +24,7 @@ JS_ICON_NAMES = [
     "sidebar", "menu", "home", "activity", "settings", "circle-help", "book", "edit",
     "workstation", "library", "package", "list-checks", "eraser", "arrow-up-down", "inbox", "square", "disc",
     "filter", "sprout", "queue", "check-all", "check-square", "radio-tower", "hard-drive",
+    "sort-lines", "more-vertical", "sparkles", "arrow-left", "refresh", "trash", "sliders", "help-circle", "shield",
 ]
 
 APP_ROUTES = ("dashboard", "upload", "history", "settings")
@@ -35,7 +36,7 @@ GOOGLE_FONTS_TAG = (
     '<link rel="preconnect" href="https://fonts.googleapis.com">'
     '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
     '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700'
-    '&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap">'
+    '&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap">'
 )
 
 NAV_ITEMS = [
@@ -114,13 +115,59 @@ def _render_sidebar(active):
 </aside>"""
 
 
-def _render_mobile_bar(active="dashboard"):
-    """Phone top bar: menu circle, page title, and page-specific circle actions (all equal size)."""
-    menu_svg = (
-        '<svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-        'stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="14" y2="15"/></svg>'
+def _kebab_item(label, ico, attrs, cls=""):
+    return (f'<button type="button" class="ky-kebab-item{cls}" role="menuitem" {attrs}>'
+            f'{icon(ico, 20)}<span class="ky-item-label">{label}</span>'
+            f'<span class="ky-dd-check">{icon("check", 16)}</span></button>')
+
+
+def _ws_menu_html():
+    """Queue order + bulk actions popover for the Workstation top bar (Claude kebab pattern)."""
+    sorts = (("queue", "Queue order", "queue"), ("speed", "Fastest first", "zap"),
+             ("name", "Name (A-Z)", "arrow-up-down"), ("progress", "Progress", "activity"), ("size", "Size", "hard-drive"))
+    sort_items = "".join(
+        _kebab_item(lbl, ico, f'data-sort="{val}"', " is-active" if val == "queue" else "") for val, lbl, ico in sorts
     )
-    menu = f'<button type="button" class="icon-btn mb-circle-btn" id="mobileSbToggle" aria-label="Open navigation" aria-controls="appSidebar">{menu_svg}</button>'
+    acts = (_kebab_item("Pause all", "pause", 'data-qact="pause_all"')
+            + _kebab_item("Resume all", "play", 'data-qact="resume_all"')
+            + _kebab_item("Select transfers", "list-checks", 'data-qact="select_mode"'))
+    clear_item = _kebab_item("Clear completed", "trash", 'data-qact="clear_done"', " is-danger")
+    return (
+        '<div class="ky-kebab" id="mbWsMenuWrap">'
+        f'<button type="button" class="icon-btn mb-circle-btn ky-kebab-trigger" id="mbWsMenu" aria-haspopup="menu" aria-expanded="false" aria-label="Queue options">{icon("more-vertical", 20)}</button>'
+        '<div class="ky-kebab-menu" role="menu" hidden>'
+        f'<div class="ky-menu-header">Queue order</div>{sort_items}'
+        f'<div class="ky-menu-sep"></div>{acts}'
+        f'<div class="ky-menu-sep"></div>{clear_item}'
+        '</div></div>'
+    )
+
+
+def _history_menu_html():
+    sorts = (("added_desc", "Newest first"), ("added_asc", "Oldest first"), ("name", "Name (A-Z)"), ("size_desc", "Largest first"))
+    items = "".join(
+        _kebab_item(lbl, "arrow-up-down", f'data-hsort="{val}"', " is-active" if val == "added_desc" else "")
+        for val, lbl in sorts
+    )
+    return (
+        '<div class="ky-kebab" id="hSortWrap">'
+        f'<button type="button" class="icon-btn mb-circle-btn ky-kebab-trigger" id="hSortBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Sort library">{icon("sort-lines", 20)}</button>'
+        '<div class="ky-kebab-menu" role="menu" hidden>'
+        f'<div class="ky-menu-header">Sort library</div>{items}'
+        '<div class="ky-menu-sep"></div>'
+        f'<button type="button" class="ky-kebab-item" role="menuitem" data-hselect>{icon("list-checks", 20)}<span class="ky-item-label">Select items</span></button>'
+        '<button type="button" class="ky-kebab-item is-danger" role="menuitem" id="hClear" data-hclear>'
+        f'{icon("eraser", 20)}<span class="ky-item-label">Clear history</span></button>'
+        '</div></div>'
+    )
+
+
+def _render_mobile_bar(active="dashboard"):
+    """Phone top bar (Claude Android layout). No hamburger: navigation lives in the bottom dock.
+
+    dashboard: brand | [search|add] pair + queue kebab     upload: title | + create
+    history:   [search pill] [sort kebab]                   settings: title/search, or back + section title
+    """
     back = ""
     actions = ""
 
@@ -130,23 +177,30 @@ def _render_mobile_bar(active="dashboard"):
                 f'{icon(ico, 20)}</button>')
 
     if active == "dashboard":
-        title = f'<a href="/workstation" class="mb-title mb-brand" aria-label="KYOKO Workstation">{BRAND_SVG}<span class="sb-wordmark">KYOKO</span></a>'
-        actions = (circle("mbSearch", "search", "Search torrents", "#btnSearch")
-                   + circle("mbNew", "plus", "New transfer"))
+        title = f'<a href="/workstation" class="mb-title mb-brand" aria-label="KYOKO Workstation">{BRAND_SVG}<span class="sb-wordmark">Kyoko</span></a>'
+        actions = ('<div class="mb-pair">' + circle("mbSearch", "search", "Search torrents", "#btnSearch")
+                   + circle("mbNew", "plus", "New transfer") + '</div>' + _ws_menu_html())
     elif active == "history":
-        title = '<span class="mb-title" id="mbTitle">Library</span>'
-        actions = (circle("mbSelect", "list-checks", "Select entries", "#hSelectMode")
-                   + circle("mbClear", "eraser", "Clear history", "#hClear", " is-danger"))
+        title = (
+            '<label class="mb-search" for="hSearch">'
+            f'<span class="mb-search-ico" aria-hidden="true">{icon("search", 18)}</span>'
+            '<input type="search" id="hSearch" placeholder="Search library" aria-label="Search library" autocomplete="off" spellcheck="false">'
+            f'<button type="button" class="mb-search-clear" id="hSearchClear" aria-label="Clear search" hidden>{icon("x", 16)}</button>'
+            '</label>'
+        )
+        actions = _history_menu_html()
+    elif active == "upload":
+        title = '<span class="mb-title" id="mbTitle">Upload</span>'
+        actions = circle("mbCreateTorrent", "plus", "Create a torrent")
     elif active == "settings":
-        back = f'<button type="button" class="icon-btn mb-circle-btn mb-back" id="mbBack" aria-label="Back to settings">{icon("chevron-left", 20)}</button>'
+        back = f'<button type="button" class="icon-btn mb-circle-btn mb-back" id="mbBack" aria-label="Back to settings">{icon("arrow-left", 20)}</button>'
         title = '<span class="mb-title" id="mbTitle" data-root-title="Settings">Settings</span>'
-        actions = f'<a href="/help" class="icon-btn mb-circle-btn" id="mbHelp" aria-label="Help and info">{icon("info", 19)}</a>'
+        actions = circle("mbSetSearch", "search", "Search settings")
     else:
-        title = f'<span class="mb-title" id="mbTitle">{html_lib.escape({"upload": "Upload"}.get(active, "KYOKO"))}</span>'
+        title = f'<span class="mb-title" id="mbTitle">{html_lib.escape("KYOKO")}</span>'
     return f"""
 <header class="mobile-bar" data-route-active="{html_lib.escape(active)}">
-  {menu}{back}
-  {title}
+  {back}{title}
   <div class="mb-actions">{actions}</div>
 </header>"""
 
@@ -160,20 +214,36 @@ def _render_home_nav():
 </header>"""
 
 
+DOC_TITLES = {"help": "Help", "privacy": "Privacy Policy", "terms": "Terms of Service", "security": "Security",
+              "cookies": "Cookie choices", "not_found": "Not found"}
+
+
 def _render_docs_topbar(active):
     sub = "Support" if active in ("help", "not_found") else "Legal"
+    pages = (("/help", "Help", "help"), ("/privacy", "Privacy", "privacy"),
+             ("/terms", "Terms", "terms"), ("/security", "Security", "security"))
     nav = "".join(
-        '<a href="' + h + ('" class="active">' if active == k else '">') + t + "</a>"
-        for h, t, k in (("/help", "Help", "help"), ("/privacy", "Privacy", "privacy"),
-                        ("/terms", "Terms", "terms"), ("/security", "Security", "security"))
+        '<a href="' + h + ('" class="active">' if active == k else '">') + t + "</a>" for h, t, k in pages
     )
+    switch_items = "".join(
+        f'<a class="ky-kebab-item{" is-active" if active == k else ""}" role="menuitem" href="{h}">'
+        f'{icon(ico, 20)}<span class="ky-item-label">{lbl}</span><span class="ky-dd-check">{icon("check", 16)}</span></a>'
+        for h, lbl, k, ico in (("/help", "Help", "help", "help-circle"), ("/terms", "Terms of Service", "terms", "file-text"),
+                               ("/privacy", "Privacy Policy", "privacy", "shield"), ("/security", "Security", "security", "shield-check"))
+    )
+    title = html_lib.escape(DOC_TITLES.get(active, "Help"))
     return f"""
-<header class="doc-util-bar">
+<header class="doc-util-bar doc-topbar">
+  <button type="button" class="icon-btn doc-back-btn" id="docBackBtn" aria-label="Back">{icon("arrow-left", 20)}</button>
   <div class="doc-util-left">
     <a href="/" class="doc-brand" aria-label="KYOKO Home">{BRAND_SVG}<span class="sb-wordmark">KYOKO</span><span class="doc-brand-sub">{sub}</span></a>
   </div>
+  <span class="doc-topbar-title">{title}</span>
   <nav class="doc-nav" aria-label="Documentation">{nav}</nav>
-  <div class="doc-util-right"><a href="/workstation" class="btn primary sm">Open Workstation</a></div>
+  <div class="ky-kebab doc-switch" id="docSwitchWrap">
+    <button type="button" class="icon-btn doc-switch-btn ky-kebab-trigger" id="docSwitchBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Switch page">{icon("more-vertical", 20)}</button>
+    <div class="ky-kebab-menu" role="menu" hidden>{switch_items}</div>
+  </div>
 </header>"""
 
 
@@ -208,11 +278,15 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
     theme = s.get("theme", "dark")
     if theme not in ("dark", "light", "system"):
         theme = "dark"
+    ui_font = s.get("ui_font", "serif")
+    if ui_font not in ("serif", "sans", "system"):
+        ui_font = "serif"
     cfg = {
         "token": str(token or ""),
         "standalone": bool(standalone),
         "inColab": bool(IN_COLAB),
         "theme": theme,
+        "uiFont": ui_font,
         "timeFormat": s.get("time_format", "12h"),
         "settings": {k: s.get(k) for k in (
             "notify_on_complete", "notify_on_error", "notify_on_upload", "notify_toasts", "notify_sound",
@@ -224,13 +298,18 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
         )},
     }
     resolved = "light" if theme == "light" else "dark"
-    html_attrs = f' data-theme="{resolved}" class="{resolved}"'
+    html_attrs = f' data-theme="{resolved}" data-font="{ui_font}" class="{resolved}"'
     theme_color = "#262624" if resolved == "dark" else "#FAF9F5"
     init = (
         "(function(){var t=%s,r=t;if(t==='system'&&window.matchMedia){"
         "r=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}"
         "var d=document.documentElement;d.setAttribute('data-theme',r);"
-        "d.classList.toggle('dark',r==='dark');d.classList.toggle('light',r==='light');try{if(localStorage.getItem('kyoko_sb_collapsed')==='1'){d.setAttribute('data-sb-init','collapsed');d.setAttribute('data-no-anim','1');}}catch(e){}})();" % json.dumps(theme)
+        "d.classList.toggle('dark',r==='dark');d.classList.toggle('light',r==='light');"
+        "try{var f=localStorage.getItem('kyoko-font');if(f==='serif'||f==='sans'||f==='system')d.setAttribute('data-font',f);}catch(e){}"
+        "try{if(/KyokoAndroid/i.test(navigator.userAgent||''))d.classList.add('is-android-app');"
+        "var m=navigator.deviceMemory,c=navigator.hardwareConcurrency,co=window.matchMedia&&matchMedia('(pointer: coarse)').matches;"
+        "if(co&&((m&&m<=4)||(c&&c<=4)))d.classList.add('is-low-end');}catch(e){}"
+        "try{if(localStorage.getItem('kyoko_sb_collapsed')==='1'){d.setAttribute('data-sb-init','collapsed');d.setAttribute('data-no-anim','1');}}catch(e){}})();" % json.dumps(theme)
     )
     body_cls = ("surface-app " if surface_app else "") + (page_class or "")
     icons_json = _json_script(icon_json_map(JS_ICON_NAMES))
@@ -241,10 +320,12 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
         for k, href, lbl, ico, _kbd in NAV_ITEMS:
             on = active == k
             cur = ' aria-current="page"' if on else ""
+            fill = ico + "-filled"
             badge = '<span class="mdock-badge" id="mdockActive" hidden>0</span>' if k == "dashboard" else ""
             dock_links.append(
-                f'<a class="mdock-item{" active" if on else ""}" href="{href}" data-route="{href}"{cur}>'
-                f'<span class="mdock-ico">{icon(ico, 22)}</span><span class="mdock-lbl">{lbl}</span>{badge}</a>'
+                f'<a class="mdock-item{" active" if on else ""}" href="{href}" data-route="{href}" aria-label="{lbl}"{cur}>'
+                f'<span class="mdock-ico"><span class="ico-line">{icon(ico, 22)}</span><span class="ico-fill">{icon(fill, 22)}</span></span>'
+                f'<span class="mdock-lbl">{lbl}</span>{badge}</a>'
             )
         dock_html = (
             '<nav class="mobile-dock" id="mobileDock" aria-label="Mobile navigation">'

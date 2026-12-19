@@ -111,8 +111,8 @@ class TestHistoryAndColabDrive(unittest.TestCase):
                 self.assertFalse(out["ok"], f"{act} should fail outside Colab")
 
             html = render_settings_page(mgr, 6888, "tok")
-            self.assertIn("Colab only", html)
-            self.assertIn("Disabled outside Google Colab.", html)
+            # Drive controls are not rendered at all outside Colab (nothing to explain, nothing to tap)
+            self.assertNotIn('data-key="auto_drive"', html)
             self.assertNotIn('id="driveMount"', html)
 
     def test_original_palette_and_extension_mv3_csp(self):

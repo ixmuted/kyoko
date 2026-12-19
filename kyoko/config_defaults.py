@@ -66,7 +66,7 @@ DEFAULT_SETTINGS = {
     "require_crypto": False,
     "proxy_url": "",
     "net_interface": "",
-    "categories": ["Default", "Movies", "TV", "Anime", "Software", "Games", "Music"],
+    "categories": ["Default"],
     "rss_feeds": [],
     "rss_poll_minutes": 15,
     "custom_search_urls": [],
@@ -88,6 +88,7 @@ DEFAULT_SETTINGS = {
     "developer_mode": False,
     "default_sort": "added_desc",
     "theme": "dark",
+    "ui_font": "serif",
     # Display & UX preferences
     "time_format": "12h",
     "ext_landing_page": "/",

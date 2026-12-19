@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Environment
 import android.os.IBinder
@@ -34,7 +33,6 @@ class KyokoService : Service() {
     }
 
     private val executor = Executors.newSingleThreadExecutor()
-    private val largeIcon by lazy { BitmapFactory.decodeResource(resources, R.drawable.kyoko_logo) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -47,7 +45,7 @@ class KyokoService : Service() {
         }
 
         createNotificationChannel()
-        val notification = buildNotification("Starting local workstation…")
+        val notification = buildNotification("Starting locally…")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -102,9 +100,9 @@ class KyokoService : Service() {
             isReady = true
 
             val statusText = if (errVal.isBlank()) {
-                "Local workstation running"
+                "Locally working"
             } else {
-                "Local workstation running (WebRTC mode)"
+                "Locally working (WebRTC)"
             }
             updateNotification(statusText)
 
@@ -180,7 +178,6 @@ class KyokoService : Service() {
             .setContentTitle("KYOKO")
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_stat_kyoko)
-            .setLargeIcon(largeIcon)
             .setColor(0xFFC6613F.toInt())
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOngoing(true)

@@ -3,39 +3,6 @@
 # and 4-tab Inspect Slide-Over Drawer hosting the 8 relocated power actions.
 
 DASH_JS_DRAWERS = r"""
-  var SHIST_KEY = 'kyoko_search_hist_v1', SHIST_MAX = 8;
-  function loadSHist() {
-    try {
-      var raw = JSON.parse(localStorage.getItem(SHIST_KEY) || '[]');
-      return Array.isArray(raw) ? raw.filter(function (s) { return typeof s === 'string' && s.trim().length >= 2; }) : [];
-    } catch (e) { return []; }
-  }
-  function saveSHist(list) { try { localStorage.setItem(SHIST_KEY, JSON.stringify((list || []).slice(0, SHIST_MAX))); } catch (e) {} }
-  function commitSHist(query) {
-    var clean = String(query || '').trim();
-    if (clean.length < 2) return;
-    var low = clean.toLowerCase();
-    saveSHist([clean].concat(loadSHist().filter(function (item) { return item.toLowerCase() !== low; })).slice(0, 5));
-    renderSHist();
-  }
-  function removeSHistItem(query) {
-    var low = String(query || '').trim().toLowerCase();
-    saveSHist(loadSHist().filter(function (item) { return item.toLowerCase() !== low; }));
-    renderSHist();
-  }
-  function clearAllSHist() { saveSHist([]); renderSHist(); }
-  function renderSHist() {
-    var wrap = el('sHistWrap'), box = el('sHistChips');
-    if (!wrap || !box) return;
-    var arr = loadSHist().slice(0, 5);
-    wrap.hidden = !arr.length;
-    box.innerHTML = arr.map(function (q) {
-      return '<div class="shist-chip" role="listitem">' +
-        '<button type="button" class="shist-query" data-shist="' + esc(q) + '">' + esc(q) + '</button>' +
-        '<button type="button" class="shist-del" data-shist-del="' + esc(q) + '" aria-label="Remove ' + esc(q) + ' from search history">' + I('x', 12) + '</button></div>';
-    }).join('');
-  }
-
   /* ---------- One-Liner Composer (reads Sequential/Paused/WebRTC defaults from Settings) ---------- */
   function addWebRtcItems(text) {
     var parts = String(text || '').split(/[\r\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
@@ -96,95 +63,6 @@ DASH_JS_DRAWERS = r"""
     var r = await api('add', { files: ups, category: 'Default', start_paused: !!S.start_paused });
     if (r.state) apply(r.state);
     toast(r.ok ? 'Imported ' + ups.length + ' .torrent file(s)' : (r.error || 'Import failed'), r.ok ? 'success' : 'error');
-  }
-
-  /* ---------- Drawers & Search ---------- */
-  function showDrawer(which, title, html) {
-    var d = el(which), bg = el('drawerBg'); if (!d) return;
-    d.classList.add('open'); d.setAttribute('data-open', 'true');
-    if (bg) { bg.classList.add('open'); bg.setAttribute('data-open', 'true'); }
-    if (title != null) { var sp = d.querySelector('.drawer-title span'); if (sp) sp.textContent = title; }
-    if (html != null) { var bd = d.querySelector('.drawer-body'); if (bd) bd.innerHTML = html; }
-  }
-  function closeDrawers() {
-    $$('.drawer').forEach(function (d) { d.classList.remove('open'); d.setAttribute('data-open', 'false'); });
-    var bg = el('drawerBg'); if (bg) { bg.classList.remove('open'); bg.setAttribute('data-open', 'false'); }
-  }
-  window.__escStack.push(function () {
-    var bg = el('drawerBg');
-    if (bg && (bg.classList.contains('open') || bg.getAttribute('data-open') === 'true')) { closeDrawers(); return true; }
-    if (selecting) { setSelecting(false); return true; }
-    return false;
-  });
-
-  var sPage = 1, sSeq = 0, searchItems = [], added = {};
-  function openSearch() { showDrawer('searchDrawer'); renderSHist(); setTimeout(function () { if (el('sInput') && window.safeFocus) safeFocus(el('sInput')); }, 100); }
-  function setSearchBusy(on) { var bar = el('sProgress'); if (bar) bar.classList.toggle('active', !!on); }
-  function skelHtml() {
-    var one = '<div class="sr-skel-card"><div class="sr-skel-bar" style="width:74%"></div><div class="sr-skel-bar" style="width:40%;height:10px"></div></div>';
-    return '<div class="sr-skel">' + one + one + one + one + '</div>';
-  }
-  function resultHtml(it, idx) {
-    var key = String(it.magnet || '').slice(0, 90), done = !!added[key];
-    var meta = [it.size ? fmtBytes(it.size) : '--', (it.seeders || 0) + ' seeds', (it.leechers || 0) + ' peers', it.source || 'Web'].map(esc).join(' \u00b7 ');
-    return '<div class="sr-item"><div class="sr-row"><div class="grow" style="min-width:0"><div class="sr-title">' + esc(it.name) + '</div><div class="sr-meta">' + meta + '</div></div><div class="sr-acts">' +
-      (it.magnet ? '<button class="icon-btn sm" type="button" data-sr-copy="' + esc(it.magnet) + '" title="Copy magnet" aria-label="Copy magnet">' + I('torrent', 14) + '</button>' : '') +
-      '<button class="btn sm ' + (done ? '' : 'btn-primary') + '" type="button" data-add-idx="' + idx + '"' + (done ? ' disabled' : '') + '>' + I(done ? 'check' : 'plus', 14) + '<span>' + (done ? 'Added' : 'Add') + '</span></button></div></div></div>';
-  }
-  function syncSourceDropdown() {
-    var sel = el('sSource'); if (!sel) return;
-    var list = (st && st.settings && st.settings.custom_search_urls) || (S && S.custom_search_urls) || [];
-    var opts = [['all', 'All sources'], ['apibay', 'APIBay'], ['archive', 'Internet Archive'], ['yts', 'YTS Movies'], ['torrentscsv', 'Torrents-CSV'], ['nyaa', 'Nyaa'], ['solidtorrents', 'SolidTorrents'], ['knaben', 'Knaben']];
-    list.forEach(function (c) { opts.push(['custom:' + c.url, 'Custom: ' + c.name]); });
-    setOptions(sel, opts, (S && S.search_source_default) || 'all');
-  }
-  async function runSearch(p, opts) {
-    var q = el('sInput') ? el('sInput').value.trim() : '', box = el('sResults'), status = el('sStatus'), pager = el('sPager');
-    var src = el('sSource') ? el('sSource').value : 'all', sort = el('sSort') ? el('sSort').value : 'seeders', seq = ++sSeq;
-    if (!q && src.indexOf('custom:') !== 0) {
-      setSearchBusy(false); searchItems = [];
-      box.innerHTML = '<div class="empty">' + I('search', 28) + '<h3>Search public indexes</h3><p>Type a query and press Enter.</p></div>';
-      status.textContent = ''; pager.classList.add('hidden'); return;
-    }
-    if (opts && opts.recordHistory && q) commitSHist(q);
-    if (src.indexOf('custom:') === 0) { el('sUrl').value = src.slice(7); return runCustom(); }
-    sPage = Math.max(1, p || 1);
-    setSearchBusy(true); status.textContent = ''; box.innerHTML = skelHtml(); pager.classList.add('hidden');
-    var r = await act('search', { query: q, source: src, sort_by: sort, page: sPage, page_size: 12, min_seeders: Number((el('sSeeders') && el('sSeeders').value) || 0) });
-    if (seq !== sSeq) return;
-    setSearchBusy(false);
-    if (!r.ok) { searchItems = []; box.innerHTML = '<div class="empty">' + esc(r.error || 'Search unavailable offline') + '</div>'; return; }
-    searchItems = r.results || [];
-    var totalPages = Math.max(1, Number(r.total_pages || 1));
-    status.textContent = (r.total || searchItems.length) + ' result(s)';
-    box.innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="empty"><h3>No results found</h3></div>';
-    if (totalPages > 1) {
-      pager.classList.remove('hidden'); el('sInfo').textContent = 'Page ' + sPage + ' of ' + totalPages;
-      el('sPrev').disabled = sPage <= 1; el('sNext').disabled = sPage >= totalPages || !r.has_more;
-    } else pager.classList.add('hidden');
-    var db = el('searchDrawer').querySelector('.drawer-body'); if (db) db.scrollTop = 0;
-  }
-  function renderSources() {
-    syncSourceDropdown();
-    var box = el('sSaved'); if (!box) return;
-    var list = (st && st.settings && st.settings.custom_search_urls) || [];
-    box.innerHTML = list.map(function (c) {
-      return '<span class="chip" title="' + esc(c.url) + '" data-use-src="' + esc(c.url) + '">' + I('globe', 13) + esc(c.name) + '<button type="button" class="shist-del" data-rm-src="' + esc(c.id) + '" aria-label="Remove">' + I('x', 12) + '</button></span>';
-    }).join('');
-  }
-  async function runCustom() {
-    var url = el('sUrl').value.trim(), q = el('sInput').value.trim();
-    if (!url) { toast('Enter a URL or RSS feed first', 'error'); safeFocus(el('sUrl')); return; }
-    var seq = ++sSeq; setSearchBusy(true);
-    el('sResults').innerHTML = skelHtml(); el('sPager').classList.add('hidden'); el('sStatus').textContent = '';
-    var r = await act('search_custom_url', { url: url, query: q, save_source: !!(el('sSave') && el('sSave').checked) });
-    if (seq !== sSeq) return;
-    setSearchBusy(false); if (r.state) apply(r.state);
-    if (!r.ok) { searchItems = []; el('sResults').innerHTML = '<div class="empty">' + esc(r.error || 'Could not read URL') + '</div>'; return; }
-    searchItems = r.results || [];
-    el('sStatus').textContent = searchItems.length + ' result(s) from custom URL';
-    el('sResults').innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="empty"><h3>No torrents found at that URL</h3></div>';
-    if (el('sSave') && el('sSave').checked) toast('Custom source saved', 'success');
   }
 
   /* ---------- Tabbed Inspect Slide-Over Drawer (Hosts the 8 Relocated Power Actions) ---------- */
@@ -407,7 +285,6 @@ DASH_JS_DRAWERS = r"""
   });
   if (el('btnSelectMode')) el('btnSelectMode').addEventListener('click', function () { setSelecting(true); });
   if (el('qSort')) el('qSort').addEventListener('change', function () { QSORT = this.value || 'queue'; page = 1; renderQueue(); });
-  document.addEventListener('click', function (e) { if (e.target.closest('[data-empty-search]')) openSearch(); });
   if (el('btnSearch')) el('btnSearch').addEventListener('click', openSearch);
   if (el('btnColabSearch')) el('btnColabSearch').addEventListener('click', openSearch);
   if (el('btnMount')) el('btnMount').addEventListener('click', async function () { var r = await run('mount_drive'); toast(r.ok ? 'Google Drive mounted' : 'Drive mount failed', r.ok ? 'success' : 'error'); });
@@ -445,10 +322,6 @@ DASH_JS_DRAWERS = r"""
   if (el('sCustomFetch')) el('sCustomFetch').addEventListener('click', runCustom);
   if (el('sSeeders')) el('sSeeders').value = String(S.min_seeders_default || 0);
 
-  syncSourceDropdown(); syncComposerBtn(); runSearch(0, { recordHistory: false }); poll(); setInterval(poll, 2000);
-  if (location.search.indexOf('search=1') >= 0) setTimeout(openSearch, 250);
-  window.openInspector = openInspector;
-  var _uq = new URLSearchParams(location.search).get('q');
-  if (_uq) { openSearch(); if (el('sInput')) { el('sInput').value = _uq; runSearch(_uq); } }
-  else if (new URLSearchParams(location.search).get('search') === '1') openSearch();
+  syncSourceDropdown(); syncComposerBtn(); runSearch(0, { recordHistory: false });
+
 """

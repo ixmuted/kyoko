@@ -254,7 +254,7 @@ HISTORY_JS = r"""
   });
 
   var CLEAR_RANGES = [['hour', 'Last hour'], ['day', 'Last 24 hours'], ['week', 'Last 7 days'], ['old', 'Older than 30 days'], ['all', 'All time']];
-  el('hClear').addEventListener('click', async function () {
+  async function clearHistoryFlow() {
     var range = 'all', typed = '';
     var opts = CLEAR_RANGES.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === 'all' ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
     var ok = await dialog({
@@ -281,14 +281,35 @@ HISTORY_JS = r"""
     }
     toast(r.ok ? (range === 'all' ? 'History cleared' : 'Removed ' + (r.removed || 0) + ' entries') : (r.error || 'Could not clear history'), r.ok ? 'success' : 'error');
     sel.clear(); load(1);
-  });
+  }
+  ['hClearInline', 'hClear'].forEach(function (id) { if (el(id)) el(id).addEventListener('click', clearHistoryFlow); });
 
   var searchIn = el('hQ');
   document.addEventListener('keydown', function (e) {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); searchIn.focus(); searchIn.select(); }
   });
   window.__escStack.push(function () { if (selecting) { setSelecting(false); return true; } return false; });
-  bindSearch(el('hSearch'), function (v) { q = v; sel.clear(); load(1); }, 220);
+  bindSearch(el('hSearchDesk'), function (v) { q = v; sel.clear(); load(1); }, 220);
+  /* phone top bar: search pill, sort/clear/select kebab (drives the same state as the desktop toolbar) */
+  var barQ = el('hSearch'), barClr = el('hSearchClear'), barTimer = null;
+  if (barQ) {
+    barQ.addEventListener('input', function () {
+      if (barClr) barClr.hidden = !barQ.value;
+      clearTimeout(barTimer); barTimer = setTimeout(function () { q = barQ.value.trim(); sel.clear(); load(1); }, 220);
+    });
+    if (barClr) barClr.addEventListener('click', function () { barQ.value = ''; barClr.hidden = true; q = ''; sel.clear(); load(1); barQ.focus(); });
+  }
+  var HSORT = { added_desc: 'newest', added_asc: 'oldest', name: 'name', size_desc: 'largest' };
+  var sortWrap = el('hSortWrap');
+  if (sortWrap) sortWrap.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-hsort]');
+    if (b) {
+      el('hSort').value = HSORT[b.dataset.hsort] || 'newest'; el('hSort').dispatchEvent(new Event('change', { bubbles: true }));
+      $$('[data-hsort]', sortWrap).forEach(function (x) { x.classList.toggle('is-active', x === b); });
+      return;
+    }
+    if (e.target.closest('[data-hselect]')) setSelecting(true);
+  });
   el('hSort').addEventListener('change', function () { load(1); });
   el('hPrev').addEventListener('click', function () { load(hp - 1); });
   el('hNext').addEventListener('click', function () { load(hp + 1); });
@@ -314,7 +335,7 @@ def render_history_page(manager, port, token, search_box_fn=None, pager_fn=None)
     </div>
     <div class="page-actions">
       <button type="button" class="btn" id="hSelectMode">{icon("list-checks", 16)}<span>Select</span></button>
-      <button type="button" class="btn danger" id="hClear">{icon("eraser", 16)}<span>Clear history</span></button>
+      <button type="button" class="btn danger" id="hClearInline">{icon("eraser", 16)}<span>Clear history</span></button>
     </div>
   </header>
 
@@ -327,8 +348,8 @@ def render_history_page(manager, port, token, search_box_fn=None, pager_fn=None)
         <button type="button" class="utab" role="tab" aria-selected="false" data-lib-status="removed">Removed</button>
       </div>
     </div>
-    <div class="tb-group" data-when="normal">
-      <div class="search-field" id="hSearch">
+    <div class="tb-group hist-desk-only" data-when="normal">
+      <div class="search-field" id="hSearchDesk">
         <span class="search-ico">{icon("search", 15)}</span>
         <input id="hQ" type="text" placeholder="Search library" aria-label="Search library" autocomplete="off">
         <button type="button" class="clear" aria-label="Clear search">{icon("x-sm", 13)}</button>

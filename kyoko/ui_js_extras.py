@@ -278,7 +278,7 @@ CORE_JS_PART3 = r"""
     if (palPrevFocus && palPrevFocus.focus) { try { palPrevFocus.focus(); } catch (e) {} }
   };
 
-  /* ---------- Persistent Left Sidebar Collapse & Mobile Off-Canvas Drawer ---------- */
+  /* ---------- Persistent left sidebar collapse (desktop only; phones use the dock) ---------- */
   var SB_KEY = 'kyoko_sb_collapsed';
   function isMobileViewport() { return window.innerWidth < 900; }
   function applySidebarState(collapsed, persist) {
@@ -295,20 +295,10 @@ CORE_JS_PART3 = r"""
       try { localStorage.setItem(SB_KEY, collapsed ? '1' : '0'); } catch (e) {}
     }
   }
-  function setMobileSidebar(open) {
-    var shell = $('.app-shell');
-    if (!shell) return;
-    shell.setAttribute('data-mobile-sidebar', open ? 'open' : 'closed');
-    document.body.classList.toggle('nav-open', !!open);
-  }
   window.toggleSidebar = function (force) {
     var shell = $('.app-shell');
     if (!shell) return;
-    if (isMobileViewport()) {
-      var curOpen = shell.getAttribute('data-mobile-sidebar') === 'open';
-      setMobileSidebar(typeof force === 'boolean' ? force : !curOpen);
-      return;
-    }
+    if (isMobileViewport()) return; /* phones have no sidebar: navigation lives in the bottom dock */
     var isCol = shell.getAttribute('data-sidebar') === 'collapsed';
     var nextCol = typeof force === 'boolean' ? force : !isCol;
     applySidebarState(nextCol, true);
@@ -323,20 +313,14 @@ CORE_JS_PART3 = r"""
     applySidebarState(startCollapsed, false);
     requestAnimationFrame(function () { requestAnimationFrame(function () { document.documentElement.removeAttribute('data-no-anim'); }); });
 
-    var sbBtn = $('#sbToggle'), mobBtn = $('#mobileSbToggle'), scrim = $('#sbScrim') || $('#navScrim');
+    var sbBtn = $('#sbToggle');
     if (sbBtn) sbBtn.addEventListener('click', function (e) { e.stopPropagation(); window.toggleSidebar(); });
-    if (mobBtn) mobBtn.addEventListener('click', function (e) { e.stopPropagation(); setMobileSidebar(true); });
-    if (scrim) scrim.addEventListener('click', function () { setMobileSidebar(false); });
     var newBtn = $('#sbNewTransfer');
-    if (newBtn) newBtn.addEventListener('click', function () { setMobileSidebar(false); focusComposer(); });
+    if (newBtn) newBtn.addEventListener('click', function () { focusComposer(); });
     var mbNew = $('#mbNew');
     if (mbNew) mbNew.addEventListener('click', function () { focusComposer(); });
     var srchBtn = $('#sbSearch') || $('[data-action="open-search"]');
-    if (srchBtn) srchBtn.addEventListener('click', function () { setMobileSidebar(false); openPalette(); });
-    window.__escStack.push(function () {
-      if (shell.getAttribute('data-mobile-sidebar') === 'open') { setMobileSidebar(false); return true; }
-      return false;
-    });
+    if (srchBtn) srchBtn.addEventListener('click', function () { openPalette(); });
   }
 
 

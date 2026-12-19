@@ -46,7 +46,7 @@ class TestWorkstationRedesign(unittest.TestCase):
     def test_library_has_clear_history_and_select_in_page_header(self):
         html = render_history_page(self.mgr, 6888, self.tok)
         head = html[html.index('<header class="page-head">'):html.index("</header>", html.index('<header class="page-head">'))]
-        self.assertIn('id="hClear"', head)
+        self.assertIn('id="hClearInline"', head)
         self.assertIn('id="hSelectMode"', head)
         self.assertIn("bulk_delete_history", html)
         self.assertIn("delete_history_range", html)

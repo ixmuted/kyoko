@@ -1,4 +1,4 @@
-# kyoko/ui_icons.py — Standardized 1.5px stroke UI icons, brand marks, and theme previews.
+# kyoko/ui_icons.py — Standardized 1.8px stroke UI icons, brand marks, and theme previews.
 
 LUCIDE = {
     'activity': '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />',
@@ -113,8 +113,16 @@ LUCIDE = {
     'x': '<path d="M18 6 6 18" /><path d="m6 6 12 12" />',
     'x-sm': '<path d="M17 7 7 17M7 7l10 10" />',
     'zap': '<path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z" />',
-    'workstation': '<rect x="3" y="4" width="18" height="12.5" rx="2.5" /><path d="M8.5 20.5h7M12 16.5v4" /><path d="m7 12.6 2.7-3.1 2.3 2 3.5-4.4" />',
-    'library': '<rect width="4.5" height="16" x="3.5" y="4" rx="1" /><rect width="4.5" height="16" x="9.75" y="4" rx="1" /><rect width="4.5" height="16" x="16" y="4" rx="1" />',
+    'workstation': '<rect x="3.5" y="3.5" width="7" height="8.5" rx="2" /><rect x="13.5" y="3.5" width="7" height="5" rx="2" /><rect x="13.5" y="11.5" width="7" height="9" rx="2" /><rect x="3.5" y="15" width="7" height="5.5" rx="2" />',
+    'workstation-filled': '<rect x="3.5" y="3.5" width="7" height="8.5" rx="2" fill="currentColor" /><rect x="13.5" y="3.5" width="7" height="5" rx="2" fill="currentColor" /><rect x="13.5" y="11.5" width="7" height="9" rx="2" fill="currentColor" /><rect x="3.5" y="15" width="7" height="5.5" rx="2" fill="currentColor" />',
+    'library': '<path d="M8.5 5h7" /><path d="M6.5 8.2h11" /><path d="M4.5 11.5h15l-1.1 7.2a2 2 0 0 1-2 1.7H7.6a2 2 0 0 1-2-1.7l-1.1-7.2z" />',
+    'library-filled': '<path d="M8.5 5h7" stroke-width="2" /><path d="M6.5 8.2h11" stroke-width="2" /><path d="M4.5 11.5h15l-1.1 7.2a2 2 0 0 1-2 1.7H7.6a2 2 0 0 1-2-1.7l-1.1-7.2z" fill="currentColor" stroke-width="1.4" />',
+    'upload-filled': '<rect x="3.5" y="14.5" width="17" height="5.5" rx="2.2" fill="currentColor" /><path d="M12 13V4.5" stroke-width="2.2" /><path d="m7.5 8.8 4.5-4.5 4.5 4.5" stroke-width="2.2" />',
+    'settings-filled': '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" fill="currentColor" /><circle cx="12" cy="12" r="3" fill="var(--bg-surface-2)" stroke="none" />',
+    'sort-lines': '<path d="M4.5 7h15" /><path d="M7.5 12h9" /><path d="M10.5 17h3" />',
+    'more-vertical': '<circle cx="12" cy="5.5" r="1.4" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" /><circle cx="12" cy="18.5" r="1.4" fill="currentColor" stroke="none" />',
+    'sparkles': '<path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7z" /><path d="M19 3v3M20.5 4.5h-3" />',
+    'arrow-left': '<path d="M19 12H5" /><path d="m12 19-7-7 7-7" />',
     'package': '<path d="m7.5 4.27 9 5.15" /><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" /><path d="m3.3 7 8.7 5 8.7-5" /><path d="M12 22V12" />',
     'list-checks': '<path d="m3 17 2 2 4-4" /><path d="m3 7 2 2 4-4" /><path d="M13 6h8" /><path d="M13 12h8" /><path d="M13 18h8" />',
     'eraser': '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" /><path d="M22 21H7" /><path d="m5 11 9 9" />',
@@ -155,7 +163,7 @@ ALIASES = {
 
 
 def icon(name, size=18, cls=""):
-    """Inline SVG for `name`. Stroke icons use 1.5px currentColor; brand marks are filled."""
+    """Inline SVG for `name`. Stroke icons use 1.8px currentColor; brand marks are filled."""
     name = ALIASES.get(name, name)
     c = ("ico " + cls).strip()
     if name in BRANDS:
@@ -166,7 +174,7 @@ def icon(name, size=18, cls=""):
     inner = LUCIDE.get(name) or LUCIDE["info"]
     return (
         f'<svg class="{c}" width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" '
-        f'stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" '
+        f'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" '
         f'aria-hidden="true" focusable="false">{inner}</svg>'
     )
 

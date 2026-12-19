@@ -249,7 +249,7 @@ SETTINGS_JS = r"""
       var ok = await dialog({ title: 'Confirm change', text: DANGEROUS[key].msg, danger: true, confirm: c.checked ? 'Enable' : 'Disable' });
       if (!ok) { c.checked = !c.checked; return; }
     }
-    var p = {}; p[key] = readCtl(c); savePatch(p, !!c.dataset.restart);
+    if (key === 'ui_font' && window.applyFont) applyFont(c.value); var p = {}; p[key] = readCtl(c); savePatch(p, !!c.dataset.restart);
   });
   function commitTextCtl(c) {
     if (!c || !c.dataset || !c.dataset.key || c.disabled) return;

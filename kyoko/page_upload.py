@@ -346,9 +346,20 @@ def render_upload_page(manager, port, token, search_box_fn, pager_fn):
       <h1 class="page-title">Upload</h1>
       <p class="page-sub">Package files into a torrent and start seeding in one step.</p>
     </div>
+    <div class="page-actions">
+      <button type="button" class="btn primary" id="btnCreateTorrent">{icon("plus", 16)}<span>Create torrent</span></button>
+    </div>
   </header>
 
-  <section class="form-card" aria-label="Create a torrent">
+  <div class="ky-scrim" id="createTorrentScrim" aria-hidden="true"></div>
+  <section class="form-card ky-bottom-sheet" id="createTorrentSheet" role="dialog" aria-modal="true" aria-label="Create a torrent" aria-hidden="true">
+    <div class="sheet-drag-zone" id="createDragZone"><span class="sheet-grabber"></span></div>
+    <div class="ky-sheet-head" id="createHead">
+      <button type="button" class="icon-btn" id="createClose" aria-label="Close">{icon("x", 20)}</button>
+      <h2 class="ky-sheet-title">Create a torrent</h2>
+      <span class="ky-sheet-spacer" aria-hidden="true"></span>
+    </div>
+    <div class="ky-sheet-body">
     <div class="form-card-head">
       <span class="tile">{icon("package", 22)}</span>
       <div>
@@ -427,14 +438,14 @@ def render_upload_page(manager, port, token, search_box_fn, pager_fn):
       </div>
     </div>
 
-    <div class="form-foot">
-      <span class="form-hint">Saved to <span class="mono" id="storage">~/.kyoko/created</span></span>
-      <button class="btn primary lg" id="create" type="button">{icon("sprout", 16)}<span>Create &amp; seed</span></button>
-    </div>
-
     <div class="panel hidden" id="result">
       <div class="panel-head"><h2 class="panel-title">Torrent ready</h2></div>
       <div id="resultBody" class="stack" style="gap:12px"></div>
+    </div>
+    </div>
+    <div class="ky-sheet-foot form-foot">
+      <span class="form-hint">Saved to <span class="mono" id="storage">~/.kyoko/created</span></span>
+      <button class="btn primary lg" id="create" type="button">{icon("sprout", 16)}<span>Create &amp; seed</span></button>
     </div>
   </section>
 

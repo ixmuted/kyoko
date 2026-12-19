@@ -2,18 +2,17 @@ package com.kyoko.app
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.DownloadManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.provider.DocumentsContract
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -21,10 +20,12 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.util.Base64
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -46,6 +47,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.io.OutputStream
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
@@ -171,7 +175,6 @@ class MainActivity : AppCompatActivity() {
         }
         val builder = NotificationCompat.Builder(this, KyokoService.TRANSFERS_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_kyoko)
-            .setLargeIcon(BitmapFactory.decodeResource(resources, R.drawable.kyoko_logo))
             .setColor(accent)
             .setContentTitle(title.ifBlank { "KYOKO" })
             .setContentText(body)
@@ -187,6 +190,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class NativeBridge {
+        @JavascriptInterface
+        fun saveToDevice(rawUrl: String?, suggestedName: String?, mimeType: String?) {
+            exportToDownloads(rawUrl ?: return, suggestedName, mimeType, null)
+        }
+
         @JavascriptInterface
         fun setTheme(mode: String?) {
             val isLight = mode?.lowercase() == "light"
@@ -552,30 +560,102 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+        wv.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
+            exportToDownloads(url, null, mimeType, contentDisposition)
+        }
+    }
+
+    /* ---------- Save to device: in-process streaming into MediaStore.Downloads (no system download service) ---------- */
+    private fun resolveLocalUrl(raw: String): String {
+        if (raw.startsWith("http://") || raw.startsWith("https://")) return raw
+        val path = if (raw.startsWith("/")) raw else "/$raw"
+        return "http://127.0.0.1:${KyokoService.DEFAULT_PORT}$path"
+    }
+
+    private fun sanitizeDownloadName(name: String): String {
+        val base = name.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trim('.')
+        return base.ifBlank { "kyoko_download" }.take(120)
+    }
+
+    private fun guessMime(name: String, hinted: String?): String {
+        if (!hinted.isNullOrBlank() && hinted != "application/octet-stream") return hinted
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+    }
+
+    private fun exportToDownloads(rawUrl: String, suggested: String?, mimeType: String?, disposition: String?) {
+        val full = resolveLocalUrl(rawUrl)
+        val name = sanitizeDownloadName(suggested?.takeIf { it.isNotBlank() } ?: URLUtil.guessFileName(full, disposition, mimeType))
+        val mime = guessMime(name, mimeType)
+        Toast.makeText(this, "Saving to Downloads…", Toast.LENGTH_SHORT).show()
+        ioExecutor.execute {
+            var ok = false
+            var msg = name
             try {
-                val req = DownloadManager.Request(Uri.parse(url)).apply {
-                    setMimeType(mimeType)
-                    addRequestHeader("User-Agent", userAgent)
-                    if (url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost")) {
-                        val cookie = CookieManager.getInstance().getCookie(url)
-                        if (!cookie.isNullOrBlank()) addRequestHeader("Cookie", cookie)
-                        if (KyokoService.authToken.isNotBlank()) addRequestHeader("X-Kyoko-Token", KyokoService.authToken)
+                val conn = (URL(full).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 60000
+                    if (full.startsWith("http://127.0.0.1") || full.startsWith("http://localhost")) {
+                        CookieManager.getInstance().getCookie(full)?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Cookie", it) }
+                        if (KyokoService.authToken.isNotBlank()) setRequestProperty("X-Kyoko-Token", KyokoService.authToken)
                     }
-                    val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
-                    setTitle(fileName)
-                    setDescription("Downloaded via Kyoko")
-                    setNotificationVisibility(
-                        DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-                    )
-                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
                 }
-                val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-                dm.enqueue(req)
-                Toast.makeText(this, "Saving to Downloads…", Toast.LENGTH_SHORT).show()
-            } catch (_: Throwable) {
-                Toast.makeText(this, "Download failed to start", Toast.LENGTH_SHORT).show()
+                if (conn.responseCode !in 200..299) throw IllegalStateException("Server returned ${conn.responseCode}")
+                conn.inputStream.use { input -> msg = writePublicDownload(name, mime) { out -> input.copyTo(out, 64 * 1024) } }
+                ok = true
+            } catch (t: Throwable) {
+                msg = t.message ?: "unknown error"
             }
+            runOnUiThread {
+                Toast.makeText(this, if (ok) "Saved to Downloads: $msg" else "Save failed: $msg", Toast.LENGTH_LONG).show()
+                webView.evaluateJavascript("window.__onNativeSaveResult&&window.__onNativeSaveResult($ok,${JSONObject.quote(msg)});", null)
+            }
+        }
+    }
+
+    /** Writes via IS_PENDING on API 29+ (no storage permission); legacy public Downloads (or app dir) below that. */
+    private fun writePublicDownload(name: String, mime: String, writer: (OutputStream) -> Unit): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, mime)
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Kyoko")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException("Could not create file")
+            try {
+                resolver.openOutputStream(uri)?.use { writer(it) } ?: throw IllegalStateException("Could not open file")
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            } catch (t: Throwable) {
+                resolver.delete(uri, null, null)
+                throw t
+            }
+            return name
+        }
+        val dir = try {
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Kyoko").apply { mkdirs() }
+                .takeIf { it.canWrite() }
+        } catch (_: Throwable) { null } ?: (getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir)
+        var target = File(dir, name)
+        var n = 1
+        while (target.exists()) { target = File(dir, name.substringBeforeLast('.') + " ($n)" + (if (name.contains('.')) "." + name.substringAfterLast('.') else "")); n++ }
+        FileOutputStream(target).use { writer(it) }
+        return target.name
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (::webView.isInitialized) {
+            webView.onPause() /* timers stay alive: WebRTC transfers run in-page; JS stops polling on visibilitychange */
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::webView.isInitialized) {
+            webView.onResume()
         }
     }
 
