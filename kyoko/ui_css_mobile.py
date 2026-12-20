@@ -180,9 +180,9 @@ html, body { -webkit-tap-highlight-color: transparent; }
     touch-action: manipulation;
   }
 
-  /* Hide scrollbars everywhere except long anchored menus */
-  * { scrollbar-width: none; -ms-overflow-style: none; }
-  *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  /* Hide scrollbars everywhere on mobile (including anchored menus & sheets) */
+  *, *::before, *::after { scrollbar-width: none !important; -ms-overflow-style: none !important; }
+  *::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
 
   /* ---------- Persistent Curved Content Sheet ---------- */
   .app-shell {
@@ -413,6 +413,7 @@ html, body { -webkit-tap-highlight-color: transparent; }
     transition: opacity 150ms ease;
     view-transition-name: ky-dock;
   }
+  html.is-embed .app-shell .mobile-dock { display: none !important; }
   body.kb-open .app-shell .mobile-dock, body.add-sheet-open .app-shell .mobile-dock, body.sheet-open .app-shell .mobile-dock { opacity: 0; pointer-events: none; }
   @keyframes kyDockBounce { 0% { transform: scale(1); } 35% { transform: scale(0.84); } 72% { transform: scale(1.1); } 100% { transform: scale(1); } }
   @keyframes kyDockSpin { 0% { transform: rotate(0deg) scale(0.9); } 65% { transform: rotate(72deg) scale(1.08); } 100% { transform: rotate(60deg) scale(1); } }
@@ -442,14 +443,13 @@ html, body { -webkit-tap-highlight-color: transparent; }
     transition: border-radius 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease;
   }
   html.light .mdock-pill, html[data-theme="light"] .mdock-pill { background: rgba(0, 0, 0, 0.08); }
-  .mdock-item.active:active .mdock-pill { border-radius: 13px; transform: translate3d(-50%, -50%, 0) scale(0.92); }
   .mdock-ico {
     position: relative; z-index: 2; display: grid; place-items: center;
     width: 52px; height: 42px; border-radius: 22px; background: transparent;
     transition: border-radius 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease;
   }
   .mdock-ico svg { width: 22px; height: 22px; stroke-width: 1.75; }
-  .mdock-item:active .mdock-ico, .mdock-item.is-tapping .mdock-ico { border-radius: 13px; transform: scale(0.91); }
+  .mdock-item:not(.active):active .mdock-ico, .mdock-item:not(.active).is-tapping .mdock-ico { border-radius: 13px; transform: scale(0.92); }
   .mdock-item:not(.active):active .mdock-ico, .mdock-item:not(.active).is-tapping .mdock-ico { background: rgba(255, 255, 255, 0.08); }
   html.light .mdock-item:not(.active):active .mdock-ico, html[data-theme="light"] .mdock-item:not(.active):active .mdock-ico { background: rgba(0, 0, 0, 0.06); }
   .mdock-item.active { color: var(--ink-primary); }

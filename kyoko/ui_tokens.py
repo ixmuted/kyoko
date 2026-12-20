@@ -328,7 +328,7 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
         "d.classList.toggle('dark',r==='dark');d.classList.toggle('light',r==='light');"
         "var mc=document.querySelector('meta[name=theme-color]');if(mc){var ph=window.matchMedia&&matchMedia('(max-width:899px)').matches;mc.setAttribute('content',r==='dark'?(ph?'#0B0B0B':'#262624'):(ph?'#F5F4F0':'#FAF9F5'));}"
         "try{localStorage.setItem('kyoko-font',%s);}catch(e){}"
-        "try{if(/KyokoAndroid/i.test(navigator.userAgent||''))d.classList.add('is-android-app');"
+        "try{if(/KyokoAndroid/i.test(navigator.userAgent||''))d.classList.add('is-android-app');if(/[?&]embed=1/.test(location.search||''))d.classList.add('is-embed');"
         "var m=navigator.deviceMemory,c=navigator.hardwareConcurrency,co=window.matchMedia&&matchMedia('(pointer: coarse)').matches;"
         "if(co&&((m&&m<=4)||(c&&c<=4)))d.classList.add('is-low-end');}catch(e){}"
         "try{if(localStorage.getItem('kyoko_sb_collapsed')==='1'){d.setAttribute('data-sb-init','collapsed');d.setAttribute('data-no-anim','1');}}catch(e){}"
@@ -347,7 +347,7 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
             fill = dock_ico + "-filled"
             pill = '<span class="mdock-pill" aria-hidden="true"></span>' if on else ""
             dock_links.append(
-                f'<a class="mdock-item{" active" if on else ""}" href="{href}" data-route="{href}" data-nav-key="{k}" aria-label="{lbl}"{cur}>'
+                f'<a class="mdock-item{" active" if on else ""}" draggable="false" href="{href}" data-route="{href}" data-nav-key="{k}" aria-label="{lbl}"{cur}>'
                 f'{pill}<span class="mdock-ico"><span class="ico-line">{icon(dock_ico, 22)}</span><span class="ico-fill">{icon(fill, 22)}</span></span>'
                 f'<span class="mdock-lbl">{lbl}</span></a>'
             )

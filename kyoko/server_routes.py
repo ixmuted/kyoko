@@ -260,7 +260,7 @@ def build_handler_class(server_ref_obj):
                     self.wfile.write(raw)
                 return
 
-            valid_routes = ("/", "/home", "/dashboard", "/workstation", "/hub", "/index.html", "/upload", "/history", "/settings", "/help", "/privacy", "/terms", "/tos", "/security", "/cookies", "/info")
+            valid_routes = ("/", "/m", "/home", "/dashboard", "/workstation", "/hub", "/index.html", "/upload", "/history", "/settings", "/help", "/privacy", "/terms", "/tos", "/security", "/cookies", "/info")
             if path in valid_routes and self.server_ref.page_provider:
                 ua = (self.headers.get("User-Agent") or "").lower()
                 is_mobile_ua = any(tok in ua for tok in ("kyokoandroid", "android", "iphone", "mobile"))

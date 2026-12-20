@@ -438,13 +438,6 @@ UI_CSS_MOBILE_POLISH = r"""
   html[data-theme="light"] .menu-pop,
   html[data-theme="light"] .kdd-pop {
     box-shadow: 0 12px 32px rgba(20, 20, 19, 0.14);
-    scrollbar-color: rgba(0, 0, 0, 0.18) transparent;
-  }
-  html[data-theme="light"] .ky-kebab-menu::-webkit-scrollbar-thumb,
-  html[data-theme="light"] .ky-dd-menu::-webkit-scrollbar-thumb,
-  html[data-theme="light"] .kdd-pop::-webkit-scrollbar-thumb,
-  html[data-theme="light"] .menu-pop::-webkit-scrollbar-thumb {
-    background: rgba(0, 0, 0, 0.18);
   }
   html[data-theme="light"] .ky-kebab-item:active:not(:disabled),
   html[data-theme="light"] .ky-dd-opt:active,

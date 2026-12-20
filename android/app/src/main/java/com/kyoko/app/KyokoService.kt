@@ -142,7 +142,7 @@ class KyokoService : Service() {
         @Volatile var appInForeground: Boolean = false
         @Volatile var keepRunningInBackground: Boolean = true
         @Volatile var activePort: Int = DEFAULT_PORT
-        @Volatile var baseUrl: String = "http://127.0.0.1:$DEFAULT_PORT/workstation"
+        @Volatile var baseUrl: String = "http://127.0.0.1:$DEFAULT_PORT/m"
         @Volatile var authToken: String = ""
         @Volatile var lastError: String = ""
 

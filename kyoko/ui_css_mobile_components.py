@@ -64,14 +64,11 @@ UI_CSS_MOBILE_COMPONENTS = r"""
     pointer-events: none;
     visibility: hidden;
     transition: transform 120ms var(--m-ease-std-acc), opacity 120ms var(--m-ease-std-acc), visibility 0s linear 120ms;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
   }
   .ky-kebab-menu::-webkit-scrollbar, .ky-dd-menu::-webkit-scrollbar, .kdd-pop::-webkit-scrollbar, .menu-pop::-webkit-scrollbar {
-    display: block; width: 4px;
-  }
-  .ky-kebab-menu::-webkit-scrollbar-thumb, .ky-dd-menu::-webkit-scrollbar-thumb, .kdd-pop::-webkit-scrollbar-thumb, .menu-pop::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.22); border-radius: 4px;
+    display: none; width: 0; height: 0;
   }
   .ky-kebab.is-open > .ky-kebab-menu, .ky-dd.is-open > .ky-dd-menu {
     opacity: 1;
@@ -146,8 +143,8 @@ UI_CSS_MOBILE_COMPONENTS = r"""
     pointer-events: none;
     visibility: hidden;
     transition: transform 120ms var(--m-ease-std-acc), opacity 120ms var(--m-ease-std-acc), visibility 0s linear 120ms;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
   }
   .menu-pop.active, .kdd-pop.active {
     display: block !important;

@@ -33,6 +33,9 @@ def _build_page_provider(manager, http_srv):
     def page_provider(route):
         st = dict(manager.settings)
         port_, tok_ = http_srv.port, http_srv.token
+        if route == "/m":
+            from kyoko.ui_mobile_shell import render_mobile_shell
+            return render_mobile_shell(st)
         if route in ("/", "/home", "/workstation", "/dashboard"):
             return build_ui_html(port_, tok_, settings=st)
         if route == "/upload":
@@ -67,7 +70,7 @@ def start_server(work_dir, state_dir, aria2_bin="", port=6888, token=None):
                 "ok": True,
                 "port": srv.port,
                 "token": srv.token,
-                "url": f"http://127.0.0.1:{srv.port}/workstation",
+                "url": f"http://127.0.0.1:{srv.port}/m",
                 "aria2_ok": _STATE["aria2_ok"],
                 "error": _STATE["error"],
             }
@@ -154,7 +157,7 @@ def start_server(work_dir, state_dir, aria2_bin="", port=6888, token=None):
             "ok": True,
             "port": http_srv.port,
             "token": http_srv.token,
-            "url": f"http://127.0.0.1:{http_srv.port}/workstation",
+            "url": f"http://127.0.0.1:{http_srv.port}/m",
             "aria2_ok": aria2_ok,
             "error": err_msg,
         }

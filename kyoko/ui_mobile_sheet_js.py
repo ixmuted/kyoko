@@ -276,89 +276,69 @@ MOBILE_SHEET_JS = r"""
     }
   }
 
-  /* ---------- Claude-Style Cross-Document View Transitions, Gliding Dock Pill & Swipe Nav ---------- */
+  /* ---------- Persistent Mobile Shell Bridge (1:1 Swipe, Zero Flicker) & Fallback Nav ---------- */
   function initMobilePageNav() {
     var ROUTES = ['/workstation', '/upload', '/history', '/settings'];
-    function routeIdx(url) {
-      try {
-        var p = new URL(url, location.origin).pathname;
-        return ROUTES.indexOf(p);
-      } catch (e) { return -1; }
-    }
-    /* Skip cross-document View Transitions on desktop (>= 900px) */
-    window.addEventListener('pageswap', function (e) {
-      if (!e.viewTransition) return;
-      if (!isPhone()) { e.viewTransition.skipTransition(); return; }
-      if (e.activation && e.activation.from && e.activation.entry) {
-        var f = routeIdx(e.activation.from.url), t = routeIdx(e.activation.entry.url);
-        if (f >= 0 && t >= 0 && f !== t) {
-          var dir = t > f ? 'forward' : 'back';
-          document.documentElement.setAttribute('data-vt', dir);
-          try { sessionStorage.setItem('ky_vt_dir', dir); } catch (err) {}
-        }
-      }
-    });
-    window.addEventListener('pagereveal', function (e) {
-      if (!e.viewTransition) return;
-      if (!isPhone()) { e.viewTransition.skipTransition(); return; }
-      if (e.activation && e.activation.from && e.activation.entry) {
-        var f = routeIdx(e.activation.from.url), t = routeIdx(e.activation.entry.url);
-        if (f >= 0 && t >= 0 && f !== t) {
-          document.documentElement.setAttribute('data-vt', t > f ? 'forward' : 'back');
-        }
-      }
-      e.viewTransition.finished.finally(function () {
-        document.documentElement.removeAttribute('data-vt');
+    var shell = null;
+    try { if (window.parent && window.parent !== window && window.parent.__kyShell) shell = window.parent.__kyShell; } catch (e) {}
+
+    if (isPhone()) {
+      document.addEventListener('contextmenu', function (e) {
+        if (!e.target.closest('input, textarea, [contenteditable="true"], .selectable')) e.preventDefault();
       });
-    });
+    }
 
     if (!isPhone()) return;
     var sheet = document.getElementById('mSheetShell') || document.getElementById('mainContent');
     var curIdx = ROUTES.indexOf(location.pathname);
 
-    function popDockIcon(link) {
-      if (!link) return;
-      link.classList.remove('is-tap-pop');
-      void link.offsetWidth;
-      link.classList.add('is-tap-pop');
-      setTimeout(function () { link.classList.remove('is-tap-pop'); }, 380);
-    }
+    /* Embedded inside /m persistent ViewPager shell */
+    if (shell) {
+      var body = document.body;
+      function syncDock() {
+        var hide = body.classList.contains('sheet-open') || body.classList.contains('add-sheet-open') || body.classList.contains('kb-open');
+        shell.setDockHidden(hide);
+      }
+      new MutationObserver(syncDock).observe(body, { attributes: true, attributeFilter: ['class'] });
+      syncDock();
 
-    function goRoute(href, targetIdx) {
-      if (!href) return;
-      var dir = (curIdx >= 0 && targetIdx >= 0 && targetIdx !== curIdx)
-        ? (targetIdx > curIdx ? 'forward' : 'back')
-        : 'fade';
-      document.documentElement.setAttribute('data-vt', dir);
-      try { sessionStorage.setItem('ky_vt_dir', dir); } catch (e) {}
-      window.location.href = href;
-    }
-
-    /* 1. Dynamic bottom dock: instant 0ms navigation + GPU gliding pill; active tab scrolls top + bounces */
-    var dock = document.querySelector('.app-shell .mobile-dock');
-    if (dock) {
-      dock.addEventListener('click', function (e) {
-        var a = e.target.closest('a.mdock-item');
-        if (!a || !isPhone()) return;
-        var href = a.getAttribute('href') || '';
-        if (a.classList.contains('active') || href === location.pathname) {
-          e.preventDefault();
-          popDockIcon(a);
-          var sc = document.getElementById('mSheetScroll');
-          if (sc && sc.scrollTop > 4) sc.scrollTo({ top: 0, behavior: 'smooth' });
-          else if (window.scrollY > 4) window.scrollTo({ top: 0, behavior: 'smooth' });
-          return;
+      var root = document.documentElement;
+      new MutationObserver(function () {
+        if (shell.getIndex && shell.getIndex() === curIdx) {
+          shell.syncAppearance(root.getAttribute('data-theme') || 'dark', root.getAttribute('data-font') || '');
         }
-        e.preventDefault();
-        a.classList.add('is-tapping');
-        goRoute(href, ROUTES.indexOf(href));
+      }).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-font'] });
+
+      document.addEventListener('click', function (e) {
+        var a = e.target.closest('a[href]');
+        if (!a) return;
+        var href = a.getAttribute('href') || '';
+        if (shell.goRoute(href)) e.preventDefault();
       });
+    } else {
+      var dock = document.querySelector('.app-shell .mobile-dock');
+      if (dock) {
+        dock.addEventListener('click', function (e) {
+          var a = e.target.closest('a.mdock-item');
+          if (!a || !isPhone()) return;
+          var href = a.getAttribute('href') || '';
+          if (a.classList.contains('active') || href === location.pathname) {
+            e.preventDefault();
+            var sc = document.getElementById('mSheetScroll');
+            if (sc && sc.scrollTop > 4) sc.scrollTo({ top: 0, behavior: 'smooth' });
+            else if (window.scrollY > 4) window.scrollTo({ top: 0, behavior: 'smooth' });
+            return;
+          }
+          e.preventDefault();
+          a.classList.add('is-tapping');
+          window.location.href = href;
+        });
+      }
     }
 
-    /* 2. Horizontal swipe between the 4 top-level pages (live finger tracking + pill nudge + instant VT handoff) */
-    if (curIdx < 0 || !sheet) return;
-    var activePill = dock ? dock.querySelector('.mdock-item.active .mdock-pill') : null;
-    var sx = 0, sy = 0, st = 0, swiping = false, lockedAxis = 0, dx = 0, sRaf = 0;
+    /* 1:1 Horizontal swipe between the 4 top-level pages */
+    if (curIdx < 0) return;
+    var sx = 0, sy = 0, st = 0, swiping = false, lockedAxis = 0, lastMx = 0, sRaf = 0;
 
     function canSwipe(target) {
       if (!isPhone()) return false;
@@ -374,31 +354,26 @@ MOBILE_SHEET_JS = r"""
     document.addEventListener('touchstart', function (e) {
       if (e.touches.length !== 1 || !canSwipe(e.target)) { swiping = false; return; }
       var t = e.touches[0];
-      if (t.clientX < 22 || t.clientX > window.innerWidth - 22) { swiping = false; return; }
-      sx = t.clientX; sy = t.clientY; st = Date.now(); dx = 0; lockedAxis = 0; swiping = true;
+      if (t.clientX < 20 || t.clientX > window.innerWidth - 20) { swiping = false; return; }
+      sx = t.clientX; sy = t.clientY; st = Date.now(); lastMx = 0; lockedAxis = 0; swiping = true;
     }, { passive: true });
 
     document.addEventListener('touchmove', function (e) {
       if (!swiping || e.touches.length !== 1) return;
       var t = e.touches[0], mx = t.clientX - sx, my = t.clientY - sy;
       if (!lockedAxis) {
-        if (Math.abs(mx) < 12 && Math.abs(my) < 12) return;
-        lockedAxis = (Math.abs(mx) > Math.abs(my) * 1.35) ? 1 : 2;
+        if (Math.abs(mx) < 10 && Math.abs(my) < 10) return;
+        lockedAxis = (Math.abs(mx) > Math.abs(my) * 1.25) ? 1 : 2;
+        if (lockedAxis === 1 && shell) shell.dragStart();
       }
       if (lockedAxis !== 1) { swiping = false; return; }
-      var nextIdx = mx < 0 ? curIdx + 1 : curIdx - 1;
-      var hasTarget = nextIdx >= 0 && nextIdx < ROUTES.length;
-      dx = hasTarget ? mx * 0.42 : mx * 0.14;
+      lastMx = mx;
       if (!sRaf) {
         sRaf = requestAnimationFrame(function () {
           sRaf = 0;
           if (!swiping) return;
-          sheet.style.transform = 'translate3d(' + Math.round(dx) + 'px, 0, 0)';
-          if (activePill && hasTarget) {
-            var nudge = Math.max(-18, Math.min(18, -dx * 0.24));
-            activePill.style.transition = 'none';
-            activePill.style.transform = 'translate3d(calc(-50% + ' + Math.round(nudge) + 'px), -50%, 0)';
-          }
+          if (shell) shell.dragMove(lastMx);
+          else if (sheet) sheet.style.transform = 'translate3d(' + Math.round(lastMx * 0.36) + 'px, 0, 0)';
         });
       }
     }, { passive: true });
@@ -408,23 +383,18 @@ MOBILE_SHEET_JS = r"""
       swiping = false;
       if (sRaf) { cancelAnimationFrame(sRaf); sRaf = 0; }
       if (lockedAxis !== 1) return;
-      var rawDx = dx / 0.42;
-      var vx = Math.abs(rawDx) / Math.max(1, Date.now() - st);
-      var targetIdx = rawDx < 0 ? curIdx + 1 : curIdx - 1;
-      if (targetIdx >= 0 && targetIdx < ROUTES.length && (Math.abs(rawDx) > 64 || (Math.abs(rawDx) > 32 && vx > 0.42))) {
-        goRoute(ROUTES[targetIdx], targetIdx);
-      } else {
+      var vx = Math.abs(lastMx) / Math.max(1, Date.now() - st);
+      if (shell) {
+        shell.dragEnd(lastMx, vx);
+        return;
+      }
+      var targetIdx = lastMx < 0 ? curIdx + 1 : curIdx - 1;
+      if (targetIdx >= 0 && targetIdx < ROUTES.length && (Math.abs(lastMx) > 68 || (Math.abs(lastMx) > 34 && vx > 0.42))) {
+        window.location.href = ROUTES[targetIdx];
+      } else if (sheet) {
         sheet.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
         sheet.style.transform = 'translate3d(0, 0, 0)';
-        if (activePill) {
-          activePill.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
-          activePill.style.transform = 'translate3d(-50%, -50%, 0)';
-        }
-        setTimeout(function () {
-          sheet.style.transition = '';
-          sheet.style.transform = '';
-          if (activePill) { activePill.style.transition = ''; activePill.style.transform = ''; }
-        }, 230);
+        setTimeout(function () { if (sheet) { sheet.style.transition = ''; sheet.style.transform = ''; } }, 230);
       }
     }
     document.addEventListener('touchend', endSwipe, { passive: true });
