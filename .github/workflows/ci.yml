@@ -29,10 +29,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -48,7 +48,7 @@ jobs:
 
       - name: Validate extension JavaScript
         if: matrix.python-version == '3.12'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
@@ -64,7 +64,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Create extension archive
         run: |
@@ -72,7 +72,7 @@ jobs:
           (cd extension && zip -r ../dist/kyoko-extension.zip . -x "*.py" "__pycache__/*")
 
       - name: Upload extension artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kyoko-extension
           path: dist/kyoko-extension.zip
@@ -85,10 +85,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -121,6 +121,7 @@ jobs:
         shell: pwsh
         run: |
           $iconPath = (Resolve-Path "windows\build\app.ico").Path
+          $appPath = (Resolve-Path "app").Path
           python -m PyInstaller `
             --noconfirm `
             --clean `
@@ -128,7 +129,7 @@ jobs:
             --noconsole `
             --name kyoko `
             --icon "$iconPath" `
-            --add-data "app;app" `
+            --add-data "${appPath};app" `
             --distpath "windows\dist" `
             --workpath "windows\build" `
             --specpath "windows\build" `
@@ -142,7 +143,7 @@ jobs:
           Compress-Archive -Path "windows\dist\kyoko\*" -DestinationPath "windows\dist\kyoko-windows-x64.zip" -Force
 
       - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kyoko-windows-x64
           path: windows/dist/kyoko-windows-x64.zip
@@ -155,7 +156,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install system dependencies
         run: |
@@ -163,7 +164,7 @@ jobs:
           sudo apt-get install -y -qq aria2 python3-gi gir1.2-webkit2-4.1
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -181,7 +182,7 @@ jobs:
             --clean \
             --onedir \
             --name kyoko \
-            --add-data "app:app" \
+            --add-data "${PWD}/app:app" \
             --distpath "linux/dist" \
             --workpath "linux/build" \
             --specpath "linux/build" \
@@ -194,7 +195,7 @@ jobs:
           tar -C linux/dist -czf linux/dist/kyoko-linux-x64.tar.gz kyoko
 
       - name: Upload Linux artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kyoko-linux-x64
           path: linux/dist/kyoko-linux-x64.tar.gz

@@ -22,7 +22,7 @@ python3 -m PyInstaller \
   --clean \
   --onedir \
   --name kyoko \
-  --add-data "app:app" \
+  --add-data "$REPO_ROOT/app:app" \
   --distpath "linux/dist" \
   --workpath "linux/build" \
   --specpath "linux/build" \
