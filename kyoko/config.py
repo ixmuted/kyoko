@@ -96,7 +96,7 @@ def find_free_port(preferred=None):
         return s.getsockname()[1]
 
 
-def fetch_live_trackers(max_trackers=28):
+def fetch_live_trackers(max_trackers=40):
     """Fetch fresh public BitTorrent trackers with deduplicated built-in fallback (capped for speed & battery)."""
     trackers = []
     for url in CONFIG["TRACKER_SOURCES"]:
