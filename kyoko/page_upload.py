@@ -19,8 +19,122 @@ UPLOAD_JS = r"""
     'udp://open.demonii.com:1337/announce', 'udp://open.tracker.cl:1337/announce', 'udp://exodus.desync.com:6969/announce',
     'udp://tracker.qu.ax:6969/announce', 'udp://tracker.dler.org:6969/announce', 'udp://explodie.org:6969/announce',
     'http://tracker2.dler.org:80/announce', 'https://tracker.aburaya.live:443/announce', 'https://tracker.tamersunion.org:443/announce'
-  ].join('
-');
+  ].join('\n');
+  var PRESET_WSS = [
+    'wss://tracker.openwebtorrent.com',
+    'wss://tracker.btorrent.xyz',
+    'wss://tracker.webtorrent.dev'
+  ].join('\n');
+
+  function dl(url) {
+    var a = document.createElement('a'); a.href = url; a.download = ''; document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  function totalPickedBytes() {
+    return picked.reduce(function (acc, f) { return acc + Number(f.size || 0); }, 0);
+  }
+
+  function renderPicked() {
+    var box = el('picked'), tot = totalPickedBytes(), bm = el('batchMeta'), tn = el('tname');
+    if (bm) {
+      bm.hidden = !picked.length;
+      bm.textContent = picked.length ? ('· ' + picked.length + (picked.length === 1 ? ' file (' : ' files (') + fmtBytes(tot) + ' / 2 GB)') : '';
+    }
+    box.innerHTML = picked.map(function (f, i) {
+      var raw = f.webkitRelativePath || f.name || '';
+      var nmCell = i === 0
+        ? '<input type="text" class="up-inline-name" id="upInlineName" maxlength="120" value="' + esc((tn && tn.value.trim()) || raw) + '" placeholder="Torrent name" aria-label="Torrent name">'
+        : '<span class="nm">' + esc(raw) + '</span>';
+      return '<div class="up-chosen">' + I('file', 16) + nmCell +
+        '<span class="up-chosen-size text-muted mono">' + fmtBytes(f.size) + '</span>' +
+        '<button type="button" class="icon-btn sm" data-rm-pick="' + i + '" aria-label="Remove file">' + I('x', 14) + '</button></div>';
+    }).join('');
+    var inl = el('upInlineName');
+    if (inl && tn) inl.addEventListener('input', function () { tn.value = inl.value; });
+    box.classList.toggle('hidden', !picked.length);
+  }
+
+  function addFiles(list) {
+    var curTotal = totalPickedBytes();
+    Array.prototype.forEach.call(list || [], function (f) {
+      if (picked.length >= MAX_FILES) {
+        toast('Up to ' + MAX_FILES + ' files per batch', 'error');
+        return;
+      }
+      if (curTotal + f.size > MAX) {
+        toast('Batch exceeds 2 GB limit', 'error');
+        return;
+      }
+      if (!picked.some(function (p) { return p.name === f.name && p.size === f.size; })) {
+        picked.push(f);
+        curTotal += f.size;
+      }
+    });
+    renderPicked();
+  }
+
+  var dz = el('drop');
+  dz.addEventListener('click', function (e) {
+    if (e.target.closest('button')) return;
+    el('fileIn').click();
+  });
+  dz.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el('fileIn').click(); }
+  });
+  ['dragenter', 'dragover'].forEach(function (n) {
+    dz.addEventListener(n, function (e) { e.preventDefault(); dz.classList.add('dragover'); });
+  });
+  ['dragleave', 'drop'].forEach(function (n) {
+    dz.addEventListener(n, function (e) { e.preventDefault(); dz.classList.remove('dragover'); });
+  });
+  dz.addEventListener('drop', function (e) { addFiles(e.dataTransfer.files); });
+
+  el('pickFileBtn').addEventListener('click', function (e) { e.stopPropagation(); el('fileIn').click(); });
+  el('pickFolderBtn').addEventListener('click', function (e) { e.stopPropagation(); el('folderIn').click(); });
+  el('fileIn').addEventListener('change', function (e) { addFiles(e.target.files); e.target.value = ''; });
+  el('folderIn').addEventListener('change', function (e) { addFiles(e.target.files); e.target.value = ''; });
+
+  var advBtn = el('advToggle'), advBody = el('advAccordion');
+  if (advBtn && advBody) {
+    advBtn.addEventListener('click', function () {
+      var open = advBody.getAttribute('data-open') === 'true';
+      var next = !open;
+      advBody.setAttribute('data-open', next ? 'true' : 'false');
+      advBody.classList.toggle('is-open', next);
+      advBtn.setAttribute('aria-expanded', next ? 'true' : 'false');
+      var wrap = advBtn.closest('.accordion'); if (wrap) wrap.classList.toggle('open', next);
+      if (next && window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) {
+        if (KYOKO_UI.createSheetSnap && KYOKO_UI.createSheetSnap.getMode() !== 'full') {
+          KYOKO_UI.createSheetSnap.snapTo('full', true);
+        }
+        setTimeout(function () {
+          var sheetBody = document.querySelector('#createTorrentSheet .ky-sheet-body');
+          if (sheetBody) sheetBody.scrollTo({ top: Math.max(0, advBtn.offsetTop - 12), behavior: 'smooth' });
+        }, 120);
+      }
+    });
+  }
+  if (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) {
+    if (el('trackers')) el('trackers').value = '';
+    if (el('tname')) el('tname').placeholder = '';
+    if (el('comment')) el('comment').placeholder = '';
+  }
+
+  document.addEventListener('click', function (e) {
+    var rm = e.target.closest('[data-rm-pick]');
+    if (rm) { picked.splice(Number(rm.dataset.rmPick), 1); renderPicked(); return; }
+    var pr = e.target.closest('[data-tr-preset]');
+    if (pr) {
+      var mode = pr.dataset.trPreset;
+      if (mode === 'public') el('trackers').value = PRESET_PUBLIC;
+      else if (mode === 'wss') el('trackers').value = PRESET_WSS;
+      else if (mode === 'both') el('trackers').value = PRESET_PUBLIC + '\n' + PRESET_WSS;
+      else el('trackers').value = '';
+      return;
+    }
+    var ukBtn = e.target.closest('[data-uk]');
+    if (ukBtn) {
+      var u = (window.__ups || []).filter(function (x) { return x.id === ukBtn.dataset.uk; })[0];
       if (!u) return;
       var ih = u.info_hash || extractInfoHash(u.magnet || '');
       KMenu.open(ukBtn, [
