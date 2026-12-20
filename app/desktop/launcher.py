@@ -39,10 +39,15 @@ def theme_bg(settings):
 def find_aria2_bin(explicit="", exe_name="aria2c"):
     if explicit and os.path.isfile(explicit):
         return explicit
-    for path in (
+    meipass = getattr(sys, "_MEIPASS", "")
+    candidates = [
+        os.path.join(meipass, exe_name) if meipass else "",
         os.path.join(repo_root(), exe_name),
         os.path.join(os.path.dirname(sys.executable), exe_name),
-    ):
+    ]
+    for path in candidates:
+        if not path:
+            continue
         if os.path.isfile(path) and (os.name == "nt" or os.access(path, os.X_OK)):
             return path
     return shutil.which("aria2c") or ""

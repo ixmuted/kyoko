@@ -17,25 +17,22 @@ fi
 python3 -m pip install --upgrade pip >/dev/null
 python3 -m pip install -r linux/requirements.txt
 
+ARIA2_ARGS=()
+if command -v aria2c >/dev/null 2>&1; then
+  ARIA2_ARGS+=(--add-binary "$(command -v aria2c):.")
+fi
+
 python3 -m PyInstaller \
   --noconfirm \
   --clean \
-  --onedir \
-  --name kyoko \
+  --onefile \
+  --name kyoko-linux-x64 \
   --add-data "$REPO_ROOT/app:app" \
+  "${ARIA2_ARGS[@]}" \
   --distpath "linux/dist" \
   --workpath "linux/build" \
   --specpath "linux/build" \
   linux/launcher.py
 
-if command -v aria2c >/dev/null 2>&1; then
-  cp "$(command -v aria2c)" "linux/dist/kyoko/aria2c" || true
-  chmod +x "linux/dist/kyoko/aria2c" || true
-fi
-if [[ -f "extension/icons/icon128.png" ]]; then
-  cp "extension/icons/icon128.png" "linux/dist/kyoko/app.png"
-fi
-cp "linux/install.sh" "linux/dist/kyoko/install.sh"
-chmod +x "linux/dist/kyoko/install.sh"
-
-echo "[KYOKO v1.2] Done! Launch linux/dist/kyoko/kyoko or run ./linux/dist/kyoko/install.sh"
+chmod +x "linux/dist/kyoko-linux-x64"
+echo "[KYOKO v1.2] Done! Launch ./linux/dist/kyoko-linux-x64"
