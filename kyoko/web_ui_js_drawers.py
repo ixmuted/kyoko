@@ -207,6 +207,9 @@ DASH_JS_DRAWERS = r"""
     if (a === 'move_down') { var rd = await run('move_job', id, { direction: 'down' }); if (rd.ok) toast('Moved down', 'success'); return; }
     if (a === 'force_start') { var rf = await run('force_start', id); if (rf.ok) toast('Force start requested', 'success'); return; }
     if (a === 'recheck') { var rc = await run('recheck', id); if (rc.ok) toast('Recheck started', 'success'); return; }
+    if (a === 'reannounce') { var ra = await run('force_reannounce', id); toast(ra.ok ? 'Reannounce sent to trackers' : (ra.error || 'Unavailable'), ra.ok ? 'success' : 'error'); return; }
+    if (a === 'super_seed') { var ss = await run('toggle_super_seeding', id); if (ss.ok) { toast('Super-seeding ' + (ss.super_seeding ? 'ON' : 'OFF'), 'success'); renderInsp(); } else toast(ss.error || 'Unavailable', 'error'); return; }
+    if (a === 'eng_stats') { var es = await act('engine_stats', {}); var o = el('iEngOut'); if (es.ok && es.stats && o) { var st = es.stats; o.textContent = 'Engine: ' + (st.engine || 'aria2') + (st.dht_nodes != null ? ' · DHT nodes: ' + st.dht_nodes : '') + (st.has_incoming_connections != null ? ' · Incoming: ' + (st.has_incoming_connections ? 'Open' : 'Firewalled') : ''); } return; }
     if (a === 'scan') {
       var sBtn = el('insp') && el('insp').querySelector('[data-i="scan"]');
       if (sBtn) { sBtn.disabled = true; sBtn.classList.add('is-busy'); }
