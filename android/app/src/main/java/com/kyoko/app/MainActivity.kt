@@ -896,20 +896,6 @@ class MainActivity : AppCompatActivity() {
         return target.name
     }
 
-    override fun onPause() {
-        super.onPause()
-        if (::webView.isInitialized) {
-            webView.onPause()
-        }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (::webView.isInitialized) {
-            webView.onResume()
-        }
-    }
-
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         filePathCallback?.onReceiveValue(null)
