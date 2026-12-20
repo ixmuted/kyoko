@@ -369,7 +369,7 @@ class KyokoService : Service() {
                         } else {
                             idleTickSkip = 4 // ~7.5s cadence while idle in foreground
                             publishCompletedMedia(appCtx, py)
-                            releaseDownloadWakeLock()
+                            activeServiceRef?.get()?.releaseDownloadWakeLock()
                             if (isForegroundActive) {
                                 val svc = activeServiceRef?.get()
                                 if (svc != null) {
