@@ -111,7 +111,6 @@ def _drawers_html():
       </div>
       <div class="chips" id="sSaved"></div>
     </div>
-    <div class="sr-progress" id="sProgress"></div>
   </div>
   <div class="drawer-body">
     <div class="text-muted" style="font-size:12.5px" id="sStatus"></div>

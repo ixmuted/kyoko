@@ -60,7 +60,7 @@ class TestUiPages(unittest.TestCase):
         html = build_ui_html(6888, self.tok, settings=self.mgr.settings)
         self.assertIn("webrtcBanner", html)
         self.assertIn("WebRTC Hub", html)
-        self.assertIn("sr-progress", html)
+        self.assertNotIn("sr-progress", html)
         self.assertIn('id="addForm"', html)
         self.assertIn('class="composer"', html)
         self.assertIn("data-shist-del", html)

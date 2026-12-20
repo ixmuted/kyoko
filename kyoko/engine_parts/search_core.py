@@ -17,7 +17,7 @@ import http.client
 import urllib.error
 import xml.etree.ElementTree as ET
 from collections import deque, OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait as _cf_wait
 
 from kyoko.security import (
     scan_path_security, create_safe_zip, get_crypto,
@@ -41,7 +41,8 @@ from kyoko.engine_parts.helpers import (
 
 from kyoko.guards import MAX_CUSTOM_SEARCH_URLS, clamp_page, is_safe_xml
 from kyoko.engine_parts.search_indexes import (
-    EXTRA_INDEX_ALIASES, fetch_nyaa_with_mirror, submit_extra_indexes,
+    EXTRA_INDEX_ALIASES, fetch_bitsearch, fetch_eztv, fetch_nyaa_with_mirror,
+    fetch_rss_catalog, fetch_subsplease, fetch_tokyotosho,
 )
 class SearchCoreMixin:
     def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, use_regex=False, sort_by="seeders", no_cache=False):
@@ -52,12 +53,21 @@ class SearchCoreMixin:
         pg, ps, _, _ = clamp_page(page, page_size, 100000, min_ps=6, max_ps=40, default_ps=12)
         q_raw_search = q
         q = _plain_query(q)
-        cache_key = q.lower()
-        cached = None if no_cache else self._search_cache.get(cache_key)
-        if cached and (time.time() - cached["ts"]) < 180:
-            all_items = list(cached["items"])
-        else:
-            all_items = []
+        src_low = str(source or "all").lower()
+        src_aliases = {"apibay": "apibay", "archive": "internet archive", "yts": "yts", "torrentscsv": "torrents-csv", "nyaa": "nyaa", "solidtorrents": "solidtorrents", "knaben": "knaben", **EXTRA_INDEX_ALIASES}
+        want_src = src_aliases.get(src_low, src_low)
+        min_s = max(0, int(min_seeders or 0))
+        match = _regex_or_words(q_raw_search)
+        cache_key = f"{q.lower()}|{want_src}"
+        sess = None if no_cache else self._search_cache.get(cache_key)
+        if not sess or (time.time() - sess.get("ts", 0)) >= 180:
+            sess = {"ts": time.time(), "items": [], "seen": set(), "next_wave": 0, "done": False}
+            if len(self._search_cache) >= 40:
+                oldest = min(self._search_cache, key=lambda k: self._search_cache[k].get("ts", 0))
+                self._search_cache.pop(oldest, None)
+            self._search_cache[cache_key] = sess
+
+        if not sess["done"]:
             enc = urllib.parse.quote(q)
             ua = {"User-Agent": "KYOKO/2.0"}
 
@@ -208,22 +218,6 @@ class SearchCoreMixin:
                     pass
                 return out
 
-            def _fetch_nyaa():
-                out = []
-                try:
-                    req = urllib.request.Request(f"https://nyaa.si/?page=rss&q={enc}&c=0_0&f=0", headers=ua)
-                    with urllib.request.urlopen(req, timeout=7) as r:
-                        root = ET.fromstring(r.read().decode("utf-8", errors="ignore"))
-                    ns = {"nyaa": "https://nyaa.si/xmlns/nyaa"}
-                    for it in root.findall(".//item")[:25]:
-                        name = (it.findtext("title") or "").strip()
-                        ih = (it.findtext("nyaa:infoHash", "", ns) or "").strip()
-                        if ih and name:
-                            out.append({"name": name, "magnet": f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}", "info_hash": ih.lower(), "size": 0, "seeders": int(it.findtext("nyaa:seeders", "0", ns) or 0), "leechers": int(it.findtext("nyaa:leechers", "0", ns) or 0), "source": "Nyaa"})
-                except Exception:
-                    pass
-                return out
-
             def _fetch_solidtorrents():
                 out = []
                 try:
@@ -263,56 +257,90 @@ class SearchCoreMixin:
                 return out
 
             customs = list(self.settings.get("custom_search_urls") or [])
-            futs = [
-                self.io_pool.submit(_fetch_apibay),
-                self.io_pool.submit(_fetch_archive),
-                self.io_pool.submit(_fetch_yts),
-                self.io_pool.submit(_fetch_torrentscsv),
-                self.io_pool.submit(fetch_nyaa_with_mirror, enc, ua),
-                self.io_pool.submit(_fetch_solidtorrents),
-                self.io_pool.submit(_fetch_knaben),
-            ] + submit_extra_indexes(self.io_pool, q, enc, ua) + [self.io_pool.submit(_fetch_custom, c) for c in customs[:4]]
+            by_src = {
+                "apibay": _fetch_apibay, "torrents-csv": _fetch_torrentscsv,
+                "knaben": _fetch_knaben, "yts": _fetch_yts,
+                "nyaa": lambda: fetch_nyaa_with_mirror(enc, ua),
+                "solidtorrents": _fetch_solidtorrents,
+                "bitsearch": lambda: fetch_bitsearch(enc, ua),
+                "internet archive": _fetch_archive,
+                "eztv": lambda: fetch_eztv(q, ua),
+                "subsplease": lambda: fetch_subsplease(enc, ua),
+                "tokyotosho": lambda: fetch_tokyotosho(enc, ua),
+                "distrowatch": lambda: fetch_rss_catalog("https://distrowatch.com/news/torrents.xml", "DistroWatch", q, ua),
+                "linuxtracker": lambda: fetch_rss_catalog("https://linuxtracker.org/rss_torrents.php?feed=dl", "LinuxTracker", q, ua),
+            }
+            if want_src == "all":
+                waves = [
+                    [by_src["apibay"], by_src["torrents-csv"], by_src["knaben"], by_src["yts"]],
+                    [by_src["nyaa"], by_src["solidtorrents"], by_src["bitsearch"], by_src["internet archive"]],
+                    [by_src["eztv"], by_src["subsplease"], by_src["tokyotosho"], by_src["distrowatch"], by_src["linuxtracker"]]
+                    + [(lambda c=c: _fetch_custom(c)) for c in customs[:4]],
+                ]
+            elif want_src in by_src:
+                waves = [[by_src[want_src]]]
+            else:
+                waves = [[(lambda c=c: _fetch_custom(c)) for c in customs[:4]]]
 
-            seen_mags = set()
-            for fut in futs:
-                try:
-                    for item in fut.result(timeout=9):
-                        key = item["magnet"][:120]
-                        if key not in seen_mags:
-                            seen_mags.add(key)
-                            all_items.append(item)
-                except Exception:
-                    pass
-
-            all_items.sort(key=lambda x: (x.get("seeders", 0), x.get("size", 0)), reverse=True)
-            self._search_cache[cache_key] = {"ts": time.time(), "items": all_items}
-
-        sources = sorted({it.get("source", "Other") for it in all_items})
-        src_low = str(source or "all").lower()
-        src_aliases = {"apibay": "apibay", "archive": "internet archive", "yts": "yts", "torrentscsv": "torrents-csv", "nyaa": "nyaa", "solidtorrents": "solidtorrents", "knaben": "knaben", **EXTRA_INDEX_ALIASES}
-        want_src = src_aliases.get(src_low, src_low)
-        min_s = max(0, int(min_seeders or 0))
-        match = _regex_or_words(q_raw_search)
-
-        filtered = []
-        for it in all_items:
-            it_src = str(it.get("source") or "Other").lower()
-            if want_src != "all":
-                if want_src.startswith("custom:"):
-                    cid = want_src.split(":", 1)[1]
-                    if cid not in it_src and want_src != it_src:
+        def _filter_sort(items):
+            out = []
+            for it in items:
+                it_src = str(it.get("source") or "Other").lower()
+                if want_src != "all":
+                    if want_src.startswith("custom:"):
+                        cid = want_src.split(":", 1)[1]
+                        if cid not in it_src and want_src != it_src:
+                            continue
+                    elif want_src not in it_src:
                         continue
-                elif want_src not in it_src:
+                if int(it.get("seeders") or 0) < min_s:
                     continue
-            if int(it.get("seeders") or 0) < min_s:
-                continue
-            if q and not match(it.get("name") or ""):
-                continue
-            filtered.append(it)
+                if q and not match(it.get("name") or ""):
+                    continue
+                out.append(it)
+            sb = str(sort_by or "seeders").lower()
+            if sb == "size":
+                out.sort(key=lambda x: (x.get("size", 0), x.get("seeders", 0)), reverse=True)
+            elif sb == "name":
+                out.sort(key=lambda x: str(x.get("name") or "").lower())
+            else:
+                out.sort(key=lambda x: (x.get("seeders", 0), x.get("size", 0)), reverse=True)
+            return out
 
+        filtered = _filter_sort(sess["items"])
+        need = pg * ps
+        if not sess["done"] and len(filtered) < need:
+            pool = getattr(self, "_search_pool", None)
+            if pool is None:
+                pool = ThreadPoolExecutor(max_workers=6)
+                self._search_pool = pool
+            while not sess["done"] and len(filtered) < need:
+                wi = sess["next_wave"]
+                if wi >= len(waves):
+                    sess["done"] = True
+                    break
+                futs = [pool.submit(fn) for fn in waves[wi]]
+                done_futs, _ = _cf_wait(futs, timeout=5.5)
+                for fut in done_futs:
+                    try:
+                        for item in (fut.result(timeout=0) or []):
+                            ih = str(item.get("info_hash") or "").lower()
+                            key = ih if ih else str(item.get("magnet") or "")[:120]
+                            if key and key not in sess["seen"]:
+                                sess["seen"].add(key)
+                                sess["items"].append(item)
+                    except Exception:
+                        pass
+                sess["next_wave"] = wi + 1
+                sess["done"] = sess["next_wave"] >= len(waves)
+                sess["ts"] = time.time()
+                filtered = _filter_sort(sess["items"])
+
+        sources = sorted({it.get("source", "Other") for it in sess["items"]})
         total = len(filtered)
         pg, ps, total_pages, start = clamp_page(pg, ps, total, min_ps=6, max_ps=40, default_ps=12)
         chunk = filtered[start:start + ps]
+        more_avail = not sess["done"]
         return {
             "ok": True,
             "results": chunk,
@@ -321,7 +349,9 @@ class SearchCoreMixin:
             "page": pg,
             "page_size": ps,
             "total_pages": total_pages,
-            "has_more": (start + ps) < total,
+            "loaded_pages": total_pages,
+            "more_available": more_avail,
+            "has_more": ((start + ps) < total) or more_avail,
         }
 
     def search_torrents(self, query):

@@ -37,6 +37,7 @@ from kyoko.config import (
 from kyoko.engine_parts.helpers import (
     ENGINE_RESTART_KEYS, SERVER_RESTART_KEYS, _regex_or_words, _plain_query,
 )
+from kyoko.engine_parts.torrent_meta import extract_magnet_trackers, resolve_magnet_torrent_bytes
 
 
 class JobsBatchMixin:
@@ -130,8 +131,16 @@ class JobsBatchMixin:
 
             try:
                 if kind == "uri":
-                    gid = self.engine.rpc("aria2.addUri", [[payload], opts])
                     src_uri = payload
+                    meta_bytes = resolve_magnet_torrent_bytes(payload) if payload.lower().startswith("magnet:?") else None
+                    if meta_bytes:
+                        extra_tr = extract_magnet_trackers(payload)
+                        if extra_tr:
+                            merged_tr = list(dict.fromkeys(extra_tr + [x for x in bt_csv.split(",") if x]))
+                            opts["bt-tracker"] = ",".join(merged_tr)
+                        gid = self.engine.rpc("aria2.addTorrent", [base64.b64encode(meta_bytes).decode("ascii"), [], opts])
+                    else:
+                        gid = self.engine.rpc("aria2.addUri", [[payload], opts])
                 else:
                     b64 = base64.b64encode(payload).decode("ascii")
                     gid = self.engine.rpc("aria2.addTorrent", [b64, [], opts])

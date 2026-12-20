@@ -79,13 +79,16 @@ class Aria2Engine:
         log_path = os.path.join(CONFIG["STATE_DIR"], "aria2.log")
         aria2_bin = resolve_aria2_binary() or "aria2c"
 
-        effective_peers = min(80, max_peers) if is_android else max_peers
+        effective_peers = min(120, max_peers) if is_android else max_peers
         effective_open_files = min(64, max(16, int(cfg.get("bt_max_open_files", 64) or 64))) if is_android else max(16, min(2048, int(cfg.get("bt_max_open_files", 256) or 256)))
         effective_cache_mb = min(16, max(4, int(cfg.get("disk_cache_mb", 16) or 16))) if is_android else max(16, min(256, int(cfg.get("disk_cache_mb", 64) or 64)))
         listen_port_arg = f"{bt_port}-{min(65535, bt_port + 118)}" if is_android else str(bt_port)
         enable_dht = bool(cfg.get("enable_dht", True))
-        enable_dht6 = (False if is_android else (enable_dht and bool(cfg.get("enable_dht6", True))))
+        enable_dht6 = enable_dht and bool(cfg.get("enable_dht6", True))
         enable_lpd = (False if is_android else bool(cfg.get("enable_lpd", True)))
+        tr_to = max(3, min(120, int(cfg.get("tracker_timeout", 15) or 15)))
+        tr_conn_to = min(8, tr_to) if is_android else tr_to
+        tr_read_to = min(10, tr_to) if is_android else tr_to
 
         cmd = [
             aria2_bin,
@@ -105,11 +108,11 @@ class Aria2Engine:
             f"--bt-max-open-files={effective_open_files}",
             f"--disk-cache={effective_cache_mb}M",
             f"--optimize-concurrent-downloads={'true' if cfg.get('optimize_concurrent_downloads', True) else 'false'}",
-            f"--async-dns={'false' if is_android else 'true'}",
+            "--async-dns=true",
             "--enable-mmap=false",
             f"--bt-request-peer-speed-limit={cfg.get('bt_request_peer_speed_limit') or '200K'}",
-            f"--bt-tracker-connect-timeout={max(3, min(120, int(cfg.get('tracker_timeout', 15) or 15)))}",
-            f"--bt-tracker-timeout={max(3, min(120, int(cfg.get('tracker_timeout', 15) or 15)))}",
+            f"--bt-tracker-connect-timeout={tr_conn_to}",
+            f"--bt-tracker-timeout={tr_read_to}",
             "--bt-min-crypto-level=arc4",
             f"--bt-require-crypto={'true' if cfg.get('require_crypto') else 'false'}",
             f"--enable-dht={'true' if enable_dht else 'false'}",
@@ -134,10 +137,12 @@ class Aria2Engine:
             "--summary-interval=0",
         ]
         if enable_dht6:
-            cmd.append(f"--dht-file-path6={dht6_path}")
+            cmd.extend([f"--dht-file-path6={dht6_path}", "--dht-entry-point6=dht.transmissionbt.com:6881"])
         if is_android:
             cmd.extend([
+                "--async-dns-server=1.1.1.1,8.8.8.8,9.9.9.9,2606:4700:4700::1111,2001:4860:4860::8888",
                 f"--dht-listen-port={listen_port_arg}",
+                "--bt-tracker-interval=30",
                 "--check-certificate=false",
                 "--console-log-level=error",
                 "--max-download-result=200",
@@ -205,7 +210,9 @@ class Aria2Engine:
             "--allow-overwrite=true",
             "--auto-file-renaming=false",
             "--check-certificate=false",
-            "--async-dns=false",
+            "--async-dns=true",
+            "--async-dns-server=1.1.1.1,8.8.8.8,9.9.9.9",
+            "--dht-entry-point=router.bittorrent.com:6881",
             "--enable-mmap=false",
             "--summary-interval=0",
         ]

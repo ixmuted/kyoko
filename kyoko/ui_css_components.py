@@ -192,8 +192,6 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .sr-top { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 0; }
 .sr-top .drawer-head { padding: 0; border: 0; }
 .sr-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.sr-progress { position: relative; height: 2px; margin: 0 -20px; overflow: hidden; background: var(--border-hairline); }
-.sr-progress.active::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 28%; background: var(--accent-brand); animation: kSlide 1s linear infinite; }
 .sr-foot { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px; border-top: 1px solid var(--border-hairline); }
 .sr-item { padding: 12px 0; border-bottom: 1px solid var(--border-hairline); }
 .sr-row { display: flex; align-items: center; gap: 12px; }
@@ -332,7 +330,6 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
   .drawer-head { padding: 14px 12px 12px 16px; }
   .drawer-body { padding: 14px 16px 24px; }
   .sr-top { padding: 14px 16px 0; }
-  .sr-progress { margin: 0 -16px; }
   .insp-tabs { overflow-x: auto; scrollbar-width: none; }
   .insp-tabs::-webkit-scrollbar { display: none; }
   .insp-row { flex-direction: column; align-items: flex-start; gap: 4px; }

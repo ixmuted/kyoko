@@ -47,7 +47,7 @@ DASH_JS_SEARCH = r"""
   function putSCache(key, data) {
     if (!cacheAllowed() || !data || !data.ok) return;
     var o = loadSCache(), keys = Object.keys(o);
-    o[key] = { t: Date.now(), q: key.split('|')[0], d: { ok: true, results: (data.results || []).slice(0, 24), total: data.total, total_pages: data.total_pages, has_more: data.has_more } };
+    o[key] = { t: Date.now(), q: key.split('|')[0], d: { ok: true, results: (data.results || []).slice(0, 24), page: data.page, total: data.total, total_pages: data.total_pages, loaded_pages: data.loaded_pages || data.total_pages, more_available: !!data.more_available, has_more: !!data.has_more } };
     keys = Object.keys(o);
     if (keys.length > SCACHE_MAX) {
       keys.sort(function (a, b) { return o[a].t - o[b].t; }).slice(0, keys.length - SCACHE_MAX).forEach(function (k) { delete o[k]; });
@@ -150,7 +150,7 @@ DASH_JS_SEARCH = r"""
     }); });
     if (!isMob) setTimeout(function () { if (el('sInput') && window.safeFocus) safeFocus(el('sInput')); }, 340);
   }
-  function setSearchBusy(on) { var bar = el('sProgress'); if (bar) bar.classList.toggle('active', !!on); }
+  function setSearchBusy(on) { if (el('sPrev')) el('sPrev').disabled = !!on || sPage <= 1; if (el('sNext') && on) el('sNext').disabled = true; }
   function skelHtml() {
     var one = '<div class="sr-skel-card"><div class="sr-skel-bar" style="width:74%"></div><div class="sr-skel-bar" style="width:40%;height:10px"></div></div>';
     return '<div class="sr-skel">' + one + one + one + one + '</div>';
@@ -191,32 +191,36 @@ DASH_JS_SEARCH = r"""
     }
     if (opts && opts.recordHistory && q) commitSHist(q);
     if (src.indexOf('custom:') === 0) { el('sUrl').value = src.slice(7); return runCustom(); }
-    sPage = Math.max(1, Number(p) || 1);
-    var minSeeds = Number((el('sSeeders') && el('sSeeders').value) || 0), ck = sCacheKey(q, src, sort, minSeeds, sPage);
+    var reqPage = Math.max(1, Number(p) || 1); sPage = reqPage;
+    var minSeeds = Number((el('sSeeders') && el('sSeeders').value) || 0), ck = sCacheKey(q, src, sort, minSeeds, reqPage);
     var hit = (opts && opts.force) ? null : getSCache(ck);
     function paint(r, cachedAge) {
       searchItems = r.results || [];
-      var totalPages = Math.max(1, Number(r.total_pages || 1));
+      sPage = Math.max(1, Number(r.page || reqPage || 1));
+      var totalPages = Math.max(1, Number(r.loaded_pages || r.total_pages || 1)), moreAvail = !!r.more_available;
       var isMobP = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
-      status.innerHTML = esc((r.total || searchItems.length) + ' result(s)') + (!isMobP && cachedAge != null ? ' <span class="sr-cache-chip">Cached ' + esc(ageLabel(cachedAge)) + '<button type="button" data-sr-refresh aria-label="Refresh results">' + I('refresh', 13) + '</button></span>' : '');
+      var loadedTxt = (r.total || searchItems.length) + (moreAvail ? ' loaded · more available' : ' result(s)');
+      status.innerHTML = esc(loadedTxt) + (!isMobP && cachedAge != null ? ' <span class="sr-cache-chip">Cached ' + esc(ageLabel(cachedAge)) + '<button type="button" data-sr-refresh aria-label="Refresh results">' + I('refresh', 13) + '</button></span>' : '');
       box.innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="empty"><h3>No results found</h3></div>';
       box.classList.remove('ky-page-swap'); void box.offsetWidth; box.classList.add('ky-page-swap');
-      if (totalPages > 1) {
-        pager.classList.remove('hidden'); el('sInfo').textContent = (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? (sPage + ' / ' + totalPages) : ('Page ' + sPage + ' of ' + totalPages);
-        el('sPrev').disabled = sPage <= 1; el('sNext').disabled = sPage >= totalPages || !r.has_more;
+      if (totalPages > 1 || moreAvail) {
+        pager.classList.remove('hidden');
+        el('sInfo').textContent = (isMobP ? (sPage + ' / ' + totalPages) : ('Page ' + sPage + ' of ' + totalPages)) + (moreAvail ? '+' : '');
+        el('sPrev').disabled = sPage <= 1; el('sNext').disabled = !(sPage < totalPages || moreAvail || r.has_more);
       } else pager.classList.add('hidden');
       var db = el('searchDrawer').querySelector('.drawer-body'); if (db) db.scrollTop = 0;
     }
-    if (hit) {
+    if (hit && (!hit.data.page || hit.data.page === reqPage)) {
       paint(hit.data, hit.age);
       if (hit.fresh) { setSearchBusy(false); return; }
       setSearchBusy(true); /* stale: keep showing it, revalidate in the background */
-    } else { setSearchBusy(true); status.textContent = ''; box.innerHTML = skelHtml(); pager.classList.add('hidden'); }
-    var r = await act('search', { query: q, source: src, sort_by: sort, page: sPage, page_size: 12, min_seeders: minSeeds, no_cache: !!(opts && opts.force) });
+    } else { setSearchBusy(true); status.textContent = reqPage > 1 ? ('Loading page ' + reqPage + '...') : ''; box.innerHTML = skelHtml(); if (reqPage <= 1) pager.classList.add('hidden'); }
+    var r = await act('search', { query: q, source: src, sort_by: sort, page: reqPage, page_size: 12, min_seeders: minSeeds, no_cache: !!(opts && opts.force) });
     if (seq !== sSeq) return;
     setSearchBusy(false);
     if (!r.ok) { if (hit) return; searchItems = []; box.innerHTML = '<div class="empty">' + esc(r.error || 'Search unavailable offline') + '</div>'; return; }
-    putSCache(ck, r);
+    if (reqPage > 1 && Number(r.page || 1) < reqPage && !r.more_available) toast('All sources loaded', 'info');
+    putSCache(sCacheKey(q, src, sort, minSeeds, Number(r.page || reqPage)), r);
     paint(r, null);
   }
   function renderSources() {

@@ -162,7 +162,9 @@ DASH_JS_DRAWERS = r"""
         '<div class="insp-act-card"><div class="row-title">Safety scan (SHA-512)</div><div class="row-desc">Compute SHA-512 digest and check for suspicious executables.</div><div class="insp-act-grid single"><button class="btn primary" data-i="scan" type="button">' + I('scan-search', 15) + '<span>Run scan</span></button></div></div>' +
         '<div id="iScanOut" class="stack" style="gap:8px">' + scanHtml + '</div></div>';
     }
-    el('insp').querySelector('.drawer-body').innerHTML = tabs + content;
+    var bodyEl = el('insp').querySelector('.drawer-body');
+    bodyEl.innerHTML = tabs + content;
+    if (mob) { bodyEl.scrollTop = 0; bodyEl.classList.remove('insp-sub-enter'); void bodyEl.offsetWidth; bodyEl.classList.add('insp-sub-enter'); }
     if (inspTab === 'files') { bindSearch(el('iFSearch'), renderFiles, 120); renderFiles(); }
     if (inspTab === 'trackers') renderTr();
   }
