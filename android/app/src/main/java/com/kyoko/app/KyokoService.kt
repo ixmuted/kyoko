@@ -189,6 +189,11 @@ class KyokoService : Service() {
                 val isVid = mime.startsWith("video/")
                 val isAud = mime.startsWith("audio/")
                 if (!isImg && !isVid && !isAud) return
+                val extRoot = Environment.getExternalStorageDirectory()?.absolutePath ?: ""
+                if (extRoot.isNotEmpty() && !src.absolutePath.contains("/Android/data/") && src.absolutePath.startsWith(extRoot)) {
+                    MediaScannerConnection.scanFile(ctx, arrayOf(src.absolutePath), arrayOf(mime), null)
+                    return
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val resolver = ctx.contentResolver
                     val (collection, relPath) = when {
@@ -449,7 +454,13 @@ class KyokoService : Service() {
                     Python.start(AndroidPlatform(appCtx))
                 }
 
-                val downloadsBase = appCtx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: appCtx.filesDir
+                val canUsePublic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+                val publicBase = if (canUsePublic) {
+                    @Suppress("DEPRECATION")
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).apply { mkdirs() }
+                        .takeIf { it.canWrite() }
+                } else null
+                val downloadsBase = publicBase ?: (appCtx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: appCtx.filesDir)
                 val workDir = File(downloadsBase, "KYOKO").apply { mkdirs() }
                 val stateDir = File(appCtx.filesDir, "kyoko_state").apply { mkdirs() }
 

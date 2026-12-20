@@ -88,6 +88,20 @@ class MainActivity : AppCompatActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newFixedThreadPool(2)
+    private var pendingSave: Triple<String, String, String>? = null
+
+    private val saveDocLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val req = pendingSave ?: return@registerForActivityResult
+        pendingSave = null
+        val uri = result.data?.data
+        if (result.resultCode != RESULT_OK || uri == null) {
+            evalJsSafe("window.__onNativeSaveResult&&window.__onNativeSaveResult(false,\"cancelled\");")
+            return@registerForActivityResult
+        }
+        streamToDocumentUri(req.first, req.second, req.third, uri)
+    }
 
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -1086,7 +1100,60 @@ class MainActivity : AppCompatActivity() {
         val full = resolveLocalUrl(rawUrl)
         val name = sanitizeDownloadName(suggested?.takeIf { it.isNotBlank() } ?: URLUtil.guessFileName(full, disposition, mimeType))
         val mime = guessMime(name, mimeType)
-        showToastSafe("Saving to Downloads…")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+            try {
+                pendingSave = Triple(full, name, mime)
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = mime
+                    putExtra(Intent.EXTRA_TITLE, name)
+                }
+                saveDocLauncher.launch(intent)
+                return
+            } catch (_: Throwable) {
+                pendingSave = null
+            }
+        }
+        streamDirectToPublic(full, name, mime)
+    }
+
+    private fun streamToDocumentUri(full: String, name: String, mime: String, targetUri: Uri) {
+        showToastSafe("Saving $name…")
+        ioExecutor.execute {
+            var ok = false
+            var msg = name
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(full).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 60000
+                    if (isLoopbackUrl(full)) {
+                        CookieManager.getInstance().getCookie(full)?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Cookie", it) }
+                        if (KyokoService.authToken.isNotBlank()) setRequestProperty("X-Kyoko-Token", KyokoService.authToken)
+                    }
+                }
+                if (conn.responseCode !in 200..299) throw IllegalStateException("Server returned ${conn.responseCode}")
+                val out = contentResolver.openOutputStream(targetUri) ?: throw IllegalStateException("Could not open target")
+                conn.inputStream.use { input -> out.use { input.copyTo(it, 64 * 1024) } }
+                ok = true
+            } catch (t: Throwable) {
+                msg = t.message ?: "unknown error"
+            } finally {
+                try { conn?.disconnect() } catch (_: Throwable) {}
+            }
+            showToastSafe(if (ok) "Saved: $msg" else "Save failed: $msg", Toast.LENGTH_LONG)
+            evalJsSafe("window.__onNativeSaveResult&&window.__onNativeSaveResult($ok,${JSONObject.quote(msg)});")
+        }
+    }
+
+    private fun streamDirectToPublic(full: String, name: String, mime: String) {
+        val folderLabel = when {
+            mime.lowercase().startsWith("image/") -> "Pictures/Kyoko"
+            mime.lowercase().startsWith("video/") -> "Movies/Kyoko"
+            mime.lowercase().startsWith("audio/") -> "Music/Kyoko"
+            else -> "Downloads/Kyoko"
+        }
+        showToastSafe("Saving to $folderLabel…")
         ioExecutor.execute {
             var ok = false
             var msg = name
@@ -1106,12 +1173,9 @@ class MainActivity : AppCompatActivity() {
             } catch (t: Throwable) {
                 msg = t.message ?: "unknown error"
             } finally {
-                try {
-                    conn?.disconnect()
-                } catch (_: Throwable) {
-                }
+                try { conn?.disconnect() } catch (_: Throwable) {}
             }
-            showToastSafe(if (ok) "Saved to Downloads: $msg" else "Save failed: $msg", Toast.LENGTH_LONG)
+            showToastSafe(if (ok) "Saved to $folderLabel: $msg" else "Save failed: $msg", Toast.LENGTH_LONG)
             evalJsSafe("window.__onNativeSaveResult&&window.__onNativeSaveResult($ok,${JSONObject.quote(msg)});")
         }
     }
