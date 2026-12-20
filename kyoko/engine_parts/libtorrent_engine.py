@@ -208,10 +208,8 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         if not self._resume_dir or handle is None:
             return
         try:
-            if hasattr(handle, "is_valid") and not handle.is_valid():
-                return
-            if hasattr(handle, "need_save_resume_data") and not handle.need_save_resume_data():
-                return
+            if hasattr(handle, "is_valid") and not handle.is_valid(): return
+            if hasattr(handle, "need_save_resume_data") and not handle.need_save_resume_data(): return
             if hasattr(handle, "write_resume_data_buf"):
                 raw = handle.write_resume_data_buf()
             elif hasattr(self._lt, "write_resume_data_buf") and hasattr(handle, "status"):
@@ -219,10 +217,11 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
             else:
                 return
             if raw:
-                tmp = self._resume_path(gid) + ".tmp"
-                with open(tmp, "wb") as fh:
-                    fh.write(raw)
-                os.replace(tmp, self._resume_path(gid))
+                for key in {gid, self._fastresume_key(gid, handle)}:
+                    rp = self._resume_path(key)
+                    tmp = rp + ".tmp"
+                    with open(tmp, "wb") as fh: fh.write(raw)
+                    os.replace(tmp, rp)
         except Exception:
             pass
 
