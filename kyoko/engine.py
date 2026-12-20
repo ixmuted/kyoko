@@ -38,11 +38,15 @@ from kyoko.engine_parts.aria2 import Aria2Engine
 from kyoko.engine_parts.libtorrent_engine import LibtorrentEngine, is_libtorrent_available
 
 
-def create_engine(settings=None):
-    """Select LibtorrentEngine when available and enabled, else Aria2Engine."""
+def create_engine(settings=None, auto_install=True, log_fn=None):
+    """Select LibtorrentEngine (auto-installing if needed), falling back to Aria2Engine."""
     pref = str((settings or {}).get("engine_backend") or "libtorrent").strip().lower()
-    if pref in ("auto", "libtorrent") and is_libtorrent_available():
-        return LibtorrentEngine()
+    if pref in ("auto", "libtorrent"):
+        if not is_libtorrent_available() and auto_install:
+            from kyoko.config import ensure_libtorrent_installed
+            ensure_libtorrent_installed(log_fn=log_fn)
+        if is_libtorrent_available():
+            return LibtorrentEngine()
     return Aria2Engine()  # noqa: F401
 from kyoko.engine_parts.dispatch import dispatch_api  # noqa: F401
 from kyoko.engine_parts.helpers import (
