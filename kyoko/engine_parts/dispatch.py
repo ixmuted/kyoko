@@ -196,6 +196,12 @@ def dispatch_api(manager, endpoint, payload):
                 res = manager.set_job_share_limits(jid, payload.get("seed_ratio", 0.0), payload.get("seed_time", 0))
             elif act == "recheck":
                 res = manager.recheck_job(jid)
+            elif act == "force_reannounce":
+                res = manager.force_reannounce_job(jid)
+            elif act == "toggle_super_seeding":
+                res = manager.toggle_super_seeding(jid, payload.get("enabled"))
+            elif act == "engine_stats":
+                res = manager.get_engine_stats()
             elif act == "move_location":
                 res = manager.move_job_location(jid, payload.get("path", ""))
             elif act == "get_logs":
