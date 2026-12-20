@@ -33,7 +33,7 @@ UI_CSS_MOBILE_PAGES = r"""
     background: var(--bg-scrim) !important;
     transition: opacity var(--m-med-1) var(--m-ease-std);
   }
-  #searchDrawer.drawer, #createTorrentSheet.ky-bottom-sheet {
+  #searchDrawer.drawer {
     position: fixed !important;
     left: 0 !important;
     right: 0 !important;
@@ -50,19 +50,52 @@ UI_CSS_MOBILE_PAGES = r"""
     background: var(--bg-sheet) !important;
     overflow: hidden !important;
     isolation: isolate !important;
-    clip-path: border-box !important;
     display: flex !important;
     flex-direction: column !important;
+    z-index: 520 !important;
     transform: translate3d(0, 100%, 0);
     visibility: hidden;
     pointer-events: none;
-    transition: transform var(--m-short-4) var(--m-ease-emp-acc), visibility 0s linear var(--m-short-4);
+    transition: transform 220ms cubic-bezier(.3, 0, .8, .15), visibility 0s linear 220ms;
   }
-  #searchDrawer.drawer.open, #createTorrentSheet.ky-bottom-sheet.is-open {
+  #searchDrawer.drawer.open {
     visibility: visible;
     pointer-events: auto;
-    transition: transform var(--m-med-4) var(--m-ease-emp-dec), visibility 0s;
+    transition: transform 300ms cubic-bezier(.22, 1, .36, 1), visibility 0s;
   }
+  /* Create a Torrent sheet: locked at its natural compact height, bottom-anchored, zero black bar */
+  #createTorrentSheet.ky-bottom-sheet {
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    top: auto !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: 82dvh !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-top: 1px solid var(--m-border) !important;
+    border-radius: 28px 28px 0 0 !important;
+    background: var(--bg-sheet) !important;
+    overflow: hidden !important;
+    isolation: isolate !important;
+    display: flex !important;
+    flex-direction: column !important;
+    z-index: 520 !important;
+    transform: translate3d(0, 104%, 0);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 220ms cubic-bezier(.3, 0, .8, .15), visibility 0s linear 220ms;
+  }
+  #createTorrentSheet.ky-bottom-sheet.is-open {
+    visibility: visible;
+    pointer-events: auto;
+    transform: translate3d(0, 0, 0);
+    transition: transform 300ms cubic-bezier(.22, 1, .36, 1), visibility 0s;
+  }
+  #createTorrentSheet [data-sheet-chevron] { display: none !important; }
   #searchDrawer.drawer[data-snapping="true"], #createTorrentSheet.ky-bottom-sheet[data-snapping="true"] {
     transition: transform 320ms var(--m-ease-std), visibility 0s;
   }
@@ -103,7 +136,7 @@ UI_CSS_MOBILE_PAGES = r"""
   #searchDrawer .sr-head { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 0 0 6px; touch-action: none; }
   #searchDrawer .sr-head-acts { display: inline-flex; align-items: center; gap: 6px; }
   #searchDrawer .sr-close, #searchDrawer .sr-kebab .ky-kebab-trigger { width: 40px; height: 40px; min-width: 40px; min-height: 40px; border-radius: 50%; background: var(--bg-surface-2); }
-  #searchDrawer .drawer-title { text-align: center; font-family: var(--font-ui); font-size: 17.5px; font-weight: 600; letter-spacing: -0.01em; }
+  #searchDrawer .drawer-title { text-align: center; font-family: var(--m-font-display); font-size: 18.5px; font-weight: 500; letter-spacing: -0.02em; }
   #searchDrawer .search-field.block { height: 50px; border-radius: 999px; background: var(--bg-surface-2); border: 0; padding: 0 16px; }
   #searchDrawer .search-field.block input { font-size: 15.5px; }
   #searchDrawer .search-field.block kbd { display: none !important; }
@@ -148,15 +181,13 @@ UI_CSS_MOBILE_PAGES = r"""
     display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; align-items: center;
     gap: 8px; padding: 0 16px 10px; flex: none; touch-action: none;
   }
-  #createTorrentSheet .ky-sheet-title { text-align: center; font-family: var(--font-ui); font-size: 17.5px; font-weight: 600; }
+  #createTorrentSheet .ky-sheet-title { text-align: center; font-family: var(--m-font-display); font-size: 18.5px; font-weight: 500; letter-spacing: -0.02em; }
   #createTorrentSheet .ky-sheet-body {
-    flex: 0 1 auto; min-height: 0; max-height: calc(70dvh - 130px); padding: 8px 16px 12px;
-    overflow-y: hidden; overscroll-behavior-y: contain;
+    flex: 0 1 auto; min-height: 0; max-height: calc(76dvh - 150px); padding: 8px 16px 12px;
+    overflow-y: auto; overscroll-behavior-y: contain;
   }
-  #createTorrentSheet[data-snap-mode="large"] .ky-sheet-body { overflow-y: auto; }
-  #createTorrentSheet[data-snap-mode="full"] .ky-sheet-body { flex: 1 1 auto; max-height: none; overflow-y: auto; }
   #createTorrentSheet .ky-sheet-foot {
-    flex: none; padding: 4px 16px calc(16px + var(--safe-bottom));
+    flex: none; padding: 8px 16px calc(20px + var(--safe-bottom));
     border-top: 0; background: transparent;
   }
   #createTorrentSheet .ky-sheet-foot #create { width: 100%; }
@@ -221,7 +252,7 @@ UI_CSS_MOBILE_PAGES = r"""
   .app-shell .composer::before { content: ""; position: absolute; top: 10px; left: 50%; width: 32px; height: 4px; margin-left: -16px; border-radius: 999px; background: #555550; }
   body.add-sheet-open .app-shell .composer { transform: translate3d(0, 0, 0); visibility: visible; transition: transform var(--m-med-4) var(--m-ease-emp-dec), visibility 0s; }
   .app-shell .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .app-shell .sheet-title { margin: 0; font-family: var(--font-ui); font-size: 19px; font-weight: 600; letter-spacing: -0.015em; }
+  .app-shell .sheet-title { margin: 0; font-family: var(--m-font-display); font-size: 19px; font-weight: 500; letter-spacing: -0.02em; }
   .app-shell .sheet-close { width: 40px; height: 40px; min-width: 40px; min-height: 40px; border-radius: 50%; background: var(--m-circle); }
   .app-shell .composer-ico { display: none; }
   .app-shell .composer input[type="text"] { flex: none; width: 100%; height: 48px; padding: 0 16px; border: 0; border-radius: 14px; background: var(--bg-surface-2); font-size: 15.5px; }
@@ -277,7 +308,20 @@ UI_CSS_MOBILE_PAGES = r"""
   .app-shell .job-line { flex-direction: row; align-items: flex-start; gap: 6px; flex-wrap: wrap; }
   .app-shell .job-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; flex: 1 1 100%; max-width: 100%; white-space: normal; overflow: hidden; overflow-wrap: anywhere; font-family: var(--font-ui); font-size: 15px; font-weight: 500; line-height: 1.32; color: var(--ink-primary); }
   .app-shell .job-meta { gap: 3px 10px; margin-top: 6px; font-size: 12px; color: var(--ink-muted); }
-  .app-shell .job .progress { height: 3.5px; margin-top: 10px; border-radius: 999px; background: var(--bg-surface-2); overflow: hidden; }
+  .app-shell .job .progress { position: relative; height: 4px; margin-top: 10px; border-radius: 999px; background: var(--bg-surface-2); overflow: hidden; }
+  .app-shell .job .progress > span { display: block; height: 100%; border-radius: 999px; background: var(--m-accent); transition: width 420ms cubic-bezier(.22, 1, .36, 1); }
+  .app-shell .job .progress.warn > span { background: #E5A93B; }
+  .app-shell .job .progress.bad > span { background: var(--status-danger); }
+  .app-shell .job .progress.indet > span { width: 38% !important; background: linear-gradient(90deg, transparent 0%, var(--m-accent) 42%, #8AB4F8 58%, transparent 100%); animation: kyIndetSlide 1.35s cubic-bezier(.4, 0, .2, 1) infinite; transition: none; }
+  /* Clean high-contrast status pills (fixes Fetching metadata clashing blue+brown) */
+  .app-shell .pill.active { background: rgba(76, 141, 246, 0.16); color: #8AB4F8; border-color: rgba(76, 141, 246, 0.28); }
+  .app-shell .pill.warn { background: rgba(229, 169, 59, 0.16); color: #F5C26B; border-color: rgba(229, 169, 59, 0.28); }
+  .app-shell .pill.ok { background: rgba(74, 222, 128, 0.14); color: #6EE7A0; border-color: rgba(74, 222, 128, 0.26); }
+  .app-shell .pill.err { background: rgba(232, 87, 77, 0.16); color: #F28B82; border-color: rgba(232, 87, 77, 0.28); }
+  html[data-theme="light"] .app-shell .pill.active { background: rgba(26, 115, 232, 0.12); color: #1967D2; border-color: rgba(26, 115, 232, 0.22); }
+  html[data-theme="light"] .app-shell .pill.warn { background: rgba(180, 83, 9, 0.12); color: #9A4A06; border-color: rgba(180, 83, 9, 0.22); }
+  html[data-theme="light"] .app-shell .pill.ok { background: rgba(22, 128, 61, 0.12); color: #15803D; border-color: rgba(22, 128, 61, 0.22); }
+  html[data-theme="light"] .app-shell .pill.err { background: rgba(217, 48, 37, 0.12); color: #C5221F; border-color: rgba(217, 48, 37, 0.22); }
   .app-shell .job-time { position: absolute; right: 14px; bottom: 12px; font-size: 11.5px; color: var(--ink-muted); }
   .app-shell .job-actions { opacity: 1; visibility: visible; gap: 6px; align-self: start; align-items: center; }
   .app-shell .job-actions .icon-btn { width: 36px; height: 36px; min-width: 36px; min-height: 36px; border-radius: 50%; background: transparent; color: var(--ink-muted); }
@@ -383,10 +427,11 @@ UI_CSS_MOBILE_PAGES = r"""
   }
   body[data-page="settings"] .upd-mobile-trigger-card:active { background: var(--bg-surface-2); }
   .upd-modal-scrim {
-    position: fixed; inset: 0; z-index: 490; background: var(--bg-scrim);
-    display: flex; align-items: center; justify-content: center; padding: 18px;
+    position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100dvh !important;
+    z-index: 600 !important; background: var(--bg-scrim);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
     opacity: 0; pointer-events: none; visibility: hidden;
-    transition: opacity 150ms var(--m-ease-std-acc), visibility 0s linear 150ms;
+    transition: opacity 160ms cubic-bezier(.3, 0, .8, .15), visibility 0s linear 160ms;
   }
   .upd-modal-scrim.is-open { opacity: 1; pointer-events: auto; visibility: visible; transition: opacity var(--m-med-1) var(--m-ease-std-dec), visibility 0s; }
   .upd-modal-card {
@@ -397,7 +442,7 @@ UI_CSS_MOBILE_PAGES = r"""
   }
   .upd-modal-scrim.is-open .upd-modal-card { transform: scale(1); }
   .upd-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .upd-modal-title-wrap { display: inline-flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; color: var(--ink-primary); }
+  .upd-modal-title-wrap { display: inline-flex; align-items: center; gap: 10px; font-family: var(--m-font-display); font-size: 18px; font-weight: 500; letter-spacing: -0.015em; color: var(--ink-primary); }
   .upd-modal-title-wrap svg { width: 20px; height: 20px; flex: none; color: var(--m-accent); }
   .upd-modal-close { width: 38px; height: 38px; min-width: 38px; min-height: 38px; border-radius: 50%; background: var(--bg-surface-2); color: var(--ink-primary); border: 0; display: inline-flex; align-items: center; justify-content: center; }
   .upd-modal-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -412,36 +457,9 @@ UI_CSS_MOBILE_PAGES = r"""
   body .modal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   body .modal-actions .btn { width: 100%; }
   .brand-pic { display: inline-flex; flex: none; line-height: 0; }
-  .toast-container {
-    left: 16px;
-    right: 16px;
-    bottom: 20px;
-    align-items: center;
-    justify-content: center;
-  }
-  body[data-page="dashboard"] .toast-container,
-  body[data-page="upload"] .toast-container,
-  body[data-page="history"] .toast-container,
-  body[data-page="settings"] .toast-container { bottom: calc(var(--m-dock-total) + 14px); }
-  .toast {
-    min-width: 0;
-    width: auto;
-    max-width: min(340px, calc(100vw - 32px));
-    padding: 10px 16px;
-    gap: 9px;
-    border-radius: 999px;
-    background: #282826;
-    color: #F5F4EF;
-    border: 1px solid rgba(255, 255, 255, 0.11);
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.48), 0 1px 2px rgba(0, 0, 0, 0.30);
-    font-size: 13.5px;
-    font-weight: 500;
-    line-height: 1.35;
-    letter-spacing: -0.005em;
-    animation: kyMobToastIn 210ms cubic-bezier(0.2, 0, 0, 1);
-    transition: opacity 160ms ease, transform 160ms ease;
-    cursor: pointer;
-  }
+  .toast-container { left: 16px; right: 16px; bottom: 20px; align-items: center; justify-content: center; }
+  body[data-page="dashboard"] .toast-container, body[data-page="upload"] .toast-container, body[data-page="history"] .toast-container, body[data-page="settings"] .toast-container { bottom: calc(var(--m-dock-total) + 14px); }
+  .toast { min-width: 0; width: auto; max-width: min(340px, calc(100vw - 32px)); padding: 10px 16px; gap: 9px; border-radius: 999px; background: #282826; color: #F5F4EF; border: 1px solid rgba(255, 255, 255, 0.11); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.48), 0 1px 2px rgba(0, 0, 0, 0.30); font-size: 13.5px; font-weight: 500; line-height: 1.35; letter-spacing: -0.005em; animation: kyMobToastIn 210ms cubic-bezier(0.2, 0, 0, 1); transition: opacity 160ms ease, transform 160ms ease; cursor: pointer; }
   .toast.leaving { opacity: 0; transform: translateY(6px) scale(0.97); }
   .toast.error { border-color: rgba(229, 96, 79, 0.42); }
   .toast.success .toast-icon { color: #4ADE80; }
@@ -449,16 +467,8 @@ UI_CSS_MOBILE_PAGES = r"""
   .toast.info .toast-icon { color: #A6A39B; }
   .toast .toast-text { overflow-wrap: break-word; }
   .toast .toast-close { display: none; }
-  html[data-theme="light"] .toast {
-    background: #1F1E1C;
-    color: #FAF9F5;
-    border-color: rgba(255, 255, 255, 0.08);
-    box-shadow: 0 10px 28px rgba(20, 20, 19, 0.24), 0 1px 2px rgba(20, 20, 19, 0.14);
-  }
-  @keyframes kyMobToastIn {
-    from { opacity: 0; transform: translateY(10px) scale(0.96); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
-  }
+  html[data-theme="light"] .toast { background: #1F1E1C; color: #FAF9F5; border-color: rgba(255, 255, 255, 0.08); box-shadow: 0 10px 28px rgba(20, 20, 19, 0.24), 0 1px 2px rgba(20, 20, 19, 0.14); }
+  @keyframes kyMobToastIn { from { opacity: 0; transform: translateY(10px) scale(0.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
   .cookie-notice, #cookieBanner { display: none !important; }
 }
 """

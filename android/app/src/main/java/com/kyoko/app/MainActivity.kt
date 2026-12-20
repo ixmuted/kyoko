@@ -8,7 +8,6 @@ import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
-import android.provider.DocumentsContract
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -20,15 +19,19 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Base64
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -47,6 +50,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
@@ -65,9 +69,10 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var holdSplash = true
     private var loaded = false
+    private var lastInsets = IntArray(4) { -1 }
 
     private val handler = Handler(Looper.getMainLooper())
-    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val ioExecutor = Executors.newFixedThreadPool(2)
 
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -76,12 +81,14 @@ class MainActivity : AppCompatActivity() {
         filePathCallback = null
         val data = result.data
         val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, data)
-        if (uris != null) {
+        if (uris != null && uris.isNotEmpty()) {
             cb.onReceiveValue(uris)
         } else if (result.resultCode == RESULT_OK && data?.clipData != null) {
-            val count = data.clipData!!.itemCount
-            val picked = Array(count) { idx -> data.clipData!!.getItemAt(idx).uri }
+            val clip = data.clipData!!
+            val picked = Array(clip.itemCount) { idx -> clip.getItemAt(idx).uri }
             cb.onReceiveValue(picked)
+        } else if (result.resultCode == RESULT_OK && data?.data != null) {
+            cb.onReceiveValue(arrayOf(data.data!!))
         } else {
             cb.onReceiveValue(null)
         }
@@ -92,14 +99,7 @@ class MainActivity : AppCompatActivity() {
     ) { treeUri ->
         val resolved = if (treeUri != null) resolveTreeUriToPath(treeUri) else ""
         val quoted = JSONObject.quote(resolved)
-        if (::webView.isInitialized) {
-            webView.post {
-                webView.evaluateJavascript(
-                    "if(window.__onNativeFolderPicked)window.__onNativeFolderPicked($quoted);",
-                    null
-                )
-            }
-        }
+        evalJsSafe("if(window.__onNativeFolderPicked)window.__onNativeFolderPicked($quoted);")
     }
 
     private fun resolveTreeUriToPath(treeUri: Uri): String {
@@ -112,15 +112,18 @@ class MainActivity : AppCompatActivity() {
         }
         return try {
             val docId = DocumentsContract.getTreeDocumentId(treeUri) ?: return ""
+            if (docId.startsWith("raw:", ignoreCase = true)) {
+                return docId.substring(4)
+            }
             val parts = docId.split(":", limit = 2)
             val vol = parts.getOrNull(0) ?: ""
             val rel = parts.getOrNull(1)?.trimStart('/') ?: ""
-            val base = if (vol.equals("primary", ignoreCase = true)) {
-                Environment.getExternalStorageDirectory().absolutePath
-            } else if (vol.isNotBlank()) {
-                "/storage/$vol"
-            } else {
-                Environment.getExternalStorageDirectory().absolutePath
+            val extRoot = Environment.getExternalStorageDirectory().absolutePath
+            val base = when {
+                vol.equals("primary", ignoreCase = true) -> extRoot
+                vol.equals("home", ignoreCase = true) -> "$extRoot/Documents"
+                vol.isNotBlank() -> "/storage/$vol"
+                else -> extRoot
             }
             if (rel.isBlank()) base else "$base/$rel"
         } catch (_: Throwable) {
@@ -132,14 +135,7 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         val flag = if (granted) "true" else "false"
-        if (::webView.isInitialized) {
-            webView.post {
-                webView.evaluateJavascript(
-                    "if(window.__onNotifPermResult)window.__onNotifPermResult($flag);",
-                    null
-                )
-            }
-        }
+        evalJsSafe("if(window.__onNotifPermResult)window.__onNotifPermResult($flag);")
     }
 
     private val readyReceiver = object : BroadcastReceiver() {
@@ -148,7 +144,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private var transferNotifSeq = 7000
+    private var transferNotifSeq = 0
+
+    private fun evalJsSafe(js: String) {
+        if (isFinishing || isDestroyed || !::webView.isInitialized) return
+        webView.post {
+            if (!isFinishing && !isDestroyed && ::webView.isInitialized) {
+                try {
+                    webView.evaluateJavascript(js, null)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    private fun showToastSafe(message: String, duration: Int = Toast.LENGTH_SHORT) {
+        if (isFinishing || isDestroyed) return
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) {
+                try {
+                    Toast.makeText(this, message, duration).show()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
 
     private fun canPostNotifications(): Boolean {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -186,8 +206,11 @@ class MainActivity : AppCompatActivity() {
         if (body.length > 48) {
             builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
         }
-        val nid = ++transferNotifSeq
-        mgr.notify(nid, builder.build())
+        transferNotifSeq = (transferNotifSeq + 1) % 20
+        try {
+            mgr.notify(7000 + transferNotifSeq, builder.build())
+        } catch (_: SecurityException) {
+        }
     }
 
     inner class NativeBridge {
@@ -201,7 +224,9 @@ class MainActivity : AppCompatActivity() {
             val isLight = mode?.lowercase() == "light"
             getSharedPreferences("kyoko_ui", Context.MODE_PRIVATE).edit()
                 .putString("theme", if (isLight) "light" else "dark").apply()
-            runOnUiThread { applyThemeColors(isLight) }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) applyThemeColors(isLight)
+            }
         }
 
         @JavascriptInterface
@@ -210,7 +235,11 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun requestNotifyPermission() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !canPostNotifications()) {
-                runOnUiThread { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
             }
         }
 
@@ -219,7 +248,9 @@ class MainActivity : AppCompatActivity() {
             val t = (title ?: "KYOKO").trim().take(120)
             val b = (body ?: "").trim().take(280)
             val k = (kind ?: "success").trim().lowercase()
-            runOnUiThread { postTransferNotification(t, b, k) }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) postTransferNotification(t, b, k)
+            }
         }
 
         @JavascriptInterface
@@ -246,14 +277,26 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun haptic(kind: String?) {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && ::rootView.isInitialized) {
+                    val code = when (kind?.lowercase()) {
+                        "heavy", "confirm" -> HapticFeedbackConstants.CONTEXT_CLICK
+                        else -> HapticFeedbackConstants.CLOCK_TICK
+                    }
+                    rootView.performHapticFeedback(code)
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun pickFolder() {
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 try {
                     folderPickerLauncher.launch(null)
                 } catch (_: Throwable) {
-                    if (::webView.isInitialized) {
-                        webView.evaluateJavascript("if(window.__onNativeFolderPicked)window.__onNativeFolderPicked('');", null)
-                    }
+                    evalJsSafe("if(window.__onNativeFolderPicked)window.__onNativeFolderPicked('');")
                 }
             }
         }
@@ -264,6 +307,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
 
         splash.setKeepOnScreenCondition { holdSplash }
         handler.postDelayed({ holdSplash = false }, MAX_SPLASH_MS)
@@ -272,23 +318,27 @@ class MainActivity : AppCompatActivity() {
             .getString("theme", "dark") == "light"
 
         rootView = FrameLayout(this)
-        webView = WebView(this).apply {
-            overScrollMode = View.OVER_SCROLL_NEVER
-            isHapticFeedbackEnabled = false
-            isVerticalScrollBarEnabled = false
-            isHorizontalScrollBarEnabled = false
-        }
+        webView = createConfiguredWebView()
         applyThemeColors(systemIsLight)
 
         ViewCompat.setOnApplyWindowInsetsListener(rootView) { view, insets ->
             val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
             )
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            if (lastInsets[0] != bars.left || lastInsets[1] != bars.top ||
+                lastInsets[2] != bars.right || lastInsets[3] != bars.bottom
+            ) {
+                lastInsets[0] = bars.left
+                lastInsets[1] = bars.top
+                lastInsets[2] = bars.right
+                lastInsets[3] = bars.bottom
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            }
             insets
         }
 
-        configureWebView(webView)
         rootView.addView(
             webView,
             FrameLayout.LayoutParams(
@@ -308,8 +358,17 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (webView.canGoBack()) {
-                    webView.goBack()
+                if (::webView.isInitialized) {
+                    webView.evaluateJavascript(
+                        "(function(){return window.__kyHandleBack?Boolean(window.__kyHandleBack()):false;})();"
+                    ) { res ->
+                        if (res == "true") return@evaluateJavascript
+                        if (::webView.isInitialized && webView.canGoBack()) {
+                            webView.goBack()
+                        } else {
+                            moveTaskToBack(true)
+                        }
+                    }
                 } else {
                     moveTaskToBack(true)
                 }
@@ -321,11 +380,24 @@ class MainActivity : AppCompatActivity() {
         pollUntilReady()
     }
 
+    private fun createConfiguredWebView(): WebView {
+        return WebView(this).apply {
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isHapticFeedbackEnabled = false
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            configureWebView(this)
+        }
+    }
+
     private fun applyThemeColors(isLight: Boolean) {
         val bgColor = Color.parseColor(if (isLight) "#F5F4F0" else "#0B0B0B")
         val sheetColor = Color.parseColor(if (isLight) "#FFFFFF" else "#141413")
+        window.decorView.setBackgroundColor(bgColor)
         rootView.setBackgroundColor(bgColor)
-        webView.setBackgroundColor(bgColor)
+        if (::webView.isInitialized) {
+            webView.setBackgroundColor(bgColor)
+        }
         @Suppress("DEPRECATION")
         window.statusBarColor = bgColor
         @Suppress("DEPRECATION")
@@ -344,6 +416,9 @@ class MainActivity : AppCompatActivity() {
         } else {
             @Suppress("DEPRECATION")
             registerReceiver(readyReceiver, filter)
+        }
+        if (KyokoService.isReady && !loaded) {
+            onServerReady()
         }
     }
 
@@ -375,16 +450,17 @@ class MainActivity : AppCompatActivity() {
     private var pollCount = 0
 
     private fun pollUntilReady() {
+        if (isFinishing || isDestroyed) return
         if (KyokoService.isReady) {
             onServerReady()
             return
         }
         pollCount++
-        if (pollCount > 100 && KyokoService.lastError.isNotBlank() && !loaded) {
+        if (pollCount > 60 && KyokoService.lastError.isNotBlank() && !loaded) {
             showStartError()
             return
         }
-        handler.postDelayed({ pollUntilReady() }, 200)
+        handler.postDelayed({ pollUntilReady() }, 180)
     }
 
     private fun showStartError() {
@@ -402,13 +478,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun retryStart() {
         pollCount = 0
+        loaded = false
         KyokoService.lastError = ""
         KyokoService.ensureEngineStarted(applicationContext)
         pollUntilReady()
     }
 
     private fun onServerReady() {
-        if (!loaded) {
+        if (!loaded && ::webView.isInitialized) {
             loaded = true
             webView.loadUrl(KyokoService.baseUrl)
             handler.postDelayed({ holdSplash = false }, 220)
@@ -416,16 +493,33 @@ class MainActivity : AppCompatActivity() {
         dispatchPendingIntent()
     }
 
+    private fun readUriBytesBounded(uri: Uri, maxBytes: Int): ByteArray? {
+        return contentResolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) return null
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        }
+    }
+
     private fun dispatchPendingIntent() {
         val uri = pendingIntentUri ?: return
         pendingIntentUri = null
         ioExecutor.execute {
+            var conn: HttpURLConnection? = null
             try {
                 val payload = JSONObject()
                 if (uri.scheme == "magnet") {
                     payload.put("text", uri.toString())
                 } else {
-                    val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    val bytes = readUriBytesBounded(uri, MAX_TORRENT_INTENT_BYTES)
                     if (bytes != null && bytes.isNotEmpty()) {
                         val fileName = uri.lastPathSegment
                             ?.substringAfterLast('/')
@@ -437,11 +531,12 @@ class MainActivity : AppCompatActivity() {
                         }
                         payload.put("files", JSONArray().put(fileObj))
                     } else {
+                        showToastSafe("Torrent file is empty or too large")
                         return@execute
                     }
                 }
-                val endpoint = URL("http://127.0.0.1:${KyokoService.DEFAULT_PORT}/api/add")
-                val conn = (endpoint.openConnection() as HttpURLConnection).apply {
+                val endpoint = URL("http://127.0.0.1:${KyokoService.activePort}/api/add")
+                conn = (endpoint.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
@@ -466,15 +561,14 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Throwable) {
                     true
                 }
-                conn.disconnect()
-                runOnUiThread {
-                    Toast.makeText(
-                        this,
-                        if (apiOk) "Added to Kyoko queue" else "Could not add transfer",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
+                showToastSafe(if (apiOk) "Added to Kyoko queue" else "Could not add transfer")
             } catch (_: Throwable) {
+                showToastSafe("Could not add transfer")
+            } finally {
+                try {
+                    conn?.disconnect()
+                } catch (_: Throwable) {
+                }
             }
         }
     }
@@ -485,13 +579,17 @@ class MainActivity : AppCompatActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
+            cacheMode = WebSettings.LOAD_DEFAULT
             allowFileAccess = false
             allowContentAccess = true
             @Suppress("DEPRECATION")
             allowFileAccessFromFileURLs = false
             @Suppress("DEPRECATION")
             allowUniversalAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            saveFormData = false
             setGeolocationEnabled(false)
+            mediaPlaybackRequiresUserGesture = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             useWideViewPort = true
             loadWithOverviewMode = true
@@ -499,20 +597,77 @@ class MainActivity : AppCompatActivity() {
             builtInZoomControls = false
             displayZoomControls = false
             textZoom = 100
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                offscreenPreRaster = true
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 safeBrowsingEnabled = true
             }
             userAgentString = "$userAgentString KyokoAndroid"
         }
+        wv.overScrollMode = View.OVER_SCROLL_NEVER
+        wv.isVerticalScrollBarEnabled = false
+        wv.isHorizontalScrollBarEnabled = false
+        // Default hardware-accelerated pipeline without extra offscreen FBO layer (avoids GPU RAM spike & black resize flashes)
+        wv.setLayerType(View.LAYER_TYPE_NONE, null)
         wv.addJavascriptInterface(NativeBridge(), "KyokoNative")
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false)
 
         wv.webViewClient = object : WebViewClient() {
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                holdSplash = false
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 holdSplash = false
                 view?.evaluateJavascript(THEME_SYNC_JS, null)
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame == true) {
+                    val host = request.url?.host ?: ""
+                    if ((host == "127.0.0.1" || host == "localhost") && !isFinishing) {
+                        handler.postDelayed({
+                            if (!isFinishing && !isDestroyed && ::webView.isInitialized && KyokoService.isReady) {
+                                webView.loadUrl(KyokoService.baseUrl)
+                            }
+                        }, 600)
+                    }
+                }
+            }
+
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?
+            ): Boolean {
+                if (isFinishing || isDestroyed) return true
+                try {
+                    val currentUrl = view?.url?.takeIf { it.startsWith("http://127.0.0.1") } ?: KyokoService.baseUrl
+                    rootView.removeView(webView)
+                    webView.destroy()
+                    webView = createConfiguredWebView()
+                    val isLight = getSharedPreferences("kyoko_ui", Context.MODE_PRIVATE)
+                        .getString("theme", "dark") == "light"
+                    webView.setBackgroundColor(Color.parseColor(if (isLight) "#F5F4F0" else "#0B0B0B"))
+                    rootView.addView(
+                        webView,
+                        FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                    webView.loadUrl(currentUrl)
+                } catch (_: Throwable) {
+                }
+                return true
             }
 
             override fun shouldOverrideUrlLoading(
@@ -520,22 +675,25 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest?
             ): Boolean {
                 val uri = request?.url ?: return false
-                if (uri.scheme == "kyoko") {
+                val scheme = uri.scheme?.lowercase() ?: ""
+                if (scheme == "kyoko") {
                     retryStart()
                     return true
                 }
                 val host = uri.host ?: ""
-                if (host == "127.0.0.1" || host == "localhost") {
+                if ((scheme == "http" || scheme == "https") && (host == "127.0.0.1" || host == "localhost")) {
                     return false
                 }
-                if (uri.scheme == "magnet") {
+                if (scheme == "magnet") {
                     pendingIntentUri = uri
                     dispatchPendingIntent()
                     return true
                 }
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, uri))
-                } catch (_: Throwable) {
+                if (scheme == "http" || scheme == "https" || scheme == "mailto" || scheme == "tel") {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    } catch (_: Throwable) {
+                    }
                 }
                 return true
             }
@@ -555,6 +713,9 @@ class MainActivity : AppCompatActivity() {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = "*/*"
                         }
+                    if (fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                        chooser.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    }
                     filePickerLauncher.launch(chooser)
                     true
                 } catch (_: Throwable) {
@@ -573,7 +734,16 @@ class MainActivity : AppCompatActivity() {
     private fun resolveLocalUrl(raw: String): String {
         if (raw.startsWith("http://") || raw.startsWith("https://")) return raw
         val path = if (raw.startsWith("/")) raw else "/$raw"
-        return "http://127.0.0.1:${KyokoService.DEFAULT_PORT}$path"
+        return "http://127.0.0.1:${KyokoService.activePort}$path"
+    }
+
+    private fun isLoopbackUrl(raw: String): Boolean {
+        return try {
+            val h = URL(raw).host?.lowercase() ?: ""
+            h == "127.0.0.1" || h == "localhost"
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun sanitizeDownloadName(name: String): String {
@@ -592,15 +762,16 @@ class MainActivity : AppCompatActivity() {
         val full = resolveLocalUrl(rawUrl)
         val name = sanitizeDownloadName(suggested?.takeIf { it.isNotBlank() } ?: URLUtil.guessFileName(full, disposition, mimeType))
         val mime = guessMime(name, mimeType)
-        Toast.makeText(this, "Saving to Downloads…", Toast.LENGTH_SHORT).show()
+        showToastSafe("Saving to Downloads…")
         ioExecutor.execute {
             var ok = false
             var msg = name
+            var conn: HttpURLConnection? = null
             try {
-                val conn = (URL(full).openConnection() as HttpURLConnection).apply {
+                conn = (URL(full).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 8000
                     readTimeout = 60000
-                    if (full.startsWith("http://127.0.0.1") || full.startsWith("http://localhost")) {
+                    if (isLoopbackUrl(full)) {
                         CookieManager.getInstance().getCookie(full)?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Cookie", it) }
                         if (KyokoService.authToken.isNotBlank()) setRequestProperty("X-Kyoko-Token", KyokoService.authToken)
                     }
@@ -610,11 +781,14 @@ class MainActivity : AppCompatActivity() {
                 ok = true
             } catch (t: Throwable) {
                 msg = t.message ?: "unknown error"
+            } finally {
+                try {
+                    conn?.disconnect()
+                } catch (_: Throwable) {
+                }
             }
-            runOnUiThread {
-                Toast.makeText(this, if (ok) "Saved to Downloads: $msg" else "Save failed: $msg", Toast.LENGTH_LONG).show()
-                webView.evaluateJavascript("window.__onNativeSaveResult&&window.__onNativeSaveResult($ok,${JSONObject.quote(msg)});", null)
-            }
+            showToastSafe(if (ok) "Saved to Downloads: $msg" else "Save failed: $msg", Toast.LENGTH_LONG)
+            evalJsSafe("window.__onNativeSaveResult&&window.__onNativeSaveResult($ok,${JSONObject.quote(msg)});")
         }
     }
 
@@ -639,12 +813,16 @@ class MainActivity : AppCompatActivity() {
             return name
         }
         val dir = try {
+            @Suppress("DEPRECATION")
             File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Kyoko").apply { mkdirs() }
                 .takeIf { it.canWrite() }
         } catch (_: Throwable) { null } ?: (getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir)
         var target = File(dir, name)
         var n = 1
-        while (target.exists()) { target = File(dir, name.substringBeforeLast('.') + " ($n)" + (if (name.contains('.')) "." + name.substringAfterLast('.') else "")); n++ }
+        while (target.exists()) {
+            target = File(dir, name.substringBeforeLast('.') + " ($n)" + (if (name.contains('.')) "." + name.substringAfterLast('.') else ""))
+            n++
+        }
         FileOutputStream(target).use { writer(it) }
         return target.name
     }
@@ -652,7 +830,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         if (::webView.isInitialized) {
-            webView.onPause() /* timers stay alive: WebRTC transfers run in-page; JS stops polling on visibilitychange */
+            webView.onPause()
         }
     }
 
@@ -665,12 +843,26 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
+        if (::webView.isInitialized) {
+            try {
+                rootView.removeView(webView)
+                webView.stopLoading()
+                webView.removeJavascriptInterface("KyokoNative")
+                webView.webChromeClient = null
+                webView.webViewClient = WebViewClient()
+                webView.destroy()
+            } catch (_: Throwable) {
+            }
+        }
         ioExecutor.shutdownNow()
         super.onDestroy()
     }
 
     companion object {
-        private const val MAX_SPLASH_MS = 12000L
+        private const val MAX_SPLASH_MS = 6500L
+        private const val MAX_TORRENT_INTENT_BYTES = 20 * 1024 * 1024
         private const val THEME_SYNC_JS =
             "(function(){try{if(window.__kyokoThemeObs)return;window.__kyokoThemeObs=true;" +
                 "var send=function(){var t=document.documentElement.getAttribute('data-theme')||'dark';" +

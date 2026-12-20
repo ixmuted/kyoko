@@ -121,7 +121,8 @@ class JobsBatchMixin:
             job_id = uuid.uuid4().hex[:8]
             job_dir = os.path.join(CONFIG["WORK_DIR"], f"job_{job_id}")
             os.makedirs(job_dir, exist_ok=True)
-            opts = {"dir": job_dir, "bt-tracker": self.trackers_csv}
+            bt_csv = self.trackers_csv or ",".join(CONFIG.get("FALLBACK_TRACKERS") or [])
+            opts = {"dir": job_dir, "bt-tracker": bt_csv}
             if seq_mode:
                 opts["bt-prioritize-piece"] = "head=5M,tail=5M"
             if start_paused:
@@ -364,17 +365,18 @@ class JobsBatchMixin:
     def pause_job(self, job_id):
         with self.lock:
             job = self.jobs.get(job_id)
-            if not job or job["status"] in ("paused", "complete", "error"):
-                return {"ok": False}
-            gid = job["gid"]
+            if not job: return {"ok": False, "error": "Transfer not found."}
+            if job["status"] == "paused": return {"ok": True}
+            if job["status"] in ("complete", "error"): return {"ok": False, "error": "Transfer cannot be paused."}
+            gid = job.get("gid")
         try:
-            self.engine.rpc("aria2.forcePause", [gid])
+            if gid:
+                try: self.engine.rpc("aria2.forcePause", [gid])
+                except Exception as e:
+                    if "cannot be paused" not in str(e).lower() and "not found" not in str(e).lower(): raise
             with self.lock:
                 if job_id in self.jobs:
-                    self.jobs[job_id]["status"] = "paused"
-                    self.jobs[job_id]["dl_speed"] = 0
-                    self.jobs[job_id]["ul_speed"] = 0
-                    self.jobs[job_id]["indeterminate"] = False
+                    self.jobs[job_id].update(status="paused", dl_speed=0, ul_speed=0, indeterminate=False)
             self._persist_queue(force=True)
             return {"ok": True}
         except Exception as e:
@@ -383,14 +385,40 @@ class JobsBatchMixin:
     def resume_job(self, job_id):
         with self.lock:
             job = self.jobs.get(job_id)
-            if not job or job["status"] != "paused":
-                return {"ok": False}
-            gid = job["gid"]
-        try:
-            self.engine.rpc("aria2.unpause", [gid])
+            if not job: return {"ok": False, "error": "Transfer not found."}
+            if job["status"] in ("downloading", "resolving"): return {"ok": True}
+            if job["status"] not in ("paused", "error"): return {"ok": False, "error": "Transfer cannot be resumed."}
+            prev_status, gid = job["status"], job.get("gid")
+            src_uri, job_dir = job.get("source_uri") or "", job.get("job_dir") or CONFIG["WORK_DIR"]
+            seq_mode = self.sequential or bool(self.settings.get("first_last_piece"))
+
+        def _readd_uri():
+            os.makedirs(job_dir, exist_ok=True)
+            opts = {"dir": job_dir, "bt-tracker": self.trackers_csv or ",".join(CONFIG.get("FALLBACK_TRACKERS") or [])}
+            if seq_mode: opts["bt-prioritize-piece"] = "head=5M,tail=5M"
+            new_gid = self.engine.rpc("aria2.addUri", [[src_uri], opts])
             with self.lock:
                 if job_id in self.jobs:
-                    self.jobs[job_id]["status"] = "downloading"
+                    self.jobs[job_id].update(gid=new_gid, status="resolving", error="", indeterminate=True)
+
+        def _unpause(g):
+            self.engine.rpc("aria2.unpause", [g])
+            with self.lock:
+                if job_id in self.jobs:
+                    self.jobs[job_id].update(status="downloading", error="")
+
+        try:
+            if prev_status == "paused" and gid:
+                try: _unpause(gid)
+                except Exception:
+                    if src_uri: _readd_uri()
+                    else: raise
+            elif src_uri:
+                _readd_uri()
+            elif gid:
+                _unpause(gid)
+            else:
+                return {"ok": False, "error": "No source URI available to resume."}
             self._persist_queue(force=True)
             return {"ok": True}
         except Exception as e:
@@ -399,6 +427,10 @@ class JobsBatchMixin:
     def pause_all(self):
         try:
             self.engine.rpc("aria2.forcePauseAll")
+            with self.lock:
+                for j in self.jobs.values():
+                    if j.get("status") in ("resolving", "downloading", "queued", "seeding"):
+                        j.update(status="paused", dl_speed=0, ul_speed=0, indeterminate=False)
             self._persist_queue(force=True)
             return {"ok": True}
         except Exception as e:
@@ -407,6 +439,9 @@ class JobsBatchMixin:
     def resume_all(self):
         try:
             self.engine.rpc("aria2.unpauseAll")
+            with self.lock:
+                for j in self.jobs.values():
+                    if j.get("status") == "paused": j["status"] = "downloading"
             self._persist_queue(force=True)
             return {"ok": True}
         except Exception as e:

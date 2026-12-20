@@ -57,9 +57,20 @@ class MobileNativeUiTests(unittest.TestCase):
 
     def test_font_propagates_across_all_surfaces(self):
         self.assertIn("font-family: var(--font-ui);", UI_CSS)
-        self.assertIn('--m-font-display: var(--font-sans);', UI_CSS)
+        self.assertIn('--m-font-display: var(--font-serif);', UI_CSS)
         self.assertIn('--m-font-display: var(--font-system);', UI_CSS)
         self.assertNotIn("body {\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-family: var(--font-sans);", UI_CSS)
+
+    def test_mobile_orange_circle_logo_and_kebab_rename(self):
+        bar = _render_mobile_bar("dashboard")
+        self.assertIn('data-qact="select_mode"', bar)
+        self.assertIn('<span class="ky-item-label">Select</span>', bar)
+        self.assertNotIn("Select transfers", bar)
+        self.assertIn("/static/kyoko_mobile_logo.svg", bar)
+        self.assertTrue((ROOT / "kyoko/static/kyoko_mobile_logo.svg").exists())
+        stat_xml = (ROOT / "android/app/src/main/res/drawable/ic_stat_kyoko.xml").read_text()
+        self.assertIn('android:fillColor="#FFFFFFFF"', stat_xml)
+        self.assertNotIn("#141413", stat_xml)
 
 
 if __name__ == "__main__":

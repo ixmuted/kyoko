@@ -38,9 +38,9 @@ UI_CSS_MOBILE_INSPECTOR = r"""
     display: flex;
     align-items: center;
     gap: 8px;
-    font-family: var(--font-ui);
-    font-size: 18px;
-    font-weight: 600;
+    font-family: var(--m-font-display);
+    font-size: 16.5px;
+    font-weight: 500;
     letter-spacing: -0.015em;
     color: var(--ink-primary);
   }
@@ -117,13 +117,13 @@ UI_CSS_MOBILE_INSPECTOR = r"""
     align-items: center;
     gap: 14px;
     width: 100%;
-    min-height: 56px;
-    padding: 0 16px;
+    min-height: 48px;
+    padding: 0 14px;
     border: 0;
     background: var(--bg-surface);
     color: var(--ink-primary);
     font-family: var(--font-ui);
-    font-size: 16px;
+    font-size: 14.5px;
     font-weight: 500;
     text-align: left;
     border-radius: var(--m-inner-r);
@@ -147,15 +147,15 @@ UI_CSS_MOBILE_INSPECTOR = r"""
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 14px;
+    padding: 11px 12px;
     border-radius: var(--m-card);
     background: var(--bg-surface);
     border: 1px solid var(--m-border);
     min-width: 0;
   }
-  #insp .insp-stat-k { font-size: 12.5px; color: var(--ink-muted); }
-  #insp .insp-stat-v { font-size: 19px; font-weight: 600; color: var(--ink-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #insp .insp-stat-s { font-size: 12px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #insp .insp-stat-k { font-size: 11.5px; color: var(--ink-muted); }
+  #insp .insp-stat-v { font-size: 15px; font-weight: 600; color: var(--ink-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #insp .insp-stat-s { font-size: 11px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* Overview & sub-page segmented M3E cards */
   #insp .insp-pane {
@@ -180,12 +180,12 @@ UI_CSS_MOBILE_INSPECTOR = r"""
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    min-height: 48px;
-    padding: 12px 14px;
+    min-height: 42px;
+    padding: 9px 12px;
     background: var(--bg-surface);
     border: 0;
     border-radius: var(--m-inner-r);
-    font-size: 14px;
+    font-size: 13px;
   }
   #insp .insp-row:first-child { border-radius: var(--m-card) var(--m-card) var(--m-inner-r) var(--m-inner-r); }
   #insp .insp-row:last-child { border-radius: var(--m-inner-r) var(--m-inner-r) var(--m-card) var(--m-card); }
@@ -193,7 +193,7 @@ UI_CSS_MOBILE_INSPECTOR = r"""
   #insp .insp-row > span:first-child {
     flex: none;
     color: var(--ink-muted);
-    font-size: 13.5px;
+    font-size: 12.5px;
   }
   #insp .insp-row > span:last-child,
   #insp .insp-val-wrap {
@@ -250,8 +250,8 @@ UI_CSS_MOBILE_INSPECTOR = r"""
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 48px;
-    padding: 11px 14px;
+    min-height: 44px;
+    padding: 9px 12px;
     background: var(--bg-surface);
     border: 0;
     border-radius: var(--m-inner-r);
@@ -280,7 +280,7 @@ UI_CSS_MOBILE_INSPECTOR = r"""
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 13.5px;
+    font-size: 13px;
     color: var(--ink-primary);
   }
   #insp .insp-file .sz {
@@ -341,9 +341,10 @@ UI_CSS_MOBILE_INSPECTOR = r"""
   .mobile-bar .mb-title {
     opacity: 1 !important;
     transform: none !important;
-    font-family: var(--font-ui);
-    font-size: 20px;
-    font-weight: 600;
+    font-family: var(--m-font-display);
+    font-size: 21px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
   }
   body.kb-open .mobile-dock {
     display: none !important;
@@ -352,22 +353,7 @@ UI_CSS_MOBILE_INSPECTOR = r"""
   body.kb-open .app-shell .page.wide {
     padding-bottom: 24px !important;
   }
-  /* Smooth cross-document sheet crossfade (matches dropdown easing, zero bar/dock flash) */
-}
-@view-transition { navigation: auto; }
-@media (max-width: 899px) {
-  ::view-transition-group(ky-bar),
-  ::view-transition-group(ky-dock) {
-    animation: none;
-  }
-  ::view-transition-old(ky-sheet) {
-    animation: 120ms cubic-bezier(.3, 0, 1, 1) both kyVtOut;
-  }
-  ::view-transition-new(ky-sheet) {
-    animation: 180ms cubic-bezier(.2, 0, 0, 1) both kyVtIn;
-  }
-  @keyframes kyVtOut { from { opacity: 1; } to { opacity: 0; } }
-  @keyframes kyVtIn { from { opacity: 0; } to { opacity: 1; } }
+  /* No MPA @view-transition on mobile: prevents Android WebView snapshot lag and ghost frames */
 
   /* ---------- 8. Updates Tile Merged Corners & Proper Labels/Lines ---------- */
   body[data-page="settings"] .set-rows > .upd-mobile-trigger-card {

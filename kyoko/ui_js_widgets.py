@@ -256,7 +256,7 @@ CORE_JS_PART2 = r"""
     for (var i = window.__escStack.length - 1; i >= 0; i--) { if (window.__escStack[i]()) return; }
   });
   window.applyFont = function (font) {
-    var valid = (font === 'sans' || font === 'system') ? font : 'serif';
+    var valid = (font === 'sans' || font === 'system' || font === 'app') ? font : 'serif';
     document.documentElement.setAttribute('data-font', valid);
     try { localStorage.setItem('kyoko-font', valid); } catch (e) {}
     K.uiFont = valid;

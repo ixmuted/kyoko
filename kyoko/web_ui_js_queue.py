@@ -24,11 +24,9 @@ DASH_JS_QUEUE = r"""
   function saveWr(arr) { try { localStorage.setItem(WR_KEY, JSON.stringify(arr)); } catch (e) {} }
 
   function groupOf(j) {
-    if (ACTIVE.indexOf(j.status) > -1 || j.status === 'queued' || j.status === 'webrtc') return 'active';
     if (j.status === 'paused') return 'paused';
     if (j.status === 'complete') return 'done';
-    if (j.status === 'error') return 'error';
-    return 'active';
+    return j.status === 'error' ? 'error' : 'active';
   }
   function dotState(j) { return (STATUS[j.status] && STATUS[j.status][1]) || 'warn'; }
   function setOptions(sel, items, keep) {
@@ -51,9 +49,7 @@ DASH_JS_QUEUE = r"""
       window.__onNativeSaveResult = function (ok, msg) { toast(ok ? 'Saved to Downloads: ' + msg : 'Save failed: ' + msg, ok ? 'success' : 'error'); };
       try { window.KyokoNative.saveToDevice(absUrl, nm, ''); return; } catch (e) {}
     }
-    var a = document.createElement('a');
-    a.href = absUrl;
-    a.download = nm; document.body.appendChild(a); a.click(); a.remove();
+    var a = document.createElement('a'); a.href = absUrl; a.download = nm; document.body.appendChild(a); a.click(); a.remove();
   }
   function jobHash(j) { return j.info_hash || extractInfoHash(j.magnet || j.source || ''); }
   function jobMagnet(j) { return j.magnet || (j.source && /^magnet:/i.test(j.source) ? j.source : buildMagnet(jobHash(j), j.name)); }
@@ -107,16 +103,11 @@ DASH_JS_QUEUE = r"""
     announceActiveWr(wr);
     var actCnt = wr.filter(function (j) { return j.status !== 'paused' && j.status !== 'complete'; }).length;
     var peers = wr.reduce(function (a, j) { return a + Number(j.peers || 0); }, 0);
-    if (el('kDl')) el('kDl').textContent = '0 B/s';
-    if (el('kUl')) el('kUl').textContent = '0 B/s';
+    if (el('kDl')) el('kDl').textContent = '0 B/s'; if (el('kUl')) el('kUl').textContent = '0 B/s';
     if (el('kAct')) el('kAct').textContent = peers + ' peers \u00b7 ' + wr.filter(function (j) { return j.status === 'queued'; }).length + ' queued';
-    if (el('kActN')) el('kActN').textContent = actCnt;
-    if (el('kActOf')) el('kActOf').textContent = 'of ' + wr.length;
-    drawSpark([0, 0]);
-    st = { jobs: wr, categories: ['Default', 'WebRTC'] };
-    updateTabCounts(wr);
-    syncSidebar(wr);
-    renderQueue();
+    if (el('kActN')) el('kActN').textContent = actCnt; if (el('kActOf')) el('kActOf').textContent = 'of ' + wr.length;
+    drawSpark([0, 0]); st = { jobs: wr, categories: ['Default', 'WebRTC'] };
+    updateTabCounts(wr); syncSidebar(wr); renderQueue();
   }
   function updateTabCounts(jobs) {
     var c = { all: jobs.length, active: 0, paused: 0, done: 0, error: 0 };
@@ -134,10 +125,8 @@ DASH_JS_QUEUE = r"""
       var b = document.querySelector('#mbWsMenuWrap [data-qact="' + act + '"]');
       if (b) { b.disabled = dis; b.classList.toggle('is-disabled', dis); b.setAttribute('aria-disabled', dis ? 'true' : 'false'); }
     }
-    setQAct('pause_all', c.active === 0);
-    setQAct('resume_all', c.paused === 0);
-    setQAct('select_mode', c.all === 0);
-    setQAct('clear_done', c.done === 0);
+    setQAct('pause_all', c.active === 0); setQAct('resume_all', c.paused === 0);
+    setQAct('select_mode', c.all === 0); setQAct('clear_done', c.done === 0);
   }
   var pendingApply = null, pendingTimer = null;
   function apply(r) {
@@ -163,16 +152,15 @@ DASH_JS_QUEUE = r"""
     firstPoll = false;
     var actCnt = merged.filter(function (j) { return ACTIVE.indexOf(j.status) > -1 || j.status === 'webrtc'; }).length;
     var peers = merged.reduce(function (a, j) { return a + Number(j.peers || 0); }, 0);
-    if (el('kDl')) el('kDl').textContent = fmtRate(r.agg_dl);
-    if (el('kUl')) el('kUl').textContent = fmtRate(r.agg_ul);
     var queuedCnt = merged.filter(function (j) { return j.status === 'queued'; }).length;
-    if (el('kAct')) el('kAct').textContent = peers + ' peers \u00b7 ' + queuedCnt + ' queued';
-    if (el('kActN')) el('kActN').textContent = actCnt;
-    if (el('kActOf')) el('kActOf').textContent = 'of ' + merged.length;
-    if (el('kPeak')) el('kPeak').textContent = r.peak_dl ? fmtRate(r.peak_dl) : '--';
-    if (el('kSession')) el('kSession').textContent = r.session_bytes != null ? fmtBytes(r.session_bytes) : '--';
-    if (el('kDisk')) el('kDisk').textContent = r.vm_free != null ? fmtBytes(r.vm_free) : '--';
-    if (el('kDiskSub')) el('kDiskSub').textContent = r.storage_used != null ? fmtBytes(r.storage_used) + ' used by Kyoko' : 'Downloads folder';
+    var kMap = {
+      kDl: fmtRate(r.agg_dl), kUl: fmtRate(r.agg_ul), kAct: peers + ' peers \u00b7 ' + queuedCnt + ' queued',
+      kActN: actCnt, kActOf: 'of ' + merged.length, kPeak: r.peak_dl ? fmtRate(r.peak_dl) : '--',
+      kSession: r.session_bytes != null ? fmtBytes(r.session_bytes) : '--',
+      kDisk: r.vm_free != null ? fmtBytes(r.vm_free) : '--',
+      kDiskSub: r.storage_used != null ? fmtBytes(r.storage_used) + ' used by Kyoko' : 'Downloads folder'
+    };
+    Object.keys(kMap).forEach(function (k) { if (el(k)) el(k).textContent = kMap[k]; });
     drawSpark(r.sparkline || []);
     updateTabCounts(merged);
     syncSidebar(merged, r);
@@ -195,11 +183,9 @@ DASH_JS_QUEUE = r"""
   /* ---------- Grouped queue rendering ---------- */
   var GROUPS = [['active', 'Downloading'], ['waiting', 'Waiting'], ['done', 'Completed'], ['error', 'Needs attention']];
   function groupKey(j) {
-    if (ACTIVE.indexOf(j.status) > -1 || j.status === 'webrtc') return 'active';
     if (j.status === 'queued' || j.status === 'paused') return 'waiting';
     if (j.status === 'complete') return 'done';
-    if (j.status === 'error') return 'error';
-    return 'active';
+    return j.status === 'error' ? 'error' : 'active';
   }
   function groupRank(j) { for (var i = 0; i < GROUPS.length; i++) if (GROUPS[i][0] === groupKey(j)) return i; return 0; }
   function kindIcon(j) {
@@ -269,12 +255,59 @@ DASH_JS_QUEUE = r"""
         '<button class="icon-btn sm" type="button" data-kebab="' + esc(j.id) + '" aria-label="More actions" aria-expanded="false">' + KEBAB_SVG + '</button>' +
       '</div></div>';
   }
-  var __qTapBusy = false;
+  var __qTapBusy = false, __qRenderPending = false;
+  function __clearTapBusy() { __qTapBusy = false; if (__qRenderPending) { __qRenderPending = false; renderQueue(true); } }
   document.addEventListener('pointerdown', function (e) { if (e.target && e.target.closest && e.target.closest('#queue')) __qTapBusy = true; }, true);
-  document.addEventListener('pointerup', function () { setTimeout(function () { __qTapBusy = false; }, 120); }, true);
-  document.addEventListener('pointercancel', function () { __qTapBusy = false; }, true);
-  function renderQueue() {
-    if (__qTapBusy) return;
+  document.addEventListener('pointerup', function () { setTimeout(__clearTapBusy, 90); }, true);
+  document.addEventListener('pointercancel', __clearTapBusy, true);
+
+  function patchJobRow(rowEl, j) {
+    var pct = Math.max(0, Math.min(100, Number(j.pct || 0))), stt = STATUS[j.status] || ['Queued', 'warn'];
+    var paused = j.status === 'paused' || j.status === 'error';
+    var pCls = j.status === 'paused' ? 'warn' : (j.status === 'error' ? 'bad' : (j.indeterminate ? 'indet' : ''));
+    var on = selected.has(j.id), nextCls = 'job st-' + stt[1] + (on ? ' selected' : '');
+    if (rowEl.className !== nextCls) rowEl.className = nextCls;
+    var cb = rowEl.querySelector('input[data-sel]'); if (cb && cb.checked !== on) cb.checked = on;
+    var nameEl = rowEl.querySelector('.job-name');
+    if (nameEl && nameEl.textContent !== String(j.name || '')) { nameEl.textContent = j.name || ''; nameEl.setAttribute('title', j.name || ''); }
+    var pill = rowEl.querySelector('.job-line .pill');
+    if (pill) { var pC = 'pill ' + stt[1]; if (pill.className !== pC) pill.className = pC; if (pill.textContent !== stt[0]) pill.textContent = stt[0]; }
+    var metaEl = rowEl.querySelector('.job-meta');
+    if (metaEl) { var mh = jobMetaHtml(j, pct); if (metaEl._lastHtml !== mh) { metaEl.innerHTML = mh; metaEl._lastHtml = mh; } }
+    var infoEl = rowEl.querySelector('.job-info');
+    if (infoEl) {
+      var progEl = infoEl.querySelector('.progress');
+      if (j.status === 'complete') { if (progEl) progEl.remove(); }
+      else if (!progEl) {
+        progEl = document.createElement('div'); progEl.className = ('progress ' + pCls).trim();
+        var sp0 = document.createElement('span'); sp0.style.width = pct + '%'; progEl.appendChild(sp0);
+        infoEl.insertBefore(progEl, infoEl.querySelector('.job-note') || null);
+      } else {
+        var wc = ('progress ' + pCls).trim(); if (progEl.className !== wc) progEl.className = wc;
+        var sp = progEl.querySelector('span'); if (sp && sp.style.width !== pct + '%') sp.style.width = pct + '%';
+      }
+      var noteEl = infoEl.querySelector('.job-note');
+      if (j.status === 'error' && j.note) {
+        if (!noteEl) { noteEl = document.createElement('div'); noteEl.className = 'job-note'; infoEl.appendChild(noteEl); }
+        if (noteEl.textContent !== String(j.note)) noteEl.textContent = j.note;
+      } else if (noteEl) noteEl.remove();
+    }
+    var sz = rowEl.querySelector('.job-sel-size');
+    if (sz) { var tSz = j.total_bytes ? fmtBytes(j.total_bytes) : (j.done_bytes ? fmtBytes(j.done_bytes) : '--'); if (sz.textContent !== tSz) sz.textContent = tSz; }
+    var actBtn = rowEl.querySelector('.job-actions button[data-job]');
+    if (actBtn) {
+      var wa = j.status === 'complete' ? 'save' : (paused ? 'resume' : 'pause');
+      if (actBtn.getAttribute('data-job') !== wa) {
+        var lbl = wa === 'save' ? 'Save to device' : (wa === 'resume' ? 'Resume' : 'Pause');
+        actBtn.setAttribute('data-job', wa); actBtn.setAttribute('title', lbl); actBtn.setAttribute('aria-label', lbl);
+        actBtn.innerHTML = I(wa === 'save' ? 'download' : (wa === 'resume' ? 'play' : 'pause'), 16);
+      }
+    }
+  }
+
+  function renderQueue(force) {
+    if (__qTapBusy && !force) { __qRenderPending = true; return; }
+    __qRenderPending = false;
     var box = el('queue'), pager = el('qPager'), all = (st && st.jobs) || [];
     document.body.classList.toggle('ws-is-empty', !all.length);
     var valid = new Set(all.map(function (j) { return j.id; }));
@@ -286,96 +319,74 @@ DASH_JS_QUEUE = r"""
     document.body.classList.toggle('is-selecting', selOn);
     var msc = el('mbSelCount'); if (msc) msc.textContent = selected.size + ' selected';
     var msz = el('mbSelZip'), msd = el('mbSelDel'), mst = el('mbSelToggleLbl');
-    if (msz) msz.disabled = selected.size === 0;
-    if (msd) msd.disabled = selected.size === 0;
+    if (msz) msz.disabled = selected.size === 0; if (msd) msd.disabled = selected.size === 0;
     var liveList = filtered().filter(function (j) { return !j.is_webrtc; });
     if (mst) mst.textContent = (liveList.length > 0 && selected.size >= liveList.length) ? 'Deselect all' : 'Select all';
     var smb = el('btnSelectMode');
-    if (smb) {
-      var smDis = !hasLive || connState !== 'live';
-      smb.classList.toggle('hidden', connState !== 'live');
-      smb.disabled = smDis; smb.classList.toggle('is-disabled', smDis); smb.setAttribute('aria-disabled', smDis ? 'true' : 'false');
-    }
+    if (smb) { var smDis = !hasLive || connState !== 'live'; smb.classList.toggle('hidden', connState !== 'live'); smb.disabled = smDis; smb.classList.toggle('is-disabled', smDis); smb.setAttribute('aria-disabled', smDis ? 'true' : 'false'); }
     if (el('bulkN')) el('bulkN').textContent = selected.size + ' selected';
     var selJobs = all.filter(function (j) { return selected.has(j.id); });
-    var canPause = selJobs.some(function (j) { return groupOf(j) === 'active'; });
-    var canResume = selJobs.some(function (j) { return groupOf(j) === 'paused'; });
-    if (el('bPause')) el('bPause').disabled = !canPause;
-    if (el('bResume')) el('bResume').disabled = !canResume;
+    if (el('bPause')) el('bPause').disabled = !selJobs.some(function (j) { return groupOf(j) === 'active'; });
+    if (el('bResume')) el('bResume').disabled = !selJobs.some(function (j) { return groupOf(j) === 'paused'; });
     ['bZip', 'bRemove'].forEach(function (id) { var b = el(id); if (b) b.disabled = selected.size === 0; });
     var base = 'queue-list' + (selOn ? ' selecting' : '');
     if (!all.length) {
       pager.classList.add('hidden');
       box.className = base;
       var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());
-      box.innerHTML = isMob
-        ? '<div class="empty"><div class="empty-ico-circle">' + I('inbox', 24) + '</div><h3>No active transfers</h3><p>Add a magnet link or search public indexes to begin.</p><div class="empty-cta-row"><button type="button" class="btn primary" data-open-add>' + I('plus', 16) + '<span>Add transfer</span></button><button type="button" class="btn" data-open-search-empty>' + I('search', 16) + '<span>Search</span></button></div></div>'
-        : '<div class="empty">' + ILL_WS + '<h3>Your workstation is clear</h3><p>Add a magnet link or .torrent file, or use the search button to find public torrents.</p></div>';
+      var emptyKey = isMob ? 'empty-mob' : 'empty-desk';
+      if (box.dataset.renderKey !== emptyKey) {
+        box.dataset.renderKey = emptyKey;
+        box.innerHTML = isMob
+          ? '<div class="empty"><div class="empty-ico-circle">' + I('inbox', 24) + '</div><h3>No active transfers</h3><p>Add a magnet link or search public indexes to begin.</p><div class="empty-cta-row"><button type="button" class="btn primary" data-open-add>' + I('plus', 16) + '<span>Add transfer</span></button><button type="button" class="btn" data-open-search-empty>' + I('search', 16) + '<span>Search</span></button></div></div>'
+          : '<div class="empty">' + ILL_WS + '<h3>Your workstation is clear</h3><p>Add a magnet link or .torrent file, or use the search button to find public torrents.</p></div>';
+      }
       return;
     }
     var list = filtered();
     if (!list.length) {
       pager.classList.add('hidden');
       box.className = base;
-      box.innerHTML = '<div class="empty"><h3>No matching transfers</h3><p>Try another filter, or clear the search box.</p></div>';
+      if (box.dataset.renderKey !== 'empty-filter') {
+        box.dataset.renderKey = 'empty-filter';
+        box.innerHTML = '<div class="empty"><h3>No matching transfers</h3><p>Try another filter, or clear the search box.</p></div>';
+      }
       return;
     }
     box.className = base + ' list-card';
     var pages = Math.max(1, Math.ceil(list.length / PS)); if (page > pages) page = pages;
     var slice = list.slice((page - 1) * PS, page * PS);
-    if (selOn) {
-      var prevNodes = box.querySelectorAll('.job[data-id]');
-      var sameOrder = prevNodes.length === slice.length;
-      for (var si = 0; sameOrder && si < slice.length; si++) {
-        if (prevNodes[si].dataset.id !== String(slice[si].id)) sameOrder = false;
-      }
-      if (sameOrder && slice.length > 0) {
-        for (var ui = 0; ui < slice.length; ui++) {
-          var jx = slice[ui], rowEl = prevNodes[ui], on = selected.has(jx.id);
-          rowEl.classList.toggle('selected', on);
-          var cb = rowEl.querySelector('input[data-sel]'); if (cb && cb.checked !== on) cb.checked = on;
-          var sz = rowEl.querySelector('.job-sel-size');
-          if (sz) {
-            var txtSz = jx.total_bytes ? fmtBytes(jx.total_bytes) : (jx.done_bytes ? fmtBytes(jx.done_bytes) : '--');
-            if (sz.textContent !== txtSz) sz.textContent = txtSz;
-          }
-        }
-        return;
-      }
-    }
     var grouped = tab === 'all' && QSORT === 'queue';
     var counts = {}; list.forEach(function (j) { var g = groupKey(j); counts[g] = (counts[g] || 0) + 1; });
+    function syncPager() {
+      if (list.length > PS) { pager.classList.remove('hidden'); el('qInfo').textContent = 'Page ' + page + ' of ' + pages; el('qPrev').disabled = page <= 1; el('qNext').disabled = page >= pages; }
+      else pager.classList.add('hidden');
+    }
+    var sigParts = [], lastSigG = null;
+    for (var si = 0; si < slice.length; si++) {
+      var sj = slice[si];
+      if (grouped) { var sg = groupKey(sj); if (sg !== lastSigG) { sigParts.push('G:' + sg + ':' + counts[sg]); lastSigG = sg; } }
+      sigParts.push('J:' + sj.id + ':' + (sj.is_webrtc ? '1' : '0'));
+    }
+    var sig = sigParts.join('|');
+    if (box.dataset.renderKey === sig) {
+      var prevNodes = box.querySelectorAll('.job[data-id]');
+      if (prevNodes.length === slice.length) { for (var ui = 0; ui < slice.length; ui++) patchJobRow(prevNodes[ui], slice[ui]); syncPager(); return; }
+    }
+    box.dataset.renderKey = sig;
     var html = '', lastG = null;
     slice.forEach(function (j) {
       if (grouped) {
         var g = groupKey(j);
-        if (g !== lastG) {
-          var gl = GROUPS.filter(function (x) { return x[0] === g; })[0];
-          html += '<div class="group-head">' + esc(gl ? gl[1] : g) + '<span class="n">' + counts[g] + '</span></div>';
-          lastG = g;
-        }
+        if (g !== lastG) { var gl = GROUPS.filter(function (x) { return x[0] === g; })[0]; html += '<div class="group-head">' + esc(gl ? gl[1] : g) + '<span class="n">' + counts[g] + '</span></div>'; lastG = g; }
       }
       html += jobRowHtml(j);
     });
-    box.innerHTML = html;
-    if (list.length > PS) {
-      pager.classList.remove('hidden');
-      el('qInfo').textContent = 'Page ' + page + ' of ' + pages;
-      el('qPrev').disabled = page <= 1; el('qNext').disabled = page >= pages;
-    } else pager.classList.add('hidden');
+    box.innerHTML = html; syncPager();
   }
 
-  function setSelecting(on) {
-    selecting = !!on;
-    if (!selecting) { selected.clear(); lastSelId = null; }
-    renderQueue();
-  }
-  window.__kyEnterSelect = function (id) {
-    __qTapBusy = false;
-    selecting = true;
-    if (id) { selected.add(id); lastSelId = id; }
-    renderQueue();
-  };
+  function setSelecting(on) { selecting = !!on; if (!selecting) { selected.clear(); lastSelId = null; } renderQueue(); }
+  window.__kyEnterSelect = function (id) { __qTapBusy = false; selecting = true; if (id) { selected.add(id); lastSelId = id; } renderQueue(); };
   window.__kyExitSelect = function () { if (selecting) setSelecting(false); };
   if (el('mbSelClose')) el('mbSelClose').addEventListener('click', function () { setSelecting(false); });
   if (el('mbSelZip')) el('mbSelZip').addEventListener('click', function () { if (el('bZip')) el('bZip').click(); });
@@ -419,7 +430,9 @@ DASH_JS_QUEUE = r"""
       if (connState === 'offline') enterWebRtcFallback(); else poll();
       return { ok: true };
     }
+    __qTapBusy = false;
     var r = await act(action, Object.assign({ job_id: id }, extra || {}));
+    __qTapBusy = false;
     if (r.state) apply(r.state);
     if (!r.ok && r.error) toast(r.error, 'error');
     return r;
@@ -433,8 +446,7 @@ DASH_JS_QUEUE = r"""
   }
   async function openFolder(id) {
     var r = await act('open_in_folder', { job_id: id });
-    if (r.ok) toast(r.opened ? 'Opened ' + r.folder : 'Saved in ' + r.folder, 'success');
-    else toast(r.error || 'Could not open folder', 'error');
+    toast(r.ok ? (r.opened ? 'Opened ' + r.folder : 'Saved in ' + r.folder) : (r.error || 'Could not open folder'), r.ok ? 'success' : 'error');
   }
   async function removeJob(id) {
     var j = jobById(id);

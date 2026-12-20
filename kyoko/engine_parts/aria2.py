@@ -45,7 +45,10 @@ class Aria2Engine:
         self.secret = uuid.uuid4().hex
         self.endpoint = None
         self._rpc_lock = threading.Lock()
+        self._restart_lock = threading.Lock()
         self._http_conn = None
+        self._last_settings = None
+        self._last_restart_at = 0.0
 
     def start(self, settings=None, max_parallel=None, speed_limit=None, log_fn=None):
         self.stop()
@@ -56,6 +59,7 @@ class Aria2Engine:
         if speed_limit is not None:
             cfg["dl_limit"] = str(speed_limit)
 
+        self._last_settings = dict(cfg)
         self.port = find_free_port()
         self.endpoint = f"http://127.0.0.1:{self.port}/jsonrpc"
         os.makedirs(CONFIG["WORK_DIR"], exist_ok=True)
@@ -72,7 +76,17 @@ class Aria2Engine:
         file_alloc = "none" if is_android else (cfg.get("file_allocation") if cfg.get("file_allocation") in ("none", "prealloc", "trunc", "falloc") else "trunc")
         dht_path = os.path.join(CONFIG["STATE_DIR"], "dht.dat")
         dht6_path = os.path.join(CONFIG["STATE_DIR"], "dht6.dat")
+        log_path = os.path.join(CONFIG["STATE_DIR"], "aria2.log")
         aria2_bin = resolve_aria2_binary() or "aria2c"
+
+        effective_peers = min(80, max_peers) if is_android else max_peers
+        effective_open_files = min(64, max(16, int(cfg.get("bt_max_open_files", 64) or 64))) if is_android else max(16, min(2048, int(cfg.get("bt_max_open_files", 256) or 256)))
+        effective_cache_mb = min(16, max(4, int(cfg.get("disk_cache_mb", 16) or 16))) if is_android else max(16, min(256, int(cfg.get("disk_cache_mb", 64) or 64)))
+        listen_port_arg = f"{bt_port}-{min(65535, bt_port + 118)}" if is_android else str(bt_port)
+        enable_dht = bool(cfg.get("enable_dht", True))
+        enable_dht6 = (False if is_android else (enable_dht and bool(cfg.get("enable_dht6", True))))
+        enable_lpd = (False if is_android else bool(cfg.get("enable_lpd", True)))
+
         cmd = [
             aria2_bin,
             "--enable-rpc=true",
@@ -86,10 +100,10 @@ class Aria2Engine:
             f"--max-connection-per-server={max(1, min(16, int(cfg.get('max_connections_per_server', 16) or 16)))}",
             f"--split={max(1, min(64, int(cfg.get('split_count', 16) or 16)))}",
             f"--min-split-size={cfg.get('min_split_size') or '1M'}",
-            f"--listen-port={bt_port}",
-            f"--bt-max-peers={max_peers}",
-            f"--bt-max-open-files={max(16, min(2048, int(cfg.get('bt_max_open_files', 256) or 256)))}",
-            f"--disk-cache={max(16, min(256, int(cfg.get('disk_cache_mb', 64) or 64)))}M",
+            f"--listen-port={listen_port_arg}",
+            f"--bt-max-peers={effective_peers}",
+            f"--bt-max-open-files={effective_open_files}",
+            f"--disk-cache={effective_cache_mb}M",
             f"--optimize-concurrent-downloads={'true' if cfg.get('optimize_concurrent_downloads', True) else 'false'}",
             f"--async-dns={'false' if is_android else 'true'}",
             "--enable-mmap=false",
@@ -98,16 +112,15 @@ class Aria2Engine:
             f"--bt-tracker-timeout={max(3, min(120, int(cfg.get('tracker_timeout', 15) or 15)))}",
             "--bt-min-crypto-level=arc4",
             f"--bt-require-crypto={'true' if cfg.get('require_crypto') else 'false'}",
-            f"--enable-dht={'true' if cfg.get('enable_dht', True) else 'false'}",
-            f"--enable-dht6={'true' if (cfg.get('enable_dht', True) and cfg.get('enable_dht6', True)) else 'false'}",
+            f"--enable-dht={'true' if enable_dht else 'false'}",
+            f"--enable-dht6={'true' if enable_dht6 else 'false'}",
             f"--dht-file-path={dht_path}",
-            f"--dht-file-path6={dht6_path}",
             "--dht-entry-point=router.bittorrent.com:6881",
-            "--dht-entry-point=dht.transmissionbt.com:6881",
-            f"--bt-enable-lpd={'true' if cfg.get('enable_lpd', True) else 'false'}",
+            f"--bt-enable-lpd={'true' if enable_lpd else 'false'}",
             f"--enable-peer-exchange={'true' if cfg.get('enable_pex', True) else 'false'}",
             "--follow-torrent=true",
             f"--bt-save-metadata={'true' if cfg.get('save_metadata', True) else 'false'}",
+            "--bt-load-saved-metadata=true",
             "--rpc-save-upload-metadata=true",
             f"--seed-time={seed_time}",
             f"--seed-ratio={seed_ratio:.2f}",
@@ -117,9 +130,13 @@ class Aria2Engine:
             f"--allow-overwrite={'true' if cfg.get('allow_overwrite', True) else 'false'}",
             "--auto-file-renaming=false",
             f"--bt-stop-timeout={CONFIG['STALL_TIMEOUT_SEC']}",
-            "--console-log-level=error",
+            "--console-log-level=warn",
+            "--summary-interval=0",
         ]
+        if enable_dht6:
+            cmd.append(f"--dht-file-path6={dht6_path}")
         if is_android:
+            cmd.append(f"--dht-listen-port={listen_port_arg}")
             cmd.append("--check-certificate=false")
         cmd.append(f"--max-tries={max(0, min(30, int(cfg.get('max_tries', 8) or 0)))}")
         cmd.append(f"--retry-wait={max(0, min(60, int(cfg.get('piece_retry_wait', 2) or 0)))}")
@@ -135,15 +152,108 @@ class Aria2Engine:
         if cfg.get("net_interface"):
             cmd.append(f"--interface={cfg['net_interface'].strip()}")
 
-        self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-        for _ in range(35):
+        def _spawn_and_wait(argv):
+            log_fh = None
             try:
-                self.rpc("aria2.getVersion")
-                return
+                log_fh = open(log_path, "ab")
+                self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=log_fh)
             except Exception:
-                time.sleep(0.15)
-        raise RuntimeError("aria2c JSON-RPC daemon failed to initialize.")
+                self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            finally:
+                if log_fh is not None:
+                    try:
+                        log_fh.close()
+                    except Exception:
+                        pass
+            for _ in range(35):
+                if self.proc.poll() is not None:
+                    return False
+                try:
+                    self._rpc_raw_ping()
+                    return True
+                except Exception:
+                    time.sleep(0.15)
+            return False
+
+        if _spawn_and_wait(cmd):
+            return
+
+        # Fallback minimal command (guards against Android aria2c builds missing optional flags)
+        self.stop()
+        self.port = find_free_port()
+        self.endpoint = f"http://127.0.0.1:{self.port}/jsonrpc"
+        fallback_cmd = [
+            aria2_bin,
+            "--enable-rpc=true",
+            "--rpc-listen-all=false",
+            f"--rpc-listen-port={self.port}",
+            f"--rpc-secret={self.secret}",
+            f"--listen-port={listen_port_arg}",
+            f"--bt-max-peers={effective_peers}",
+            f"--file-allocation={file_alloc}",
+            "--enable-dht=true",
+            f"--dht-file-path={dht_path}",
+            "--enable-peer-exchange=true",
+            "--follow-torrent=true",
+            "--continue=true",
+            "--allow-overwrite=true",
+            "--auto-file-renaming=false",
+            "--check-certificate=false",
+            "--async-dns=false",
+            "--enable-mmap=false",
+            "--summary-interval=0",
+        ]
+        if _spawn_and_wait(fallback_cmd):
+            return
+
+        tail = ""
+        try:
+            if os.path.exists(log_path):
+                with open(log_path, "r", encoding="utf-8", errors="ignore") as lf:
+                    tail = lf.read()[-300:].strip()
+        except Exception:
+            pass
+        raise RuntimeError(f"aria2c JSON-RPC daemon failed to initialize. {tail}".strip())
+
+    def _rpc_raw_ping(self):
+        payload = json.dumps({
+            "jsonrpc": "2.0",
+            "id": "ping",
+            "method": "aria2.getVersion",
+            "params": [f"token:{self.secret}"],
+        }, separators=(",", ":")).encode("utf-8")
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=2)
+        try:
+            conn.request("POST", "/jsonrpc", body=payload, headers={"Content-Type": "application/json"})
+            resp = conn.getresponse()
+            raw = resp.read().decode("utf-8", errors="ignore")
+            if resp.status >= 400:
+                raise RuntimeError(f"HTTP {resp.status}")
+            body = json.loads(raw)
+            if "error" in body:
+                raise RuntimeError(body["error"].get("message", "RPC error"))
+            return body["result"]
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _ensure_alive(self):
+        if self.port is not None and self.proc is not None and self.proc.poll() is None:
+            return True
+        now = time.monotonic()
+        with self._restart_lock:
+            if self.port is not None and self.proc is not None and self.proc.poll() is None:
+                return True
+            if now - self._last_restart_at < 3.0:
+                return False
+            self._last_restart_at = now
+            try:
+                self.start(settings=self._last_settings)
+                return True
+            except Exception:
+                return False
 
     def stop(self):
         if self.proc and self.proc.poll() is None:
@@ -164,10 +274,14 @@ class Aria2Engine:
         self.proc = None
 
     def _send_jsonrpc(self, data):
+        if self.port is None or (self.proc is not None and self.proc.poll() is not None):
+            self._ensure_alive()
         with self._rpc_lock:
             last_err = None
             for attempt in range(2):
                 try:
+                    if self.port is None:
+                        raise RuntimeError("aria2c engine is not running")
                     if self._http_conn is None:
                         self._http_conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
                     self._http_conn.request(

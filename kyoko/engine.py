@@ -65,8 +65,8 @@ class ParallelTorrentManager(
 
     def __init__(self, engine, trackers, settings=None):
         self.engine = engine
-        self.trackers = trackers
-        self.trackers_csv = ",".join(trackers)
+        self._trackers = list(trackers or [])
+        self._trackers_csv_override = None
         self.settings = dict(settings or load_settings())
 
         self.max_parallel = int(self.settings.get("max_parallel", 4))
@@ -98,6 +98,27 @@ class ParallelTorrentManager(
 
         self.monitor_thread = threading.Thread(target=self._monitor_loop, daemon=True)
         self.monitor_thread.start()
+
+
+    @property
+    def trackers(self):
+        return self._trackers
+
+    @trackers.setter
+    def trackers(self, value):
+        self._trackers = list(value or [])
+        self._trackers_csv_override = None
+
+    @property
+    def trackers_csv(self):
+        if self._trackers_csv_override is not None:
+            return self._trackers_csv_override
+        src_list = self._trackers or list(CONFIG.get("FALLBACK_TRACKERS") or [])
+        return ",".join(str(t).strip() for t in src_list if str(t).strip())
+
+    @trackers_csv.setter
+    def trackers_csv(self, value):
+        self._trackers_csv_override = str(value or "")
 
     def shutdown(self):
         self.stop_event.set()

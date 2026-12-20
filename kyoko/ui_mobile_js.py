@@ -1,13 +1,10 @@
 from kyoko.ui_mobile_sheet_js import MOBILE_SHEET_JS
-
 # kyoko/ui_mobile_js.py — Phone controller: back-button aware layers, 60fps anchored menus,
 # 3-mode snap bottom sheet (Search Torrents & Create Seed/Publish), scroll-linked collapsing header,
 # sliding dock pill + SVG animations, M3E visible-row corner sync, keyboard offset, and Settings drill-down.
-
 MOBILE_UI_JS = r"""
   var mqPhone = window.matchMedia('(max-width: 899px)');
   function isPhone() { return mqPhone.matches; }
-
   /* ---------- Layers: Android back closes the top-most sheet / menu / detail before leaving ---------- */
   var layers = [], skipPops = 0;
   function pushLayer(id, close) {
@@ -26,7 +23,14 @@ MOBILE_UI_JS = r"""
     var l = layers.pop();
     if (l) l.close(true);
   });
-
+  window.__kyHandleBack = function () {
+    var m = document.querySelector('#updModalScrim.is-open #updModalClose, #modalOverlay.open [data-modal-close], #insp.open #inspClose');
+    if (m) { m.click(); return true; }
+    var st = window.__escStack || [];
+    for (var i = st.length - 1; i >= 0; i--) { try { if (st[i]()) return true; } catch (e) {} }
+    if (layers.length) { var l = layers.pop(); try { l.close(true); } catch (e) {} return true; }
+    return false;
+  };
   /* ---------- M3E Visible-Item Corner Radius Sync (prevents square outer corners when rows are hidden) ---------- */
   function syncGroupCorners() {
     if (!isPhone()) return;
@@ -49,7 +53,6 @@ MOBILE_UI_JS = r"""
     });
   }
   window.syncGroupCorners = syncGroupCorners;
-
   /* ---------- Modern Collapsible Recents Search (Desktop sidebar) ---------- */
   function initRecentSearchToggle() {
     var btn = $('#sbRecentSearchBtn'), wrap = $('#sbRecentSearchWrap'), inp = $('#sbRecentSearch'), clr = $('#sbRecentSearchClear');
@@ -92,7 +95,6 @@ MOBILE_UI_JS = r"""
       syncClr();
     }
   }
-
   /* ---------- Shared menus: 60fps anchored dropdowns (.ky-dd) and kebab popovers (.ky-kebab) ---------- */
   function closeAllMenus(fromPop, exceptEl) {
     var any = false;
@@ -145,7 +147,6 @@ MOBILE_UI_JS = r"""
       return false;
     });
   }
-
   /* ---------- 3-Mode Snap Bottom Sheet (Half 45%, Large 75%, Full 100%) ---------- */
   var animTimer = null;
   function markAnimating(ms) {
@@ -160,36 +161,73 @@ MOBILE_UI_JS = r"""
     clearTimeout(el.__wcTimer);
     el.__wcTimer = setTimeout(function () { el.style.willChange = 'auto'; }, (ms || 380) + 80);
   }
-
 """ + MOBILE_SHEET_JS + r"""
   /* Static flicker-free header and pure-CSS dock pill (zero JS layout jump on load/scroll) */
 
-  /* ---------- Upload / Create Seed: 3-Mode Bottom Sheet (Half default, Large, Full) ---------- */
+  /* ---------- Portal Fixed Overlays to document.body on Mobile ---------- */
+  function portalOverlays() {
+    if (!isPhone()) return;
+    ['#searchScrim', '#searchDrawer', '#createTorrentScrim', '#createTorrentSheet', '#updModalScrim', '#drawerBg', '#insp', '#addScrim', '#addForm'].forEach(function (sel) {
+      var node = $(sel);
+      if (node && node.parentNode !== document.body) document.body.appendChild(node);
+    });
+  }
+
+  /* ---------- Upload / Create Seed: Locked Natural-Height Bottom Sheet (drag-down to dismiss) ---------- */
   function initCreateSheet() {
     var sheet = $('#createTorrentSheet'), scrim = $('#createTorrentScrim');
     if (!sheet || !scrim) return;
-    var snap = attachSnapSheet(sheet, [$('#createDragZone'), $('#createHead')], sheet.querySelector('.ky-sheet-body'), {
-      onClose: function () { close(false, true); }
-    });
+    var dragZone = $('#createDragZone'), head = $('#createHead');
+    var dragging = false, startY = 0, dy = 0, raf = 0;
+
     function open() {
+      sheet.style.transform = '';
+      sheet.removeAttribute('data-dragging');
       sheet.classList.add('is-open'); sheet.setAttribute('aria-hidden', 'false');
       scrim.setAttribute('data-open', 'true'); scrim.setAttribute('aria-hidden', 'false');
       if (isPhone()) {
-        if (snap) snap.open('large');
+        promoteSheet(sheet, 320);
         pushLayer('createsheet', function () { close(true); });
       }
     }
-    function close(fromPop, alreadySnapped) {
+    function close(fromPop) {
       if (!sheet.classList.contains('is-open')) return;
-      if (isPhone() && snap && !alreadySnapped && snap.getMode() !== 'closed') {
-        snap.snapTo('closed', false);
-        return;
-      }
+      sheet.style.transform = '';
+      sheet.removeAttribute('data-dragging');
       sheet.classList.remove('is-open'); sheet.setAttribute('aria-hidden', 'true');
       scrim.setAttribute('data-open', 'false'); scrim.setAttribute('aria-hidden', 'true');
-      if (!isPhone()) sheet.style.transform = '';
       if (fromPop !== true && isPhone()) popLayer('createsheet');
     }
+    [dragZone, head].forEach(function (h) {
+      if (!h) return;
+      h.addEventListener('touchstart', function (e) {
+        if (!isPhone() || !sheet.classList.contains('is-open') || e.touches.length !== 1) return;
+        if (e.target.closest('button, a, input')) return;
+        dragging = true; startY = e.touches[0].clientY; dy = 0;
+        sheet.setAttribute('data-dragging', 'true');
+      }, { passive: true });
+      h.addEventListener('touchmove', function (e) {
+        if (!dragging) return;
+        var next = Math.max(0, e.touches[0].clientY - startY);
+        dy = next;
+        if (!raf) {
+          raf = requestAnimationFrame(function () {
+            raf = 0;
+            if (dragging) sheet.style.transform = 'translate3d(0, ' + Math.round(dy) + 'px, 0)';
+          });
+        }
+      }, { passive: true });
+      function endTouch() {
+        if (!dragging) return;
+        dragging = false;
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        sheet.removeAttribute('data-dragging');
+        if (dy > 90) close(false);
+        else sheet.style.transform = '';
+      }
+      h.addEventListener('touchend', endTouch, { passive: true });
+      h.addEventListener('touchcancel', endTouch, { passive: true });
+    });
     document.addEventListener('click', function (e) {
       if (e.target.closest('#mbCreateTorrent, #btnCreateTorrent, [data-open-create]')) { e.preventDefault(); open(); }
       else if (e.target.closest('#createClose') || e.target === scrim) close();
@@ -197,7 +235,6 @@ MOBILE_UI_JS = r"""
     window.__escStack.push(function () { if (sheet.classList.contains('is-open')) { close(); return true; } return false; });
     window.KYOKO_UI.openCreateSheet = open;
     window.KYOKO_UI.closeCreateSheet = close;
-    window.KYOKO_UI.createSheetSnap = snap;
   }
 
   /* ---------- Settings: top-bar search button ---------- */
@@ -400,7 +437,50 @@ MOBILE_UI_JS = r"""
     syncViewport();
   }
 
+  /* ---------- Mobile-Only Settings Polish: Concise 1-2 Word Subtitles & 2-Font Picker ---------- */
+  function initMobileSettingsPolish() {
+    if (!isPhone() || document.body.getAttribute('data-page') !== 'settings') return;
+    var shortSubs = {
+      general: 'Core defaults',
+      appearance: 'Theme & font',
+      downloads: 'Queue & limits',
+      engine: 'Core engine',
+      network: 'Speed & peers',
+      notifications: 'Alert cues',
+      shortcuts: 'Key bindings',
+      privacy: 'Access & safety',
+      updates: 'App updates',
+      danger: 'Reset & wipe'
+    };
+    Object.keys(shortSubs).forEach(function (id) {
+      var desc = document.querySelector('.set-section[data-cat-pane="' + id + '"] .set-section-head .row-desc');
+      if (desc) desc.textContent = shortSubs[id];
+    });
+    var fontRow = document.querySelector('[data-setting-row="ui_font"]');
+    if (fontRow) {
+      var fDesc = fontRow.querySelector('.row-desc');
+      if (fDesc) fDesc.textContent = 'App (Claude style) or System.';
+      var kdd = fontRow.querySelector('.kdd');
+      if (kdd) {
+        var cur = (document.documentElement.getAttribute('data-font') === 'system') ? 'system' : 'serif';
+        var opts = kdd.querySelectorAll('.kdd-opt');
+        opts.forEach(function (o) {
+          var v = o.getAttribute('data-val');
+          if (v === 'sans') { o.remove(); return; }
+          if (v === 'serif') {
+            var sp = o.querySelector('span:first-child');
+            if (sp) sp.textContent = 'App';
+          }
+          o.setAttribute('aria-selected', v === cur ? 'true' : 'false');
+        });
+        var trig = kdd.querySelector('.kdd-trigger > span:first-child');
+        if (trig) trig.textContent = cur === 'system' ? 'System' : 'App';
+      }
+    }
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
+    portalOverlays();
     initRecentSearchToggle();
     initMenus();
     initDocBack();
@@ -412,6 +492,7 @@ MOBILE_UI_JS = r"""
     initCardTap();
     initKeyboard();
     initMobileSettings();
+    initMobileSettingsPolish();
     syncGroupCorners();
   });
 """

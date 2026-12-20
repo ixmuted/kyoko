@@ -244,7 +244,7 @@ class SettingsQueueMixin:
                 "zip_compression_level": ("store", "fast", "balanced", "max"),
                 "show_save_to_device_btn": ("auto", "always", "never"),
                 "default_sort": ("added_desc", "added_asc", "name", "size", "progress"),
-                "ui_font": ("serif", "sans", "system"),
+                "ui_font": ("serif", "sans", "system", "app"),
             }
             ranges = {
                 "disk_cache_mb": (16, 256), "max_connections_per_server": (1, 16), "split_count": (1, 64),

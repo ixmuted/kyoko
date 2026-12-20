@@ -15,7 +15,7 @@ MOBILE_SHEET_JS = r"""
       return {
         full: 0,
         large: Math.round(vh * 0.25),
-        half: Math.round(vh * 0.55),
+        half: Math.round(vh * 0.45),
         closed: vh
       };
     }

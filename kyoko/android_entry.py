@@ -35,8 +35,6 @@ def _build_page_provider(manager, http_srv):
         port_, tok_ = http_srv.port, http_srv.token
         if route in ("/", "/home", "/workstation", "/dashboard"):
             return build_ui_html(port_, tok_, settings=st)
-        if route == "/dashboard":
-            return build_ui_html(port_, tok_, settings=st)
         if route == "/upload":
             return render_upload_page(manager, port_, tok_)
         if route == "/history":
@@ -99,6 +97,7 @@ def start_server(work_dir, state_dir, aria2_bin="", port=6888, token=None):
         save_settings(settings)
 
         engine = Aria2Engine()
+        engine._last_settings = dict(settings)
         aria2_ok = False
         err_msg = ""
         try:
@@ -107,13 +106,26 @@ def start_server(work_dir, state_dir, aria2_bin="", port=6888, token=None):
         except Exception as exc:
             err_msg = str(exc)
 
-        manager = ParallelTorrentManager(engine, [], settings=settings)
+        initial_trackers = list(CONFIG.get("FALLBACK_TRACKERS") or [])
+        manager = ParallelTorrentManager(engine, initial_trackers, settings=settings)
 
         def _load_trackers_async():
             try:
                 live = fetch_live_trackers()
                 if live:
                     manager.trackers = live
+                    csv = manager.trackers_csv
+                    if csv:
+                        with manager.lock:
+                            gids = [
+                                j.get("gid") for j in manager.jobs.values()
+                                if j.get("gid") and j.get("status") in ("resolving", "downloading", "queued")
+                            ]
+                        for gid in gids:
+                            try:
+                                engine.rpc("aria2.changeOption", [gid, {"bt-tracker": csv}])
+                            except Exception:
+                                pass
             except Exception:
                 pass
 
@@ -179,20 +191,27 @@ def get_active_transfer_status():
     if mgr is None:
         return empty
     try:
-        snap = mgr.snapshot()
-        jobs = snap.get("jobs") or []
         active_states = ("resolving", "downloading", "syncing_drive", "packaging", "queued")
-        active_jobs = [j for j in jobs if str(j.get("status", "")).lower() in active_states]
+        if hasattr(mgr, "lock") and hasattr(mgr, "jobs"):
+            with mgr.lock:
+                active_jobs = [
+                    dict(j) for j in mgr.jobs.values()
+                    if str(j.get("status", "")).lower() in active_states
+                ]
+        else:
+            snap = mgr.snapshot()
+            jobs = snap.get("jobs") or []
+            active_jobs = [j for j in jobs if str(j.get("status", "")).lower() in active_states]
         if not active_jobs:
             return empty
-        dl_speed = sum(int(j.get("download_speed") or 0) for j in active_jobs)
-        completed = sum(int(j.get("completed") or 0) for j in active_jobs)
-        total = sum(int(j.get("total") or 0) for j in active_jobs)
+        dl_speed = sum(int(j.get("dl_speed") or j.get("download_speed") or 0) for j in active_jobs)
+        completed = sum(int(j.get("done_bytes") or j.get("completed") or 0) for j in active_jobs)
+        total = sum(int(j.get("total_bytes") or j.get("total") or 0) for j in active_jobs)
         if total > 0:
             pct = max(0, min(100, int(round((completed * 100.0) / total))))
             indeterminate = False
         else:
-            raw_pcts = [float(j.get("progress") or 0.0) for j in active_jobs]
+            raw_pcts = [float(j.get("pct") or j.get("progress") or 0.0) for j in active_jobs]
             avg = sum(raw_pcts) / len(raw_pcts) if raw_pcts else 0.0
             pct = max(0, min(100, int(round(avg))))
             indeterminate = pct <= 0

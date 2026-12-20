@@ -234,9 +234,9 @@ UI_CSS_MOBILE_COMPONENTS = r"""
   body[data-page="settings"].mobile-set-detail .set-rail,
   body[data-page="settings"].mobile-set-detail .set-mobile-back { display: none; }
   body[data-page="settings"].mobile-set-detail .set-pane { display: block; }
-  body[data-page="settings"] .set-section-head { margin: 2px 6px 12px; }
+  body[data-page="settings"] .set-section-head { margin: 2px 8px 10px; }
   body[data-page="settings"] .set-section-title { display: none; }
-  body[data-page="settings"] .set-section-head .row-desc { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--ink-muted); }
+  body[data-page="settings"] .set-section-head .row-desc { margin: 0; font-family: var(--font-ui); font-size: 12.5px; font-weight: 500; letter-spacing: 0.015em; line-height: 1.3; color: var(--ink-muted); }
 
   /* M3E Segmented Detail Rows (20dp outer / 4dp inner, driven by syncGroupCorners classes) */
   body[data-page="settings"] .set-rows { display: flex; flex-direction: column; gap: 2px; padding: 0; border-radius: 0; background: transparent; border: 0; }

@@ -151,11 +151,13 @@ html, body { -webkit-tap-highlight-color: transparent; }
     --m-ease-std-acc: cubic-bezier(.3, 0, 1, 1);
     --m-ease-emp-dec: cubic-bezier(.05, .7, .1, 1);
     --m-ease-emp-acc: cubic-bezier(.3, 0, .8, .15);
-    --font-ui: var(--font-serif);
+    --font-ui: var(--font-sans);
     --m-font-display: var(--font-serif);
   }
-  html[data-font="serif"] { --font-ui: var(--font-serif); --m-font-display: var(--font-serif); }
-  html[data-font="sans"] { --font-ui: var(--font-sans); --m-font-display: var(--font-sans); }
+  /* Mobile-only 2-font system: App (Anthropic Serif display + Humanist Sans UI) & System */
+  html[data-font="serif"],
+  html[data-font="app"],
+  html[data-font="sans"] { --font-ui: var(--font-sans); --m-font-display: var(--font-serif); }
   html[data-font="system"] { --font-ui: var(--font-system); --m-font-display: var(--font-system); }
   html.is-android-app { --safe-bottom: 0px; }
   html, body {
@@ -228,8 +230,6 @@ html, body { -webkit-tap-highlight-color: transparent; }
     overflow-x: hidden;
     overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;
-    contain: layout paint style;
-    transform: translateZ(0);
   }
 
   /* Page inside the curved sheet (disable desktop .page transform animation) */
@@ -246,11 +246,8 @@ html, body { -webkit-tap-highlight-color: transparent; }
   .app-shell .page, .app-shell .ws-shell, .app-shell .panel, .app-shell .form-card, .app-shell .row, .app-shell .row-main { min-width: 0; }
   .app-shell .page-head { margin-bottom: 10px; }
 
-  /* ---------- Static Flicker-Free Mobile Header & Smooth View Transitions ---------- */
+  /* ---------- Static Flicker-Free Mobile Header (no MPA view-transition lag) ---------- */
   .m-collapsing-hero { display: none !important; }
-  .app-shell .mobile-bar { view-transition-name: ky-bar; }
-  .app-shell .mobile-dock { view-transition-name: ky-dock; }
-  .m-sheet-shell { view-transition-name: ky-sheet; }
 
   /* ---------- Breathing Empty States + CTA Pills ---------- */
   .app-shell .empty {
@@ -311,6 +308,7 @@ html, body { -webkit-tap-highlight-color: transparent; }
   /* Empty state layout: keep Workstation stat cards always visible */
   body.ws-is-empty .app-shell .toolbar:not(.is-select) { display: none !important; }
   body.ws-is-empty .app-shell .empty { padding: 24px 20px; }
+  body.ws-is-empty .m-sheet-scroll,
   body.up-is-empty .m-sheet-scroll,
   body.lib-is-empty .m-sheet-scroll {
     overflow: hidden !important;

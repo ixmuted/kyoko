@@ -232,8 +232,9 @@ def build_handler_class(server_ref_obj):
                     self._send_json({"ok": False, "error": "Forbidden"}, code=403)
                 return
 
-            if path == "/static/kyoko_logo.svg":
-                svg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "kyoko_logo.svg")
+            if path in ("/static/kyoko_logo.svg", "/static/kyoko_mobile_logo.svg"):
+                svg_name = "kyoko_mobile_logo.svg" if path.endswith("kyoko_mobile_logo.svg") else "kyoko_logo.svg"
+                svg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", svg_name)
                 if os.path.isfile(svg_path):
                     with open(svg_path, "rb") as _sf:
                         raw = _sf.read()

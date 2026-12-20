@@ -68,7 +68,7 @@ UI_CSS_MOBILE_POLISH = r"""
   }
   .app-shell .page,
   .app-shell .page.wide {
-    padding-bottom: calc(var(--m-dock-total) + 28px);
+    padding-bottom: 20px;
   }
   .mb-title,
   .m-large-title,
@@ -426,7 +426,7 @@ UI_CSS_MOBILE_POLISH = r"""
 
   /* Create Torrent sheet bottom breathing room */
   #createTorrentSheet .ky-sheet-body {
-    padding-bottom: 32px;
+    padding-bottom: 12px;
   }
 
   /* ---------- 6. Light Mode Full Mobile Parity ---------- */

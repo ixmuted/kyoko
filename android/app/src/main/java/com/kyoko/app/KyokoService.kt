@@ -1,5 +1,6 @@
 package com.kyoko.app
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,18 +8,22 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Build
 import android.os.Environment
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import java.io.File
+import java.lang.ref.WeakReference
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -35,6 +40,45 @@ class KyokoService : Service() {
         val etaSeconds: Long,
         val count: Int
     )
+
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    private fun acquireDownloadWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) return
+            val pm = getSystemService(PowerManager::class.java) ?: return
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Kyoko::DownloadWakeLock").apply {
+                setReferenceCounted(false)
+                acquire(4L * 60L * 60L * 1000L) // 4h safety cap
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun releaseDownloadWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        } catch (_: Throwable) {
+        }
+        wakeLock = null
+    }
+
+    internal fun stopIdleNow() {
+        isForegroundActive = false
+        lastNotifKey = ""
+        releaseDownloadWakeLock()
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Throwable) {
+        }
+        try {
+            getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+        } catch (_: Throwable) {
+        }
+        stopSelf()
+    }
 
     companion object {
         const val CHANNEL_ID = "kyoko_engine_channel"
@@ -58,14 +102,20 @@ class KyokoService : Service() {
         @Volatile var isReady: Boolean = false
         @Volatile var isForegroundActive: Boolean = false
         @Volatile var appInForeground: Boolean = false
+        @Volatile var activePort: Int = DEFAULT_PORT
         @Volatile var baseUrl: String = "http://127.0.0.1:$DEFAULT_PORT/workstation"
         @Volatile var authToken: String = ""
         @Volatile var lastError: String = ""
 
         private val engineExecutor = Executors.newSingleThreadExecutor()
         private val watcherExecutor = Executors.newSingleThreadScheduledExecutor()
+        private val watcherLock = Any()
         private var watcherFuture: ScheduledFuture<*>? = null
+        private var activeServiceRef: WeakReference<KyokoService>? = null
         @Volatile private var booting = false
+        @Volatile private var cachedLogoBitmap: Bitmap? = null
+        @Volatile private var lastNotifKey: String = ""
+        @Volatile private var idleTickSkip: Int = 0
 
         fun ensureEngineStarted(context: Context) {
             val appCtx = context.applicationContext
@@ -81,82 +131,117 @@ class KyokoService : Service() {
             appInForeground = inForeground
             val appCtx = context.applicationContext
             if (inForeground) {
+                idleTickSkip = 0
                 startTransferWatcher(appCtx)
             } else if (!isForegroundActive) {
                 // App went to background with no active downloads: stop polling to save battery
-                watcherFuture?.cancel(false)
-                watcherFuture = null
+                synchronized(watcherLock) {
+                    watcherFuture?.cancel(false)
+                    watcherFuture = null
+                }
             }
         }
 
-        private fun startTransferWatcher(appCtx: Context) {
-            if (watcherFuture != null && watcherFuture?.isCancelled == false) return
-            watcherFuture = watcherExecutor.scheduleWithFixedDelay({
-                if (!isReady) return@scheduleWithFixedDelay
-                try {
-                    val py = Python.getInstance()
-                    val status = py.getModule("kyoko.android_entry")
-                        .callAttr("get_active_transfer_status")
-                        .asMap()
-                    val active = status[PyObject.fromJava("active")]?.toBoolean() ?: false
-                    val count = status[PyObject.fromJava("active_cnt")]?.toInt() ?: 0
+        private fun canPostNotif(ctx: Context): Boolean {
+            return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        }
 
-                    if (active && count > 0) {
-                        val info = DownloadProgress(
-                            title = status[PyObject.fromJava("title")]?.toString()
-                                ?.takeIf { it.isNotBlank() } ?: "Downloading…",
-                            progress = (status[PyObject.fromJava("progress")]?.toInt() ?: 0).coerceIn(0, 100),
-                            indeterminate = status[PyObject.fromJava("indeterminate")]?.toBoolean() ?: false,
-                            dlSpeed = status[PyObject.fromJava("dl_speed")]?.toLong() ?: 0L,
-                            completed = status[PyObject.fromJava("completed")]?.toLong() ?: 0L,
-                            total = status[PyObject.fromJava("total")]?.toLong() ?: 0L,
-                            etaSeconds = status[PyObject.fromJava("eta")]?.toLong() ?: -1L,
-                            count = count
-                        )
-                        if (!isForegroundActive) {
-                            if (appInForeground || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                                val intent = Intent(appCtx, KyokoService::class.java).apply {
-                                    putExtra(EXTRA_TITLE, info.title)
-                                    putExtra(EXTRA_PROGRESS, info.progress)
-                                    putExtra(EXTRA_INDETERMINATE, info.indeterminate)
-                                    putExtra(EXTRA_SPEED, info.dlSpeed)
-                                    putExtra(EXTRA_COMPLETED, info.completed)
-                                    putExtra(EXTRA_TOTAL, info.total)
-                                    putExtra(EXTRA_ETA, info.etaSeconds)
-                                    putExtra(EXTRA_COUNT, info.count)
-                                }
-                                ContextCompat.startForegroundService(appCtx, intent)
-                            }
-                        } else {
-                            updateForegroundNotification(appCtx, info)
-                        }
-                    } else {
-                        // Never show a notification when nothing is downloading
-                        if (isForegroundActive) {
-                            val stopIdle = Intent(appCtx, KyokoService::class.java).apply {
-                                action = ACTION_IDLE_STOP
-                            }
-                            appCtx.startService(stopIdle)
-                        } else {
-                            appCtx.getSystemService(NotificationManager::class.java)
-                                ?.cancel(NOTIFICATION_ID)
-                        }
-                        if (!appInForeground) {
-                            watcherFuture?.cancel(false)
-                            watcherFuture = null
-                        }
+        private fun startTransferWatcher(appCtx: Context) {
+            synchronized(watcherLock) {
+                if (watcherFuture != null && watcherFuture?.isCancelled == false) return
+                watcherFuture = watcherExecutor.scheduleWithFixedDelay({
+                    if (!isReady) return@scheduleWithFixedDelay
+                    // Adaptive throttle: when idle in foreground, only poll Python every ~4.5s
+                    if (!isForegroundActive && idleTickSkip > 0) {
+                        idleTickSkip--
+                        return@scheduleWithFixedDelay
                     }
-                } catch (_: Throwable) {
-                }
-            }, 1500L, 1500L, TimeUnit.MILLISECONDS)
+                    try {
+                        val py = Python.getInstance()
+                        val status = py.getModule("kyoko.android_entry")
+                            .callAttr("get_active_transfer_status")
+                            .asMap()
+                        val active = status[PyObject.fromJava("active")]?.toBoolean() ?: false
+                        val count = status[PyObject.fromJava("active_cnt")]?.toInt() ?: 0
+
+                        if (active && count > 0) {
+                            idleTickSkip = 0
+                            val info = DownloadProgress(
+                                title = status[PyObject.fromJava("title")]?.toString()
+                                    ?.takeIf { it.isNotBlank() } ?: "Downloading…",
+                                progress = (status[PyObject.fromJava("progress")]?.toInt() ?: 0).coerceIn(0, 100),
+                                indeterminate = status[PyObject.fromJava("indeterminate")]?.toBoolean() ?: false,
+                                dlSpeed = status[PyObject.fromJava("dl_speed")]?.toLong() ?: 0L,
+                                completed = status[PyObject.fromJava("completed")]?.toLong() ?: 0L,
+                                total = status[PyObject.fromJava("total")]?.toLong() ?: 0L,
+                                etaSeconds = status[PyObject.fromJava("eta")]?.toLong() ?: -1L,
+                                count = count
+                            )
+                            if (!isForegroundActive) {
+                                if (appInForeground || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                                    val intent = Intent(appCtx, KyokoService::class.java).apply {
+                                        putExtra(EXTRA_TITLE, info.title)
+                                        putExtra(EXTRA_PROGRESS, info.progress)
+                                        putExtra(EXTRA_INDETERMINATE, info.indeterminate)
+                                        putExtra(EXTRA_SPEED, info.dlSpeed)
+                                        putExtra(EXTRA_COMPLETED, info.completed)
+                                        putExtra(EXTRA_TOTAL, info.total)
+                                        putExtra(EXTRA_ETA, info.etaSeconds)
+                                        putExtra(EXTRA_COUNT, info.count)
+                                    }
+                                    try {
+                                        ContextCompat.startForegroundService(appCtx, intent)
+                                    } catch (_: Throwable) {
+                                        // Guard ForegroundServiceStartNotAllowedException on Android 12+
+                                    }
+                                }
+                            } else {
+                                updateForegroundNotification(appCtx, info)
+                            }
+                        } else {
+                            idleTickSkip = 2 // ~4.5s cadence while idle in foreground
+                            if (isForegroundActive) {
+                                val svc = activeServiceRef?.get()
+                                if (svc != null) {
+                                    svc.stopIdleNow()
+                                } else {
+                                    isForegroundActive = false
+                                    lastNotifKey = ""
+                                    try {
+                                        val stopIdle = Intent(appCtx, KyokoService::class.java).apply {
+                                            action = ACTION_IDLE_STOP
+                                        }
+                                        appCtx.startService(stopIdle)
+                                    } catch (_: Throwable) {
+                                        appCtx.getSystemService(NotificationManager::class.java)
+                                            ?.cancel(NOTIFICATION_ID)
+                                    }
+                                }
+                            } else {
+                                appCtx.getSystemService(NotificationManager::class.java)
+                                    ?.cancel(NOTIFICATION_ID)
+                            }
+                            if (!appInForeground) {
+                                synchronized(watcherLock) {
+                                    watcherFuture?.cancel(false)
+                                    watcherFuture = null
+                                }
+                            }
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }, 1500L, 1500L, TimeUnit.MILLISECONDS)
+            }
         }
 
         private fun formatBytes(bytes: Long): String {
             if (bytes <= 0L) return "0 B"
             return when {
-                bytes >= 1024L * 1024L * 1024L -> String.format("%.1f GB", bytes / (1024.0 * 1024.0 * 1024.0))
-                bytes >= 1024L * 1024L -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
-                bytes >= 1024L -> String.format("%.0f KB", bytes / 1024.0)
+                bytes >= 1024L * 1024L * 1024L -> String.format(Locale.US, "%.1f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+                bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+                bytes >= 1024L -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
                 else -> "$bytes B"
             }
         }
@@ -164,8 +249,8 @@ class KyokoService : Service() {
         private fun formatSpeed(bps: Long): String {
             if (bps <= 0L) return ""
             return when {
-                bps >= 1024L * 1024L -> String.format("%.1f MB/s", bps / (1024.0 * 1024.0))
-                bps >= 1024L -> String.format("%.0f KB/s", bps / 1024.0)
+                bps >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB/s", bps / (1024.0 * 1024.0))
+                bps >= 1024L -> String.format(Locale.US, "%.0f KB/s", bps / 1024.0)
                 else -> "$bps B/s"
             }
         }
@@ -208,11 +293,10 @@ class KyokoService : Service() {
                 val stateDir = File(appCtx.filesDir, "kyoko_state").apply { mkdirs() }
 
                 val aria2Candidate = File(appCtx.applicationInfo.nativeLibraryDir, "libaria2c.so")
-                val aria2Path = if (aria2Candidate.exists() && aria2Candidate.canExecute()) {
-                    aria2Candidate.absolutePath
-                } else {
-                    ""
+                if (aria2Candidate.exists() && !aria2Candidate.canExecute()) {
+                    try { aria2Candidate.setExecutable(true) } catch (_: Throwable) {}
                 }
+                val aria2Path = if (aria2Candidate.exists()) aria2Candidate.absolutePath else ""
 
                 val py = Python.getInstance()
                 val entry = py.getModule("kyoko.android_entry")
@@ -224,11 +308,13 @@ class KyokoService : Service() {
                     DEFAULT_PORT
                 ).asMap()
 
+                val portVal = result[PyObject.fromJava("port")]?.toInt() ?: DEFAULT_PORT
                 val urlVal = result[PyObject.fromJava("url")]?.toString()
-                    ?: "http://127.0.0.1:$DEFAULT_PORT/workstation"
+                    ?: "http://127.0.0.1:$portVal/workstation"
                 val tokVal = result[PyObject.fromJava("token")]?.toString() ?: ""
                 val errVal = result[PyObject.fromJava("error")]?.toString() ?: ""
 
+                activePort = portVal
                 baseUrl = urlVal
                 authToken = tokVal
                 lastError = errVal
@@ -258,8 +344,10 @@ class KyokoService : Service() {
         fun stopKyokoEngine() {
             isReady = false
             booting = false
-            watcherFuture?.cancel(false)
-            watcherFuture = null
+            synchronized(watcherLock) {
+                watcherFuture?.cancel(false)
+                watcherFuture = null
+            }
             engineExecutor.execute {
                 try {
                     if (Python.isStarted()) {
@@ -295,12 +383,14 @@ class KyokoService : Service() {
         }
 
         fun renderLogoBitmap(context: Context, sizePx: Int = 192): Bitmap? {
+            cachedLogoBitmap?.let { if (!it.isRecycled && it.width == sizePx) return it }
             return try {
                 val d = ContextCompat.getDrawable(context, R.drawable.ic_kyoko_logo) ?: return null
                 val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bmp)
                 d.setBounds(0, 0, sizePx, sizePx)
                 d.draw(canvas)
+                if (sizePx == 192) cachedLogoBitmap = bmp
                 bmp
             } catch (_: Throwable) {
                 null
@@ -326,7 +416,7 @@ class KyokoService : Service() {
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_kyoko)
                 .setLargeIcon(renderLogoBitmap(context))
-                .setColor(0xFFC6613F.toInt())
+                .setColor(0xFFD97757.toInt())
                 .setContentTitle(info.title)
                 .setContentText(buildContentText(info))
                 .setProgress(100, info.progress.coerceIn(0, 100), info.indeterminate)
@@ -344,18 +434,28 @@ class KyokoService : Service() {
         }
 
         private fun updateForegroundNotification(context: Context, info: DownloadProgress) {
+            if (!canPostNotif(context)) return
+            val key = "${info.title}|${info.progress}|${info.indeterminate}|${buildContentText(info)}|${buildSubText(info)}"
+            if (key == lastNotifKey) return
+            lastNotifKey = key
             val mgr = context.getSystemService(NotificationManager::class.java) ?: return
-            mgr.notify(NOTIFICATION_ID, buildDownloadNotification(context, info))
+            try {
+                mgr.notify(NOTIFICATION_ID, buildDownloadNotification(context, info))
+            } catch (_: SecurityException) {
+            }
         }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        activeServiceRef = WeakReference(this)
         val nm = getSystemService(NotificationManager::class.java)
         when (intent?.action) {
             ACTION_CANCEL_DOWNLOADS -> {
                 isForegroundActive = false
+                lastNotifKey = ""
+                releaseDownloadWakeLock()
                 cancelActiveDownloads()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 nm?.cancel(NOTIFICATION_ID)
@@ -364,6 +464,8 @@ class KyokoService : Service() {
             }
             ACTION_STOP -> {
                 isForegroundActive = false
+                lastNotifKey = ""
+                releaseDownloadWakeLock()
                 stopKyokoEngine()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 nm?.cancel(NOTIFICATION_ID)
@@ -371,20 +473,14 @@ class KyokoService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_IDLE_STOP -> {
-                isForegroundActive = false
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                nm?.cancel(NOTIFICATION_ID)
-                stopSelf()
+                stopIdleNow()
                 return START_NOT_STICKY
             }
         }
 
         val count = intent?.getIntExtra(EXTRA_COUNT, 0) ?: 0
         if (count <= 0) {
-            isForegroundActive = false
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            nm?.cancel(NOTIFICATION_ID)
-            stopSelf()
+            stopIdleNow()
             return START_NOT_STICKY
         }
 
@@ -410,12 +506,22 @@ class KyokoService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
         isForegroundActive = true
+        acquireDownloadWakeLock()
         ensureEngineStarted(applicationContext)
         return START_NOT_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopIdleNow()
+    }
+
     override fun onDestroy() {
         isForegroundActive = false
+        lastNotifKey = ""
+        releaseDownloadWakeLock()
+        if (activeServiceRef?.get() === this) {
+            activeServiceRef = null
+        }
         super.onDestroy()
     }
 }

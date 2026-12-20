@@ -31,7 +31,7 @@ APP_ROUTES = ("dashboard", "upload", "history", "settings")
 DOCS_ROUTES = ("help", "privacy", "terms", "cookies", "security", "info", "not_found")
 
 BRAND_SVG = f'<img class="brand-avatar" src="{KYOKO_LOGO_DATA_URI}" alt="KYOKO">'
-MOBILE_BRAND_SVG = f'<picture class="brand-pic"><source media="(max-width: 899px)" srcset="/static/kyoko_logo.svg"><img class="brand-avatar" src="{KYOKO_LOGO_DATA_URI}" alt="KYOKO"></picture>'
+MOBILE_BRAND_SVG = f'<picture class="brand-pic"><source media="(max-width: 899px)" srcset="/static/kyoko_mobile_logo.svg"><img class="brand-avatar" src="{KYOKO_LOGO_DATA_URI}" alt="KYOKO"></picture>'
 FAVICON_TAG = f'<link rel="icon" type="image/png" href="{KYOKO_LOGO_DATA_URI}">'
 GOOGLE_FONTS_TAG = (
     '<link rel="preconnect" href="https://fonts.googleapis.com">'
@@ -127,7 +127,7 @@ def _ws_menu_html():
     acts = (
         _kebab_item("Pause", "pause", 'data-qact="pause_all" disabled aria-disabled="true"', " is-disabled")
         + _kebab_item("Resume", "play", 'data-qact="resume_all" disabled aria-disabled="true"', " is-disabled")
-        + _kebab_item("Select transfers", "list-checks", 'data-qact="select_mode" disabled aria-disabled="true"', " is-disabled")
+        + _kebab_item("Select", "list-checks", 'data-qact="select_mode" disabled aria-disabled="true"', " is-disabled")
     )
     clear_item = _kebab_item("Clear", "trash", 'data-qact="clear_done" disabled aria-disabled="true"', " is-danger is-disabled")
     return (
@@ -300,7 +300,7 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
     if theme not in ("dark", "light", "system"):
         theme = "system"
     ui_font = s.get("ui_font", "serif")
-    if ui_font not in ("serif", "sans", "system"):
+    if ui_font not in ("serif", "sans", "system", "app"):
         ui_font = "serif"
     cfg = {
         "token": str(token or ""),
