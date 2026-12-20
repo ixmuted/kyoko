@@ -1,6 +1,3 @@
-// extension/icons.js — MV3 CSP-safe SVG Icon & Two-Tone Illustration Registry
-// Matches kyoko/ui_icons.py 1-to-1 (1.5px stroke Lucide paths + BitTorrent mark + original theme previews).
-
 (function (global) {
   "use strict";
 

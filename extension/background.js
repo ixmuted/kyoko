@@ -1,7 +1,3 @@
-// extension/background.js — KYOKO Extension Service Worker v2.0
-// Fixes case-insensitive Auto-Pair, adds chrome.alarms polling, 4-mode engine routing
-// (auto / normal / webtorrent / both), and reliably opens the local Workstation tab.
-
 const DEFAULT_PORT = 6888;
 const PROBE_PORTS = [6888, 8080, 8000, 8090];
 
@@ -66,7 +62,6 @@ async function autoPair(preferredPort) {
           return { ok: true, port: finalPort, token, engineMode: patch.engineMode || "auto" };
         }
       } catch (_e) {
-        // host:port not listening
       }
     }
   }

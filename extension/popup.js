@@ -1,4 +1,3 @@
-// extension/popup.js — KYOKO Extension Popup (MV3 CSP-safe, auto-retry every 3s)
 "use strict";
 
 const $ = (id) => document.getElementById(id);

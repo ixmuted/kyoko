@@ -1,0 +1,159 @@
+import gzip
+import hmac
+import json
+import urllib.parse
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler
+
+from app.core.guards import safe_header_value
+
+class KyokoHandlerBase(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_ref = None
+
+    def log_message(self, format, *args):
+        pass
+
+    def _client_ip(self):
+        return (self.client_address[0] if self.client_address else "") or ""
+
+    def _send_security_headers(self):
+        st = self.server_ref._get_settings()
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("X-Permitted-Cross-Domain-Policies", "none")
+        self.send_header("X-DNS-Prefetch-Control", "off")
+        self.send_header("Permissions-Policy", "geolocation=(), microphone=(), camera=(), usb=()")
+        if st.get("csp_strict", True):
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self' data: blob: https://cdn.jsdelivr.net; "
+                "script-src 'self' 'unsafe-inline'; "
+                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' data: https://cdn.jsdelivr.net; "
+                "img-src 'self' data: blob:; media-src 'self' data: blob:; "
+                "connect-src 'self'; "
+                "base-uri 'self'; form-action 'self'; object-src 'none'; "
+                "frame-ancestors 'self';"
+            )
+
+    def _send_cors(self):
+        origin = self.headers.get("Origin", "")
+        if origin and self._is_valid_origin():
+            self.send_header("Access-Control-Allow-Origin", safe_header_value(origin, 256))
+            self.send_header("Access-Control-Allow-Credentials", "true")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Kyoko-Token, X-Kyoko-Batch, X-Kyoko-Filename")
+        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
+        self._send_security_headers()
+
+    def _is_valid_origin(self):
+        st = self.server_ref._get_settings()
+        if not st.get("strict_origin_guard", True):
+            return True
+        origin = self.headers.get("Origin", "").strip()
+        if not origin:
+            return True
+        if (
+            origin.startswith("http://127.0.0.1")
+            or origin.startswith("http://localhost")
+            or origin.startswith("chrome-extension://")
+            or origin.startswith("moz-extension://")
+        ):
+            return True
+        if st.get("lan_enabled", False):
+            try:
+                host = urllib.parse.urlparse(origin).hostname or ""
+                return self.server_ref._is_ip_allowed(host)
+            except Exception:
+                return False
+        return False
+
+    def _cookie_token(self):
+        raw = self.headers.get("Cookie", "")
+        if not raw:
+            return ""
+        try:
+            c = SimpleCookie()
+            c.load(raw)
+            morsel = c.get("kyoko_session")
+            return morsel.value if morsel else ""
+        except Exception:
+            return ""
+
+    def _is_authorized(self, qs):
+        tok = (
+            (qs.get("token") or [""])[0]
+            or self.headers.get("X-Kyoko-Token", "")
+            or self._cookie_token()
+        )
+        return bool(tok) and hmac.compare_digest(str(tok), str(self.server_ref.token))
+
+    def _maybe_gzip(self, raw_bytes):
+        ae = self.headers.get("Accept-Encoding", "")
+        if len(raw_bytes) > 512 and "gzip" in ae.lower():
+            return gzip.compress(raw_bytes, compresslevel=5), True
+        return raw_bytes, False
+
+    def _send_json(self, obj, code=200, set_cookie=False):
+        raw = json.dumps(obj, separators=(",", ":")).encode("utf-8")
+        body, gz = self._maybe_gzip(raw)
+        self.send_response(code)
+        self._send_cors()
+        if set_cookie:
+            self.send_header(
+                "Set-Cookie",
+                f"kyoko_session={self.server_ref.token}; HttpOnly; SameSite=Strict; Path=/",
+            )
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        if self.server_ref._get_settings().get("rsa_sign_responses", True):
+            try:
+                sig = self.server_ref.crypto.sign_sha512(raw)
+                self.send_header("X-Kyoko-Signature-SHA512", sig)
+                self.send_header("X-Kyoko-Key-FP", self.server_ref.crypto.get_public_info().get("fingerprint_short", ""))
+            except Exception:
+                pass
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_html(self, html_text, code=200, head_only=False, set_cookie=False):
+        raw = html_text.encode("utf-8")
+        body, gz = self._maybe_gzip(raw)
+        self.send_response(code)
+        self._send_cors()
+        if set_cookie:
+            self.send_header(
+                "Set-Cookie",
+                f"kyoko_session={self.server_ref.token}; HttpOnly; SameSite=Strict; Path=/",
+            )
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(body)
+
+    def _enforce_ip(self):
+        cip = self._client_ip()
+        if not self.server_ref._is_ip_allowed(cip):
+            self.server_ref.audit("BLOCKED_IP", f"Denied {cip} on {self.path}")
+            self._send_json({"ok": False, "error": "Access denied: device IP is not allowlisted."}, code=403)
+            return False
+        return True
+
+    def do_OPTIONS(self):
+        if not self._enforce_ip():
+            return
+        self.send_response(204)
+        self._send_cors()
+        self.send_header("Content-Length", "0")
+        self.end_headers()

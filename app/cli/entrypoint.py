@@ -1,0 +1,198 @@
+import argparse
+import os
+import time
+import webbrowser
+
+from app import APP_NAME, APP_VERSION
+from app.core.config import (
+    CONFIG,
+    HTML,
+    IN_COLAB,
+    JSON,
+    colab_output,
+    display,
+    fetch_live_trackers,
+    load_settings,
+    save_settings,
+)
+from app.engine.factory import ParallelTorrentManager, create_engine, dispatch_api
+from app.server.http import KyokoHttpServer
+from app.ui.pages.shell import (
+    render_help_page,
+    render_history_page,
+    render_home_page,
+    render_info_page,
+    render_not_found_page,
+    render_privacy_page,
+    render_security_page,
+    render_settings_page,
+    render_terms_page,
+    render_upload_page,
+)
+from app.ui.pages.workstation import build_ui_html
+from app.cli.tui import run_terminal_tui
+
+_ACTIVE_SERVICES = {}
+
+def stop_active_services():
+    for key, method in (("manager", "shutdown"), ("engine", "stop"), ("http", "stop")):
+        obj = _ACTIVE_SERVICES.pop(key, None)
+        if obj is not None:
+            try:
+                getattr(obj, method)()
+            except Exception:
+                pass
+
+def build_page_provider(manager, http_srv, desktop_mode=False):
+    def page_provider(route):
+        st = dict(manager.settings)
+        port_val, tok_val = http_srv.port, http_srv.token
+        if desktop_mode and route in ("/", "/home", "/workstation", "/dashboard"):
+            return build_ui_html(port_val, tok_val, settings=st)
+        if route in ("/", "/home"):
+            return render_home_page(manager, port_val, tok_val)
+        if route in ("/dashboard", "/workstation"):
+            return build_ui_html(port_val, tok_val, settings=st)
+        if route == "/upload":
+            return render_upload_page(manager, port_val, tok_val)
+        if route == "/history":
+            return render_history_page(manager, port_val, tok_val)
+        if route == "/settings":
+            return render_settings_page(manager, port_val, tok_val)
+        if route == "/help":
+            return render_help_page(st, port_val, tok_val)
+        if route in ("/privacy", "/cookies"):
+            return render_privacy_page(st, port_val, tok_val)
+        if route == "/terms":
+            return render_terms_page(st, port_val, tok_val)
+        if route == "/security":
+            return render_security_page(st, port_val, tok_val)
+        if route == "/info":
+            return render_info_page(st, port_val, tok_val)
+        if route.startswith("__404__:"):
+            return render_not_found_page(route[len("__404__:"):], st)
+        return build_ui_html(port_val, tok_val, standalone=True, settings=st)
+
+    return page_provider
+
+def bootstrap_services(
+    max_parallel=None,
+    speed_limit=None,
+    standalone_web=False,
+    port=None,
+    token=None,
+    log_fn=None,
+):
+    stop_active_services()
+    settings = load_settings()
+    if max_parallel is not None:
+        settings["max_parallel"] = max(1, min(16, int(max_parallel)))
+    if speed_limit is not None:
+        settings["dl_limit"] = str(speed_limit)
+    settings["download_dir"] = CONFIG["WORK_DIR"]
+    save_settings(settings)
+
+    engine = create_engine(settings, log_fn=log_fn)
+    engine.start(settings=settings, log_fn=log_fn)
+    trackers = fetch_live_trackers()
+    manager = ParallelTorrentManager(engine, trackers, settings=settings)
+
+    effective_port = port if port is not None else int(settings.get("lan_port") or CONFIG["DEFAULT_PORT"])
+    http_srv = KyokoHttpServer(
+        CONFIG["WORK_DIR"],
+        api_handler=(lambda ep, pl: dispatch_api(manager, ep, pl)) if standalone_web else None,
+        page_provider=None,
+        port=effective_port,
+        token=token,
+        settings_provider=lambda: manager.settings,
+    )
+    if standalone_web:
+        http_srv.page_provider = build_page_provider(manager, http_srv, desktop_mode=False)
+    http_srv.start()
+
+    _ACTIVE_SERVICES["engine"] = engine
+    _ACTIVE_SERVICES["manager"] = manager
+    _ACTIVE_SERVICES["http"] = http_srv
+    return engine, manager, http_srv
+
+def run_colab():
+    _, manager, http_srv = bootstrap_services(standalone_web=False)
+    for ep in ("poll", "add", "action", "settings"):
+        colab_output.register_callback(
+            f"kyoko.{ep}",
+            lambda payload=None, _ep=ep: JSON(dispatch_api(manager, _ep, payload or {})),
+        )
+
+    def _colab_dl(payload=None):
+        try:
+            from google.colab import files as colab_files
+
+            pth = str((payload or {}).get("path") or "").strip()
+            if pth and os.path.isfile(pth):
+                colab_files.download(pth)
+                return JSON({"ok": True})
+            return JSON({"ok": False, "error": "File not found."})
+        except Exception as exc:
+            return JSON({"ok": False, "error": str(exc)})
+
+    colab_output.register_callback("kyoko.colab_download", _colab_dl)
+    display(HTML(build_ui_html(http_srv.port, http_srv.token, standalone=False, settings=dict(manager.settings))))
+
+def parse_cli_args(saved_settings):
+    parser = argparse.ArgumentParser(
+        prog="kyoko",
+        description=f"{APP_NAME} v{APP_VERSION} — BitTorrent Workstation (Web, PC & Colab)",
+    )
+    parser.add_argument("sources", nargs="*", help="Magnet URIs, info hashes, .torrent URLs, or .torrent files")
+    parser.add_argument("--dir", "-d", default=saved_settings.get("download_dir", CONFIG["WORK_DIR"]))
+    parser.add_argument("--parallel", "-p", type=int, default=None)
+    parser.add_argument("--limit", "-l", default=None)
+    parser.add_argument("--port", type=int, default=None)
+    parser.add_argument("--token", default=None)
+    parser.add_argument("--web", action="store_true")
+    parser.add_argument("--daemon", action="store_true")
+    parser.add_argument("--no-browser", action="store_true")
+    return parser.parse_args()
+
+def main_cli():
+    args = parse_cli_args(load_settings())
+    CONFIG["WORK_DIR"] = os.path.abspath(os.path.expanduser(args.dir))
+    os.makedirs(CONFIG["WORK_DIR"], exist_ok=True)
+
+    engine, manager, http_srv = bootstrap_services(
+        max_parallel=args.parallel,
+        speed_limit=args.limit,
+        standalone_web=True,
+        port=args.port,
+        token=args.token,
+    )
+    web_url = f"http://127.0.0.1:{http_srv.port}/"
+    if args.sources:
+        manager.add_batch(raw_text="\n".join(args.sources))
+
+    try:
+        if args.web or args.daemon:
+            mode_label = "Headless Extension Daemon" if args.daemon else "Web Workstation"
+            print(f"\n  * {APP_NAME} v{APP_VERSION} — {mode_label}")
+            print(f"    Bind:        {http_srv.bind_host}:{http_srv.port}")
+            print(f"    Home:        {web_url}")
+            print(f"    Workstation: {web_url}workstation")
+            print(f"    Ext Token:   {http_srv.token}")
+            print(f"    Directory:   {CONFIG['WORK_DIR']}")
+            print("    Press Ctrl+C to stop.\n")
+            if args.web and not args.no_browser:
+                webbrowser.open(web_url)
+            while True:
+                time.sleep(1)
+        else:
+            run_terminal_tui(manager, web_url=web_url, api_port=http_srv.port, api_token=http_srv.token)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop_active_services()
+
+def run():
+    if IN_COLAB:
+        run_colab()
+    else:
+        main_cli()

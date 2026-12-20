@@ -1,0 +1,895 @@
+SETTINGS_GUARDS_JS = r"""
+(function () {
+  var K = window.KYOKO || {}, el = function (id) { return document.getElementById(id); };
+  function isPhone() { return window.matchMedia && window.matchMedia('(max-width: 899px)').matches; }
+  function updateNotifBadge() {
+    var badge = el('notifPermBadge');
+    var sw = document.querySelector('[data-key="notify_browser_desktop"]');
+    var swRow = sw && sw.closest ? sw.closest('.row') : null;
+    var rt = window.kyokoHasNativeNotify ? kyokoHasNativeNotify() : ('Notification' in window ? 'web' : '');
+    function setSwState(disabled, tip) {
+      if (!sw) return;
+      sw.disabled = !!disabled;
+      if (swRow) { swRow.style.opacity = disabled ? '0.6' : ''; swRow.title = tip || ''; }
+    }
+    if (rt === 'desktop') { if (badge) { badge.textContent = 'Native OS'; badge.className = 'badge success'; } setSwState(false, ''); return; }
+    if (rt === 'android') {
+      var ok = !(window.KyokoNative && window.KyokoNative.hasNotifyPermission) || !!window.KyokoNative.hasNotifyPermission();
+      if (badge) { badge.textContent = ok ? 'Allowed' : 'Permission needed'; badge.className = 'badge ' + (ok ? 'success' : 'warn'); }
+      setSwState(false, ok ? '' : 'Enable to request Android notification permission');
+      return;
+    }
+    if (!('Notification' in window)) {
+      if (badge) { badge.textContent = 'Unsupported'; badge.className = 'badge'; }
+      if (sw && sw.checked) sw.checked = false;
+      setSwState(true, 'System notifications are not supported in this browser');
+      return;
+    }
+    var p = Notification.permission;
+    if (badge) {
+      badge.textContent = p === 'granted' ? 'Allowed' : (p === 'denied' ? 'Blocked' : 'Permission needed');
+      badge.className = 'badge ' + (p === 'granted' ? 'success' : (p === 'denied' ? 'bad' : 'warn'));
+    }
+    if (p === 'denied') { if (sw && sw.checked) sw.checked = false; setSwState(true, 'Blocked in browser site settings — allow notifications to enable'); }
+    else setSwState(false, '');
+  }
+  function toggleRowDisabled(key, disabled, badgeText, reason) {
+    var row = document.querySelector('[data-setting-row="' + key + '"]');
+    if (!row) return;
+    row.classList.toggle('colab-disabled', !!disabled);
+    if (reason && disabled) row.title = reason; else if (!disabled) row.removeAttribute('title');
+    row.querySelectorAll('input, select, button').forEach(function (ctl) { ctl.disabled = !!disabled; });
+    row.querySelectorAll('.kdd-trigger').forEach(function (ctl) { ctl.disabled = !!disabled; });
+    var titleEl = row.querySelector('.row-title');
+    if (titleEl) {
+      var old = titleEl.querySelector('.ky-plat-badge');
+      if (disabled && badgeText) {
+        if (!old && !titleEl.querySelector('.badge[title]')) {
+          var sp = document.createElement('span');
+          sp.className = 'badge ky-plat-badge';
+          sp.textContent = badgeText;
+          if (reason) sp.title = reason;
+          titleEl.appendChild(document.createTextNode(' '));
+          titleEl.appendChild(sp);
+        }
+      } else if (old) {
+        old.remove();
+      }
+    }
+  }
+  function applyPlatformCapabilityGuards() {
+    var desktop = !!(window.pywebview && window.pywebview.api);
+    var inColab = !!(K && K.inColab);
+    toggleRowDisabled('notify_badge', !desktop, 'Desktop only', 'Available in the KYOKO Desktop app');
+    toggleRowDisabled('keep_running_in_background', inColab || !desktop, inColab ? 'Colab unavailable' : 'Desktop only', 'Requires the installed desktop app');
+    if (!window.RTCPeerConnection && !window.webkitRTCPeerConnection) {
+      toggleRowDisabled('webtorrent_enabled', true, 'Unsupported', 'Browser does not support WebRTC');
+    }
+    var scBox = el('scList'), scRes = el('scReset');
+    if (false) {
+      if (scBox) scBox.querySelectorAll('button').forEach(function (b) { b.disabled = true; b.title = 'Requires a physical keyboard'; });
+      if (scRes) scRes.disabled = true;
+    } else {
+      if (scBox) scBox.querySelectorAll('button').forEach(function (b) { b.disabled = false; b.removeAttribute('title'); });
+      if (scRes) scRes.disabled = false;
+    }
+  }
+  window.kyUpdateNotifBadge = updateNotifBadge;
+  window.kyApplyPlatformCapabilityGuards = applyPlatformCapabilityGuards;
+  window.__onNotifPermResult = function (granted) {
+    updateNotifBadge();
+    var sw = document.querySelector('[data-key="notify_browser_desktop"]');
+    if (!granted) {
+      if (sw) sw.checked = false;
+      toast('Notification permission not granted', 'error');
+      api('settings', { notify_browser_desktop: false });
+    } else if (sw && sw.checked) {
+      toast('Notifications allowed', 'success');
+    }
+  };
+})();
+"""
+
+SETTINGS_UPDATES_JS = r"""
+(function () {
+  var btnCheck = document.getElementById('btnCheckUpd');
+  var btnInstall = document.getElementById('btnInstallUpd');
+  var btnInstallLbl = document.getElementById('btnInstallUpdLbl');
+  var badge = document.getElementById('updStatusBadge');
+  var platBadge = document.getElementById('updPlatBadge');
+  var desc = document.getElementById('updDesc');
+  var relLink = document.getElementById('updRelLink');
+  var notesRow = document.getElementById('updNotesRow');
+  var notesTitle = document.getElementById('updNotesTitle');
+  var notesBody = document.getElementById('updNotesBody');
+  var progRow = document.getElementById('updProgRow');
+  var progBar = document.getElementById('updProgBar');
+  var progLbl = document.getElementById('updProgLbl');
+  var progPct = document.getElementById('updProgPct');
+  var progTimer = null;
+  if (!btnCheck || !badge) return;
+
+  var K = window.KYOKO || {};
+  var latestData = null;
+  var busy = false;
+  var autoTriggered = false;
+  var pendingAutoInstall = false;
+
+  function fmtSize(bytes) {
+    var b = Number(bytes || 0);
+    if (!b) return '';
+    return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB';
+  }
+
+  function postAction(action, payload) {
+    var hdrs = { 'Content-Type': 'application/json' };
+    if (K.token) hdrs['X-Kyoko-Token'] = K.token;
+    return fetch('/api/action', {
+      method: 'POST',
+      headers: hdrs,
+      body: JSON.stringify(Object.assign({ action: action }, payload || {}))
+    }).then(function (r) { return r.json(); });
+  }
+
+  function setBadge(text, cls) {
+    var nextCls = 'badge' + (cls ? ' ' + cls : '');
+    if (badge.textContent === text && badge.className === nextCls) return;
+    badge.textContent = text;
+    badge.className = nextCls;
+    if (typeof syncModalUi === 'function') syncModalUi();
+  }
+
+  function ensureAnimStyle() {
+    if (document.getElementById('kyUpdAnimStyle')) return;
+    var st = document.createElement('style');
+    st.id = 'kyUpdAnimStyle';
+    st.textContent = '@keyframes kyUpdSpin{to{transform:rotate(360deg)}}#updStatusBadge{transition:background-color .2s ease,color .2s ease,opacity .2s ease}#btnCheckUpd .ico,#btnInstallUpd .ico{transform-origin:center;transition:transform .2s ease}';
+    document.head.appendChild(st);
+  }
+  ensureAnimStyle();
+
+  function setSpin(on) {
+    var ico = btnCheck.querySelector('.ico');
+    if (ico) ico.style.animation = on ? 'kyUpdSpin 0.85s linear infinite' : '';
+    btnCheck.disabled = !!on;
+    if (typeof syncModalUi === 'function') syncModalUi();
+  }
+
+  function renderStatus(res, manual) {
+    if (!res || !res.ok) {
+      setBadge('Check failed', 'warn');
+      desc.textContent = (res && res.error) ? res.error : 'Unable to reach GitHub Releases.';
+      btnInstall.classList.add('hidden');
+      notesRow.classList.add('hidden');
+      if (manual && window.toast) window.toast(desc.textContent, 'error');
+      return;
+    }
+    latestData = res;
+    if (res.html_url && relLink) relLink.href = res.html_url;
+    var pMap = { windows: 'Windows', linux: 'Linux', android: 'Android', colab: 'Colab', web: 'Web' };
+    if (platBadge && res.platform) platBadge.textContent = pMap[res.platform] || 'Web';
+
+    var isCm = res.update_channel === 'commit';
+    if (res.has_update) {
+      var sz = fmtSize(res.asset_size);
+      setBadge(isCm ? ('Commit ' + res.latest + ' available') : ('v' + res.latest + ' available'), 'ok');
+      desc.textContent = isCm
+        ? ('Latest commit ' + res.latest + ' ready on main' + (res.current_commit ? ' (current: ' + res.current_commit + ')' : '') + '.')
+        : ('New release ready' + (res.asset_name ? ' · ' + res.asset_name + (sz ? ' (' + sz + ')' : '') : '') + '.');
+      if (res.platform === 'colab') {
+        btnInstall.classList.add('hidden');
+      } else {
+        if (res.platform === 'android') btnInstallLbl.textContent = 'Download APK';
+        else if (res.can_self_update && !res.frozen) btnInstallLbl.textContent = 'Update & restart';
+        else if (res.frozen && (res.platform === 'windows' || res.platform === 'linux')) btnInstallLbl.textContent = 'Download & install';
+        else btnInstallLbl.textContent = 'Open release';
+        btnInstall.classList.remove('hidden');
+      }
+      if (res.notes) {
+        notesTitle.textContent = isCm ? ('Latest commit (' + res.latest + ')') : ('What\'s new in v' + res.latest);
+        notesBody.textContent = res.notes;
+        notesRow.classList.remove('hidden');
+      } else {
+        notesRow.classList.add('hidden');
+      }
+      if (manual && window.toast) window.toast(isCm ? ('Commit ' + res.latest + ' available') : ('Update v' + res.latest + ' available'), 'success');
+      var s = (window.KYOKO && window.KYOKO.settings) || {};
+      if (!manual && !autoTriggered && s.auto_update_install && res.frozen && (res.platform === 'windows' || res.platform === 'linux')) {
+        autoTriggered = true;
+        pendingAutoInstall = true;
+      }
+    } else {
+      setBadge('Up to date', '');
+      desc.textContent = isCm ? ('Up to date with latest commit' + (res.latest_commit ? ' (' + res.latest_commit + ')' : '') + '.') : ('You are running the latest release (v' + (res.current || '1.2.0') + ').');
+      btnInstall.classList.add('hidden');
+      notesRow.classList.add('hidden');
+      if (manual && window.toast) window.toast('KYOKO is up to date', 'success');
+    }
+    if (typeof syncModalUi === 'function') syncModalUi();
+  }
+
+  function runCheck(force, manual) {
+    if (busy) return;
+    busy = true;
+    setSpin(true);
+    setBadge('Checking…', '');
+    postAction('check_update', { force: !!force })
+      .then(function (res) { renderStatus(res, manual); })
+      .catch(function () { renderStatus({ ok: false, error: 'Network error while checking for updates.' }, manual); })
+      .finally(function () { busy = false; setSpin(false); if (pendingAutoInstall) { pendingAutoInstall = false; runInstall(); } });
+  }
+
+  function stopProgPoll(hide) {
+    if (progTimer) { clearInterval(progTimer); progTimer = null; }
+    if (hide && progRow) progRow.classList.add('hidden');
+  }
+
+  function startProgPoll() {
+    if (!progRow) return;
+    stopProgPoll(false);
+    var shown = false;
+    progTimer = setInterval(function () {
+      postAction('update_progress', {}).then(function (p) {
+        if (!p || !p.ok) return;
+        var ph = p.phase || 'idle';
+        if (ph === 'idle') return;
+        if (!shown) {
+          shown = true;
+          progRow.classList.remove('hidden');
+        }
+        var pct = Math.max(0, Math.min(100, Number(p.pct || 0)));
+        if (ph === 'restarting' || ph === 'done') pct = 100;
+        var wStr = pct + '%';
+        if (progBar.style.width !== wStr) progBar.style.width = wStr;
+        var txt = p.msg || 'Updating…';
+        if (p.total > 0 && ph === 'downloading') {
+          txt = fmtSize(p.done) + ' / ' + fmtSize(p.total);
+        }
+        var changed = false;
+        if (progLbl.textContent !== txt) { progLbl.textContent = txt; changed = true; }
+        if (progPct.textContent !== wStr) { progPct.textContent = wStr; changed = true; }
+        if (changed && typeof syncModalUi === 'function') syncModalUi();
+      }).catch(function () {});
+    }, 350);
+  }
+
+  function runInstall() {
+    if (!latestData || busy) return;
+    if (latestData.platform === 'colab') {
+      if (window.toast) window.toast('In-app updates are disabled in Google Colab.', 'info');
+      return;
+    }
+    if (latestData.platform === 'android' || !latestData.can_self_update) {
+      var target = latestData.asset_url || latestData.html_url || latestData.releases_url;
+      if (target) {
+        if (window.KyokoNative && window.KyokoNative.openExternal) window.KyokoNative.openExternal(target);
+        else window.open(target, '_blank', 'noopener');
+      }
+      if (window.toast) window.toast(latestData.platform === 'android' ? 'Downloading latest APK…' : 'Opening GitHub release…', 'info');
+      return;
+    }
+    busy = true;
+    btnInstall.disabled = true;
+    btnInstallLbl.textContent = latestData.is_git ? 'Updating…' : 'Downloading…';
+    setBadge(latestData.is_git ? 'Updating…' : 'Downloading…', '');
+    startProgPoll();
+    postAction('apply_update', { asset_url: latestData.asset_url || '', asset_name: latestData.asset_name || '' })
+      .then(function (res) {
+        if (res && res.restarting) {
+          stopProgPoll(false);
+          if (progRow) progRow.classList.remove('hidden');
+          if (progBar) progBar.style.width = '100%';
+          if (progPct) progPct.textContent = '100%';
+          if (progLbl) progLbl.textContent = 'Restarting KYOKO…';
+          setBadge('Restarting…', 'ok');
+          desc.textContent = res.msg || 'Update applied. Restarting KYOKO…';
+          if (window.toast) window.toast(desc.textContent, 'success');
+          if (!latestData.frozen) {
+            setTimeout(function waitUp() {
+              fetch('/api/state', { cache: 'no-store' }).then(function (r) { if (r.ok) window.location.reload(); else setTimeout(waitUp, 1200); }).catch(function () { setTimeout(waitUp, 1200); });
+            }, 1800);
+          }
+        } else if (res && res.manual && res.open_url) {
+          stopProgPoll(true);
+          window.open(res.open_url, '_blank', 'noopener');
+          if (window.toast) window.toast(res.msg || 'Opening release download…', 'info');
+        } else if (res && res.ok) {
+          stopProgPoll(true);
+          setBadge('Up to date', 'ok');
+          desc.textContent = res.msg || 'KYOKO is already up to date.';
+          if (window.toast) window.toast(desc.textContent, 'success');
+        } else {
+          stopProgPoll(true);
+          var errMsg = (res && res.error) || 'Update failed';
+          desc.textContent = errMsg;
+          setBadge('Update failed', 'warn');
+          if (window.toast) window.toast(errMsg, 'error');
+        }
+      })
+      .catch(function () {
+        stopProgPoll(true);
+        desc.textContent = 'Failed to apply update.';
+        setBadge('Update failed', 'warn');
+        if (window.toast) window.toast('Failed to apply update', 'error');
+      })
+      .finally(function () {
+        busy = false;
+        btnInstall.disabled = false;
+        if (latestData && latestData.has_update) btnInstallLbl.textContent = latestData.is_git ? 'Update & restart' : 'Download & install';
+        if (typeof syncModalUi === 'function') syncModalUi();
+      });
+  }
+
+  /* Mobile Updates Popup Modal sync */
+  var btnOpenModal = document.getElementById('btnOpenUpdModal');
+  var btnCloseModal = document.getElementById('btnCloseUpdModal');
+  var modalScrim = document.getElementById('updModalScrim');
+  var mobileSummary = document.getElementById('updMobileSummary');
+  var mPlat = document.getElementById('updModalPlat');
+  var mStatus = document.getElementById('updModalStatus');
+  var mDesc = document.getElementById('updModalDesc');
+  var mProgWrap = document.getElementById('updModalProgWrap');
+  var mProgBar = document.getElementById('updModalProgBar');
+  var mProgLbl = document.getElementById('updModalProgLbl');
+  var mProgPct = document.getElementById('updModalProgPct');
+  var mNotes = document.getElementById('updModalNotes');
+  var btnMCheck = document.getElementById('btnModalCheckUpd');
+  var btnMInstall = document.getElementById('btnModalInstallUpd');
+  var btnMInstallLbl = document.getElementById('btnModalInstallLbl');
+  var mRelLink = document.getElementById('updModalRelLink');
+
+  function syncModalUi() {
+    if (mPlat && platBadge) mPlat.textContent = platBadge.textContent;
+    if (mStatus && badge) { mStatus.textContent = badge.textContent; mStatus.className = badge.className; }
+    if (mDesc && desc) mDesc.textContent = desc.textContent;
+    if (mobileSummary && badge) {
+      mobileSummary.textContent = badge.textContent.trim();
+    }
+    if (btnMCheck) btnMCheck.disabled = btnCheck.disabled;
+    if (btnMInstall && btnInstall) {
+      btnMInstall.classList.toggle('hidden', btnInstall.classList.contains('hidden'));
+      btnMInstall.disabled = btnInstall.disabled;
+      if (btnMInstallLbl && btnInstallLbl) btnMInstallLbl.textContent = btnInstallLbl.textContent;
+    }
+    if (mRelLink && relLink) mRelLink.href = relLink.href;
+    if (mNotes && notesRow && notesBody) {
+      mNotes.classList.toggle('hidden', notesRow.classList.contains('hidden'));
+      mNotes.textContent = notesBody.textContent || '';
+    }
+    if (mProgWrap && progRow) {
+      mProgWrap.classList.toggle('hidden', progRow.classList.contains('hidden'));
+      if (mProgBar && progBar) mProgBar.style.width = progBar.style.width;
+      if (mProgLbl && progLbl) mProgLbl.textContent = progLbl.textContent;
+      if (mProgPct && progPct) mProgPct.textContent = progPct.textContent;
+    }
+  }
+  function openUpdModal() {
+    if (!modalScrim) return;
+    syncModalUi();
+    modalScrim.classList.add('is-open');
+    document.body.classList.add('modal-open');
+  }
+  function closeUpdModal() {
+    if (!modalScrim) return;
+    modalScrim.classList.remove('is-open');
+    document.body.classList.remove('modal-open');
+  }
+  if (btnOpenModal) btnOpenModal.addEventListener('click', openUpdModal);
+  if (btnCloseModal) btnCloseModal.addEventListener('click', closeUpdModal);
+  if (modalScrim) modalScrim.addEventListener('click', function (e) { if (e.target === modalScrim) closeUpdModal(); });
+  if (btnMCheck) btnMCheck.addEventListener('click', function () { runCheck(true, true); });
+  if (btnMInstall) btnMInstall.addEventListener('click', runInstall);
+  if (window.__escStack) {
+    window.__escStack.push(function () {
+      if (modalScrim && modalScrim.classList.contains('is-open')) { closeUpdModal(); return true; }
+      return false;
+    });
+  }
+
+  btnCheck.addEventListener('click', function () { runCheck(true, true); });
+  btnInstall.addEventListener('click', runInstall);
+
+  var initCheck = function () {
+    if ((window.KYOKO && window.KYOKO.inColab) || (platBadge && platBadge.textContent.trim().toLowerCase() === 'colab')) {
+      btnCheck.disabled = true;
+      btnCheck.title = 'In-app updates are disabled in Google Colab';
+      if (btnMCheck) btnMCheck.disabled = true;
+      setBadge('Colab', '');
+      desc.textContent = 'In-app updates are disabled in Google Colab.';
+      return;
+    }
+    var s = (window.KYOKO && window.KYOKO.settings) || {};
+    if (s.auto_update_check !== false) runCheck(false, false);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initCheck);
+  else setTimeout(initCheck, 250);
+})();
+"""
+
+def render_updates_widget(plat_label):
+    import html as _hl
+    from app.ui.assets import icon as _ic
+    from app.core.updater import APP_VERSION, RELEASES_URL
+    E = _hl.escape
+    return (
+        f'<button type="button" class="upd-mobile-trigger-card" id="btnOpenUpdModal" aria-haspopup="dialog">'
+        f'<div class="row-main"><div class="row-title">Version &amp; Status</div>'
+        f'<div class="upd-meta-lines"><div class="upd-meta-line"><span>Version</span><span class="mono">v{E(APP_VERSION)}</span></div>'
+        f'<div class="upd-meta-line"><span>Platform</span><span>{E(plat_label)}</span></div><div class="upd-meta-line"><span>Status</span><span id="updMobileSummary">Up to date</span></div></div></div>'
+        f'<span class="set-nav-chev" aria-hidden="true">{_ic("chevron-right", 18)}</span></button>'
+        '<div class="upd-inline-desktop">'
+        '<div class="row" data-setting-row="version_status" data-cat="updates" data-label="Version and updates" data-hay="version update github release auto check download install">'
+        '<div class="row-main">'
+        f'<div class="row-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
+        f'<span>KYOKO v<span id="updCurVer">{E(APP_VERSION)}</span></span>'
+        f'<span class="badge" id="updPlatBadge">{E(plat_label)}</span>'
+        f'<span class="badge" id="updStatusBadge">Not checked</span></div>'
+        '<div class="row-desc" id="updDesc">Check GitHub Releases for newer builds.</div></div>'
+        '<div class="row-ctl" style="display:flex;gap:8px;flex-wrap:wrap">'
+        f'<button class="btn sm" type="button" id="btnCheckUpd">{_ic("refresh-cw", 14)}<span>Check for updates</span></button>'
+        f'<button class="btn sm primary hidden" type="button" id="btnInstallUpd">{_ic("download", 14)}<span id="btnInstallUpdLbl">Download &amp; install</span></button>'
+        f'<a class="btn btn-ghost sm" id="updRelLink" href="{E(RELEASES_URL)}" target="_blank" rel="noopener">{_ic("external-link", 14)}<span>Releases</span></a>'
+        '</div></div>'
+        '<div class="row hidden" id="updProgRow" data-setting-row="version_progress" data-cat="updates" data-label="Update progress" data-hay="update progress download">'
+        '<div class="row-main" style="width:100%">'
+        '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-muted);margin-bottom:6px">'
+        '<span id="updProgLbl">Downloading update…</span><span id="updProgPct" class="mono">0%</span></div>'
+        '<div style="height:4px;border-radius:999px;background:var(--bg-hover);overflow:hidden">'
+        '<div id="updProgBar" style="height:100%;width:0%;background:var(--accent);border-radius:999px;transition:width .22s ease"></div></div></div></div>'
+        '<div class="row hidden" id="updNotesRow" data-setting-row="version_notes" data-cat="updates" data-label="Release notes" data-hay="release notes changelog">'
+        '<div class="row-main" style="width:100%">'
+        '<div class="row-title" id="updNotesTitle">Release notes</div>'
+        '<pre id="updNotesBody" class="hash" style="margin:8px 0 0;padding:12px;max-height:220px;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.5;border-radius:10px"></pre>'
+        '</div></div></div>'
+        '<div class="upd-modal-scrim" id="updModalScrim" role="dialog" aria-modal="true" aria-label="Updates and Version"><div class="upd-modal-card">'
+        f'<div class="upd-modal-head"><div class="upd-modal-title-wrap">{_ic("refresh-cw", 20)}<span>Updates</span></div><button type="button" class="upd-modal-close" id="btnCloseUpdModal" aria-label="Close">{_ic("x", 18)}</button></div>'
+        '<p class="upd-modal-desc" id="updModalDesc">Check GitHub Releases for newer builds.</p>'
+        '<div class="hidden" id="updModalProgWrap"><div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-muted);margin-bottom:6px"><span id="updModalProgLbl">Downloading update…</span><span id="updModalProgPct" class="mono">0%</span></div><div style="height:4px;border-radius:999px;background:var(--bg-surface-2);overflow:hidden"><div id="updModalProgBar" style="height:100%;width:0%;background:var(--m-accent);border-radius:999px;transition:width .22s ease"></div></div></div>'
+        '<div class="upd-modal-notes hidden" id="updModalNotes"></div>'
+        f'<div class="upd-modal-actions"><button class="btn" type="button" id="btnModalCheckUpd">{_ic("refresh-cw", 18)}<span>Check for updates</span></button><button class="btn primary hidden" type="button" id="btnModalInstallUpd">{_ic("download", 18)}<span id="btnModalInstallLbl">Download &amp; install</span></button><a class="btn btn-ghost" id="updModalRelLink" href="{E(RELEASES_URL)}" target="_blank" rel="noopener">{_ic("external-link", 18)}<span>View Releases</span></a></div></div></div>'
+    )
+
+SETTINGS_JS = r"""
+(function () {
+  var K = window.KYOKO, el = function (id) { return document.getElementById(id); };
+  function isPhone() { return window.matchMedia && window.matchMedia('(max-width: 899px)').matches; }
+  var cats = [], rules = [], serverSettings = {}, activeCat = 'general';
+  var MODE_LABELS = { auto: 'Auto', normal: 'Normal', webtorrent: 'WebRTC', both: 'Both' };
+  var DANGEROUS = {
+    lan_enabled: { on: true, msg: 'Exposing Kyoko on your LAN allows other devices on your network to reach the UI and API.' },
+    allow_overwrite: { on: true, msg: 'Allowing overwrites can replace existing files in your download folder without warning.' },
+    strict_origin_guard: { on: false, msg: 'Disabling strict origin checks weakens CSRF protection.' },
+    csp_strict: { on: false, msg: 'Disabling strict CSP relaxes script and resource restrictions.' },
+    malware_magic_scan: { on: false, msg: 'Disabling header inspection turns off disguised binary detection.' }
+  };
+  /* Category navigation & hash deep links */
+  function activateCat(id) {
+    if (!document.querySelector('[data-cat-pane="' + id + '"]')) id = 'general';
+    activeCat = id;
+    $$('[data-cat-pane]').forEach(function (p) { p.hidden = p.dataset.catPane !== id; });
+    $$('[data-cat-btn]').forEach(function (b) {
+      var on = b.dataset.catBtn === id;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-current', on ? 'true' : 'false');
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-cat-btn]'); if (!b) return;
+    activateCat(b.dataset.catBtn);
+    if (history.replaceState) history.replaceState(null, '', '#sec-' + b.dataset.catBtn);
+  });
+  function syncHash() {
+    var h = (location.hash || '').replace(/^#(?:sec-)?/, '');
+    if (h && document.querySelector('[data-cat-pane="' + h + '"]')) activateCat(h);
+  }
+  window.addEventListener('hashchange', syncHash);
+  /* Standard / Advanced mode */
+  var mode = 'standard';
+  try { mode = localStorage.getItem('kyoko-settings-mode') || 'standard'; } catch (e) {}
+  function setMode(m) {
+    mode = m === 'advanced' ? 'advanced' : 'standard';
+    document.body.classList.toggle('mode-standard', mode === 'standard');
+    var b = el('modeBtn');
+    if (b) {
+      b.innerHTML = I('sliders-horizontal', 15) + '<span>' + (mode === 'standard' ? 'Switch to Advanced settings' : 'Switch to Standard settings') + '</span>';
+      b.classList.toggle('active', mode === 'advanced');
+    }
+    try { localStorage.setItem('kyoko-settings-mode', mode); } catch (e) {}
+  }
+  if (el('modeBtn')) el('modeBtn').onclick = function () { setMode(mode === 'standard' ? 'advanced' : 'standard'); };
+  /* Live search popover with blue character-match highlighting */
+  var sInput = el('settingsSearchInput'), sPop = el('settingsSearchPopover'), sClear = el('settingsSearchClear');
+  var sIndex = [], sMatches = [], sCursor = -1;
+  function buildSearchIndex() {
+    var catMeta = {};
+    $$('[data-cat-btn]').forEach(function (b) {
+      var svg = b.querySelector('svg');
+      catMeta[b.dataset.catBtn] = { label: (b.textContent || '').trim(), icon: svg ? svg.outerHTML : '' };
+    });
+    sIndex = [];
+    $$('[data-setting-row]').forEach(function (row) {
+      if (isPhone() && (row.dataset.settingRow === 'rpc_token' || row.dataset.settingRow === 'privacy_prefs')) return;
+      var cid = row.dataset.cat || 'general', meta = catMeta[cid] || { label: cid, icon: '' };
+      var descEl = row.querySelector('.row-desc');
+      sIndex.push({
+        catId: cid, catLabel: meta.label, catIcon: meta.icon,
+        fieldId: row.dataset.settingRow, fieldLabel: row.dataset.label || '',
+        desc: descEl ? descEl.textContent : '', hay: (row.dataset.hay || '').toLowerCase(),
+        adv: row.classList.contains('adv-only') || (isPhone() && cid === 'danger')
+      });
+    });
+  }
+  function highlightMatch(text, query) {
+    var safe = esc(text), q = String(query || '').trim();
+    if (!q) return safe;
+    return safe.replace(new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'), '<mark class="hl-match">$1</mark>');
+  }
+  function closePop() { if (sPop) { sPop.setAttribute('data-open', 'false'); sCursor = -1; } }
+  function paintCursor() {
+    $$('.spop-row', sPop).forEach(function (r, idx) {
+      var on = idx === sCursor; r.classList.toggle('on', on);
+      if (on) r.scrollIntoView({ block: 'nearest' });
+    });
+  }
+  function renderPopover(query) {
+    var raw = String(query || ''), q = raw.trim().toLowerCase();
+    if (sClear) sClear.hidden = !raw.length;
+    if (!q) { closePop(); return; }
+    sMatches = sIndex.filter(function (it) {
+      return it.catLabel.toLowerCase().indexOf(q) >= 0 || it.fieldLabel.toLowerCase().indexOf(q) >= 0 ||
+        it.desc.toLowerCase().indexOf(q) >= 0 || it.hay.indexOf(q) >= 0;
+    }).slice(0, isPhone() ? 5 : 8);
+    sCursor = sMatches.length ? 0 : -1;
+    sPop.innerHTML = sMatches.length ? sMatches.map(function (m, idx) {
+      return '<button type="button" class="spop-row' + (idx === 0 ? ' on' : '') + '" role="option" data-idx="' + idx + '" data-cat="' + esc(m.catId) + '" data-field="' + esc(m.fieldId) + '">' +
+        '<span class="spop-ico">' + m.catIcon + '</span><span class="spop-text"><span class="spop-cat">' + highlightMatch(m.catLabel, raw) + '</span>' +
+        '<span class="spop-sub">' + highlightMatch(m.fieldLabel, raw) + '</span></span></button>';
+    }).join('') : '<div class="spop-empty">No matching settings for "' + esc(raw.trim()) + '"</div>';
+    sPop.setAttribute('data-open', 'true');
+  }
+  function jumpToSetting(catId, fieldId) {
+    closePop();
+    var target = document.querySelector('[data-setting-row="' + fieldId + '"]');
+    if (target && target.classList.contains('adv-only') && mode === 'standard') setMode('advanced');
+    activateCat(catId);
+    requestAnimationFrame(function () {
+      var row = document.querySelector('[data-setting-row="' + fieldId + '"]'); if (!row) return;
+      row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      row.classList.remove('row-flash'); void row.offsetWidth; row.classList.add('row-flash');
+      setTimeout(function () { row.classList.remove('row-flash'); }, 1200);
+    });
+  }
+  if (sInput) {
+    sInput.addEventListener('input', function () { renderPopover(sInput.value); });
+    sInput.addEventListener('focus', function () { if (sInput.value.trim()) renderPopover(sInput.value); });
+    sInput.addEventListener('keydown', function (e) {
+      var open = sPop.getAttribute('data-open') === 'true';
+      if (e.key === 'Escape') { closePop(); sInput.blur(); return; }
+      if (!open || !sMatches.length) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); sCursor = (sCursor + 1) % sMatches.length; paintCursor(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); sCursor = (sCursor - 1 + sMatches.length) % sMatches.length; paintCursor(); }
+      else if (e.key === 'Enter') { e.preventDefault(); var m = sMatches[sCursor >= 0 ? sCursor : 0]; if (m) jumpToSetting(m.catId, m.fieldId); }
+    });
+  }
+  if (sClear) sClear.onclick = function () { sInput.value = ''; sClear.hidden = true; closePop(); sInput.focus(); };
+  if (sPop) sPop.addEventListener('click', function (e) { var b = e.target.closest('.spop-row'); if (b) jumpToSetting(b.dataset.cat, b.dataset.field); });
+  document.addEventListener('click', function (e) { if (sPop && sPop.getAttribute('data-open') === 'true' && !e.target.closest('#setSearchWrap')) closePop(); });
+  /* Instant auto-save & field validation */
+  function readCtl(c) {
+    var k = c.dataset.kind;
+    if (k === 'switch') return c.checked;
+    if (k === 'num') return c.value === '' ? null : Number(c.value);
+    if (k === 'select' && c.dataset.int) return Number(c.value);
+    return c.value;
+  }
+  function writeCtl(c, v) {
+    if (c.dataset.kind === 'switch') c.checked = !!v; else c.value = v == null ? '' : v;
+    if (c.tagName === 'SELECT') refreshSelect(c);
+    if (c.dataset.key === 'theme') syncThemeCards(c.value || 'dark');
+    if (c.dataset.key === 'download_dir' && el('downloadDirDisplay')) el('downloadDirDisplay').textContent = String(v || '');
+  }
+  function syncThemeCards(m) { $$('#themePicker .theme-opt').forEach(function (b) { b.classList.toggle('active', b.dataset.themeVal === m); }); }
+  function setFieldErr(c, msg) {
+    var row = c && c.closest ? c.closest('[data-setting-row]') : null, err = row ? row.querySelector('[data-err]') : null;
+    if (err) { err.textContent = msg || ''; err.hidden = !msg; }
+  }
+  function validateCtl(c) {
+    if (c.dataset.kind === 'num') {
+      var v = Number(c.value), mn = c.min !== '' ? Number(c.min) : -Infinity, mx = c.max !== '' ? Number(c.max) : Infinity;
+      if (c.value === '' || isNaN(v) || v < mn || v > mx) { setFieldErr(c, 'Enter a value between ' + mn + ' and ' + mx + '.'); return false; }
+    }
+    if (c.dataset.key === 'download_dir' && !String(c.value || '').trim()) { setFieldErr(c, 'Download folder cannot be empty.'); return false; }
+    setFieldErr(c, ''); return true;
+  }
+  async function savePatch(patch, restartHint) {
+    if (!patch || !Object.keys(patch).length) return true;
+    var r = await api('settings', patch);
+    if (!r.ok) { toast(r.error || 'Could not save setting', 'error'); return false; }
+    serverSettings = Object.assign(serverSettings, r.settings || patch);
+    K.settings = Object.assign(K.settings || {}, serverSettings);
+    K.timeFormat = serverSettings.time_format || K.timeFormat;
+    if (patch.torrent_engine_mode && el('engModeCell')) el('engModeCell').textContent = MODE_LABELS[patch.torrent_engine_mode] || patch.torrent_engine_mode;
+    if (window.postExtToken) window.postExtToken();
+    if (r.restart_needed || restartHint) toast('Restart Kyoko to apply', 'info');
+    return true;
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-theme-val]'); if (!b) return;
+    var val = b.dataset.themeVal, inp = document.querySelector('[data-key="theme"]');
+    if (inp) inp.value = val; syncThemeCards(val); applyTheme(val); savePatch({ theme: val });
+  });
+  function updateNotifBadge() { if (window.kyUpdateNotifBadge) window.kyUpdateNotifBadge(); }
+  function applyPlatformCapabilityGuards() { if (window.kyApplyPlatformCapabilityGuards) window.kyApplyPlatformCapabilityGuards(); }
+  document.addEventListener('change', async function (e) {
+    var c = e.target; if (!c.dataset || !c.dataset.key || c.disabled) return;
+    var key = c.dataset.key, kind = c.dataset.kind;
+    if (kind !== 'switch' && kind !== 'select' && kind !== 'time') return;
+    if (key === 'notify_browser_desktop' && c.checked) {
+      var rt = window.kyokoHasNativeNotify ? kyokoHasNativeNotify() : ('Notification' in window ? 'web' : '');
+      if (rt === 'android') {
+        if (window.KyokoNative && window.KyokoNative.hasNotifyPermission && !window.KyokoNative.hasNotifyPermission()) {
+          if (window.KyokoNative.requestNotifyPermission) window.KyokoNative.requestNotifyPermission();
+        }
+        updateNotifBadge();
+      } else if (rt !== 'desktop') {
+        if (!('Notification' in window)) { toast('System notifications unsupported', 'error'); c.checked = false; return; }
+        if (Notification.permission === 'default') {
+          var perm = await Notification.requestPermission(); updateNotifBadge();
+          if (perm !== 'granted') { toast('Browser permission not granted', 'error'); c.checked = false; return; }
+        } else if (Notification.permission === 'denied') { toast('Notifications blocked in browser settings', 'error'); c.checked = false; return; }
+        updateNotifBadge();
+      }
+    }
+    if (DANGEROUS[key] && c.checked === DANGEROUS[key].on) {
+      var ok = await dialog({ title: 'Confirm change', text: DANGEROUS[key].msg, danger: true, confirm: c.checked ? 'Enable' : 'Disable' });
+      if (!ok) { c.checked = !c.checked; return; }
+    }
+    var p = {}; p[key] = readCtl(c); var okF = await savePatch(p, !!c.dataset.restart); if (key === 'notify_badge' && okF && window.KyokoNative && window.KyokoNative.setNotifBadge) { try { window.KyokoNative.setNotifBadge(!!p[key]); } catch (e) {} } if (key === 'ui_font' && okF) { var isNative = !!(window.KyokoNative || (window.pywebview && window.pywebview.api)); if (isNative) toast('Font saved — restart Kyoko to apply', 'info'); else { if (window.applyFont) applyFont(c.value); location.reload(); } }
+  });
+  function commitTextCtl(c) {
+    if (!c || !c.dataset || !c.dataset.key || c.disabled) return;
+    if (c.dataset.kind === 'switch' || c.dataset.kind === 'select' || c.dataset.kind === 'time') return;
+    if (!validateCtl(c)) return;
+    var val = readCtl(c), key = c.dataset.key;
+    if (JSON.stringify(val) === JSON.stringify(serverSettings[key])) return;
+    var p = {}; p[key] = val; savePatch(p, !!c.dataset.restart);
+  }
+  document.addEventListener('blur', function (e) { if (e.target && e.target.dataset && e.target.dataset.key) commitTextCtl(e.target); }, true);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.key && e.target.tagName === 'INPUT') { e.preventDefault(); commitTextCtl(e.target); e.target.blur(); }
+  });
+  /* Sound, Folder Picker, Shortcuts */
+  function syncSoundUi() {
+    var name = el('soundNameVal').value;
+    el('soundStatus').textContent = name ? ('Using ' + name) : 'Default chime (upload MP3, WAV, or OGG)';
+    el('btnClearSound').classList.toggle('hidden', !name);
+  }
+  el('btnAddSound').onclick = function () { el('soundFile').click(); };
+  el('soundFile').onchange = function (e) {
+    var f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    if (f.size > 1.5 * 1024 * 1024) { toast('Audio file must be under 1.5 MB', 'error'); return; }
+    var fr = new FileReader();
+    fr.onload = function () {
+      var b64 = String(fr.result || ''); el('soundNameVal').value = f.name; el('soundB64Val').value = b64; syncSoundUi();
+      savePatch({ notify_custom_sound_name: f.name, notify_custom_sound_b64: b64 });
+    };
+    fr.readAsDataURL(f);
+  };
+  el('btnClearSound').onclick = function () { el('soundNameVal').value = ''; el('soundB64Val').value = ''; syncSoundUi(); savePatch({ notify_custom_sound_name: '', notify_custom_sound_b64: '' }); };
+  el('btnTestSound').onclick = function () { playNotifySound(el('soundB64Val').value || ''); };
+  if (el('btnTestNotif')) el('btnTestNotif').onclick = function () { notifyEvent('Kyoko notification test', 'Alerts are active on this device.', 'success', { force: true }); };
+  if (el('pickDir')) el('pickDir').onclick = async function () {
+    var i = document.querySelector('[data-key="download_dir"]');
+    var p = await pickPath({ start: i ? i.value : '', title: 'Select download folder' });
+    if (p && i) { i.value = p; if (el('downloadDirDisplay')) el('downloadDirDisplay').textContent = p; savePatch({ download_dir: p }); }
+  };
+  var SC_LABELS = [
+    ['go_home', 'Go to Home'], ['go_hub', 'Go to Workstation'], ['go_upload', 'Go to Upload'],
+    ['go_history', 'Go to Library'], ['go_settings', 'Go to Settings'], ['focus_search', 'Focus page search'],
+    ['open_search', 'Open Search Torrents'], ['add_magnet', 'Focus New Transfer bar'], ['import_torrent', 'Import .torrent']
+  ];
+  var shortcuts = {};
+  function renderShortcuts() {
+    var box = el('scList'); if (!box) return;
+    box.innerHTML = SC_LABELS.map(function (pair) {
+      var k = pair[0], label = pair[1], val = shortcuts[k] || (K.shortcuts && K.shortcuts[k]) || '';
+      return '<div class="row"><div class="row-main"><div class="row-title">' + esc(label) + '</div></div><div class="row-ctl"><button type="button" class="btn sm sc-btn" data-sc-key="' + esc(k) + '">' + esc(val || 'Unset') + '</button></div></div>';
+    }).join('');
+  }
+  async function loadShortcutsPanel() {
+    var r = await act('get_shortcuts');
+    if (r && r.ok && r.shortcuts) { shortcuts = Object.assign({}, r.shortcuts); K.shortcuts = Object.assign(K.shortcuts || {}, shortcuts); }
+    renderShortcuts();
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-sc-key]'); if (!b) return;
+    var key = b.dataset.scKey;
+    $$('.sc-btn.recording').forEach(function (x) { x.classList.remove('recording'); });
+    b.classList.add('recording'); b.textContent = 'Press key…'; window.__recordingShortcut = true;
+    function finish(combo) {
+      window.__recordingShortcut = false; document.removeEventListener('keydown', onKey, true); b.classList.remove('recording');
+      if (combo) {
+        shortcuts[key] = combo; K.shortcuts = Object.assign(K.shortcuts || {}, shortcuts); b.textContent = combo;
+        act('save_shortcuts', { shortcuts: shortcuts }).then(function (r) { if (!r.ok) toast(r.error || 'Could not save', 'error'); });
+      } else b.textContent = shortcuts[key] || 'Unset';
+    }
+    function onKey(ev) {
+      ev.preventDefault(); ev.stopPropagation();
+      if (ev.key === 'Escape') { finish(null); return; }
+      var parts = []; if (ev.ctrlKey || ev.metaKey) parts.push('ctrl'); if (ev.altKey) parts.push('alt'); if (ev.shiftKey && ev.key.length > 1) parts.push('shift');
+      var k = (ev.key || '').toLowerCase(); if (['control', 'meta', 'alt', 'shift'].indexOf(k) >= 0) return;
+      if (k === ' ') k = 'space'; parts.push(k); finish(parts.join('+'));
+    }
+    document.addEventListener('keydown', onKey, true);
+  });
+  if (el('scReset')) el('scReset').onclick = async function () {
+    if (!await dialog({ title: 'Reset keyboard shortcuts?', confirm: 'Reset' })) return;
+    var r = await act('reset_shortcuts');
+    if (r.ok && r.shortcuts) { shortcuts = Object.assign({}, r.shortcuts); K.shortcuts = Object.assign({}, shortcuts); renderShortcuts(); }
+  };
+  /* Categories, Rules, Sources, RSS, Drive, Token */
+  function saveCatsRules() { savePatch({ categories: cats.slice(), auto_cat_rules: rules.filter(function (r) { return r.ext.trim(); }) }); }
+  function renderCats() {
+    var phone = isPhone();
+    el('catChips').innerHTML = cats.map(function (c) {
+      var canRm = phone ? (cats.length > 1 || c !== 'Default') : (c !== 'Default');
+      var icoSz = phone ? 16 : 12;
+      return '<span class="chip"><span class="chip-lbl">' + I('tag', phone ? 15 : 13) + '<span>' + esc(c) + '</span></span>' +
+        (canRm ? '<button type="button" class="x" data-rmcat="' + esc(c) + '" aria-label="Remove ' + esc(c) + '">' + I('x', icoSz) + '</button>' : '') + '</span>';
+    }).join('');
+  }
+  function addCat() {
+    var v = el('catNew').value.trim(); if (!v) return;
+    if (cats.indexOf(v) > -1) { toast('Category already exists', 'error'); return; }
+    cats.push(v); el('catNew').value = ''; renderCats(); renderRules(); fillRssCats(); saveCatsRules();
+  }
+  el('catAdd').onclick = addCat; el('catNew').addEventListener('keydown', function (e) { if (e.key === 'Enter') addCat(); });
+  document.addEventListener('click', function (e) {
+    var r = e.target.closest('[data-rmcat]');
+    if (r) { cats = cats.filter(function (c) { return c !== r.dataset.rmcat; }); rules.forEach(function (x) { if (x.category === r.dataset.rmcat) x.category = 'Default'; }); renderCats(); renderRules(); fillRssCats(); saveCatsRules(); }
+    var d = e.target.closest('[data-rmrule]');
+    if (d) { rules.splice(Number(d.dataset.rmrule), 1); renderRules(); saveCatsRules(); }
+  });
+  function renderRules() {
+    el('ruleList').innerHTML = rules.length ? rules.map(function (r, i) {
+      return '<div class="cluster"><input class="input mono" style="flex:1" data-rext="' + i + '" value="' + esc(r.ext) + '" placeholder="mkv,mp4,avi" aria-label="File extensions"><select data-rcat="' + i + '" aria-label="Category">' +
+        cats.map(function (c) { return '<option value="' + esc(c) + '"' + (c === r.category ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') +
+        '</select><button class="icon-btn sm" type="button" data-rmrule="' + i + '" aria-label="Remove rule">' + I('trash-2', 15) + '</button></div>';
+    }).join('') : '<div class="row-desc">No automatic rules yet.</div>';
+  }
+  document.addEventListener('blur', function (e) { var i = e.target.dataset && e.target.dataset.rext; if (i != null) { rules[Number(i)].ext = e.target.value; saveCatsRules(); } }, true);
+  document.addEventListener('change', function (e) { var i = e.target.dataset && e.target.dataset.rcat; if (i != null) { rules[Number(i)].category = e.target.value; saveCatsRules(); } });
+  el('ruleAdd').onclick = function () { rules.push({ ext: '', category: cats[0] || 'Default' }); renderRules(); };
+  function renderSources() {
+    var list = serverSettings.custom_search_urls || [];
+    var box = el('srcList'); if (!box) return;
+    box.hidden = !list.length;
+    box.innerHTML = list.length ? list.map(function (c) {
+      return '<div class="row"><div class="row-main"><div class="row-title">' + esc(c.name) + '</div><div class="row-desc mono" style="overflow-wrap:anywhere">' + esc(c.url) + '</div></div><div class="row-ctl"><button class="btn sm danger" type="button" data-rmsrc="' + esc(c.id) + '">Remove</button></div></div>';
+    }).join('') : '';
+  }
+  el('srcAdd').onclick = async function () {
+    var r = await act('add_custom_search', { name: el('srcName').value, url: el('srcUrl').value });
+    if (!r.ok) { toast(r.error || 'Could not add source', 'error'); return; }
+    serverSettings.custom_search_urls = r.custom_search_urls; el('srcName').value = ''; el('srcUrl').value = ''; renderSources();
+  };
+  document.addEventListener('click', async function (e) {
+    var b = e.target.closest('[data-rmsrc]'); if (!b) return;
+    var r = await act('remove_custom_search', { id: b.dataset.rmsrc });
+    if (r.ok) { serverSettings.custom_search_urls = r.custom_search_urls; renderSources(); }
+  });
+  function fillRssCats() { var s = el('rssCat'); if (s) s.innerHTML = cats.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join(''); }
+  function renderRss() {
+    var list = serverSettings.rss_feeds || [];
+    el('rssList').innerHTML = list.length ? list.map(function (f) {
+      return '<div class="row"><div class="row-main"><div class="row-title">' + esc(f.name) + ' <span class="badge">' + esc(f.category || 'Default') + '</span></div><div class="row-desc mono" style="overflow-wrap:anywhere">' + esc(f.url) + (f.pattern ? ' · ' + esc(f.pattern) : '') + '</div></div><div class="row-ctl"><button class="btn sm danger" type="button" data-rmrss="' + esc(f.id) + '">Remove</button></div></div>';
+    }).join('') : '';
+  }
+  el('rssAdd').onclick = async function () {
+    var r = await act('add_rss', { name: el('rssName').value, url: el('rssUrl').value, pattern: el('rssPat').value, category: el('rssCat').value });
+    if (!r.ok) { toast(r.error || 'Could not add feed', 'error'); return; }
+    var s = await api('settings', {}); serverSettings = s.settings || serverSettings; el('rssName').value = el('rssUrl').value = el('rssPat').value = ''; renderRss();
+  };
+  el('rssPoll').onclick = async function () {
+    toast('Checking feeds…'); var r = await act('poll_rss'); var s = await api('settings', {}); serverSettings = s.settings || serverSettings; renderRss();
+    toast(r.ok ? ((r.added || 0) + ' new item(s) queued') : (r.error || 'Check failed'), r.ok ? 'success' : 'error');
+  };
+  document.addEventListener('click', async function (e) {
+    var b = e.target.closest('[data-rmrss]'); if (!b) return;
+    var r = await act('remove_rss', { feed_id: b.dataset.rmrss });
+    if (r.ok) { var s = await api('settings', {}); serverSettings = s.settings || serverSettings; renderRss(); }
+  });
+  async function driveState() {
+    var p = await api('poll', {}), box = el('driveState'); if (!box) return;
+    if (!K.inColab) { box.textContent = 'Disabled outside Google Colab.'; return; }
+    var on = !!(p && p.drive_mounted);
+    box.textContent = on ? ('Mounted' + (p.drive_free ? ' · ' + fmtBytes(p.drive_free) + ' free' : '')) : 'Not mounted yet.';
+    if (el('driveMount')) el('driveMount').classList.toggle('hidden', on);
+    if (el('driveSync')) el('driveSync').classList.toggle('hidden', !on);
+  }
+  if (el('driveMount')) el('driveMount').onclick = async function () { var r = await act('mount_drive'); toast(r.ok ? 'Google Drive mounted' : 'Could not mount Drive', r.ok ? 'success' : 'error'); driveState(); };
+  if (el('driveSync')) el('driveSync').onclick = async function () { var r = await act('sync_all_drive'); toast(r.ok ? 'Syncing ' + (r.started || 0) + ' item(s)' : (r.error || 'Sync failed'), r.ok ? 'success' : 'error'); };
+  var tokShown = false, tok = '';
+  async function loadTok() { var r = await api('security_info', {}); if (r.ok) { tok = r.token_full || ''; el('tokVal').value = tok; } }
+  el('tokEye').onclick = function () { tokShown = !tokShown; el('tokVal').type = tokShown ? 'text' : 'password'; };
+  el('tokCopy').onclick = function () { copyText(tok).then(function (ok) { toast(ok ? 'Copied' : 'Copy failed', ok ? 'success' : 'error'); }); };
+  el('tokRot').onclick = async function () {
+    if (!await dialog({ title: 'Rotate RPC Auth Token?', text: 'Extensions and open tabs will reconnect with the new token.', confirm: 'Rotate', danger: true })) return;
+    var r = await api('rotate_token', {}); if (r.ok) { tok = r.token; K.token = r.token; el('tokVal').value = tok; toast('Token rotated', 'success'); } else toast(r.error || 'Failed', 'error');
+  };
+  el('rsaRot').onclick = async function () { if (!await dialog({ title: 'Generate new signing key?', confirm: 'Generate' })) return; var r = await api('rotate_rsa', {}); toast(r.ok ? 'Signing key updated' : (r.error || 'Failed'), r.ok ? 'success' : 'error'); };
+  el('secLog').onclick = async function () {
+    var r = await api('security_logs', {}); var lines = (r.logs || []).slice(-120).reverse();
+    dialog({ title: 'Security log', wide: true, flushHead: true, hideCancel: true, confirm: 'Close', html: '<div class="hash"><pre style="max-height:340px;overflow:auto;font-size:12px">' + (lines.length ? esc(lines.join('\n')) : 'No events recorded yet.') + '</pre></div>' });
+  };
+  /* Typed confirmation modal for Danger Zone & Data actions */
+  async function typedConfirm(o) {
+    var word = String(o.word || 'CONFIRM').toUpperCase(), typed = '';
+    var ok = await dialog({
+      title: o.title, text: o.text, danger: true, confirm: o.confirm || 'Confirm',
+      html: '<div class="field"><label for="tcIn">Type <span class="inline-code">' + esc(word) + '</span> to confirm</label><input id="tcIn" class="input mono" type="text" placeholder="' + esc(word) + '" autocomplete="off"></div>',
+      onOpen: function (card) {
+        var inp = card.querySelector('#tcIn'), btn = card.querySelector('.modal-actions .danger');
+        if (btn) btn.disabled = true;
+        inp.addEventListener('input', function () { typed = inp.value.trim().toUpperCase(); if (btn) btn.disabled = typed !== word; });
+      }
+    });
+    return ok && typed === word;
+  }
+  function saveFile(name, obj) { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000); }
+  var importMode = 'settings';
+  var actions = {
+    exportSettings: async function () { var r = await act('export_settings'); if (r.ok) { saveFile('kyoko-settings.json', r.config); toast('Settings exported', 'success'); } else toast(r.error || 'Export failed', 'error'); },
+    importSettings: function () { importMode = 'settings'; el('importFile').click(); },
+    e2eeImport: function () { importMode = 'vault'; el('importFile').click(); },
+    e2eeExport: async function () {
+      if (!await dialog({ title: 'Create encrypted backup', text: 'Choose a passphrase to protect this vault.', confirm: 'Create backup', html: '<div class="field"><label for="bkPass">Passphrase</label><input id="bkPass" class="input" type="password" autocomplete="new-password"></div>' })) return;
+      var pass = document.getElementById('bkPass').value; if (pass.length < 8) { toast('Use at least 8 characters', 'error'); return; }
+      var r = await act('export_e2ee_backup', { passphrase: pass }); if (r.ok) { saveFile('kyoko-backup.enc.json', r.vault || r); toast('Backup created', 'success'); } else toast(r.error || 'Backup failed', 'error');
+    },
+    clearSearches: async function () { if (!await dialog({ title: 'Clear search history?', danger: true, confirm: 'Clear' })) return; var r = await act('clear_search_history'); toast(r.ok ? 'Search history cleared' : (r.error || 'Failed'), r.ok ? 'success' : 'error'); },
+    viewLog: async function () {
+      var r = await act('get_logs');
+      var lines = (r.logs || []).map(function (l) { return typeof l === 'string' ? l : ((l.time || l.ts || '') + ' ' + (l.level || '') + ' ' + (l.msg || l.message || JSON.stringify(l))); });
+      dialog({ title: 'Engine log', wide: true, flushHead: true, hideActions: true, html: '<div class="hash"><pre style="max-height:340px;overflow:auto;font-size:12px">' + (lines.length ? esc(lines.slice(-150).join('\n')) : 'No messages yet.') + '</pre></div>' });
+    },
+    clearHistory: async function () { if (!await typedConfirm({ title: 'Clear transfer history?', text: 'Removes all past transfer entries. Files remain on disk.', word: 'CLEAR', confirm: 'Clear history' })) return; var r = await act('clear_history'); if (r.ok) { var cb = document.querySelector('[data-do="clearHistory"]'); if (cb) cb.disabled = true; } toast(r.ok ? 'History cleared' : (r.error || 'Failed'), r.ok ? 'success' : 'error'); },
+    resetSettings: async function () { if (!await typedConfirm({ title: 'Reset all settings?', text: 'Restores factory defaults. Transfers and history remain intact.', word: 'RESET', confirm: 'Reset settings' })) return; var r = await act('reset_settings'); if (r.ok) { toast('Settings reset', 'success'); setTimeout(function () { location.reload(); }, 600); } else toast(r.error || 'Reset failed', 'error'); },
+    deleteAll: async function () { if (!await typedConfirm({ title: 'Delete all Kyoko data?', text: 'History, searches, uploads, and temp archives will be permanently deleted.', word: 'DELETE', confirm: 'Delete data' })) return; var r = await act('delete_all_user_data'); toast(r.ok ? 'Data deleted' : (r.error || 'Failed'), r.ok ? 'success' : 'error'); },
+    panic: async function () { if (!await typedConfirm({ title: 'Run panic wipe?', text: 'Immediately erases history, logs, and local auth keys.', word: 'WIPE', confirm: 'Panic wipe' })) return; var r = await act('panic_wipe'); toast(r.ok ? 'Local traces wiped' : (r.error || 'Failed'), r.ok ? 'success' : 'error'); }
+  };
+  document.addEventListener('click', function (e) { var b = e.target.closest('[data-do]'); if (b && actions[b.dataset.do]) actions[b.dataset.do](); });
+  el('importFile').addEventListener('change', async function (e) {
+    var f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    var data; try { data = JSON.parse(await f.text()); } catch (err) { toast('Invalid JSON file', 'error'); return; }
+    if (importMode === 'vault') {
+      if (!await dialog({ title: 'Restore encrypted backup', confirm: 'Restore', html: '<div class="field"><label for="rsPass">Passphrase</label><input id="rsPass" class="input" type="password" autocomplete="off"></div>' })) return;
+      var r = await act('import_e2ee_backup', { vault: data, passphrase: document.getElementById('rsPass').value });
+      toast(r.ok ? 'Backup restored' : (r.error || 'Wrong passphrase or damaged file'), r.ok ? 'success' : 'error');
+      if (r.ok) setTimeout(function () { location.reload(); }, 700);
+    } else {
+      var r2 = await act('import_settings', { config: data });
+      toast(r2.ok ? 'Settings imported' : (r2.error || 'Import failed'), r2.ok ? 'success' : 'error');
+      if (r2.ok) setTimeout(function () { location.reload(); }, 600);
+    }
+  });
+  async function load() {
+    var r = await api('settings', {});
+    if (r && r.ok && r.settings) { serverSettings = r.settings; K.settings = Object.assign(K.settings || {}, r.settings); }
+    var s = serverSettings;
+    $$('[data-key]').forEach(function (c) { if (!c.disabled && s[c.dataset.key] !== undefined) writeCtl(c, s[c.dataset.key]); });
+    cats = (s.categories || ['Default']).slice();
+    rules = (s.auto_cat_rules || []).map(function (x) { return { ext: x.ext || '', category: x.category || 'Default' }; });
+    renderCats(); renderRules(); renderSources(); renderRss(); fillRssCats(); syncSoundUi(); updateNotifBadge(); applyPlatformCapabilityGuards();
+    driveState(); if (!isPhone()) loadTok(); loadShortcutsPanel().then(applyPlatformCapabilityGuards);
+    if (isPhone()) {
+      if (el('srcName')) { el('srcName').value = ''; el('srcName').placeholder = 'Name'; }
+      if (el('srcUrl')) { el('srcUrl').value = ''; el('srcUrl').placeholder = 'URL'; }
+      if (el('catNew')) { el('catNew').value = ''; }
+    }
+  }
+  function initShortcutRow() { var r = el('desktopShortcutRow'), b = el('btnAddShortcut'), api = window.pywebview && window.pywebview.api; applyPlatformCapabilityGuards(); if (!r || !b || !api || !api.create_shortcut) return; r.classList.remove('hidden'); b.onclick = async function () { b.disabled = true; try { var res = await api.create_shortcut(); toast(res && res.ok ? (res.msg || 'Shortcut created') : ((res && res.error) || 'Failed to create shortcut'), res && res.ok ? 'success' : 'error'); } catch (e) { toast('Failed to create shortcut', 'error'); } b.disabled = false; }; }
+  window.addEventListener('pywebviewready', initShortcutRow);
+  buildSearchIndex(); setMode(mode); syncHash(); load(); initShortcutRow(); applyPlatformCapabilityGuards();
+})();
+"""

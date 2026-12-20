@@ -1,0 +1,949 @@
+import re
+
+ENGINE_RESTART_KEYS = {
+    "disk_cache_mb", "file_allocation", "max_connections_per_server", "split_count", "min_split_size",
+    "bt_max_open_files", "bt_request_peer_speed_limit", "piece_retry_wait", "max_tries", "connect_timeout",
+    "tracker_timeout", "user_agent", "optimize_concurrent_downloads", "save_metadata", "check_integrity",
+    "allow_overwrite", "reuse_uri", "enable_dht6", "engine_backend", "enable_upnp", "enable_natpmp", "announce_to_all_trackers",
+}
+SERVER_RESTART_KEYS = {"lan_enabled", "lan_port"}
+
+def _regex_or_words(query):
+    """Always-on search matcher: valid regex matches as regex, otherwise (or additionally) every word must appear."""
+    q = str(query or "").strip()
+    if not q:
+        return lambda text: True
+    try:
+        rx = re.compile(q, re.IGNORECASE)
+    except re.error:
+        rx = None
+    toks = [t for t in re.split(r"[\s._\-/]+", q.lower()) if t]
+
+    def _m(text):
+        t = str(text or "")
+        if rx is not None and rx.search(t):
+            return True
+        low = t.lower()
+        return all(k in low for k in toks)
+    return _m
+
+def _plain_query(q):
+    """Strip regex metacharacters so remote indexes get a plain keyword query."""
+    return re.sub(r"\s+", " ", re.sub(r"[\\^$.*+?()\[\]{}|]", " ", str(q or ""))).strip() or str(q or "")
+
+def seed_created_torrent(mgr, torrent_path, src_path, rec, seed_minutes=0):
+    """Add a freshly created .torrent directly to aria2c in seed mode from its source folder."""
+    import base64, os, threading, time, uuid
+    from app.core.config import CONFIG
+    if not torrent_path or not os.path.isfile(torrent_path):
+        return False
+    seed_dir = os.path.dirname(os.path.abspath(src_path))
+    if not os.path.isdir(seed_dir):
+        return False
+    with open(torrent_path, "rb") as fh:
+        b64 = base64.b64encode(fh.read()).decode("ascii")
+    bt_csv = mgr.trackers_csv or ",".join(CONFIG.get("FALLBACK_TRACKERS") or [])
+    opts = {
+        "dir": seed_dir,
+        "bt-seed-unverified": "true",
+        "seed-ratio": "0.0",
+        "seed-time": str(max(0, int(seed_minutes or 0))),
+        "bt-tracker": bt_csv,
+    }
+    gid = mgr.engine.rpc("aria2.addTorrent", [b64, [], opts])
+    job_id = uuid.uuid4().hex[:8]
+    sz = int(rec.get("size") or 0)
+    job = {
+        "id": job_id,
+        "gid": gid,
+        "source_uri": rec.get("magnet", ""),
+        "dedupe_key": f"seed:{rec.get('info_hash') or job_id}",
+        "job_dir": seed_dir,
+        "name": rec.get("name") or os.path.basename(src_path),
+        "category": "Uploads",
+        "tags": ["Seed"],
+        "status": "seeding",
+        "done_bytes": sz,
+        "total_bytes": sz,
+        "pct": 100.0,
+        "dl_speed": 0,
+        "ul_speed": 0,
+        "dl_limit": "0",
+        "ul_limit": "0",
+        "sequential": False,
+        "peers": 0,
+        "seeders": 1,
+        "ratio": 0.0,
+        "eta": None,
+        "indeterminate": False,
+        "disk_checked": True,
+        "files": [],
+        "zip_path": None,
+        "zip_just_ready": False,
+        "drive_path": None,
+        "note": (f"Seeding ({int(seed_minutes // 60)}h timer)." if seed_minutes and seed_minutes >= 60 else "Seeding to peers."),
+        "note_level": "ok",
+        "io_cancel": threading.Event(),
+        "created_at": time.time(),
+    }
+    with mgr.lock:
+        mgr.jobs[job_id] = job
+    mgr._persist_queue(force=True)
+    return True
+
+def annotate_upload_seeding(mgr, items):
+    """Attach live seeding bool and seed_until timestamp to upload records."""
+    import time
+    now = time.time()
+    active_keys = set()
+    with mgr.lock:
+        for j in mgr.jobs.values():
+            st = str(j.get("status") or "").lower()
+            dk = str(j.get("dedupe_key") or "")
+            if dk.startswith("seed:") and st in ("seeding", "complete", "active", "queued"):
+                active_keys.add(dk)
+    for it in items:
+        ih = str(it.get("info_hash") or "").strip()
+        until = float(it.get("seed_until") or 0)
+        is_on = bool(ih and f"seed:{ih}" in active_keys)
+        if until and until <= now:
+            is_on = False
+            until = 0.0
+        it["seeding"] = is_on
+        it["seed_until"] = until
+    return items
+
+def toggle_upload_seed(mgr, upload_id, enable=None, hours=6):
+    """Start (for `hours`, default 6h) or stop seeding a published upload record."""
+    import time
+    from app.core.config import load_uploads, save_uploads
+    uid = str(upload_id or "").strip()
+    if not uid:
+        return {"ok": False, "error": "Missing upload_id"}
+    ups = load_uploads()
+    rec = next((u for u in ups if str(u.get("id")) == uid), None)
+    if not rec:
+        return {"ok": False, "error": "Upload record not found"}
+    ih = str(rec.get("info_hash") or "").strip()
+    dk = f"seed:{ih}" if ih else ""
+    active_jid, active_gid = None, None
+    with mgr.lock:
+        for jid, j in mgr.jobs.items():
+            if dk and j.get("dedupe_key") == dk:
+                active_jid, active_gid = jid, j.get("gid")
+                break
+    want = (not bool(active_jid)) if enable is None else bool(enable)
+    if not want:
+        if active_gid:
+            try:
+                mgr.engine.rpc("aria2.forceRemove", [active_gid])
+            except Exception:
+                pass
+        if active_jid:
+            with mgr.lock:
+                mgr.jobs.pop(active_jid, None)
+            mgr._persist_queue(force=True)
+        rec["seeding"] = False
+        rec["seed_until"] = 0
+        save_uploads(ups)
+        return {"ok": True, "seeding": False, "seed_until": 0}
+    hrs = max(0.5, min(24.0, float(hours or 6)))
+    ok = bool(seed_created_torrent(mgr, rec.get("torrent_path", ""), rec.get("source_path", ""), rec, seed_minutes=int(hrs * 60)))
+    if not ok:
+        return {"ok": False, "error": "Could not start seeding (file missing?)"}
+    until = time.time() + hrs * 3600
+    rec["seeding"] = True
+    rec["seed_until"] = until
+    save_uploads(ups)
+    return {"ok": True, "seeding": True, "seed_until": until, "hours": hrs}
+
+def compute_auto_peer_opts(settings, speed_history, last_tier=None):
+    """Compute (tier, rpc_opts) for adaptive peer scaling, or (None, None) if unchanged."""
+    import os
+    auto_mp = str(settings.get("max_peers", "auto") or "auto").strip().lower() == "auto"
+    auto_psl = str(settings.get("bt_request_peer_speed_limit", "auto") or "auto").strip().lower() == "auto"
+    if not (auto_mp or auto_psl):
+        return None, None
+    recent = list(speed_history)[-8:]
+    if len(recent) < 4:
+        return None, None
+    avg_mb = (sum(recent) / len(recent)) / 1048576.0
+    peak_mb = max(recent) / 1048576.0
+    eff_mb = max(avg_mb, peak_mb * 0.75)
+    if eff_mb >= 20.0: tier, peers, thresh = "ultra", 240, "8M"
+    elif eff_mb >= 8.0: tier, peers, thresh = "fast", 200, "4M"
+    elif eff_mb >= 2.0: tier, peers, thresh = "med", 160, "2M"
+    elif eff_mb >= 0.5: tier, peers, thresh = "mod", 130, "1500K"
+    else:
+        if len(recent) < 12 or peak_mb >= 0.5:
+            return None, None
+        tier, peers, thresh = "low", 100, "1M"
+    if tier == last_tier:
+        return None, None
+    opts = {}
+    if auto_mp:
+        opts["bt-max-peers"] = str(peers)
+    if auto_psl:
+        opts["bt-request-peer-speed-limit"] = thresh
+    return tier, opts
+
+def scan_directory_size(root, has_jobs):
+    """Fast recursive byte total under root via os.scandir."""
+    import os
+    if not os.path.isdir(root):
+        return 0
+    if not has_jobs:
+        try:
+            with os.scandir(root) as it:
+                if next(it, None) is None:
+                    return 0
+        except OSError:
+            pass
+
+    def _scan(p):
+        acc = 0
+        try:
+            with os.scandir(p) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            acc += _scan(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            acc += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+        return acc
+
+    return _scan(root)
+
+def extract_job_info_hash(j):
+    from app.core.config import normalize_btih_hex
+    ih = str(j.get("info_hash") or "").strip()
+    if ih:
+        return normalize_btih_hex(ih) or ih.lower()
+    src = str(j.get("source_uri") or "")
+    m = re.search(r"urn:btih:([a-fA-F0-9]{40}|[A-Za-z2-7]{32})", src, re.IGNORECASE)
+    if m:
+        return normalize_btih_hex(m.group(1)) or m.group(1).lower()
+    m2 = re.search(r"urn:btmh:1220([a-fA-F0-9]{64})", src, re.IGNORECASE)
+    if m2:
+        return m2.group(1).lower()
+    return ""
+
+def canonical_job_magnet(j):
+    import urllib.parse
+    src = str(j.get("source_uri") or "").strip()
+    if src.lower().startswith("magnet:?"):
+        return src
+    ih = extract_job_info_hash(j)
+    if ih:
+        dn = urllib.parse.quote(str(j.get("name") or "Torrent"))
+        return f"magnet:?xt=urn:btih:{ih}&dn={dn}"
+    return src
+
+import os
+import time
+import base64
+import socket
+import urllib.parse
+
+from app.core.config import CONFIG, canonical_uri_key, has_real_payload_files, normalize_btih_hex
+
+def curated_trackers_csv(trackers_csv, extra=None, limit=32):
+    base = [t.strip() for t in (trackers_csv or "").split(",") if t.strip()]
+    if not base:
+        base = list(CONFIG.get("FALLBACK_TRACKERS") or [])
+    merged = list(dict.fromkeys(list(extra or []) + base))
+    return ",".join(merged[:limit])
+
+def check_proxy_kill_switch(settings):
+    if not (settings.get("privacy_mask_ip") and settings.get("privacy_kill_switch")):
+        return None
+    proxy_val = str(settings.get("tor_socks5_proxy") or "").strip()
+    if not proxy_val:
+        return {"ok": False, "added": 0, "error": "Proxy Kill-Switch active: configure a VPN/Tor SOCKS5 proxy URL in Settings before starting transfers."}
+    try:
+        p_parsed = urllib.parse.urlparse(proxy_val if "://" in proxy_val else "socks5://" + proxy_val)
+        p_host = p_parsed.hostname or ""
+        p_port = p_parsed.port or 9050
+        if not p_host:
+            return {"ok": False, "added": 0, "error": "Proxy Kill-Switch active: invalid proxy hostname."}
+        with socket.create_connection((p_host, p_port), timeout=1.5):
+            pass
+        return None
+    except Exception:
+        return {"ok": False, "added": 0, "error": f"Proxy Kill-Switch blocked transfer: proxy {proxy_val} is unreachable."}
+
+def collect_history_dedupe_map(history_entries):
+    out = {}
+    for _he in (history_entries or []):
+        if _he.get("status") not in ("complete", "seeding"):
+            continue
+        _hpath = _he.get("save_path") or ""
+        if not has_real_payload_files(_hpath):
+            continue
+        _hmag = _he.get("magnet") or _he.get("source_uri") or ""
+        _hih = normalize_btih_hex(_he.get("info_hash") or "")
+        _hkey = canonical_uri_key(_hmag) if _hmag else (f"btih:{_hih}" if _hih else "")
+        if _hkey:
+            out[_hkey] = (_he.get("name") or os.path.basename(_hpath), _hpath)
+        if _hih:
+            out[f"btih:{_hih}"] = (_he.get("name") or os.path.basename(_hpath), _hpath)
+    return out
+
+def upgrade_magnet_metadata_async(mgr, job_id, uri, opts):
+    """If magnet stays stuck resolving without peers, upgrade via verified HTTPS torrent cache."""
+    try:
+        time.sleep(2.0)
+        with mgr.lock:
+            job = mgr.jobs.get(job_id)
+            if not job or job.get("status") != "resolving" or int(job.get("total_bytes") or 0) > 0:
+                return
+            cur_gid = job.get("gid")
+        meta_bytes = resolve_magnet_torrent_bytes(uri, timeout=1.5)
+        if not meta_bytes:
+            return
+        with mgr.lock:
+            job = mgr.jobs.get(job_id)
+            if not job or job.get("status") != "resolving" or int(job.get("total_bytes") or 0) > 0:
+                return
+            if job.get("gid") != cur_gid:
+                return
+        b64 = base64.b64encode(meta_bytes).decode("ascii")
+        new_gid = mgr.engine.rpc("aria2.addTorrent", [b64, [], opts])
+        with mgr.lock:
+            job = mgr.jobs.get(job_id)
+            if job and job.get("gid") == cur_gid:
+                job["gid"] = new_gid
+                job["disk_checked"] = False
+        try:
+            mgr.engine.rpc("aria2.forceRemove", [cur_gid])
+            mgr.engine.rpc("aria2.removeDownloadResult", [cur_gid])
+        except Exception:
+            pass
+        mgr._wake_monitor()
+    except Exception:
+        pass
+
+import os
+import sys
+import shutil
+import base64
+import subprocess
+
+from app.core.config import CONFIG, fmt_bytes, has_real_payload_files, list_job_files, load_uploads
+
+def open_folder_target(mgr, path=None, job_id=None):
+    """Safely reveal a downloaded file/folder in the OS file manager and return verified path info."""
+    target = str(path or "").strip()
+    if not target and job_id:
+        with mgr.lock:
+            j = mgr.jobs.get(job_id)
+            if j:
+                target = j.get("save_path") or j.get("save_dir") or ""
+    if not target:
+        target = CONFIG["WORK_DIR"]
+    real_t = os.path.realpath(os.path.expanduser(target))
+    work_root = os.path.realpath(CONFIG["WORK_DIR"])
+    home_root = os.path.realpath(os.path.expanduser("~"))
+    if not (real_t.startswith(work_root) or real_t.startswith(home_root)):
+        return {"ok": False, "error": "Path outside permitted directories."}
+    folder = real_t if os.path.isdir(real_t) else os.path.dirname(real_t)
+    opened = False
+    if os.path.isdir(folder):
+        try:
+            if sys.platform.startswith("linux") and shutil.which("xdg-open"):
+                subprocess.Popen(["xdg-open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                opened = True
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                opened = True
+            elif os.name == "nt":
+                os.startfile(folder)
+                opened = True
+        except Exception:
+            opened = False
+    dl_url = ""
+    if os.path.isfile(real_t):
+        b64p = base64.urlsafe_b64encode(real_t.encode("utf-8")).decode("ascii").rstrip("=")
+        dl_url = f"/download?p={b64p}"
+    return {"ok": True, "path": real_t, "folder": folder, "exists": os.path.exists(real_t), "opened": opened, "download_url": dl_url}
+
+def fetch_history_details(mgr, entry_id):
+    eid = str(entry_id or "").strip()
+    if not eid:
+        return {"ok": False, "error": "Missing entry_id"}
+    with mgr.lock:
+        entry = next((dict(h) for h in mgr.history if str(h.get("id")) == eid), None)
+        live_job = dict(mgr.jobs[eid]) if eid in mgr.jobs else None
+    if not entry:
+        return {"ok": False, "error": "Library entry not found."}
+    save_path = str(entry.get("save_path") or (live_job or {}).get("job_dir") or "").strip()
+    files = []
+    if save_path and os.path.isdir(save_path):
+        for idx, f in enumerate(list_job_files(save_path), 1):
+            sz = int(f.get("size") or 0)
+            files.append({"index": idx, "rel": f["rel"], "full": f["full"], "size": sz, "size_h": fmt_bytes(sz)})
+    files_exist = bool(files) or (bool(save_path) and has_real_payload_files(save_path))
+    magnet = str(entry.get("magnet") or entry.get("source_uri") or "").strip()
+    trackers = []
+    piece_length = 0
+    comment = ""
+    try:
+        from app.engine.helpers import extract_magnet_trackers, parse_torrent_summary
+        if magnet:
+            for tr in extract_magnet_trackers(magnet):
+                if tr not in trackers:
+                    trackers.append(tr)
+        if save_path and os.path.isdir(save_path):
+            for fn in os.listdir(save_path):
+                if fn.lower().endswith(".torrent"):
+                    meta = parse_torrent_summary(os.path.join(save_path, fn))
+                    piece_length = int(meta.get("piece_length") or 0)
+                    comment = str(meta.get("comment") or "")
+                    for tr in meta.get("trackers") or []:
+                        if tr not in trackers:
+                            trackers.append(tr)
+                    if not files and meta.get("files"):
+                        for idx, mf in enumerate(meta["files"], 1):
+                            sz = int(mf.get("size") or 0)
+                            files.append({"index": idx, "rel": mf["rel"], "full": "", "size": sz, "size_h": fmt_bytes(sz)})
+                    break
+    except Exception:
+        pass
+    ih = str(entry.get("info_hash") or "").strip().lower()
+    return {
+        "ok": True,
+        "entry": entry,
+        "files": files,
+        "trackers": trackers,
+        "piece_length": piece_length,
+        "comment": comment,
+        "files_exist": files_exist,
+        "can_restore": bool(magnet or entry.get("source_uri") or ih),
+        "live": {
+            "status": live_job.get("status", ""),
+            "dl_speed": live_job.get("dl_speed", 0),
+            "ul_speed": live_job.get("ul_speed", 0),
+            "peers": live_job.get("peers", 0),
+            "progress": live_job.get("progress", 0.0),
+        } if live_job else None,
+    }
+
+def fetch_upload_details(mgr, upload_id):
+    uid = str(upload_id or "").strip()
+    if not uid:
+        return {"ok": False, "error": "Missing upload_id"}
+    items = load_uploads()
+    u = next((dict(x) for x in items if str(x.get("id")) == uid), None)
+    if not u:
+        return {"ok": False, "error": "Published torrent not found."}
+    tp = str(u.get("torrent_path") or "").strip()
+    sp = str(u.get("source_path") or "").strip()
+    files = []
+    trackers = []
+    piece_length = 0
+    comment = ""
+    created_by = ""
+    try:
+        from app.engine.helpers import extract_magnet_trackers, parse_torrent_summary
+        if tp and os.path.isfile(tp):
+            meta = parse_torrent_summary(tp)
+            piece_length = int(meta.get("piece_length") or 0)
+            comment = str(meta.get("comment") or "")
+            created_by = str(meta.get("created_by") or "")
+            for tr in meta.get("trackers") or []:
+                if tr not in trackers:
+                    trackers.append(tr)
+            for idx, mf in enumerate(meta.get("files") or [], 1):
+                sz = int(mf.get("size") or 0)
+                full_p = sp if len(meta.get("files") or []) == 1 and os.path.isfile(sp) else os.path.join(sp, mf["rel"]) if sp else ""
+                files.append({"index": idx, "rel": mf["rel"], "full": full_p, "size": sz, "size_h": fmt_bytes(sz)})
+        for tr in extract_magnet_trackers(u.get("magnet") or ""):
+            if tr not in trackers:
+                trackers.append(tr)
+    except Exception:
+        pass
+    if not files and sp and os.path.exists(sp):
+        if os.path.isdir(sp):
+            for idx, f in enumerate(list_job_files(sp), 1):
+                sz = int(f.get("size") or 0)
+                files.append({"index": idx, "rel": f["rel"], "full": f["full"], "size": sz, "size_h": fmt_bytes(sz)})
+        elif os.path.isfile(sp):
+            sz = os.path.getsize(sp)
+            files.append({"index": 1, "rel": os.path.basename(sp), "full": sp, "size": sz, "size_h": fmt_bytes(sz)})
+    live = None
+    jid = str(u.get("job_id") or "").strip()
+    if jid:
+        with mgr.lock:
+            j = mgr.jobs.get(jid)
+            if j:
+                live = {
+                    "id": jid,
+                    "status": j.get("status", ""),
+                    "ul_speed": j.get("ul_speed", 0),
+                    "peers": j.get("peers", 0),
+                    "seeders": j.get("seeders", 0),
+                    "seed_ratio": j.get("seed_ratio", 0.0),
+                }
+    return {
+        "ok": True,
+        "upload": u,
+        "files": files,
+        "trackers": trackers,
+        "piece_length": piece_length,
+        "comment": comment,
+        "created_by": created_by,
+        "torrent_exists": bool(tp and os.path.isfile(tp)),
+        "source_exists": bool(sp and os.path.exists(sp)),
+        "live": live,
+    }
+
+import base64
+import gzip
+import hashlib
+import re
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+_BTIH_HEX_RE = re.compile(r"xt=urn:btih:([0-9a-fA-F]{40})", re.I)
+_BTIH_B32_RE = re.compile(r"xt=urn:btih:([A-Z2-7]{32})", re.I)
+_UA = {"User-Agent": "KYOKO/2.0", "Accept-Encoding": "gzip"}
+
+def extract_magnet_infohash(uri):
+    """Return uppercase 40-char hex BTIH infohash from a magnet URI, or ''."""
+    s = str(uri or "").strip()
+    if not s.lower().startswith("magnet:?"):
+        return ""
+    m = _BTIH_HEX_RE.search(s)
+    if m:
+        return m.group(1).upper()
+    m32 = _BTIH_B32_RE.search(s)
+    if m32:
+        try:
+            return base64.b32decode(m32.group(1).upper()).hex().upper()
+        except Exception:
+            return ""
+    return ""
+
+def extract_magnet_trackers(uri):
+    """Extract tracker URLs embedded in a magnet URI's tr= query parameters."""
+    s = str(uri or "").strip()
+    if not s.lower().startswith("magnet:?"):
+        return []
+    try:
+        qs = urllib.parse.parse_qs(s.split("?", 1)[1], keep_blank_values=False)
+        out = []
+        for tr in qs.get("tr", []):
+            tr = str(tr or "").strip()
+            if tr and tr not in out:
+                out.append(tr)
+        return out
+    except Exception:
+        return []
+
+def _bdecode_at(buf, idx):
+    """Minimal safe bencode decoder returning (value, next_idx, info_slice_bounds)."""
+    n = len(buf)
+    if idx >= n:
+        raise ValueError("EOF")
+    c = buf[idx:idx + 1]
+    if c == b"i":
+        end = buf.index(b"e", idx + 1)
+        return int(buf[idx + 1:end]), end + 1, None
+    if c == b"l":
+        out = []
+        p = idx + 1
+        info_span = None
+        while buf[p:p + 1] != b"e":
+            v, p, sub = _bdecode_at(buf, p)
+            out.append(v)
+            if sub and info_span is None:
+                info_span = sub
+        return out, p + 1, info_span
+    if c == b"d":
+        out = {}
+        p = idx + 1
+        info_span = None
+        while buf[p:p + 1] != b"e":
+            k, p, _ = _bdecode_at(buf, p)
+            v_start = p
+            v, p, sub = _bdecode_at(buf, p)
+            if k == b"info":
+                info_span = (v_start, p)
+            elif sub and info_span is None:
+                info_span = sub
+            out[k] = v
+        return out, p + 1, info_span
+    if b"0" <= c <= b"9":
+        colon = buf.index(b":", idx)
+        ln = int(buf[idx:colon])
+        if ln < 0 or colon + 1 + ln > n:
+            raise ValueError("Bad string length")
+        start = colon + 1
+        return buf[start:start + ln], start + ln, None
+    raise ValueError("Invalid bencode token")
+
+def verify_torrent_infohash(raw_bytes, expected_hex):
+    """Return True if raw_bytes is a valid bencoded torrent whose info dict SHA-1 matches expected_hex."""
+    if not raw_bytes or len(raw_bytes) < 32 or not raw_bytes.startswith(b"d"):
+        return False
+    try:
+        parsed, _, info_span = _bdecode_at(raw_bytes, 0)
+        if not isinstance(parsed, dict) or not info_span:
+            return False
+        s, e = info_span
+        digest = hashlib.sha1(raw_bytes[s:e]).hexdigest().upper()
+        return digest == str(expected_hex or "").strip().upper()
+    except Exception:
+        return False
+
+def parse_torrent_summary(torrent_path):
+    """Read file list, piece length, and trackers from a local .torrent file safely."""
+    try:
+        with open(torrent_path, "rb") as fh:
+            raw = fh.read(4 * 1024 * 1024)
+        parsed, _, _ = _bdecode_at(raw, 0)
+        if not isinstance(parsed, dict):
+            return {}
+        info = parsed.get(b"info") or {}
+        piece_length = int(info.get(b"piece length") or 0)
+        files = []
+        if isinstance(info.get(b"files"), list):
+            for idx, f in enumerate(info[b"files"], 1):
+                parts = [p.decode("utf-8", errors="replace") for p in (f.get(b"path") or [])]
+                rel = "/".join(parts) or f"file_{idx}"
+                files.append({"index": idx, "rel": rel, "size": int(f.get(b"length") or 0)})
+        elif b"length" in info:
+            nm = (info.get(b"name") or b"file").decode("utf-8", errors="replace")
+            files.append({"index": 1, "rel": nm, "size": int(info.get(b"length") or 0)})
+        trackers = []
+        ann = parsed.get(b"announce")
+        if isinstance(ann, bytes):
+            trackers.append(ann.decode("utf-8", errors="replace"))
+        for tier in (parsed.get(b"announce-list") or []):
+            if isinstance(tier, list):
+                for tr in tier:
+                    if isinstance(tr, bytes):
+                        u = tr.decode("utf-8", errors="replace")
+                        if u not in trackers:
+                            trackers.append(u)
+        return {
+            "piece_length": piece_length,
+            "files": files,
+            "trackers": trackers,
+            "comment": (parsed.get(b"comment") or b"").decode("utf-8", errors="replace"),
+        }
+    except Exception:
+        return {}
+
+def _fetch_one(url, expected_hex, timeout):
+    req = urllib.request.Request(url, headers=_UA)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read(2 * 1024 * 1024)
+        if resp.headers.get("Content-Encoding", "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
+            try:
+                raw = gzip.decompress(raw)
+            except Exception:
+                pass
+    if verify_torrent_infohash(raw, expected_hex):
+        return raw
+    return None
+
+def resolve_magnet_torrent_bytes(uri, timeout=1.2):
+    """Try fast parallel HTTPS metadata cache lookup with SHA-1 infohash verification."""
+    ih = extract_magnet_infohash(uri)
+    if not ih:
+        return None
+    urls = [
+        f"https://itorrents.org/torrent/{ih}.torrent",
+        f"https://torrage.info/torrent.php?h={ih}",
+        f"https://btcache.me/torrent/{ih}",
+    ]
+    pool = ThreadPoolExecutor(max_workers=len(urls))
+    try:
+        futs = [pool.submit(_fetch_one, u, ih, timeout) for u in urls]
+        for fut in as_completed(futs, timeout=timeout + 0.3):
+            try:
+                data = fut.result()
+                if data:
+                    return data
+            except Exception:
+                pass
+    except Exception:
+        pass
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return None
+
+import os
+import re
+import json
+import time
+import uuid
+import shutil
+import base64
+import hashlib
+import zipfile
+import threading
+import subprocess
+import urllib.parse
+import urllib.request
+import http.client
+import urllib.error
+import xml.etree.ElementTree as ET
+from collections import deque, OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+
+from app.core.security import (
+    scan_path_security, create_safe_zip, get_crypto,
+    encrypt_e2ee_vault, decrypt_e2ee_vault,
+    validate_safe_external_url, panic_wipe_traces,
+)
+from app.core.config import (
+    DEFAULT_SETTINGS, DEFAULT_SHORTCUTS, load_shortcuts, save_shortcuts,
+    load_search_history, save_search_history, load_uploads, save_uploads,
+    IN_COLAB, CONFIG, colab_drive, fmt_bytes, sanitize_filename,
+    get_free_space, is_drive_mounted, find_free_port,
+    parse_batch_text_inputs, canonical_uri_key, list_job_files,
+    ensure_aria2_installed, load_settings, save_settings,
+    list_network_interfaces, load_history, save_history,
+    reset_settings_to_defaults,
+)
+
+class DriveZipMixin:
+    def start_drive_sync(self, job_id, selected_path=None):
+        if not IN_COLAB:
+            return {"ok": False, "error": "Google Drive integration is available in Google Colab."}
+        if not is_drive_mounted():
+            return {"ok": False, "error": "Google Drive is not connected."}
+
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if not job or not job["files"]:
+                return {"ok": False, "error": "No completed files found."}
+            if job["status"] in ("syncing_drive", "packaging"):
+                return {"ok": False, "error": "Item is already being processed."}
+
+            if selected_path and selected_path != "__ALL__":
+                target_files = [f for f in job["files"] if f["full"] == selected_path]
+                if not target_files:
+                    return {"ok": False, "error": "Selected file not found."}
+            else:
+                target_files = list(job["files"])
+
+            job["status"] = "syncing_drive"
+            job["pct"] = 0.0
+            job["dl_speed"] = 0
+            job["io_cancel"].clear()
+            job["note"] = f"Uploading {len(target_files)} file(s) to {CONFIG['DRIVE_SUBDIR']}..."
+            job["note_level"] = "info"
+
+        self.io_pool.submit(self._drive_sync_worker, job_id, target_files)
+        return {"ok": True}
+
+    def _drive_sync_worker(self, job_id, files_list):
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if not job:
+                return
+            t_name = job["name"]
+            cancel_ev = job["io_cancel"]
+
+        total_bytes = sum(f["size"] for f in files_list)
+        drive_root = os.path.join(CONFIG["DRIVE_MOUNT"], CONFIG["DRIVE_SUBDIR"])
+
+        try:
+            os.makedirs(drive_root, exist_ok=True)
+            dr_free = get_free_space(drive_root)
+            if dr_free and total_bytes > dr_free - (50 * 1024 * 1024):
+                raise RuntimeError(f"Insufficient Drive storage ({fmt_bytes(total_bytes)} required, {fmt_bytes(dr_free)} available).")
+
+            is_single = len(files_list) == 1
+            safe_root = sanitize_filename(t_name)
+            target_base = drive_root if is_single else os.path.join(drive_root, safe_root)
+            os.makedirs(target_base, exist_ok=True)
+
+            copied = 0
+            t0 = time.time()
+            last_upd = 0.0
+            final_dest = target_base
+
+            for f in files_list:
+                if is_single:
+                    dst_path = os.path.join(drive_root, sanitize_filename(os.path.basename(f["full"])))
+                    final_dest = dst_path
+                else:
+                    parts = [sanitize_filename(p) for p in f["rel"].split(os.sep)]
+                    dst_path = os.path.join(target_base, *parts)
+                    os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+
+                with open(f["full"], "rb") as src, open(dst_path, "wb") as dst:
+                    while True:
+                        if cancel_ev.is_set():
+                            raise InterruptedError("Drive upload cancelled.")
+                        buf = src.read(CONFIG["COPY_CHUNK_BYTES"])
+                        if not buf:
+                            break
+                        dst.write(buf)
+                        copied += len(buf)
+                        now = time.time()
+                        if now - last_upd >= 0.25 or copied == total_bytes:
+                            spd = copied / max(now - t0, 0.01)
+                            eta = (total_bytes - copied) / spd if spd > 0 else 0
+                            with self.lock:
+                                if job_id in self.jobs:
+                                    j = self.jobs[job_id]
+                                    j["done_bytes"] = copied
+                                    j["total_bytes"] = total_bytes
+                                    j["pct"] = (copied / total_bytes * 100.0) if total_bytes else 100.0
+                                    j["dl_speed"] = int(spd)
+                                    j["eta"] = eta
+                            last_upd = now
+
+            rel_drive = final_dest.replace(CONFIG["DRIVE_MOUNT"] + "/", "")
+            with self.lock:
+                if job_id in self.jobs:
+                    j = self.jobs[job_id]
+                    j["status"] = "complete"
+                    j["pct"] = 100.0
+                    j["done_bytes"] = sum(x["size"] for x in j["files"])
+                    j["total_bytes"] = j["done_bytes"]
+                    j["dl_speed"] = 0
+                    j["eta"] = 0
+                    j["drive_path"] = rel_drive
+                    j["note"] = f"Uploaded to Drive: {rel_drive}"
+                    j["note_level"] = "ok"
+            self._persist_queue(force=True)
+        except Exception as e:
+            with self.lock:
+                if job_id in self.jobs:
+                    j = self.jobs[job_id]
+                    j["status"] = "complete"
+                    j["pct"] = 100.0
+                    j["dl_speed"] = 0
+                    j["note"] = f"Drive upload failed: {e}"
+                    j["note_level"] = "err"
+
+    def sync_all_unsynced(self):
+        if not IN_COLAB:
+            return {"ok": False, "started": 0, "error": "Google Drive integration is only available in Google Colab."}
+        if not is_drive_mounted():
+            return {"ok": False, "started": 0, "error": "Google Drive is not connected."}
+        with self.lock:
+            targets = [
+                jid for jid, j in self.jobs.items()
+                if j["status"] == "complete" and j["files"] and not j.get("drive_path")
+            ]
+        started = 0
+        for jid in targets:
+            if self.start_drive_sync(jid).get("ok"):
+                started += 1
+        return {"ok": True, "started": started}
+
+    def prepare_zip(self, job_id):
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if not job or not job["files"]:
+                return {"ok": False, "error": "No files available to archive."}
+            if job.get("zip_path") and os.path.exists(job["zip_path"]):
+                return {"ok": True, "ready": True, "path": job["zip_path"]}
+            if job["status"] in ("syncing_drive", "packaging"):
+                return {"ok": False, "error": "Archive is already being prepared."}
+
+            total_bytes = sum(f["size"] for f in job["files"])
+            vm_free = get_free_space(CONFIG["WORK_DIR"])
+            if total_bytes > vm_free - CONFIG["DISK_RESERVE_BYTES"]:
+                return {
+                    "ok": False,
+                    "error": f"Insufficient storage for ZIP ({fmt_bytes(total_bytes)} required, {fmt_bytes(vm_free)} available).",
+                }
+
+            job["status"] = "packaging"
+            job["pct"] = 0.0
+            job["dl_speed"] = 0
+            job["zip_just_ready"] = False
+            job["io_cancel"].clear()
+            job["note"] = "Creating uncompressed Zip64 archive..."
+            job["note_level"] = "info"
+
+        self.io_pool.submit(self._zip_worker, job_id)
+        return {"ok": True, "ready": False}
+
+    def _zip_worker(self, job_id):
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if not job:
+                return
+            files_list = list(job["files"])
+            t_name = job["name"]
+            cancel_ev = job["io_cancel"]
+
+        total_bytes = sum(f["size"] for f in files_list)
+        zip_path = os.path.join(CONFIG["WORK_DIR"], f"{sanitize_filename(t_name)}_{job_id}.zip")
+
+        try:
+            written = 0
+            t0 = time.time()
+            last_upd = 0.0
+            with zipfile.ZipFile(zip_path, mode="w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
+                for f in files_list:
+                    zinfo = zipfile.ZipInfo(f["rel"])
+                    zinfo.compress_type = zipfile.ZIP_STORED
+                    with open(f["full"], "rb") as src, zf.open(zinfo, mode="w", force_zip64=True) as dst:
+                        while True:
+                            if cancel_ev.is_set():
+                                raise InterruptedError("Archiving cancelled.")
+                            buf = src.read(CONFIG["COPY_CHUNK_BYTES"])
+                            if not buf:
+                                break
+                            dst.write(buf)
+                            written += len(buf)
+                            now = time.time()
+                            if now - last_upd >= 0.25 or written == total_bytes:
+                                spd = written / max(now - t0, 0.01)
+                                with self.lock:
+                                    if job_id in self.jobs:
+                                        j = self.jobs[job_id]
+                                        j["done_bytes"] = written
+                                        j["total_bytes"] = total_bytes
+                                        j["pct"] = (written / total_bytes * 100.0) if total_bytes else 100.0
+                                        j["dl_speed"] = int(spd)
+                                last_upd = now
+
+            with self.lock:
+                if job_id in self.jobs:
+                    j = self.jobs[job_id]
+                    j["status"] = "complete"
+                    j["pct"] = 100.0
+                    j["done_bytes"] = total_bytes
+                    j["dl_speed"] = 0
+                    j["zip_path"] = zip_path
+                    j["zip_just_ready"] = True
+                    j["note"] = "ZIP archive ready — starting download."
+                    j["note_level"] = "ok"
+        except Exception as e:
+            if os.path.exists(zip_path):
+                try:
+                    os.remove(zip_path)
+                except OSError:
+                    pass
+            with self.lock:
+                if job_id in self.jobs:
+                    j = self.jobs[job_id]
+                    j["status"] = "complete"
+                    j["pct"] = 100.0
+                    j["dl_speed"] = 0
+                    j["note"] = f"Archive error: {e}"
+                    j["note_level"] = "err"
+
+    def consume_zip_ready(self, job_id):
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if not job or not job.get("zip_just_ready"):
+                return None
+            job["zip_just_ready"] = False
+            return job.get("zip_path")
