@@ -39,16 +39,13 @@ CORE_JS_PART2 = r"""
     },
     place: function () {
       var pop = menuPop, anchor = this.anchor; if (!pop || !anchor) return;
-      var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());
-      var r = anchor.getBoundingClientRect(), pw = pop.offsetWidth || 230, ph = pop.offsetHeight || 180;
-      var margin = isMob ? 18 : 8;
-      var left = Math.min(Math.max(12, r.right - pw), window.innerWidth - pw - margin);
-      var top = r.bottom + 6, flipUp = false;
-      var safeBottom = window.innerHeight - (isMob ? 84 : 12);
-      if (top + ph > safeBottom && r.top > 12) { top = Math.max(12, Math.min(r.top - ph - 6, safeBottom - ph)); flipUp = true; }
-      else if (top + ph > safeBottom) { top = Math.max(12, safeBottom - ph); }
-      pop.style.transformOrigin = flipUp ? 'bottom right' : 'top right';
-      pop.style.left = Math.round(left) + 'px'; pop.style.top = Math.round(top) + 'px';
+      var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone()), bottomSafe = isMob ? 96 : 12;
+      var maxH = Math.max(140, window.innerHeight - bottomSafe - 24); pop.style.maxHeight = maxH + 'px'; pop.style.overflowY = 'auto';
+      var r = anchor.getBoundingClientRect(), pw = pop.offsetWidth || 230, ph = Math.min(pop.offsetHeight || 180, maxH);
+      var left = Math.min(Math.max(12, r.right - pw), window.innerWidth - pw - (isMob ? 18 : 8));
+      var spaceBelow = window.innerHeight - bottomSafe - r.bottom - 6, flipUp = (spaceBelow < ph && (r.top - 18) > spaceBelow);
+      var top = Math.min(Math.max(12, flipUp ? (r.top - ph - 6) : (r.bottom + 6)), Math.max(12, window.innerHeight - bottomSafe - ph));
+      pop.style.transformOrigin = flipUp ? 'bottom right' : 'top right'; pop.style.left = Math.round(left) + 'px'; pop.style.top = Math.round(top) + 'px';
     }
   };
   /* ---------- Custom dropdown: replaces every native <select> ---------- */

@@ -323,13 +323,7 @@ MOBILE_UI_JS = r"""
 
   /* ---------- Tap a transfer card to open its details ---------- */
   function initCardTap() {
-    document.addEventListener('click', function (e) {
-      if (!isPhone()) return;
-      var job = e.target.closest('.app-shell .job');
-      if (!job || e.target.closest('button, a, input, label, .job-actions') || job.closest('.selecting')) return;
-      var btn = job.querySelector('[data-inspect]');
-      if (btn) { job.classList.add('is-card-tap'); setTimeout(function () { job.classList.remove('is-card-tap'); }, 150); btn.click(); }
-    });
+    // Card-body tap disabled on mobile; open details via the 3-dots kebab menu.
   }
 
   /* ---------- On-screen keyboard offset ---------- */
