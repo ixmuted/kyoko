@@ -338,7 +338,7 @@ DASH_JS_QUEUE = r"""
       if (box.dataset.renderKey !== emptyKey) {
         box.dataset.renderKey = emptyKey;
         box.innerHTML = isMob
-          ? '<div class="empty"><div class="empty-ico-circle">' + I('inbox', 24) + '</div><h3>No active transfers</h3><p>Add a magnet link or search public indexes to begin.</p><div class="empty-cta-row"><button type="button" class="btn primary" data-open-add>' + I('plus', 16) + '<span>Add transfer</span></button><button type="button" class="btn" data-open-search-empty>' + I('search', 16) + '<span>Search</span></button></div></div>'
+          ? '<div class="empty"><div class="empty-ico-circle">' + I('inbox', 24) + '</div><h3>No active transfers</h3><p>Tap + or Search above to begin.</p></div>'
           : '<div class="empty">' + ILL_WS + '<h3>Your workstation is clear</h3><p>Add a magnet link or .torrent file, or use the search button to find public torrents.</p></div>';
       }
       return;

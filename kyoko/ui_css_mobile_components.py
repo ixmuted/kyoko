@@ -279,7 +279,42 @@ UI_CSS_MOBILE_COMPONENTS = r"""
   body[data-page="settings"] #modeBtn { width: 100%; height: 46px; min-height: 46px; justify-content: center; padding: 0 16px; gap: 10px; border-radius: 999px; background: var(--bg-surface-2); border: 0; font-size: 14.5px; color: var(--ink-primary); }
   body[data-page="settings"] #modeBtn.active { background: var(--m-accent-tint); color: var(--m-accent); }
   body[data-page="settings"] .set-search-wrap { display: none; }
-  body[data-page="settings"].set-search-open:not(.mobile-set-detail) .set-search-wrap { display: block; animation: kySheetIn var(--m-short-4) var(--m-ease-std-dec); }
+  body[data-page="settings"].set-search-open:not(.mobile-set-detail) .set-search-wrap { display: block; position: relative; animation: kySheetIn 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+  /* Compact, smooth top-5 Settings search suggestions container */
+  body[data-page="settings"] #settingsSearchPopover.spop {
+    position: absolute; top: calc(100% + 8px); left: 0; right: 0; z-index: 90;
+    max-height: 276px; overflow-y: auto; padding: 6px; border-radius: 20px;
+    background: var(--m-pop); border: 1px solid var(--m-border);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+    opacity: 0; transform: translate3d(0, -6px, 0) scale(0.98);
+    pointer-events: none; visibility: hidden;
+    transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 180ms;
+  }
+  body[data-page="settings"] #settingsSearchPopover.spop[data-open="true"] {
+    opacity: 1; transform: translate3d(0, 0, 0) scale(1);
+    pointer-events: auto; visibility: visible;
+    transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s;
+  }
+  body[data-page="settings"] #settingsSearchPopover .spop-row {
+    min-height: 44px; padding: 8px 12px; border-radius: 14px; gap: 10px;
+    transition: background-color 140ms ease;
+  }
+  /* Centered Filter transfers search bar text on mobile */
+  .app-shell .toolbar .search-field input,
+  #qSearchWrap input { text-align: center; }
+  /* Smooth pagination content swap (zero flicker) */
+  @keyframes kyPageSwap { from { opacity: 0.35; transform: translate3d(0, 5px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+  .ky-page-swap { animation: kyPageSwap 190ms cubic-bezier(0.22, 1, 0.36, 1); }
+  /* Mobile QR modal: zero over-clipping, clean square canvas & stacked pill actions */
+  .qr-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 100%; max-width: 100%; overflow: hidden; padding: 4px 0 8px; }
+  .qr-box { display: grid; place-items: center; width: min(228px, calc(100vw - 88px)); height: min(228px, calc(100vw - 88px)); padding: 12px; border-radius: 20px; background: #ffffff; box-sizing: border-box; overflow: hidden; }
+  .qr-box svg { width: 100% !important; height: 100% !important; max-width: 100%; max-height: 100%; display: block; }
+  .qr-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; width: 100%; }
+  .qr-actions .btn { flex: 1 1 130px; min-height: 44px; border-radius: 999px; justify-content: center; }
+  /* Mobile Library transfer details sheet */
+  .lib-det-sheet { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 6px; }
+  .lib-det-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-top: 8px; }
+  .lib-det-acts .btn { width: 100%; min-height: 44px; border-radius: 999px; justify-content: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {

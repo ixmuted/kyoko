@@ -268,8 +268,7 @@ UI_CSS_MOBILE_POLISH = r"""
     transform: scale(1.04);
   }
   body.add-sheet-open .app-shell .toolbar.is-select,
-  body:has(#searchDrawer.open) .app-shell .toolbar.is-select,
-  body:has(#createTorrentSheet.is-open) .app-shell .toolbar.is-select {
+  body.sheet-open .app-shell .toolbar.is-select {
     opacity: 0;
     pointer-events: none;
     transform: translate3d(0, 16px, 0);
@@ -410,10 +409,14 @@ UI_CSS_MOBILE_POLISH = r"""
     box-shadow: 0 0 0 3px var(--m-accent-tint);
   }
 
-  /* Danger Zone: uniform aligned pill column */
+  /* Danger Zone: uniform fixed-width pill column */
   body[data-page="settings"] [data-cat-pane="danger"] .btn.danger {
-    min-width: 112px;
+    width: 136px !important;
+    min-width: 136px !important;
+    max-width: 136px !important;
+    padding: 0 12px !important;
     justify-content: center;
+    text-align: center;
     white-space: nowrap;
     flex-shrink: 0;
   }

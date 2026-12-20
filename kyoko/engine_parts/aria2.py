@@ -136,8 +136,14 @@ class Aria2Engine:
         if enable_dht6:
             cmd.append(f"--dht-file-path6={dht6_path}")
         if is_android:
-            cmd.append(f"--dht-listen-port={listen_port_arg}")
-            cmd.append("--check-certificate=false")
+            cmd.extend([
+                f"--dht-listen-port={listen_port_arg}",
+                "--check-certificate=false",
+                "--console-log-level=error",
+                "--max-download-result=200",
+                "--auto-save-interval=60",
+                "--bt-enable-hook-after-hash-check=false",
+            ])
         cmd.append(f"--max-tries={max(0, min(30, int(cfg.get('max_tries', 8) or 0)))}")
         cmd.append(f"--retry-wait={max(0, min(60, int(cfg.get('piece_retry_wait', 2) or 0)))}")
         cmd.append(f"--connect-timeout={max(3, min(120, int(cfg.get('connect_timeout', 15) or 15)))}")

@@ -91,7 +91,7 @@ SETTINGS_JS = r"""
     sMatches = sIndex.filter(function (it) {
       return it.catLabel.toLowerCase().indexOf(q) >= 0 || it.fieldLabel.toLowerCase().indexOf(q) >= 0 ||
         it.desc.toLowerCase().indexOf(q) >= 0 || it.hay.indexOf(q) >= 0;
-    }).slice(0, 8);
+    }).slice(0, isPhone() ? 5 : 8);
     sCursor = sMatches.length ? 0 : -1;
     sPop.innerHTML = sMatches.length ? sMatches.map(function (m, idx) {
       return '<button type="button" class="spop-row' + (idx === 0 ? ' on' : '') + '" role="option" data-idx="' + idx + '" data-cat="' + esc(m.catId) + '" data-field="' + esc(m.fieldId) + '">' +

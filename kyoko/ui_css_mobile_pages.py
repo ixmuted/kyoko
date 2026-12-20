@@ -132,7 +132,7 @@ UI_CSS_MOBILE_PAGES = r"""
   [data-snap-mode="full"] .sheet-chevron-btn svg { transform: rotate(180deg); }
 
   /* ---------- Search Torrents Sheet ---------- */
-  #searchDrawer .sr-top { gap: 10px; padding: 0 16px 8px; flex: none; }
+  #searchDrawer .sr-top { gap: 10px; padding: 0 16px 6px; flex: none; border-bottom: 0 !important; }
   #searchDrawer .sr-head { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 0 0 6px; touch-action: none; }
   #searchDrawer .sr-head-acts { display: inline-flex; align-items: center; gap: 6px; }
   #searchDrawer .sr-close, #searchDrawer .sr-kebab .ky-kebab-trigger { width: 40px; height: 40px; min-width: 40px; min-height: 40px; border-radius: 50%; background: var(--bg-surface-2); }
@@ -150,6 +150,7 @@ UI_CSS_MOBILE_PAGES = r"""
   #searchDrawer .shist-wrap,
   #searchDrawer [data-skebab="clear-history"],
   #searchDrawer [data-skebab="clear-cache"],
+  #searchDrawer .ky-menu-sep,
   #searchDrawer #sCustomFetch,
   #searchDrawer .sr-custom-foot { display: none !important; }
 
@@ -159,10 +160,13 @@ UI_CSS_MOBILE_PAGES = r"""
     overflow-y: hidden; overscroll-behavior-y: contain;
   }
   #searchDrawer[data-snap-mode="full"] .drawer-body { overflow-y: auto; }
-  #searchDrawer .sr-item { content-visibility: auto; contain-intrinsic-size: auto 74px; border-radius: var(--m-card); background: var(--bg-surface); margin-bottom: 6px; padding: 14px; border: 0; }
+  #searchDrawer .sr-item { content-visibility: auto; contain-intrinsic-size: auto 92px; height: 92px; min-height: 92px; box-sizing: border-box; display: flex; align-items: center; border-radius: var(--m-card); background: var(--bg-surface); margin-bottom: 6px; border: 0; padding: 12px 14px; }
+  #searchDrawer .sr-row { width: 100%; align-items: center; gap: 10px; }
+  #searchDrawer .sr-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.32; max-height: 2.64em; word-break: break-word; }
+  #searchDrawer .sr-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
   #searchDrawer .sr-custom-card { border-radius: var(--m-card); background: var(--bg-surface); border: 0; padding: 14px; }
   #searchDrawer .sr-custom-card .input { height: 46px; border-radius: 12px; background: var(--bg-surface-2); border: 0; width: 100%; }
-  #searchDrawer .sr-sec-label { margin: 8px 0 4px; font-size: 13px; font-weight: 500; color: var(--ink-muted); }
+  #searchDrawer .sr-sec-label { margin: 4px 0 8px; padding: 0; border: 0 !important; text-align: center; font-size: 13px; font-weight: 500; color: var(--ink-muted); }
   #searchDrawer #sPager { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 14px 0 8px; }
   #searchDrawer #sPager[hidden] { display: none; }
   #searchDrawer #sPager .pager-btn {
@@ -187,10 +191,27 @@ UI_CSS_MOBILE_PAGES = r"""
     overflow-y: auto; overscroll-behavior-y: contain;
   }
   #createTorrentSheet .ky-sheet-foot {
-    flex: none; padding: 8px 16px calc(20px + var(--safe-bottom));
-    border-top: 0; background: transparent;
+    flex: none; padding: 10px 16px calc(22px + var(--safe-bottom));
+    border-top: 0; background: var(--bg-sheet);
   }
-  #createTorrentSheet .ky-sheet-foot #create { width: 100%; }
+  #createTorrentSheet .btn {
+    height: 46px; min-height: 46px; padding: 0 18px; border-radius: 999px; border: 0;
+    background: var(--bg-surface-2); color: var(--ink-primary); font-family: var(--font-ui);
+    font-size: 14.5px; font-weight: 500; -webkit-tap-highlight-color: transparent;
+  }
+  #createTorrentSheet .ky-sheet-foot #create {
+    width: 100%; height: 50px; min-height: 50px; border: 0 !important; border-radius: 999px !important;
+    background: var(--btn-primary-bg) !important; color: var(--btn-primary-ink) !important;
+    box-shadow: none !important; -webkit-tap-highlight-color: transparent !important;
+    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease;
+  }
+  #createTorrentSheet .ky-sheet-foot #create:hover,
+  #createTorrentSheet .ky-sheet-foot #create:focus { background: var(--btn-primary-bg) !important; color: var(--btn-primary-ink) !important; }
+  #createTorrentSheet .ky-sheet-foot #create:active { transform: scale(0.97); opacity: 0.88; background: var(--btn-primary-bg) !important; }
+  .sr-acts .btn { transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease, color 200ms ease, opacity 180ms ease; }
+  .sr-acts .btn.is-adding { opacity: 0.65; transform: scale(0.95); }
+  @keyframes kyAddedPop { 0% { transform: scale(0.88); } 60% { transform: scale(1.06); } 100% { transform: scale(1); } }
+  .sr-acts .btn.is-added { animation: kyAddedPop 280ms cubic-bezier(0.22, 1, 0.36, 1); background: rgba(89, 193, 115, 0.16) !important; color: var(--status-ok) !important; }
   #createTorrentSheet .ky-sheet-foot .form-hint,
   #createTorrentSheet #storageHint,
   #createTorrentSheet #tnameField,
@@ -302,7 +323,8 @@ UI_CSS_MOBILE_PAGES = r"""
   .app-shell .group-head .n { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--bg-surface); font-size: 11px; line-height: 19px; text-align: center; }
   .app-shell .job { position: relative; display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: start; column-gap: 12px; padding: 14px 14px; border: 1px solid transparent; border-radius: var(--m-card); background: var(--bg-surface); transition: transform var(--m-short-2) var(--m-ease-std-acc), background-color var(--m-short-3) var(--m-ease-std); }
   .app-shell .job:last-child { border-bottom: 1px solid transparent; }
-  .app-shell .job:active { transform: scale(0.99); background: var(--bg-surface-2); }
+  .app-shell .job { -webkit-tap-highlight-color: transparent; }
+  .app-shell .job.is-card-tap { transform: scale(0.985); background: var(--bg-surface-2); }
   .app-shell .job.selected, .app-shell .job.selected:hover { border-color: var(--m-accent); background: var(--m-accent-tint); }
   .app-shell .job-ico { width: 38px; height: 38px; border-radius: 12px; background: var(--bg-surface-2); }
   .app-shell .job-line { flex-direction: row; align-items: flex-start; gap: 6px; flex-wrap: wrap; }

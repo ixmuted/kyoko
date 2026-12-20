@@ -355,12 +355,13 @@ html, body { -webkit-tap-highlight-color: transparent; }
     display: inline-flex; align-items: center; justify-content: center; flex: 0 0 var(--m-ctl);
     width: var(--m-ctl); height: var(--m-ctl); min-width: var(--m-ctl); min-height: var(--m-ctl);
     padding: 0; border-radius: 50%; background: var(--m-circle); border: 0; color: var(--ink-primary);
-    text-decoration: none;
-    transition: transform var(--m-short-2) var(--m-ease-std-acc), background-color var(--m-short-3) var(--m-ease-std), border-radius var(--m-short-3) var(--m-ease-std);
+    text-decoration: none; -webkit-tap-highlight-color: transparent;
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease, border-radius 220ms cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .app-shell .mb-circle-btn svg { width: 20px; height: 20px; stroke-width: 1.75; }
+  .app-shell .mb-circle-btn svg { width: 20px; height: 20px; stroke-width: 1.75; transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1); }
   .app-shell .mb-circle-btn.is-danger { color: var(--status-danger); }
-  .app-shell .mb-circle-btn:active { transform: scale(0.92); background: var(--m-control-pressed); }
+  .app-shell .mb-circle-btn:active { transform: scale(0.93); background: var(--m-control-pressed); }
+  .app-shell .mb-circle-btn:active svg { transform: scale(0.92); }
 
   .app-shell .mb-actions { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
   /* M3E segmented header cluster: 3dp gap, 23dp outer / 14dp inner corners */
@@ -401,15 +402,32 @@ html, body { -webkit-tap-highlight-color: transparent; }
   .app-shell .mb-brand .sb-wordmark { display: inline-block; flex: none; font-family: var(--m-font-display); font-size: 22px; font-weight: 500; letter-spacing: -0.02em; }
   .app-shell .mb-back { display: none; }
   body[data-page="settings"].mobile-set-detail .app-shell .mb-back { display: inline-flex; }
-  body[data-page="settings"].mobile-set-detail #mbSetSearch { display: none; }
+  body[data-page="settings"].mobile-set-detail #mbSetSearch,
+  body[data-page="settings"].mobile-set-detail .mb-actions { display: none !important; }
 
-  /* ---------- Bottom Navigation with 64x36dp Sliding Pill & Animated SVGs ---------- */
+  /* ---------- Bottom Navigation with Dynamic GPU Icon Micro-Animations ---------- */
   .app-shell .mobile-dock {
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center;
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; height: var(--m-dock-total);
     padding: 6px 14px calc(6px + var(--safe-bottom)); background: var(--bg-sheet); border: 0;
+    transition: opacity 150ms ease;
   }
-  body.kb-open .app-shell .mobile-dock, body.add-sheet-open .app-shell .mobile-dock, body:has(#searchDrawer.open) .app-shell .mobile-dock, body:has(#createTorrentSheet.is-open) .app-shell .mobile-dock { opacity: 0; pointer-events: none; }
+  body.kb-open .app-shell .mobile-dock, body.add-sheet-open .app-shell .mobile-dock, body.sheet-open .app-shell .mobile-dock { opacity: 0; pointer-events: none; }
+  @keyframes kyDockBounce { 0% { transform: scale(1); } 35% { transform: scale(0.84); } 72% { transform: scale(1.12); } 100% { transform: scale(1); } }
+  @keyframes kyDockSpin { 0% { transform: rotate(0deg) scale(0.9); } 65% { transform: rotate(72deg) scale(1.08); } 100% { transform: rotate(60deg) scale(1); } }
+  @keyframes kyDockLift { 0% { transform: translate3d(0, 0, 0); } 45% { transform: translate3d(0, -4px, 0) scale(1.08); } 100% { transform: translate3d(0, 0, 0); } }
+  @keyframes kyNavEnterLeft { from { opacity: 0.25; transform: translate3d(26px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+  @keyframes kyNavEnterRight { from { opacity: 0.25; transform: translate3d(-26px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+  @keyframes kyNavFadeIn { from { opacity: 0.35; transform: scale(0.992); } to { opacity: 1; transform: scale(1); } }
+  .mdock-item.is-tap-pop .mdock-ico { animation: kyDockBounce 360ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .mdock-item.is-tap-pop[href="/settings"] .mdock-ico svg { animation: kyDockSpin 380ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .mdock-item.is-tap-pop[href="/upload"] .mdock-ico svg { animation: kyDockLift 360ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .app-shell .page.ky-enter-left { animation: kyNavEnterLeft 210ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .app-shell .page.ky-enter-right { animation: kyNavEnterRight 210ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .app-shell .page.ky-enter-fade { animation: kyNavFadeIn 190ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .app-shell .page.ky-exit-left { opacity: 0.15; transform: translate3d(-22px, 0, 0); transition: opacity 100ms ease, transform 100ms ease; }
+  .app-shell .page.ky-exit-right { opacity: 0.15; transform: translate3d(22px, 0, 0); transition: opacity 100ms ease, transform 100ms ease; }
+  .app-shell .page.ky-exit-fade { opacity: 0.2; transition: opacity 95ms ease; }
   .mdock-pill { display: none !important; }
   .mdock-item {
     position: relative;

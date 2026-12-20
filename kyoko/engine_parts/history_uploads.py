@@ -341,8 +341,8 @@ class HistoryUploadsMixin:
             save_history(self.history[:500])
         if auto_seed:
             try:
-                self.add_batch(raw_text=res["magnet"], category="Uploads", start_paused=False)
-                res["seeding_queued"] = True
+                from kyoko.engine_parts.helpers import seed_created_torrent
+                res["seeding_queued"] = bool(seed_created_torrent(self, res["torrent_path"], src_path, rec))
             except Exception:
                 res["seeding_queued"] = False
         return res

@@ -147,7 +147,7 @@ HISTORY_JS = r"""
       '<span class="job-sel-size">' + esc(h.size ? fmtBytes(h.size) : '--') + '</span>' +
       '<span class="job-time"' + (d ? ' data-tip="' + esc(fmtFullDateTime(d)) + '"' : '') + '>' + esc(fmtTime(d)) + '</span>' +
       '<div class="job-actions">' +
-        (src ? '<button class="icon-btn sm" type="button" data-readd="' + esc(h.id) + '" title="Restore" aria-label="Restore">' + I('refresh-cw', 16) + '</button>' : '') +
+        (src && !(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone()) ? '<button class="icon-btn sm" type="button" data-readd="' + esc(h.id) + '" title="Restore" aria-label="Restore">' + I('refresh-cw', 16) + '</button>' : '') +
         (h.save_path && !K.inColab && !/KyokoAndroid/i.test(navigator.userAgent || '') && !(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) ? '<button class="icon-btn sm" type="button" data-open-dir="' + esc(h.id) + '" data-tip="Open folder" aria-label="Open folder">' + I('folder-open', 16) + '</button>' : '') +
         '<button class="icon-btn sm" type="button" data-hk="' + esc(h.id) + '" title="More actions" aria-label="More actions">' + KEBAB_ICO + '</button>' +
       '</div></div>';
@@ -171,6 +171,7 @@ HISTORY_JS = r"""
       if (!byKey[k]) { byKey[k] = { label: dayLabel(d), tip: fmtFullDate(d), rows: [] }; groups.push(byKey[k]); }
       byKey[k].rows.push(h);
     });
+    box.classList.remove('ky-page-swap'); void box.offsetWidth; box.classList.add('ky-page-swap');
     box.innerHTML = groups.map(function (g) {
       return '<div class="group-head"><span class="group-date"' + (g.tip ? ' data-tip="' + esc(g.tip) + '"' : '') + '>' + esc(g.label) + '</span><span class="n">' + g.rows.length + '</span></div>' + g.rows.map(rowHtml).join('');
     }).join('');
@@ -236,8 +237,10 @@ HISTORY_JS = r"""
       sel.clear(); load(1);
       return;
     }
-    var re = e.target.closest('[data-readd]');
-    if (re) { var h1 = find(re.dataset.readd); if (h1) readd(h1); return; }
+    var re = e.target.closest('[data-readd], [data-lib-det-readd]');
+    if (re) { var h1 = find(re.dataset.readd || re.dataset.libDetReadd); if (h1) { var dm = document.querySelector('.modal-scrim.open .modal-close'); if (dm) dm.click(); readd(h1); } return; }
+    var qrB = e.target.closest('[data-lib-det-qr]');
+    if (qrB) { var hq = find(qrB.dataset.libDetQr); if (hq) { var dm2 = document.querySelector('.modal-scrim.open .modal-close'); if (dm2) dm2.click(); setTimeout(function () { openQrModal(hq.name, source(hq), itemHash(hq)); }, 140); } return; }
     var od = e.target.closest('[data-open-dir]');
     if (od) { var h2 = find(od.dataset.openDir); if (h2) openFolder(h2); return; }
     var k = e.target.closest('[data-hk]');
@@ -258,7 +261,7 @@ HISTORY_JS = r"""
         } },
         { label: 'Select', icon: 'list-checks', onClick: function () { selecting = true; sel.add(h.id); syncToolbar(); renderList(); } },
         { sep: true },
-        { label: 'Delete entry', icon: 'trash-2', danger: true, onClick: async function () {
+        { label: 'Delete', icon: 'trash-2', danger: true, onClick: async function () {
           var ok = await dialog({ title: 'Delete history entry?', text: h.name, danger: true, confirm: 'Delete' });
           if (!ok) return;
           var res = await act('delete_history', { entry_id: h.id });
@@ -269,7 +272,28 @@ HISTORY_JS = r"""
       return;
     }
     var row = e.target.closest('.job[data-hid]');
-    if (row && selecting && !e.target.closest('button, a, input, .menu-pop')) toggleSel(row.dataset.hid);
+    if (row && !e.target.closest('button, a, input, .menu-pop, .job-actions')) {
+      if (selecting) { toggleSel(row.dataset.hid); return; }
+      if (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) {
+        var item = find(row.dataset.hid);
+        if (item) {
+          row.classList.add('is-card-tap');
+          setTimeout(function () { row.classList.remove('is-card-tap'); }, 150);
+          var srcL = source(item), ihL = itemHash(item), dL = itemTs(item);
+          var stL = LIB_ST[item.status] || [item.status || 'Unknown', 'plain', 'file'];
+          var detHtml = '<div class="lib-det-sheet">' +
+            '<div class="insp-row"><span>Status</span><span class="badge">' + esc(stL[0]) + '</span></div>' +
+            '<div class="insp-row"><span>Size</span><span class="mono">' + esc(item.size ? fmtBytes(item.size) : '--') + '</span></div>' +
+            (item.category ? '<div class="insp-row"><span>Category</span><span>' + esc(item.category) + '</span></div>' : '') +
+            (dL ? '<div class="insp-row"><span>Date</span><span class="mono">' + esc(fmtFullDateTime(dL)) + '</span></div>' : '') +
+            '<div class="lib-det-acts">' +
+              (srcL ? '<button type="button" class="btn primary" data-lib-det-readd="' + esc(item.id) + '">' + I('refresh-cw', 15) + '<span>Restore</span></button>' : '') +
+              (srcL || ihL ? '<button type="button" class="btn" data-lib-det-qr="' + esc(item.id) + '">' + I('qr-code', 15) + '<span>Share QR</span></button>' : '') +
+            '</div></div>';
+          dialog({ title: item.name || 'Transfer details', flushHead: true, hideActions: true, html: detHtml });
+        }
+      }
+    }
   });
 
   el('hSelectMode').addEventListener('click', function () { setSelecting(!selecting); });

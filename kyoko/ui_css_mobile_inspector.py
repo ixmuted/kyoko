@@ -7,12 +7,14 @@ UI_CSS_MOBILE_INSPECTOR = r"""
 @media (max-width: 899px) {
   #insp.drawer {
     position: fixed !important;
-    inset: 0 !important;
-    top: 32px !important;
+    left: 0 !important;
+    right: 0 !important;
+    top: auto !important;
+    bottom: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
-    height: calc(100dvh - 32px) !important;
-    max-height: calc(100dvh - 32px) !important;
+    height: auto !important;
+    max-height: 52dvh !important;
     border: 0 !important;
     border-top: 1px solid var(--m-border) !important;
     border-radius: 28px 28px 0 0 !important;
@@ -21,17 +23,39 @@ UI_CSS_MOBILE_INSPECTOR = r"""
     flex-direction: column !important;
     overflow: hidden !important;
     box-shadow: 0 -14px 44px rgba(0, 0, 0, 0.52);
+    transform: translate3d(0, 104%, 0);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 240ms cubic-bezier(0.3, 0, 0.8, 0.15), max-height 280ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 240ms;
   }
+  #insp.drawer.open {
+    transform: translate3d(0, 0, 0);
+    visibility: visible;
+    pointer-events: auto;
+    transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), max-height 280ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s;
+  }
+  #insp.drawer[data-insp-mode="detail"] { max-height: 86dvh !important; }
+  #insp.drawer[data-dragging="true"] { transition: none !important; }
+  #insp .insp-drag-zone {
+    flex: none; height: 28px; min-height: 28px; display: flex; align-items: center; justify-content: center; touch-action: none;
+  }
+  #insp .insp-drag-zone .sheet-grabber {
+    width: 34px; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.22);
+  }
+  html[data-theme="light"] #insp .insp-drag-zone .sheet-grabber { background: rgba(0, 0, 0, 0.22); }
   #insp .drawer-head {
     flex: none;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 16px 16px 12px;
+    padding: 4px 16px 12px;
     border-bottom: 1px solid var(--m-border);
     background: var(--bg-sheet);
+    touch-action: none;
   }
+  @keyframes kyScanFade { from { opacity: 0; transform: translate3d(0, 6px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+  .insp-scan-fade { display: flex; flex-direction: column; gap: 8px; animation: kyScanFade 200ms cubic-bezier(0.22, 1, 0.36, 1); }
   #insp .drawer-title {
     min-width: 0;
     flex: 1 1 auto;

@@ -42,12 +42,13 @@ CORE_JS_PART3 = r"""
     if (!uri && !h) { toast('No magnet URI or infohash available', 'info'); return; }
     var payload = (uri && uri.length <= 420) ? uri : (h ? ('magnet:?xt=urn:btih:' + h) : uri);
     var qrSvg = window.makeRealQrSvg ? window.makeRealQrSvg(payload) : '';
+    var isMobQr = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
     var html =
       '<div class="qr-wrap">' +
         '<div class="qr-box">' + qrSvg + '</div>' +
-        (h ? '<div class="hash" style="width:100%;text-align:left"><strong>BTIH:</strong> ' + esc(h) + '</div>' : '') +
-        (uri ? '<div class="hash" style="width:100%;text-align:left;max-height:84px;overflow:auto">' + esc(uri) + '</div>' : '') +
-        '<div class="cluster" style="justify-content:center">' +
+        (!isMobQr && h ? '<div class="hash" style="width:100%;text-align:left"><strong>BTIH:</strong> ' + esc(h) + '</div>' : '') +
+        (!isMobQr && uri ? '<div class="hash" style="width:100%;text-align:left;max-height:84px;overflow:auto">' + esc(uri) + '</div>' : '') +
+        '<div class="cluster qr-actions" style="justify-content:center">' +
           (h ? '<button type="button" class="btn sm" data-copy="' + esc(h) + '">' + I('hash', 14) + '<span>Copy Infohash</span></button>' : '') +
           (uri ? '<button type="button" class="btn sm btn-primary" data-copy="' + esc(uri) + '">' + I('torrent', 14) + '<span>Copy Magnet</span></button>' : '') +
         '</div>' +

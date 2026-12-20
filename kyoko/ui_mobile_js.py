@@ -157,9 +157,6 @@ MOBILE_UI_JS = r"""
   function promoteSheet(el, ms) {
     if (!el) return;
     markAnimating(ms);
-    el.style.willChange = 'transform';
-    clearTimeout(el.__wcTimer);
-    el.__wcTimer = setTimeout(function () { el.style.willChange = 'auto'; }, (ms || 380) + 80);
   }
 """ + MOBILE_SHEET_JS + r"""
   /* Static flicker-free header and pure-CSS dock pill (zero JS layout jump on load/scroll) */
@@ -186,6 +183,7 @@ MOBILE_UI_JS = r"""
       sheet.classList.add('is-open'); sheet.setAttribute('aria-hidden', 'false');
       scrim.setAttribute('data-open', 'true'); scrim.setAttribute('aria-hidden', 'false');
       if (isPhone()) {
+        document.body.classList.add('sheet-open');
         promoteSheet(sheet, 320);
         pushLayer('createsheet', function () { close(true); });
       }
@@ -196,6 +194,7 @@ MOBILE_UI_JS = r"""
       sheet.removeAttribute('data-dragging');
       sheet.classList.remove('is-open'); sheet.setAttribute('aria-hidden', 'true');
       scrim.setAttribute('data-open', 'false'); scrim.setAttribute('aria-hidden', 'true');
+      if (isPhone()) document.body.classList.remove('sheet-open');
       if (fromPop !== true && isPhone()) popLayer('createsheet');
     }
     [dragZone, head].forEach(function (h) {
@@ -329,7 +328,7 @@ MOBILE_UI_JS = r"""
       var job = e.target.closest('.app-shell .job');
       if (!job || e.target.closest('button, a, input, label, .job-actions') || job.closest('.selecting')) return;
       var btn = job.querySelector('[data-inspect]');
-      if (btn) btn.click();
+      if (btn) { job.classList.add('is-card-tap'); setTimeout(function () { job.classList.remove('is-card-tap'); }, 150); btn.click(); }
     });
   }
 
@@ -459,7 +458,7 @@ MOBILE_UI_JS = r"""
     var fontRow = document.querySelector('[data-setting-row="ui_font"]');
     if (fontRow) {
       var fDesc = fontRow.querySelector('.row-desc');
-      if (fDesc) fDesc.textContent = 'App (Claude style) or System.';
+      if (fDesc) fDesc.textContent = 'App or System.';
       var kdd = fontRow.querySelector('.kdd');
       if (kdd) {
         var cur = (document.documentElement.getAttribute('data-font') === 'system') ? 'system' : 'serif';
@@ -493,6 +492,7 @@ MOBILE_UI_JS = r"""
     initKeyboard();
     initMobileSettings();
     initMobileSettingsPolish();
+    if (typeof initMobilePageNav === 'function') initMobilePageNav();
     syncGroupCorners();
   });
 """

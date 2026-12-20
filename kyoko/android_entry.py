@@ -182,58 +182,149 @@ def is_running():
 
 
 def get_active_transfer_status():
-    """Return active download progress, title, speed, and ETA so Android shows a Material 3 progress notification ONLY while downloading."""
-    empty = {
-        "active": False, "active_cnt": 0, "title": "", "progress": 0,
-        "indeterminate": True, "dl_speed": 0, "completed": 0, "total": 0, "eta": -1,
-    }
+    """Return active download/seeding status and background preference for Android foreground service."""
     mgr = _STATE.get("manager")
+    keep_bg = True
+    try:
+        if mgr is not None and hasattr(mgr, "settings"):
+            keep_bg = bool(mgr.settings.get("keep_running_in_background", True))
+    except Exception:
+        keep_bg = True
+    empty = {
+        "active": False, "active_cnt": 0, "seeding_cnt": 0, "keep_bg": keep_bg,
+        "title": "", "progress": 0, "indeterminate": True,
+        "dl_speed": 0, "ul_speed": 0, "completed": 0, "total": 0, "eta": -1,
+    }
     if mgr is None:
         return empty
     try:
-        active_states = ("resolving", "downloading", "syncing_drive", "packaging", "queued")
+        dl_states = ("resolving", "downloading", "syncing_drive", "packaging", "queued")
         if hasattr(mgr, "lock") and hasattr(mgr, "jobs"):
             with mgr.lock:
-                active_jobs = [
-                    dict(j) for j in mgr.jobs.values()
-                    if str(j.get("status", "")).lower() in active_states
-                ]
+                all_jobs = [dict(j) for j in mgr.jobs.values()]
         else:
-            snap = mgr.snapshot()
-            jobs = snap.get("jobs") or []
-            active_jobs = [j for j in jobs if str(j.get("status", "")).lower() in active_states]
+            all_jobs = list((mgr.snapshot() or {}).get("jobs") or [])
+        dl_jobs = [j for j in all_jobs if str(j.get("status", "")).lower() in dl_states]
+        seed_jobs = [j for j in all_jobs if str(j.get("status", "")).lower() == "seeding"]
+        active_jobs = dl_jobs if dl_jobs else (seed_jobs if keep_bg else [])
         if not active_jobs:
             return empty
-        dl_speed = sum(int(j.get("dl_speed") or j.get("download_speed") or 0) for j in active_jobs)
-        completed = sum(int(j.get("done_bytes") or j.get("completed") or 0) for j in active_jobs)
-        total = sum(int(j.get("total_bytes") or j.get("total") or 0) for j in active_jobs)
-        if total > 0:
-            pct = max(0, min(100, int(round((completed * 100.0) / total))))
+        dl_speed = sum(int(j.get("dl_speed") or j.get("download_speed") or 0) for j in dl_jobs)
+        ul_speed = sum(int(j.get("ul_speed") or j.get("upload_speed") or 0) for j in all_jobs)
+        if dl_jobs:
+            completed = sum(int(j.get("done_bytes") or j.get("completed") or 0) for j in dl_jobs)
+            total = sum(int(j.get("total_bytes") or j.get("total") or 0) for j in dl_jobs)
+            if total > 0:
+                pct = max(0, min(100, int(round((completed * 100.0) / total))))
+                indeterminate = False
+            else:
+                raw_pcts = [float(j.get("pct") or j.get("progress") or 0.0) for j in dl_jobs]
+                avg = sum(raw_pcts) / len(raw_pcts) if raw_pcts else 0.0
+                pct = max(0, min(100, int(round(avg))))
+                indeterminate = pct <= 0
+            eta = int((total - completed) / dl_speed) if (dl_speed > 0 and total > completed) else -1
+            if len(dl_jobs) == 1:
+                raw_name = str(dl_jobs[0].get("name") or "").strip()
+                title = raw_name if (raw_name and raw_name.lower() != "magnet link") else "Fetching metadata…"
+            else:
+                title = f"Downloading {len(dl_jobs)} transfers"
+        else:
+            completed = sum(int(j.get("total_bytes") or 0) for j in seed_jobs)
+            total = completed
+            pct = 100
             indeterminate = False
-        else:
-            raw_pcts = [float(j.get("pct") or j.get("progress") or 0.0) for j in active_jobs]
-            avg = sum(raw_pcts) / len(raw_pcts) if raw_pcts else 0.0
-            pct = max(0, min(100, int(round(avg))))
-            indeterminate = pct <= 0
-        eta = int((total - completed) / dl_speed) if (dl_speed > 0 and total > completed) else -1
-        if len(active_jobs) == 1:
-            raw_name = str(active_jobs[0].get("name") or "").strip()
-            title = raw_name if (raw_name and raw_name.lower() != "magnet link") else "Fetching metadata…"
-        else:
-            title = f"Downloading {len(active_jobs)} transfers"
+            eta = -1
+            title = (str(seed_jobs[0].get("name") or "Seeding").strip() if len(seed_jobs) == 1 else f"Seeding {len(seed_jobs)} torrents")
         return {
             "active": True,
             "active_cnt": len(active_jobs),
+            "seeding_cnt": len(seed_jobs),
+            "keep_bg": keep_bg,
             "title": title[:64],
             "progress": pct,
             "indeterminate": indeterminate,
             "dl_speed": dl_speed,
+            "ul_speed": ul_speed,
             "completed": completed,
             "total": total,
             "eta": eta,
         }
     except Exception:
         return empty
+
+
+_PUBLISHED_MEDIA_JOBS = set()
+_MEDIA_EXTS = {
+    ".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif", ".bmp",
+    ".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".3gp",
+    ".mp3", ".m4a", ".flac", ".wav", ".ogg", ".opus", ".aac",
+}
+
+
+def pop_completed_media_files():
+    """Return newly completed image/video/audio file paths so Android publishes them to Gallery/MediaStore."""
+    mgr = _STATE.get("manager")
+    if mgr is None:
+        return []
+    out = []
+    try:
+        done_states = ("complete", "seeding", "finished")
+        with mgr.lock:
+            jobs = [dict(j) for j in mgr.jobs.values()]
+        for j in jobs:
+            jid = str(j.get("id") or "")
+            st = str(j.get("status") or "").lower()
+            if not jid or jid in _PUBLISHED_MEDIA_JOBS or st not in done_states:
+                continue
+            jdir = str(j.get("job_dir") or "")
+            if not jdir or not os.path.isdir(jdir):
+                continue
+            _PUBLISHED_MEDIA_JOBS.add(jid)
+            for root, _dirs, files in os.walk(jdir):
+                for fn in files:
+                    ext = os.path.splitext(fn)[1].lower()
+                    if ext in _MEDIA_EXTS:
+                        fp = os.path.join(root, fn)
+                        if os.path.isfile(fp) and os.path.getsize(fp) > 0:
+                            out.append(fp)
+                            if len(out) >= 40:
+                                return out
+    except Exception:
+        pass
+    return out
+
+
+def trim_memory():
+    """Release unused Python memory on Android onTrimMemory callbacks."""
+    import gc
+    try:
+        gc.collect()
+        return True
+    except Exception:
+        return False
+
+
+def apply_android_power_profile(power_save=False, metered=False):
+    """Dynamically tune aria2c global options for Android Battery Saver / metered data."""
+    eng = _STATE.get("engine")
+    if eng is None:
+        return False
+    try:
+        opts = {}
+        if power_save:
+            opts["max-concurrent-downloads"] = "2"
+            opts["bt-max-peers"] = "35"
+        elif metered:
+            opts["bt-max-peers"] = "50"
+        else:
+            mgr = _STATE.get("manager")
+            cfg = getattr(mgr, "settings", {}) if mgr else {}
+            opts["max-concurrent-downloads"] = str(max(1, min(8, int(cfg.get("max_parallel", 4) or 4))))
+            opts["bt-max-peers"] = str(min(80, max(10, int(cfg.get("max_peers", 80) or 80))))
+        eng.rpc("aria2.changeGlobalOption", [opts])
+        return True
+    except Exception:
+        return False
 
 
 def cancel_active_downloads():

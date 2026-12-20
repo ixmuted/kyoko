@@ -51,9 +51,16 @@ class MobileNativeUiTests(unittest.TestCase):
         self.assertIn("R.drawable.ic_stat_kyoko", svc)
         self.assertNotIn('setContentTitle("KYOKO")', svc)
         self.assertNotIn("Local workstation running", svc)
-        self.assertIn("setLargeIcon", svc)
-        self.assertIn("R.drawable.ic_kyoko_logo", svc)
+        self.assertNotIn("setLargeIcon", svc)
+        main_act = (ROOT / "android/app/src/main/java/com/kyoko/app/MainActivity.kt").read_text()
+        self.assertNotIn("setLargeIcon", main_act)
+        self.assertIn("onTaskRemoved", svc)
+        self.assertIn("onTrimMemory", svc)
+        self.assertIn("onTrimMemory", main_act)
         self.assertNotIn("stat_sys_download_done", svc)
+        self.assertNotIn("App (Claude style)", MOBILE_UI_JS)
+        self.assertIn("initMobilePageNav", MOBILE_UI_JS)
+        self.assertIn("attachInspectSheet", MOBILE_UI_JS)
 
     def test_font_propagates_across_all_surfaces(self):
         self.assertIn("font-family: var(--font-ui);", UI_CSS)

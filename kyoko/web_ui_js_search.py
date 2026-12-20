@@ -68,6 +68,7 @@ DASH_JS_SEARCH = r"""
   function renderSHist() {
     var wrap = el('sHistWrap'), box = el('sHistChips');
     if (!wrap || !box) return;
+    if (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) { wrap.hidden = true; box.innerHTML = ''; return; }
     var arr = loadSHist().slice(0, 5);
     wrap.hidden = !arr.length;
     box.innerHTML = arr.map(function (q) {
@@ -101,11 +102,12 @@ DASH_JS_SEARCH = r"""
     if (bg) { bg.classList.add('open'); bg.setAttribute('data-open', 'true'); }
     var isMob = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
     if (isMob) {
+      document.body.classList.add('sheet-open');
       if (which === 'searchDrawer') {
         var ctrl = ensureSearchSnap();
         if (ctrl) ctrl.open('half');
       } else {
-        KYOKO_UI.promoteSheet(d, 360);
+        KYOKO_UI.promoteSheet(d, 320);
       }
       KYOKO_UI.pushLayer('drawer', function () { closeDrawers(true); });
     }
@@ -126,6 +128,7 @@ DASH_JS_SEARCH = r"""
       if (!isMob || d.id !== 'searchDrawer') d.style.transform = '';
     });
     var bg = el('drawerBg'); if (bg) { bg.classList.remove('open'); bg.setAttribute('data-open', 'false'); }
+    if (isMob) document.body.classList.remove('sheet-open');
     if (wasOpen && fromPop !== true && window.KYOKO_UI && KYOKO_UI.popLayer) KYOKO_UI.popLayer('drawer');
   }
   window.__escStack.push(function () {
@@ -193,8 +196,10 @@ DASH_JS_SEARCH = r"""
     function paint(r, cachedAge) {
       searchItems = r.results || [];
       var totalPages = Math.max(1, Number(r.total_pages || 1));
-      status.innerHTML = esc((r.total || searchItems.length) + ' result(s)') + (cachedAge != null ? ' <span class="sr-cache-chip">Cached ' + esc(ageLabel(cachedAge)) + '<button type="button" data-sr-refresh aria-label="Refresh results">' + I('refresh', 13) + '</button></span>' : '');
+      var isMobP = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
+      status.innerHTML = esc((r.total || searchItems.length) + ' result(s)') + (!isMobP && cachedAge != null ? ' <span class="sr-cache-chip">Cached ' + esc(ageLabel(cachedAge)) + '<button type="button" data-sr-refresh aria-label="Refresh results">' + I('refresh', 13) + '</button></span>' : '');
       box.innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="empty"><h3>No results found</h3></div>';
+      box.classList.remove('ky-page-swap'); void box.offsetWidth; box.classList.add('ky-page-swap');
       if (totalPages > 1) {
         pager.classList.remove('hidden'); el('sInfo').textContent = (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? (sPage + ' / ' + totalPages) : ('Page ' + sPage + ' of ' + totalPages);
         el('sPrev').disabled = sPage <= 1; el('sNext').disabled = sPage >= totalPages || !r.has_more;

@@ -82,7 +82,12 @@ DASH_JS_DRAWERS = r"""
     if (titleEl) titleEl.textContent = isSub ? (subNames[inspTab] || 'Transfer details') : ((inspData && inspData.name) || 'Transfer details');
   }
   async function openInspector(id) {
+    var d = el('insp');
     inspId = id; inspTab = isPhoneInsp() ? 'menu' : 'overview'; inspScan = null; inspInitSel = {};
+    if (d && isPhoneInsp()) {
+      d.setAttribute('data-insp-mode', 'menu');
+      if (window.KYOKO_UI && KYOKO_UI.attachInspectSheet) KYOKO_UI.attachInspectSheet(d, function () { closeDrawers(false); });
+    }
     showDrawer('insp', 'Transfer details', skelHtml());
     var r = await act('get_details', { job_id: id });
     if (!r.ok) { el('insp').querySelector('.drawer-body').innerHTML = '<div class="empty">' + esc(r.error || 'Not found') + '</div>'; return; }
@@ -96,6 +101,8 @@ DASH_JS_DRAWERS = r"""
     var r = inspData || {}, j = jobById(inspId) || {}, mob = isPhoneInsp();
     var h = jobHash(j) || r.info_hash || '', mag = jobMagnet(j) || r.magnet || '', dir = r.job_dir || j.job_dir || '';
     syncInspHead();
+    var inspEl = el('insp');
+    if (inspEl && mob) inspEl.setAttribute('data-insp-mode', inspTab === 'menu' ? 'menu' : 'detail');
     var tabDefs = [['overview', 'Overview', 'info'], ['files', 'Files (' + inspFiles.length + ')', 'folder'], ['trackers', 'Peers & Trackers', 'radio-tower'], ['actions', 'Actions & Safety', 'sliders-horizontal']];
     var tabs = mob ? '' : ('<div class="insp-tabs">' + tabDefs.map(function (t) {
       return '<button type="button" class="insp-tab' + (inspTab === t[0] ? ' active' : '') + '" data-itab="' + t[0] + '">' + t[1] + '</button>';
@@ -195,9 +202,24 @@ DASH_JS_DRAWERS = r"""
     if (a === 'force_start') { var rf = await run('force_start', id); if (rf.ok) toast('Force start requested', 'success'); return; }
     if (a === 'recheck') { var rc = await run('recheck', id); if (rc.ok) toast('Recheck started', 'success'); return; }
     if (a === 'scan') {
+      var sBtn = el('insp') && el('insp').querySelector('[data-i="scan"]');
+      if (sBtn) { sBtn.disabled = true; sBtn.classList.add('is-busy'); }
       toast('Scanning\u2026'); var sr = await act('scan_item', { job_id: id });
+      if (sBtn) { sBtn.disabled = false; sBtn.classList.remove('is-busy'); }
       if (!sr.ok) { toast(sr.error || 'Scan failed', 'error'); return; }
-      inspScan = sr; inspTab = 'actions'; renderInspBody(); return;
+      inspScan = sr; inspTab = 'actions';
+      var out = el('iScanOut');
+      if (out) {
+        var safe = !!sr.safe;
+        var finds = (sr.findings || []).map(function (x) { return '<div class="insp-row"><span class="mono">' + esc(x.file) + '</span><span>' + esc(x.reason) + '</span></div>'; }).join('');
+        out.innerHTML = '<div class="insp-scan-fade">' +
+          '<div class="insp-row"><span>Verdict</span><span class="badge ' + (safe ? 'success' : 'bad') + '">' + (safe ? 'Clean' : 'Risk: ' + esc(sr.risk || 'warning')) + '</span></div>' +
+          '<div class="insp-row"><span>Files scanned</span><span class="mono">' + (sr.files_scanned || 0) + '</span></div>' +
+          '<div class="field"><label>SHA-512</label><div class="hash">' + esc(sr.sha512 || '--') + '</div>' +
+          (sr.sha512 ? '<button class="btn" type="button" data-copy="' + esc(sr.sha512) + '">' + I('copy', 15) + '<span>Copy SHA-512</span></button>' : '') + '</div>' +
+          (finds || '<div class="text-muted" style="font-size:12.5px">No suspicious files detected.</div>') + '</div>';
+      } else renderInspBody();
+      return;
     }
     if (a === 'all' || a === 'none') {
       boxes.forEach(function (b) { b.checked = a === 'all'; var f = inspFiles.find(function (x) { return String(x.index) === String(b.value); }); if (f) f.selected = b.checked; });
@@ -238,10 +260,14 @@ DASH_JS_DRAWERS = r"""
       var item = searchItems[Number(t.dataset.addIdx)];
       if (!item || !item.magnet) { toast('Missing magnet link', 'error'); return; }
       if (el('sInput') && el('sInput').value.trim()) commitSHist(el('sInput').value);
-      t.disabled = true;
+      t.disabled = true; t.classList.add('is-adding');
       addText(item.magnet).then(function (r) {
-        if (r.ok) { added[String(item.magnet).slice(0, 90)] = 1; t.classList.remove('btn-primary'); t.innerHTML = I('check', 14) + '<span>Added</span>'; }
-        else t.disabled = false;
+        t.classList.remove('is-adding');
+        if (r.ok) {
+          added[String(item.magnet).slice(0, 90)] = 1;
+          t.classList.remove('btn-primary'); t.classList.add('is-added');
+          t.innerHTML = I('check', 14) + '<span>Added</span>';
+        } else t.disabled = false;
       });
     }
   });
@@ -291,8 +317,9 @@ DASH_JS_DRAWERS = r"""
       { label: 'Clear completed', icon: 'trash-2', danger: true, disabled: c.done === 0, onClick: async function () { if (await dialog({ title: 'Clear completed?', text: 'Files stay on disk.', confirm: 'Clear' })) run('clear_finished'); } }
     ]);
   });
-  if (el('qPrev')) el('qPrev').addEventListener('click', function () { page = Math.max(1, page - 1); renderQueue(); });
-  if (el('qNext')) el('qNext').addEventListener('click', function () { page++; renderQueue(); });
+  function swapQueuePage(delta) { page = Math.max(1, page + delta); renderQueue(); var ql = el('queueList'); if (ql) { ql.classList.remove('ky-page-swap'); void ql.offsetWidth; ql.classList.add('ky-page-swap'); } }
+  if (el('qPrev')) el('qPrev').addEventListener('click', function () { swapQueuePage(-1); });
+  if (el('qNext')) el('qNext').addEventListener('click', function () { swapQueuePage(1); });
   if (el('bAll')) el('bAll').addEventListener('click', function () { filtered().forEach(function (j) { if (!j.is_webrtc) selected.add(j.id); }); renderQueue(); });
   if (el('bNone')) el('bNone').addEventListener('click', function () { selected.clear(); lastSelId = null; renderQueue(); });
   if (el('bDone')) el('bDone').addEventListener('click', function () { setSelecting(false); });

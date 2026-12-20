@@ -64,6 +64,7 @@ SECTIONS = [
             ("min_seeders_default", "select", "Minimum seeders", "Default filter in Search Torrents.", {
                 "options": [("0", "Any"), ("1", "1+"), ("5", "5+"), ("20", "20+"), ("50", "50+")], "int": True
             }),
+            ("keep_running_in_background", "switch", "Run in background", "Keep downloads and seeding running when app is closed.", {}),
             ("auto_drive", "switch", "Copy finished files to Google Drive", "Automatically sync completed transfers in Colab.", {}),
         ],
         "widgets": ["drive", "desktop_shortcut", "sources"],

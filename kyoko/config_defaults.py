@@ -56,6 +56,7 @@ DEFAULT_SETTINGS = {
     "start_paused": False,
     "first_last_piece": False,
     "auto_drive": False,
+    "keep_running_in_background": True,
     "seed_ratio": 0.0,
     "seed_time": 0,
     "bt_port": 6881,

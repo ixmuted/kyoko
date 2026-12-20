@@ -8,10 +8,16 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.ComponentCallbacks2
+import android.content.ContentValues
+import android.media.MediaScannerConnection
+import android.provider.MediaStore
+import android.webkit.MimeTypeMap
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.graphics.Bitmap
-import android.graphics.Canvas
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
 import android.os.IBinder
@@ -35,21 +41,48 @@ class KyokoService : Service() {
         val progress: Int,
         val indeterminate: Boolean,
         val dlSpeed: Long,
+        val ulSpeed: Long = 0L,
         val completed: Long,
         val total: Long,
         val etaSeconds: Long,
-        val count: Int
+        val count: Int,
+        val seedingOnly: Boolean = false
     )
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     private fun acquireDownloadWakeLock() {
         try {
-            if (wakeLock?.isHeld == true) return
-            val pm = getSystemService(PowerManager::class.java) ?: return
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Kyoko::DownloadWakeLock").apply {
-                setReferenceCounted(false)
-                acquire(4L * 60L * 60L * 1000L) // 4h safety cap
+            if (wakeLock?.isHeld != true) {
+                val pm = getSystemService(PowerManager::class.java)
+                wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Kyoko::DownloadWakeLock")?.apply {
+                    setReferenceCounted(false)
+                    acquire(4L * 60L * 60L * 1000L)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            val cm = getSystemService(ConnectivityManager::class.java)
+            val onWifi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            } else {
+                true
+            }
+            if (onWifi && wifiLock?.isHeld != true) {
+                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                @Suppress("DEPRECATION")
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
+                wifiLock = wm?.createWifiLock(mode, "Kyoko::WifiLock")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
             }
         } catch (_: Throwable) {
         }
@@ -57,12 +90,15 @@ class KyokoService : Service() {
 
     private fun releaseDownloadWakeLock() {
         try {
-            if (wakeLock?.isHeld == true) {
-                wakeLock?.release()
-            }
+            if (wakeLock?.isHeld == true) wakeLock?.release()
         } catch (_: Throwable) {
         }
         wakeLock = null
+        try {
+            if (wifiLock?.isHeld == true) wifiLock?.release()
+        } catch (_: Throwable) {
+        }
+        wifiLock = null
     }
 
     internal fun stopIdleNow() {
@@ -94,14 +130,17 @@ class KyokoService : Service() {
         private const val EXTRA_PROGRESS = "dl_progress"
         private const val EXTRA_INDETERMINATE = "dl_indeterminate"
         private const val EXTRA_SPEED = "dl_speed"
+        private const val EXTRA_UL_SPEED = "ul_speed"
         private const val EXTRA_COMPLETED = "dl_completed"
         private const val EXTRA_TOTAL = "dl_total"
         private const val EXTRA_ETA = "dl_eta"
         private const val EXTRA_COUNT = "dl_count"
+        private const val EXTRA_SEEDING_ONLY = "seeding_only"
 
         @Volatile var isReady: Boolean = false
         @Volatile var isForegroundActive: Boolean = false
         @Volatile var appInForeground: Boolean = false
+        @Volatile var keepRunningInBackground: Boolean = true
         @Volatile var activePort: Int = DEFAULT_PORT
         @Volatile var baseUrl: String = "http://127.0.0.1:$DEFAULT_PORT/workstation"
         @Volatile var authToken: String = ""
@@ -113,9 +152,98 @@ class KyokoService : Service() {
         private var watcherFuture: ScheduledFuture<*>? = null
         private var activeServiceRef: WeakReference<KyokoService>? = null
         @Volatile private var booting = false
-        @Volatile private var cachedLogoBitmap: Bitmap? = null
         @Volatile private var lastNotifKey: String = ""
         @Volatile private var idleTickSkip: Int = 0
+        @Volatile private var lastPowerProfileKey: String = ""
+
+        fun trimPythonMemory() {
+            engineExecutor.execute {
+                try {
+                    if (isReady && Python.isStarted()) {
+                        Python.getInstance().getModule("kyoko.android_entry").callAttr("trim_memory")
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
+        private fun publishFileToGallery(ctx: Context, src: File) {
+            try {
+                if (!src.isFile || src.length() <= 0L) return
+                val name = src.name
+                val ext = name.substringAfterLast('.', "").lowercase(Locale.US)
+                val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: return
+                val isImg = mime.startsWith("image/")
+                val isVid = mime.startsWith("video/")
+                val isAud = mime.startsWith("audio/")
+                if (!isImg && !isVid && !isAud) return
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val resolver = ctx.contentResolver
+                    val (collection, relPath) = when {
+                        isImg -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI to (Environment.DIRECTORY_PICTURES + "/Kyoko")
+                        isVid -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI to (Environment.DIRECTORY_MOVIES + "/Kyoko")
+                        else -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to (Environment.DIRECTORY_MUSIC + "/Kyoko")
+                    }
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                        put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val uri = resolver.insert(collection, values) ?: return
+                    try {
+                        resolver.openOutputStream(uri)?.use { out ->
+                            src.inputStream().use { inp -> inp.copyTo(out, 64 * 1024) }
+                        }
+                        resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                    } catch (_: Throwable) {
+                        resolver.delete(uri, null, null)
+                    }
+                } else {
+                    val pubType = when {
+                        isImg -> Environment.DIRECTORY_PICTURES
+                        isVid -> Environment.DIRECTORY_MOVIES
+                        else -> Environment.DIRECTORY_MUSIC
+                    }
+                    @Suppress("DEPRECATION")
+                    val dir = File(Environment.getExternalStoragePublicDirectory(pubType), "Kyoko").apply { mkdirs() }
+                    if (dir.canWrite()) {
+                        val dst = File(dir, name)
+                        if (!dst.exists()) src.copyTo(dst, overwrite = false)
+                        MediaScannerConnection.scanFile(ctx, arrayOf(dst.absolutePath), arrayOf(mime), null)
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
+        private fun publishCompletedMedia(appCtx: Context, py: Python) {
+            try {
+                val paths = py.getModule("kyoko.android_entry").callAttr("pop_completed_media_files").asList()
+                for (item in paths) {
+                    val fp = item?.toString()?.takeIf { it.isNotBlank() } ?: continue
+                    publishFileToGallery(appCtx, File(fp))
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
+        private fun syncPowerProfile(appCtx: Context) {
+            try {
+                val pm = appCtx.getSystemService(PowerManager::class.java)
+                val cm = appCtx.getSystemService(ConnectivityManager::class.java)
+                val powerSave = pm?.isPowerSaveMode == true
+                val metered = cm?.isActiveNetworkMetered == true
+                val key = "$powerSave|$metered"
+                if (key == lastPowerProfileKey) return
+                lastPowerProfileKey = key
+                if (isReady && Python.isStarted()) {
+                    Python.getInstance().getModule("kyoko.android_entry")
+                        .callAttr("apply_android_power_profile", powerSave, metered)
+                }
+            } catch (_: Throwable) {
+            }
+        }
 
         fun ensureEngineStarted(context: Context) {
             val appCtx = context.applicationContext
@@ -165,19 +293,30 @@ class KyokoService : Service() {
                             .asMap()
                         val active = status[PyObject.fromJava("active")]?.toBoolean() ?: false
                         val count = status[PyObject.fromJava("active_cnt")]?.toInt() ?: 0
+                        val seedCnt = status[PyObject.fromJava("seeding_cnt")]?.toInt() ?: 0
+                        keepRunningInBackground = status[PyObject.fromJava("keep_bg")]?.toBoolean() ?: true
+                        syncPowerProfile(appCtx)
+                        publishCompletedMedia(appCtx, py)
 
                         if (active && count > 0) {
-                            idleTickSkip = 0
+                            val pm = appCtx.getSystemService(PowerManager::class.java)
+                            val powerSave = pm?.isPowerSaveMode == true
+                            val dlSpd = status[PyObject.fromJava("dl_speed")]?.toLong() ?: 0L
+                            val ulSpd = status[PyObject.fromJava("ul_speed")]?.toLong() ?: 0L
+                            val seedingOnly = seedCnt > 0 && dlSpd == 0L && (status[PyObject.fromJava("progress")]?.toInt() ?: 0) >= 100
+                            idleTickSkip = if (powerSave) 3 else if (!appInForeground || seedingOnly) 1 else 0
                             val info = DownloadProgress(
                                 title = status[PyObject.fromJava("title")]?.toString()
-                                    ?.takeIf { it.isNotBlank() } ?: "Downloading…",
+                                    ?.takeIf { it.isNotBlank() } ?: (if (seedingOnly) "Seeding…" else "Downloading…"),
                                 progress = (status[PyObject.fromJava("progress")]?.toInt() ?: 0).coerceIn(0, 100),
                                 indeterminate = status[PyObject.fromJava("indeterminate")]?.toBoolean() ?: false,
-                                dlSpeed = status[PyObject.fromJava("dl_speed")]?.toLong() ?: 0L,
+                                dlSpeed = dlSpd,
+                                ulSpeed = ulSpd,
                                 completed = status[PyObject.fromJava("completed")]?.toLong() ?: 0L,
                                 total = status[PyObject.fromJava("total")]?.toLong() ?: 0L,
                                 etaSeconds = status[PyObject.fromJava("eta")]?.toLong() ?: -1L,
-                                count = count
+                                count = count,
+                                seedingOnly = seedingOnly
                             )
                             if (!isForegroundActive) {
                                 if (appInForeground || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
@@ -186,10 +325,12 @@ class KyokoService : Service() {
                                         putExtra(EXTRA_PROGRESS, info.progress)
                                         putExtra(EXTRA_INDETERMINATE, info.indeterminate)
                                         putExtra(EXTRA_SPEED, info.dlSpeed)
+                                        putExtra(EXTRA_UL_SPEED, info.ulSpeed)
                                         putExtra(EXTRA_COMPLETED, info.completed)
                                         putExtra(EXTRA_TOTAL, info.total)
                                         putExtra(EXTRA_ETA, info.etaSeconds)
                                         putExtra(EXTRA_COUNT, info.count)
+                                        putExtra(EXTRA_SEEDING_ONLY, info.seedingOnly)
                                     }
                                     try {
                                         ContextCompat.startForegroundService(appCtx, intent)
@@ -265,6 +406,10 @@ class KyokoService : Service() {
         }
 
         private fun buildContentText(info: DownloadProgress): String {
+            if (info.seedingOnly) {
+                val up = formatSpeed(info.ulSpeed)
+                return if (up.isNotEmpty()) "Seeding · ↑ $up" else "Seeding in background"
+            }
             if (info.indeterminate) {
                 val spd = formatSpeed(info.dlSpeed)
                 return if (spd.isNotEmpty()) "Starting · $spd" else "Fetching metadata…"
@@ -382,40 +527,23 @@ class KyokoService : Service() {
             }
         }
 
-        fun renderLogoBitmap(context: Context, sizePx: Int = 192): Bitmap? {
-            cachedLogoBitmap?.let { if (!it.isRecycled && it.width == sizePx) return it }
-            return try {
-                val d = ContextCompat.getDrawable(context, R.drawable.ic_kyoko_logo) ?: return null
-                val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bmp)
-                d.setBounds(0, 0, sizePx, sizePx)
-                d.draw(canvas)
-                if (sizePx == 192) cachedLogoBitmap = bmp
-                bmp
-            } catch (_: Throwable) {
-                null
-            }
-        }
-
         private fun buildDownloadNotification(context: Context, info: DownloadProgress): Notification {
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
-            val openPending = PendingIntent.getActivity(
-                context, 0, openIntent,
+            val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val openPending = PendingIntent.getActivity(context, 0, openIntent, piFlags)
             val cancelIntent = Intent(context, KyokoService::class.java).apply {
                 action = ACTION_CANCEL_DOWNLOADS
             }
-            val cancelPending = PendingIntent.getService(
-                context, 2, cancelIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+            val cancelPending = PendingIntent.getService(context, 2, cancelIntent, piFlags)
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_kyoko)
-                .setLargeIcon(renderLogoBitmap(context))
                 .setColor(0xFFD97757.toInt())
                 .setContentTitle(info.title)
                 .setContentText(buildContentText(info))
@@ -490,10 +618,12 @@ class KyokoService : Service() {
             progress = (intent?.getIntExtra(EXTRA_PROGRESS, 0) ?: 0).coerceIn(0, 100),
             indeterminate = intent?.getBooleanExtra(EXTRA_INDETERMINATE, true) ?: true,
             dlSpeed = intent?.getLongExtra(EXTRA_SPEED, 0L) ?: 0L,
+            ulSpeed = intent?.getLongExtra(EXTRA_UL_SPEED, 0L) ?: 0L,
             completed = intent?.getLongExtra(EXTRA_COMPLETED, 0L) ?: 0L,
             total = intent?.getLongExtra(EXTRA_TOTAL, 0L) ?: 0L,
             etaSeconds = intent?.getLongExtra(EXTRA_ETA, -1L) ?: -1L,
-            count = count
+            count = count,
+            seedingOnly = intent?.getBooleanExtra(EXTRA_SEEDING_ONLY, false) ?: false
         )
         val notification = buildDownloadNotification(this, info)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -509,6 +639,22 @@ class KyokoService : Service() {
         acquireDownloadWakeLock()
         ensureEngineStarted(applicationContext)
         return START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!keepRunningInBackground) {
+            cancelActiveDownloads()
+            stopKyokoEngine()
+            stopIdleNow()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            trimPythonMemory()
+        }
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {

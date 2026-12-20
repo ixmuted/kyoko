@@ -64,7 +64,6 @@ MOBILE_SHEET_JS = r"""
       var o = offsets();
       startOffset = o[mode] != null ? o[mode] : o.half;
       curOffset = startOffset;
-      sheetEl.style.willChange = 'transform';
       sheetEl.setAttribute('data-dragging', 'true');
       window.KYOKO_ANIMATING = true;
     }
@@ -188,7 +187,7 @@ MOBILE_SHEET_JS = r"""
     handleEl.addEventListener('touchstart', function (e) {
       if (e.touches.length !== 1 || e.target.closest('button, a, input, [role="menuitem"]')) return;
       startY = currentY = e.touches[0].clientY; startTime = Date.now(); dragging = true;
-      sheetEl.style.willChange = 'transform'; sheetEl.setAttribute('data-dragging', 'true');
+      sheetEl.setAttribute('data-dragging', 'true');
     }, { passive: true });
     handleEl.addEventListener('touchmove', function (e) {
       if (!dragging) return;
@@ -208,14 +207,201 @@ MOBILE_SHEET_JS = r"""
     handleEl.addEventListener('touchcancel', finish, { passive: true });
   }
 
+  /* ---------- Uniform Swipe-Down-to-Close for Inspect Sheet (#insp) ---------- */
+  function attachInspectSheet(sheetEl, onClose) {
+    if (!sheetEl || sheetEl.__inspAttached) return;
+    sheetEl.__inspAttached = true;
+    if (!sheetEl.querySelector('.insp-drag-zone')) {
+      var dz = document.createElement('div');
+      dz.className = 'insp-drag-zone sheet-drag-zone';
+      dz.setAttribute('aria-hidden', 'true');
+      dz.innerHTML = '<span class="sheet-grabber"></span>';
+      sheetEl.insertBefore(dz, sheetEl.firstChild);
+    }
+    var dragZone = sheetEl.querySelector('.insp-drag-zone');
+    var head = sheetEl.querySelector('.drawer-head');
+    var body = sheetEl.querySelector('.drawer-body');
+    var dragging = false, startY = 0, startT = 0, dy = 0, raf = 0;
+
+    function startDrag(y) {
+      dragging = true; startY = y; startT = Date.now(); dy = 0;
+      sheetEl.setAttribute('data-dragging', 'true');
+    }
+    function moveDrag(y) {
+      if (!dragging) return;
+      dy = Math.max(0, y - startY);
+      if (!raf) {
+        raf = requestAnimationFrame(function () {
+          raf = 0;
+          if (dragging) sheetEl.style.transform = 'translate3d(0, ' + Math.round(dy) + 'px, 0)';
+        });
+      }
+    }
+    function endDrag() {
+      if (!dragging) return;
+      dragging = false;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      sheetEl.removeAttribute('data-dragging');
+      var v = dy / Math.max(1, Date.now() - startT);
+      sheetEl.style.transform = '';
+      if (dy > 90 || (dy > 32 && v > 0.5)) {
+        if (typeof onClose === 'function') onClose();
+      }
+    }
+    [dragZone, head].forEach(function (h) {
+      if (!h) return;
+      h.addEventListener('touchstart', function (e) {
+        if (!isPhone() || !sheetEl.classList.contains('open') || e.touches.length !== 1) return;
+        if (e.target.closest('button, a, input')) return;
+        startDrag(e.touches[0].clientY);
+      }, { passive: true });
+      h.addEventListener('touchmove', function (e) { if (dragging) moveDrag(e.touches[0].clientY); }, { passive: true });
+      h.addEventListener('touchend', endDrag, { passive: true });
+      h.addEventListener('touchcancel', endDrag, { passive: true });
+    });
+    if (body) {
+      var bStartY = 0, bArmed = false;
+      body.addEventListener('touchstart', function (e) {
+        bArmed = isPhone() && sheetEl.classList.contains('open') && e.touches.length === 1 && (body.scrollTop || 0) <= 1;
+        bStartY = bArmed ? e.touches[0].clientY : 0;
+      }, { passive: true });
+      body.addEventListener('touchmove', function (e) {
+        if (!bArmed) return;
+        var delta = e.touches[0].clientY - bStartY;
+        if (!dragging && delta > 14 && (body.scrollTop || 0) <= 1) startDrag(e.touches[0].clientY);
+        if (dragging) moveDrag(e.touches[0].clientY);
+      }, { passive: true });
+      body.addEventListener('touchend', function () { bArmed = false; endDrag(); }, { passive: true });
+      body.addEventListener('touchcancel', function () { bArmed = false; endDrag(); }, { passive: true });
+    }
+  }
+
+  /* ---------- M3 Page Transitions, Horizontal Swipe Nav & Dynamic Footer ---------- */
+  function initMobilePageNav() {
+    if (!isPhone()) return;
+    var ROUTES = ['/workstation', '/upload', '/history', '/settings'];
+    var main = document.getElementById('mainContent') || document.querySelector('.app-shell .page');
+
+    /* 1. Play incoming M3 transition (Lateral Shared Axis X for swipes, Fade-Through for tabs) */
+    try {
+      var dir = sessionStorage.getItem('ky_nav_dir') || '';
+      if (dir) sessionStorage.removeItem('ky_nav_dir');
+      if (main && dir) {
+        var cls = dir === 'left' ? 'ky-enter-left' : (dir === 'right' ? 'ky-enter-right' : 'ky-enter-fade');
+        main.classList.add(cls);
+        setTimeout(function () { main.classList.remove(cls); }, 240);
+      }
+    } catch (e) {}
+
+    function popDockIcon(link) {
+      if (!link) return;
+      link.classList.remove('is-tap-pop');
+      void link.offsetWidth;
+      link.classList.add('is-tap-pop');
+      setTimeout(function () { link.classList.remove('is-tap-pop'); }, 420);
+    }
+
+    function navigateWithMotion(href, dir) {
+      if (!href) return;
+      try { sessionStorage.setItem('ky_nav_dir', dir || 'fade'); } catch (e) {}
+      if (main) {
+        var outCls = dir === 'left' ? 'ky-exit-left' : (dir === 'right' ? 'ky-exit-right' : 'ky-exit-fade');
+        main.classList.add(outCls);
+      }
+      setTimeout(function () { window.location.href = href; }, 95);
+    }
+
+    /* 2. Dynamic bottom dock: active tab = zero reload/flicker + scroll top + icon bounce */
+    var dock = document.querySelector('.app-shell .mobile-dock');
+    if (dock) {
+      dock.addEventListener('click', function (e) {
+        var a = e.target.closest('a.mdock-item');
+        if (!a || !isPhone()) return;
+        var href = a.getAttribute('href') || '';
+        if (a.classList.contains('active') || href === location.pathname) {
+          e.preventDefault();
+          popDockIcon(a);
+          var sc = document.getElementById('mSheetScroll');
+          if (sc && sc.scrollTop > 4) sc.scrollTo({ top: 0, behavior: 'smooth' });
+          else if (window.scrollY > 4) window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
+        e.preventDefault();
+        popDockIcon(a);
+        navigateWithMotion(href, 'fade');
+      });
+    }
+
+    /* 3. Horizontal swipe between the 4 top-level pages */
+    var curIdx = ROUTES.indexOf(location.pathname);
+    if (curIdx < 0) return;
+    var sx = 0, sy = 0, st = 0, swiping = false, lockedAxis = 0, dx = 0, sRaf = 0;
+
+    function canSwipe(target) {
+      if (!isPhone()) return false;
+      var b = document.body;
+      if (b.classList.contains('sheet-open') || b.classList.contains('add-sheet-open') ||
+          b.classList.contains('is-selecting') || b.classList.contains('mobile-set-detail') ||
+          b.classList.contains('kb-open')) return false;
+      if (document.querySelector('.drawer.open, .ky-bottom-sheet.is-open, .modal-scrim.open, .ky-kebab.is-open, .ky-dd.is-open, .kdd.open')) return false;
+      if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"], .no-swipe, .mobile-dock, .mobile-bar')) return false;
+      return true;
+    }
+
+    document.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1 || !canSwipe(e.target)) { swiping = false; return; }
+      var t = e.touches[0];
+      if (t.clientX < 22 || t.clientX > window.innerWidth - 22) { swiping = false; return; }
+      sx = t.clientX; sy = t.clientY; st = Date.now(); dx = 0; lockedAxis = 0; swiping = true;
+    }, { passive: true });
+
+    document.addEventListener('touchmove', function (e) {
+      if (!swiping || e.touches.length !== 1) return;
+      var t = e.touches[0], mx = t.clientX - sx, my = t.clientY - sy;
+      if (!lockedAxis) {
+        if (Math.abs(mx) < 12 && Math.abs(my) < 12) return;
+        lockedAxis = (Math.abs(mx) > Math.abs(my) * 1.35) ? 1 : 2;
+      }
+      if (lockedAxis !== 1) { swiping = false; return; }
+      var nextIdx = mx < 0 ? curIdx + 1 : curIdx - 1;
+      dx = (nextIdx < 0 || nextIdx >= ROUTES.length) ? mx * 0.16 : mx * 0.34;
+      if (!sRaf && main) {
+        sRaf = requestAnimationFrame(function () {
+          sRaf = 0;
+          if (swiping && main) main.style.transform = 'translate3d(' + Math.round(dx) + 'px, 0, 0)';
+        });
+      }
+    }, { passive: true });
+
+    function endSwipe() {
+      if (!swiping) return;
+      swiping = false;
+      if (sRaf) { cancelAnimationFrame(sRaf); sRaf = 0; }
+      if (lockedAxis !== 1) return;
+      var rawDx = dx / 0.34;
+      var vx = Math.abs(rawDx) / Math.max(1, Date.now() - st);
+      var targetIdx = rawDx < 0 ? curIdx + 1 : curIdx - 1;
+      if (targetIdx >= 0 && targetIdx < ROUTES.length && (Math.abs(rawDx) > 72 || (Math.abs(rawDx) > 36 && vx > 0.45))) {
+        var dir = targetIdx > curIdx ? 'left' : 'right';
+        if (main) main.style.transform = '';
+        navigateWithMotion(ROUTES[targetIdx], dir);
+      } else if (main) {
+        main.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+        main.style.transform = 'translate3d(0, 0, 0)';
+        setTimeout(function () { if (main) { main.style.transition = ''; main.style.transform = ''; } }, 190);
+      }
+    }
+    document.addEventListener('touchend', endSwipe, { passive: true });
+    document.addEventListener('touchcancel', endSwipe, { passive: true });
+  }
+
   window.KYOKO_UI = window.KYOKO_UI || {};
   window.KYOKO_UI.attachSheetDrag = attachSheetDrag;
   window.KYOKO_UI.attachSnapSheet = attachSnapSheet;
+  window.KYOKO_UI.attachInspectSheet = attachInspectSheet;
   window.KYOKO_UI.promoteSheet = promoteSheet;
   window.KYOKO_UI.closeAllMenus = function () { closeAllMenus(false); };
   window.KYOKO_UI.pushLayer = pushLayer;
   window.KYOKO_UI.popLayer = popLayer;
   window.KYOKO_UI.isPhone = isPhone;
-
-  /* ---------- Section 2.8: Scroll-Linked Collapsing Header (transform + opacity only) ---------- */
 """

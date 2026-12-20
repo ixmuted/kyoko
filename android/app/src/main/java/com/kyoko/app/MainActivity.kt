@@ -12,7 +12,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -195,7 +197,6 @@ class MainActivity : AppCompatActivity() {
         }
         val builder = NotificationCompat.Builder(this, KyokoService.TRANSFERS_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_kyoko)
-            .setLargeIcon(KyokoService.renderLogoBitmap(this))
             .setColor(accent)
             .setContentTitle(title.ifBlank { "KYOKO" })
             .setContentText(body)
@@ -221,9 +222,14 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setTheme(mode: String?) {
-            val isLight = mode?.lowercase() == "light"
+            val norm = when (mode?.lowercase()) {
+                "light" -> "light"
+                "dark" -> "dark"
+                else -> "system"
+            }
             getSharedPreferences("kyoko_ui", Context.MODE_PRIVATE).edit()
-                .putString("theme", if (isLight) "light" else "dark").apply()
+                .putString("theme", norm).apply()
+            val isLight = resolveIsLightTheme()
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) applyThemeColors(isLight)
             }
@@ -314,8 +320,7 @@ class MainActivity : AppCompatActivity() {
         splash.setKeepOnScreenCondition { holdSplash }
         handler.postDelayed({ holdSplash = false }, MAX_SPLASH_MS)
 
-        val systemIsLight = getSharedPreferences("kyoko_ui", Context.MODE_PRIVATE)
-            .getString("theme", "dark") == "light"
+        val systemIsLight = resolveIsLightTheme()
 
         rootView = FrameLayout(this)
         webView = createConfiguredWebView()
@@ -390,6 +395,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun resolveIsLightTheme(): Boolean {
+        val pref = getSharedPreferences("kyoko_ui", Context.MODE_PRIVATE)
+            .getString("theme", "system") ?: "system"
+        return when (pref) {
+            "light" -> true
+            "dark" -> false
+            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES
+        }
+    }
+
     private fun applyThemeColors(isLight: Boolean) {
         val bgColor = Color.parseColor(if (isLight) "#F5F4F0" else "#0B0B0B")
         val sheetColor = Color.parseColor(if (isLight) "#FFFFFF" else "#141413")
@@ -419,6 +434,41 @@ class MainActivity : AppCompatActivity() {
         }
         if (KyokoService.isReady && !loaded) {
             onServerReady()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::webView.isInitialized) {
+            try {
+                webView.onResume()
+                webView.resumeTimers()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    override fun onPause() {
+        if (::webView.isInitialized) {
+            try {
+                webView.onPause()
+                webView.pauseTimers()
+            } catch (_: Throwable) {
+            }
+        }
+        super.onPause()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            if (::webView.isInitialized) {
+                try {
+                    webView.clearCache(false)
+                } catch (_: Throwable) {
+                }
+            }
+            KyokoService.trimPythonMemory()
         }
     }
 
@@ -654,8 +704,7 @@ class MainActivity : AppCompatActivity() {
                     rootView.removeView(webView)
                     webView.destroy()
                     webView = createConfiguredWebView()
-                    val isLight = getSharedPreferences("kyoko_ui", Context.MODE_PRIVATE)
-                        .getString("theme", "dark") == "light"
+                    val isLight = resolveIsLightTheme()
                     webView.setBackgroundColor(Color.parseColor(if (isLight) "#F5F4F0" else "#0B0B0B"))
                     rootView.addView(
                         webView,
@@ -792,29 +841,45 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Writes via IS_PENDING on API 29+ (no storage permission); legacy public Downloads (or app dir) below that. */
+    /** Writes media to Gallery (Pictures/Movies/Music) and other files to Downloads so Android Gallery indexes them. */
     private fun writePublicDownload(name: String, mime: String, writer: (OutputStream) -> Unit): String {
+        val lowerMime = mime.lowercase()
+        val isImg = lowerMime.startsWith("image/")
+        val isVid = lowerMime.startsWith("video/")
+        val isAud = lowerMime.startsWith("audio/")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = contentResolver
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, name)
-                put(MediaStore.Downloads.MIME_TYPE, mime)
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Kyoko")
-                put(MediaStore.Downloads.IS_PENDING, 1)
+            val (collection, relPath) = when {
+                isImg -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI to (Environment.DIRECTORY_PICTURES + "/Kyoko")
+                isVid -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI to (Environment.DIRECTORY_MOVIES + "/Kyoko")
+                isAud -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to (Environment.DIRECTORY_MUSIC + "/Kyoko")
+                else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI to (Environment.DIRECTORY_DOWNLOADS + "/Kyoko")
             }
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException("Could not create file")
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(collection, values) ?: throw IllegalStateException("Could not create file")
             try {
                 resolver.openOutputStream(uri)?.use { writer(it) } ?: throw IllegalStateException("Could not open file")
-                resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
             } catch (t: Throwable) {
                 resolver.delete(uri, null, null)
                 throw t
             }
             return name
         }
+        val pubType = when {
+            isImg -> Environment.DIRECTORY_PICTURES
+            isVid -> Environment.DIRECTORY_MOVIES
+            isAud -> Environment.DIRECTORY_MUSIC
+            else -> Environment.DIRECTORY_DOWNLOADS
+        }
         val dir = try {
             @Suppress("DEPRECATION")
-            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Kyoko").apply { mkdirs() }
+            File(Environment.getExternalStoragePublicDirectory(pubType), "Kyoko").apply { mkdirs() }
                 .takeIf { it.canWrite() }
         } catch (_: Throwable) { null } ?: (getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir)
         var target = File(dir, name)
@@ -824,6 +889,10 @@ class MainActivity : AppCompatActivity() {
             n++
         }
         FileOutputStream(target).use { writer(it) }
+        try {
+            MediaScannerConnection.scanFile(this, arrayOf(target.absolutePath), arrayOf(mime), null)
+        } catch (_: Throwable) {
+        }
         return target.name
     }
 
