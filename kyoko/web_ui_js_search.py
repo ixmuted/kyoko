@@ -179,11 +179,18 @@ DASH_JS_SEARCH = r"""
     }).join('');
     if (el('sSourceLabel')) el('sSourceLabel').textContent = label;
   }
+  function syncCacheBtn(cachedAge) {
+    var b = el('sRefreshCacheBtn'); if (!b) return;
+    var show = cachedAge != null;
+    b.classList.toggle('hidden', !show);
+    b.classList.remove('is-spinning');
+    if (show) b.title = 'Cached ' + ageLabel(cachedAge) + ' — click to fetch live results';
+  }
   async function runSearch(p, opts) {
     var q = el('sInput') ? el('sInput').value.trim() : '', box = el('sResults'), status = el('sStatus'), pager = el('sPager');
     var src = el('sSource') ? el('sSource').value : 'all', sort = el('sSort') ? el('sSort').value : 'seeders', seq = ++sSeq;
     if (!q && src.indexOf('custom:') !== 0) {
-      setSearchBusy(false); searchItems = [];
+      setSearchBusy(false); syncCacheBtn(null); searchItems = [];
       var rv = cacheAllowed() ? recentViewed() : [];
       if (rv.length) { searchItems = rv; box.innerHTML = '<div class="sr-sec-label">Recently viewed</div>' + rv.map(resultHtml).join(''); }
       else box.innerHTML = '<div class="empty">' + I('search', 28) + '<h3>Search public indexes</h3><p>Type a query and press Enter.</p></div>';
@@ -200,7 +207,8 @@ DASH_JS_SEARCH = r"""
       var totalPages = Math.max(1, Number(r.loaded_pages || r.total_pages || 1)), moreAvail = !!r.more_available;
       var isMobP = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
       var loadedTxt = (r.total || searchItems.length) + (moreAvail ? ' loaded · more available' : ' result(s)');
-      status.innerHTML = esc(loadedTxt) + (!isMobP && cachedAge != null ? ' <span class="sr-cache-chip">Cached ' + esc(ageLabel(cachedAge)) + '<button type="button" data-sr-refresh aria-label="Refresh results">' + I('refresh', 13) + '</button></span>' : '');
+      syncCacheBtn(!isMobP ? cachedAge : null);
+      status.textContent = loadedTxt + (!isMobP && cachedAge != null ? (' · Cached ' + ageLabel(cachedAge)) : '');
       box.innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="empty"><h3>No results found</h3></div>';
       box.classList.remove('ky-page-swap'); void box.offsetWidth; box.classList.add('ky-page-swap');
       if (totalPages > 1 || moreAvail) {
@@ -214,7 +222,7 @@ DASH_JS_SEARCH = r"""
       paint(hit.data, hit.age);
       if (hit.fresh) { setSearchBusy(false); return; }
       setSearchBusy(true); /* stale: keep showing it, revalidate in the background */
-    } else { setSearchBusy(true); status.textContent = reqPage > 1 ? ('Loading page ' + reqPage + '...') : ''; box.innerHTML = skelHtml(); if (reqPage <= 1) pager.classList.add('hidden'); }
+    } else { setSearchBusy(true); syncCacheBtn(null); status.textContent = reqPage > 1 ? ('Loading page ' + reqPage + '...') : ''; box.innerHTML = skelHtml(); if (reqPage <= 1) pager.classList.add('hidden'); }
     var r = await act('search', { query: q, source: src, sort_by: sort, page: reqPage, page_size: 12, min_seeders: minSeeds, no_cache: !!(opts && opts.force) });
     if (seq !== sSeq) return;
     setSearchBusy(false);
@@ -234,7 +242,7 @@ DASH_JS_SEARCH = r"""
   async function runCustom() {
     var url = el('sUrl').value.trim(), q = el('sInput').value.trim();
     if (!url) { toast('Enter a URL or RSS feed first', 'error'); safeFocus(el('sUrl')); return; }
-    var seq = ++sSeq; setSearchBusy(true);
+    var seq = ++sSeq; setSearchBusy(true); syncCacheBtn(null);
     el('sResults').innerHTML = skelHtml(); el('sPager').classList.add('hidden'); el('sStatus').textContent = '';
     var isMob = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
     var r = await act('search_custom_url', { url: url, query: q, save_source: isMob ? true : !!(el('sSave') && el('sSave').checked) });

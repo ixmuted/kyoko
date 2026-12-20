@@ -219,14 +219,14 @@ UI_CSS_MOBILE_POLISH = r"""
   .app-shell .job {
     padding: 14px 15px;
     border: 1px solid var(--m-border);
+    content-visibility: visible;
+    contain-intrinsic-size: none;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
-    transition: transform var(--m-short-3) var(--m-ease-std),
-                background-color var(--m-short-3) var(--m-ease-std),
-                border-color var(--m-short-3) var(--m-ease-std),
-                box-shadow var(--m-short-3) var(--m-ease-std);
+    transition: background-color 140ms ease, border-color 140ms ease;
   }
+  .app-shell .selecting .job:active { transform: none; }
   .app-shell .job:last-child {
     border-bottom: 1px solid var(--m-border);
   }
@@ -275,7 +275,6 @@ UI_CSS_MOBILE_POLISH = r"""
   }
   .app-shell .toolbar.is-select {
     border: 1px solid var(--m-border);
-    animation: kySelectBarIn 260ms var(--m-ease-emp-dec) both;
   }
   .app-shell .toolbar.is-select .sel-count {
     font-variant-numeric: tabular-nums;
@@ -319,12 +318,11 @@ UI_CSS_MOBILE_POLISH = r"""
     margin-top: 10px;
   }
   .app-shell .job .progress > span {
-    transition: width 420ms var(--m-ease-std);
+    transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1);
     border-radius: 999px;
   }
   .app-shell .job .progress.indet > span {
-    width: 38% !important;
-    animation: kyIndetSlide 1.35s var(--m-ease-std) infinite;
+    animation: none !important;
   }
 
   /* ---------- 5. Settings Sub-Pages Micro-Craft ---------- */

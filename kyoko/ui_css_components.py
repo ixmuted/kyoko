@@ -13,8 +13,8 @@ UI_CSS_COMPONENTS = r"""
 .app-shell { display: grid; grid-template-columns: var(--sb-w) minmax(0, 1fr); height: 100vh; height: 100dvh; transition: grid-template-columns 220ms var(--ease); }
 .app-shell[data-sidebar="collapsed"] { grid-template-columns: var(--sb-w-collapsed) minmax(0, 1fr); }
 .app-main { min-width: 0; height: 100%; overflow-y: auto; overflow-x: hidden; position: relative; scroll-behavior: smooth; }
-.page { width: 100%; max-width: 960px; margin: 0 auto; padding: 40px 32px 96px; }
-.page.wide { max-width: 1120px; }
+.page { width: 100%; max-width: 1080px; margin: 0 auto; padding: 44px 36px 104px; }
+.page.wide { max-width: 1240px; }
 .page.narrow { max-width: 640px; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
 .page-head-text { min-width: 0; }
@@ -192,6 +192,12 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .sr-top { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 0; }
 .sr-top .drawer-head { padding: 0; border: 0; }
 .sr-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sr-refresh-btn { border: 1px solid color-mix(in srgb, var(--accent-brand) 34%, var(--border-subtle)); background: var(--accent-brand-soft); color: var(--accent-brand-ink); font-weight: 500; }
+.sr-refresh-btn:hover { background: color-mix(in srgb, var(--accent-brand) 22%, transparent); border-color: color-mix(in srgb, var(--accent-brand) 52%, var(--border-subtle)); color: var(--ink-primary); }
+.sr-refresh-btn .sr-refresh-ico { transition: transform 240ms var(--ease); }
+.sr-refresh-btn:hover .sr-refresh-ico { transform: rotate(90deg); }
+@keyframes kSrSpin { to { transform: rotate(360deg); } }
+.sr-refresh-btn.is-spinning .sr-refresh-ico { animation: kSrSpin 720ms linear infinite; }
 .sr-foot { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px; border-top: 1px solid var(--border-hairline); }
 .sr-item { padding: 12px 0; border-bottom: 1px solid var(--border-hairline); }
 .sr-row { display: flex; align-items: center; gap: 12px; }
@@ -269,12 +275,14 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .group-head .n { font-weight: 500; font-variant-numeric: tabular-nums; }
 .list-card > .group-head:not(:first-child) { border-top: 1px solid var(--border-hairline); }
 
-.progress { position: relative; height: 4px; border-radius: 4px; background: var(--bg-surface-3); overflow: hidden; }
-.progress > span { display: block; height: 100%; border-radius: 4px; background: var(--accent-brand); transition: width 600ms var(--ease); }
+.progress { position: relative; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.13); overflow: hidden; }
+html[data-theme="light"] .progress, html.light .progress { background: rgba(31, 30, 29, 0.13); }
+.progress > span { display: block; height: 100%; border-radius: 999px; background: #FFFFFF; transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1); will-change: width; }
+html[data-theme="light"] .progress > span, html.light .progress > span { background: #1F1E1D; }
 .progress.warn > span { background: var(--status-warn); }
 .progress.bad > span { background: var(--status-danger); }
 .progress.ok > span { background: var(--status-ok); }
-.progress.indet > span { width: 35% !important; animation: kIndet 1.4s ease-in-out infinite; }
+.progress.indet > span { animation: none !important; }
 
 .pager { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 18px 0 0; }
 .pager-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--border-subtle); border-radius: var(--rad-sm); background: var(--bg-surface); color: var(--ink-secondary); cursor: pointer; }
@@ -282,7 +290,7 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .pager-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .pager-info { font-size: 13px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 
-.panel { padding: 20px; border: 1px solid var(--border-subtle); border-radius: var(--rad-xl); background: var(--bg-surface); }
+.panel { padding: 24px; border: 1px solid var(--border-subtle); border-radius: var(--rad-xl); background: var(--bg-surface); }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .panel-title { font-family: var(--font-display); font-size: 20px; font-weight: 500; }
 

@@ -70,25 +70,28 @@ class Aria2Engine:
         seed_time = max(0, int(cfg.get("seed_time", 0) or 0))
         seed_ratio = max(0.0, float(cfg.get("seed_ratio", 0.0) or 0.0))
         bt_port = int(cfg.get("bt_port", 6881) or 6881)
-        max_peers = max(10, min(500, int(cfg.get("max_peers", 200) or 200)))
-
         is_android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA") or os.environ.get("KYOKO_ARIA2_BIN"))
+        raw_mp = str(cfg.get("max_peers", "auto") or "auto").strip().lower()
+        max_peers = (250 if is_android else 300) if raw_mp == "auto" else max(10, min(500, int(raw_mp)))
+        raw_psl = str(cfg.get("bt_request_peer_speed_limit", "auto") or "auto").strip().lower()
+        peer_speed_limit = "50M" if (not raw_psl or raw_psl == "auto") else raw_psl.upper()
+
         file_alloc = "none" if is_android else (cfg.get("file_allocation") if cfg.get("file_allocation") in ("none", "prealloc", "trunc", "falloc") else "trunc")
         dht_path = os.path.join(CONFIG["STATE_DIR"], "dht.dat")
         dht6_path = os.path.join(CONFIG["STATE_DIR"], "dht6.dat")
         log_path = os.path.join(CONFIG["STATE_DIR"], "aria2.log")
         aria2_bin = resolve_aria2_binary() or "aria2c"
 
-        effective_peers = min(120, max_peers) if is_android else max_peers
-        effective_open_files = min(64, max(16, int(cfg.get("bt_max_open_files", 64) or 64))) if is_android else max(16, min(2048, int(cfg.get("bt_max_open_files", 256) or 256)))
-        effective_cache_mb = min(16, max(4, int(cfg.get("disk_cache_mb", 16) or 16))) if is_android else max(16, min(256, int(cfg.get("disk_cache_mb", 64) or 64)))
+        effective_peers = min(350, max_peers) if is_android else max_peers
+        effective_open_files = min(160, max(100, int(cfg.get("bt_max_open_files", 128) or 128))) if is_android else max(16, min(2048, int(cfg.get("bt_max_open_files", 256) or 256)))
+        effective_cache_mb = min(32, max(24, int(cfg.get("disk_cache_mb", 32) or 32))) if is_android else max(16, min(256, int(cfg.get("disk_cache_mb", 64) or 64)))
         listen_port_arg = f"{bt_port}-{min(65535, bt_port + 118)}" if is_android else str(bt_port)
         enable_dht = bool(cfg.get("enable_dht", True))
         enable_dht6 = enable_dht and bool(cfg.get("enable_dht6", True))
-        enable_lpd = (False if is_android else bool(cfg.get("enable_lpd", True)))
+        enable_lpd = bool(cfg.get("enable_lpd", True))
         tr_to = max(3, min(120, int(cfg.get("tracker_timeout", 15) or 15)))
-        tr_conn_to = min(8, tr_to) if is_android else tr_to
-        tr_read_to = min(10, tr_to) if is_android else tr_to
+        tr_conn_to = min(5, tr_to) if is_android else tr_to
+        tr_read_to = min(6, tr_to) if is_android else tr_to
 
         cmd = [
             aria2_bin,
@@ -110,7 +113,7 @@ class Aria2Engine:
             f"--optimize-concurrent-downloads={'true' if cfg.get('optimize_concurrent_downloads', True) else 'false'}",
             "--async-dns=true",
             "--enable-mmap=false",
-            f"--bt-request-peer-speed-limit={cfg.get('bt_request_peer_speed_limit') or '200K'}",
+            f"--bt-request-peer-speed-limit={peer_speed_limit}",
             f"--bt-tracker-connect-timeout={tr_conn_to}",
             f"--bt-tracker-timeout={tr_read_to}",
             "--bt-min-crypto-level=arc4",
@@ -142,7 +145,9 @@ class Aria2Engine:
             cmd.extend([
                 "--async-dns-server=1.1.1.1,8.8.8.8,9.9.9.9,2606:4700:4700::1111,2001:4860:4860::8888",
                 f"--dht-listen-port={listen_port_arg}",
-                "--bt-tracker-interval=30",
+                "--bt-tracker-interval=20",
+                "--bt-hash-check-seed=false",
+                "--lowest-speed-limit=0",
                 "--check-certificate=false",
                 "--console-log-level=error",
                 "--max-download-result=200",
@@ -201,6 +206,10 @@ class Aria2Engine:
             f"--rpc-secret={self.secret}",
             f"--listen-port={listen_port_arg}",
             f"--bt-max-peers={effective_peers}",
+            f"--bt-request-peer-speed-limit={peer_speed_limit}",
+            f"--disk-cache={effective_cache_mb}M",
+            "--max-connection-per-server=16",
+            "--split=16",
             f"--file-allocation={file_alloc}",
             "--enable-dht=true",
             f"--dht-file-path={dht_path}",

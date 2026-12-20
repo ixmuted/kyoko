@@ -17,6 +17,8 @@ APP_VERSION = "1.0.0"
 GITHUB_REPO = "ixmuted/kyoko"
 RELEASES_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
+COMMITS_API = f"https://api.github.com/repos/{GITHUB_REPO}/commits/main"
+COMMITS_URL = f"https://github.com/{GITHUB_REPO}/commits/main"
 CACHE_TTL_SEC = 600
 
 _cache_lock = threading.Lock()
@@ -57,6 +59,36 @@ def _is_git_checkout():
     if getattr(sys, "frozen", False):
         return False
     return os.path.isdir(os.path.join(_repo_root(), ".git")) and bool(shutil.which("git"))
+
+
+def _commit_marker_path():
+    return os.path.join(_repo_root(), ".kyoko_commit")
+
+
+def _local_commit():
+    if _is_git_checkout():
+        try:
+            r = subprocess.run(["git", "-C", _repo_root(), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5)
+            if r.returncode == 0 and (r.stdout or "").strip():
+                return r.stdout.strip().lower()
+        except Exception:
+            pass
+    try:
+        with open(_commit_marker_path(), "r", encoding="utf-8") as fh:
+            return fh.read().strip().lower()
+    except Exception:
+        return ""
+
+
+def _save_local_commit(sha):
+    sha = str(sha or "").strip().lower()
+    if not sha:
+        return
+    try:
+        with open(_commit_marker_path(), "w", encoding="utf-8") as fh:
+            fh.write(sha + "\n")
+    except Exception:
+        pass
 
 
 def _asset_match(assets, plat):
@@ -109,41 +141,67 @@ def check_update(force=False):
             return out
 
     info = _base_info(plat)
-    req = urllib.request.Request(
-        RELEASES_API,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": f"KYOKO/{APP_VERSION}",
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            rel = json.loads(resp.read().decode("utf-8"))
-    except Exception as exc:
+    hdrs = {"Accept": "application/vnd.github+json", "User-Agent": f"KYOKO/{APP_VERSION}"}
+    if plat == "web" and not info["frozen"]:
+        req = urllib.request.Request(COMMITS_API, headers=hdrs)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                cm = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            info.update({"ok": False, "error": f"Could not reach GitHub ({exc})", "latest": APP_VERSION, "has_update": False, "checked_at": int(now)})
+            return info
+        remote_sha = str(cm.get("sha") or "").strip().lower()
+        local_sha = _local_commit()
+        short_r = remote_sha[:7]
+        short_l = local_sha[:7]
+        msg = str(((cm.get("commit") or {}).get("message") or "")).strip()
+        same = bool(local_sha and remote_sha and (remote_sha.startswith(local_sha) or local_sha.startswith(remote_sha)))
         info.update({
-            "ok": False,
-            "error": f"Could not reach GitHub Releases ({exc})",
-            "latest": APP_VERSION,
-            "has_update": False,
+            "latest": short_r or APP_VERSION,
+            "tag": "main",
+            "update_channel": "commit",
+            "current_commit": short_l,
+            "latest_commit": short_r,
+            "latest_commit_full": remote_sha,
+            "has_update": bool(remote_sha and not same),
+            "notes": msg[:2400],
+            "published_at": str(((cm.get("commit") or {}).get("committer") or {}).get("date") or ""),
+            "html_url": str(cm.get("html_url") or COMMITS_URL),
+            "asset_name": "",
+            "asset_url": "",
+            "asset_size": 0,
             "checked_at": int(now),
         })
-        return info
+    else:
+        req = urllib.request.Request(RELEASES_API, headers=hdrs)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                rel = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            info.update({
+                "ok": False,
+                "error": f"Could not reach GitHub Releases ({exc})",
+                "latest": APP_VERSION,
+                "has_update": False,
+                "checked_at": int(now),
+            })
+            return info
 
-    tag = str(rel.get("tag_name") or "").strip()
-    latest = tag.lstrip("vV") or APP_VERSION
-    asset = _asset_match(rel.get("assets") or [], plat)
-    info.update({
-        "latest": latest,
-        "tag": tag or f"v{latest}",
-        "has_update": parse_version(latest) > parse_version(APP_VERSION),
-        "notes": str(rel.get("body") or "").strip()[:2400],
-        "published_at": str(rel.get("published_at") or ""),
-        "html_url": str(rel.get("html_url") or RELEASES_URL),
-        "asset_name": str(asset.get("name") or "") if asset else "",
-        "asset_url": str(asset.get("browser_download_url") or "") if asset else "",
-        "asset_size": int(asset.get("size") or 0) if asset else 0,
-        "checked_at": int(now),
-    })
+        tag = str(rel.get("tag_name") or "").strip()
+        latest = tag.lstrip("vV") or APP_VERSION
+        asset = _asset_match(rel.get("assets") or [], plat)
+        info.update({
+            "latest": latest,
+            "tag": tag or f"v{latest}",
+            "has_update": parse_version(latest) > parse_version(APP_VERSION),
+            "notes": str(rel.get("body") or "").strip()[:2400],
+            "published_at": str(rel.get("published_at") or ""),
+            "html_url": str(rel.get("html_url") or RELEASES_URL),
+            "asset_name": str(asset.get("name") or "") if asset else "",
+            "asset_url": str(asset.get("browser_download_url") or "") if asset else "",
+            "asset_size": int(asset.get("size") or 0) if asset else 0,
+            "checked_at": int(now),
+        })
     with _cache_lock:
         _cache["ts"] = now
         _cache["data"] = dict(info)
@@ -236,12 +294,15 @@ def _apply_git_update(on_before_exit=None):
         if (st.stdout or "").strip():
             _set_prog("idle", 0, 0, "")
             return {"ok": False, "error": "Local edits detected. Commit or stash changes before updating."}
-        _set_prog("downloading", 0, 0, "Pulling changes…")
-        pull = subprocess.run(["git", "-C", root, "pull", "--ff-only"], capture_output=True, text=True, timeout=45)
+        _set_prog("downloading", 0, 0, "Pulling latest commit…")
+        pull = subprocess.run(["git", "-C", root, "pull", "--ff-only", "origin", "main"], capture_output=True, text=True, timeout=45)
+        if pull.returncode != 0:
+            pull = subprocess.run(["git", "-C", root, "pull", "--ff-only"], capture_output=True, text=True, timeout=45)
         if pull.returncode != 0:
             msg = (pull.stderr or pull.stdout or "git pull failed").strip()[:160]
             _set_prog("idle", 0, 0, "")
             return {"ok": False, "error": f"Update failed: {msg}"}
+        _save_local_commit(_local_commit())
         if "already up to date" in (pull.stdout or "").lower():
             _set_prog("done", 1, 1, "Already up to date.")
             return {"ok": True, "restarting": False, "msg": "Already up to date."}
@@ -265,8 +326,10 @@ def _apply_source_zip_update(on_before_exit=None):
     root = _repo_root()
     skip = {".git", ".kyoko", "__pycache__", "venv", ".venv", "node_modules", ".env"}
     status = check_update(force=True)
-    tag = str(status.get("tag") or "").strip() or "main"
-    zip_url = f"https://api.github.com/repos/{GITHUB_REPO}/zipball/{tag}"
+    is_commit = status.get("update_channel") == "commit"
+    ref = "main" if is_commit else (str(status.get("tag") or "").strip() or "main")
+    label = status.get("latest_commit") or ref
+    zip_url = f"https://api.github.com/repos/{GITHUB_REPO}/zipball/{ref}"
     try:
         tmp_dir = tempfile.mkdtemp(prefix="kyoko_src_upd_")
         zip_path = os.path.join(tmp_dir, "source.zip")
@@ -287,6 +350,8 @@ def _apply_source_zip_update(on_before_exit=None):
                     continue
                 shutil.copy2(os.path.join(dirpath, fname), os.path.join(dest_dir, fname))
         shutil.rmtree(tmp_dir, ignore_errors=True)
+        if status.get("latest_commit_full"):
+            _save_local_commit(status["latest_commit_full"])
         _set_prog("restarting", 1, 1, "Restarting KYOKO…")
 
         def _reexec():
@@ -297,7 +362,7 @@ def _apply_source_zip_update(on_before_exit=None):
                 os._exit(0)
 
         threading.Timer(0.8, _reexec).start()
-        return {"ok": True, "restarting": True, "msg": f"Updated to {tag}. Restarting KYOKO…"}
+        return {"ok": True, "restarting": True, "msg": f"Updated to {label}. Restarting KYOKO…"}
     except Exception as exc:
         _set_prog("idle", 0, 0, "")
         return {"ok": False, "error": f"Source ZIP update failed: {exc}", "open_url": status.get("html_url") or RELEASES_URL}

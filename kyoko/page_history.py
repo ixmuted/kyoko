@@ -107,15 +107,27 @@ HISTORY_JS = r"""
     var hs = document.querySelector('[data-hselect]');
     if (hs) { hs.disabled = !items.length; hs.classList.toggle('is-disabled', !items.length); hs.setAttribute('aria-disabled', !items.length ? 'true' : 'false'); }
   }
+  function syncSelDom() {
+    var box = el('libList');
+    if (box && items.length) {
+      box.classList.toggle('selecting', selecting);
+      box.querySelectorAll('.job[data-hid]').forEach(function (row) {
+        var on = sel.has(row.dataset.hid);
+        row.classList.toggle('selected', on);
+        var cb = row.querySelector('input[data-hsel]');
+        if (cb && cb.checked !== on) cb.checked = on;
+      });
+    }
+  }
   function setSelecting(on) {
     selecting = !!on;
     if (!selecting) sel.clear();
-    syncToolbar(); renderList();
+    syncToolbar(); syncSelDom();
   }
   window.__kyEnterSelect = function (id) {
     selecting = true;
     if (id) sel.add(id);
-    syncToolbar(); renderList();
+    syncToolbar(); syncSelDom();
   };
   window.__kyExitSelect = function () { if (selecting) setSelecting(false); };
   if (el('mbSelClose')) el('mbSelClose').addEventListener('click', function () { setSelecting(false); });
@@ -123,11 +135,11 @@ HISTORY_JS = r"""
   if (el('mbSelToggleAll')) el('mbSelToggleAll').addEventListener('click', function () {
     if (items.length > 0 && sel.size >= items.length) sel.clear();
     else items.forEach(function (h) { sel.add(h.id); });
-    syncToolbar(); renderList();
+    syncToolbar(); syncSelDom();
   });
   function toggleSel(id) {
     if (sel.has(id)) sel.delete(id); else sel.add(id);
-    syncToolbar(); renderList();
+    syncToolbar(); syncSelDom();
   }
 
   /* ---------- Rendering ---------- */

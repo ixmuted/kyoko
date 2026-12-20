@@ -201,7 +201,8 @@ class SettingsQueueMixin:
                     s["bt_port"] = new_port
                     restart_needed = True
             if "max_peers" in patch:
-                s["max_peers"] = max(10, min(500, int(patch["max_peers"] or 200)))
+                raw_mp = str(patch["max_peers"] if patch["max_peers"] is not None else "auto").strip().lower()
+                s["max_peers"] = "auto" if (not raw_mp or raw_mp == "auto") else max(10, min(500, int(raw_mp)))
             for bkey in ("enable_dht", "enable_pex", "enable_lpd", "require_crypto"):
                 if bkey in patch:
                     nv = bool(patch[bkey])
@@ -272,8 +273,10 @@ class SettingsQueueMixin:
                         elif key == "min_split_size":
                             if not re.fullmatch(r"\d{1,4}M", nv) or not 1 <= int(nv[:-1]) <= 1024:
                                 return {"ok": False, "error": "Minimum split size must be between 1M and 1024M."}
+                        elif key == "bt_request_peer_speed_limit" and nv.lower() == "auto":
+                            nv = "auto"
                         elif not re.fullmatch(r"\d+[KM]", nv):
-                            return {"ok": False, "error": f"Invalid size for {key}: use 200K, 1M, 10M."}
+                            return {"ok": False, "error": f"Invalid size for {key}: use auto, 200K, 15M, 50M."}
                     elif key == "user_agent":
                         nv = re.sub(r"[\r\n]+", " ", str(val)).strip()[:120] or dv
                     elif isinstance(dv, bool):
@@ -306,9 +309,13 @@ class SettingsQueueMixin:
             save_settings(s)
 
         # Apply live aria2 global options
+        mp_val = self.settings.get("max_peers", "auto")
+        psl_val = str(self.settings.get("bt_request_peer_speed_limit", "auto") or "auto").strip()
+        self._auto_peer_tier = None
         global_opts = {
             "max-concurrent-downloads": str(self.max_parallel),
-            "bt-max-peers": str(self.settings["max_peers"]),
+            "bt-max-peers": "250" if str(mp_val).lower() == "auto" else str(mp_val),
+            "bt-request-peer-speed-limit": "50M" if psl_val.lower() == "auto" else psl_val.upper(),
             "all-proxy": self.settings.get("proxy_url", ""),
         }
         try:

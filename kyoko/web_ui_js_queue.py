@@ -236,7 +236,7 @@ DASH_JS_QUEUE = r"""
     var pct = Math.max(0, Math.min(100, Number(j.pct || 0)));
     var stt = STATUS[j.status] || ['Queued', 'warn'];
     var paused = j.status === 'paused' || j.status === 'error';
-    var pCls = j.status === 'paused' ? 'warn' : (j.status === 'error' ? 'bad' : (j.indeterminate ? 'indet' : ''));
+    var pCls = j.status === 'paused' ? 'warn' : (j.status === 'error' ? 'bad' : '');
     var toggleBtn = j.status === 'complete'
       ? '<button class="icon-btn sm" type="button" data-job="save" data-id="' + esc(j.id) + '" title="Save to device" aria-label="Save to device">' + I('download', 16) + '</button>'
       : '<button class="icon-btn sm" type="button" data-job="' + (paused ? 'resume' : 'pause') + '" data-id="' + esc(j.id) + '" title="' + (paused ? 'Resume' : 'Pause') + '" aria-label="' + (paused ? 'Resume' : 'Pause') + '">' + I(paused ? 'play' : 'pause', 16) + '</button>';
@@ -264,7 +264,7 @@ DASH_JS_QUEUE = r"""
   function patchJobRow(rowEl, j) {
     var pct = Math.max(0, Math.min(100, Number(j.pct || 0))), stt = STATUS[j.status] || ['Queued', 'warn'];
     var paused = j.status === 'paused' || j.status === 'error';
-    var pCls = j.status === 'paused' ? 'warn' : (j.status === 'error' ? 'bad' : (j.indeterminate ? 'indet' : ''));
+    var pCls = j.status === 'paused' ? 'warn' : (j.status === 'error' ? 'bad' : '');
     var on = selected.has(j.id), nextCls = 'job st-' + stt[1] + (on ? ' selected' : '');
     if (rowEl.className !== nextCls) rowEl.className = nextCls;
     var cb = rowEl.querySelector('input[data-sel]'); if (cb && cb.checked !== on) cb.checked = on;
@@ -385,19 +385,21 @@ DASH_JS_QUEUE = r"""
     box.innerHTML = html; syncPager();
   }
 
-  function setSelecting(on) { selecting = !!on; if (!selecting) { selected.clear(); lastSelId = null; } renderQueue(); }
-  window.__kyEnterSelect = function (id) { __qTapBusy = false; selecting = true; if (id) { selected.add(id); lastSelId = id; } renderQueue(); };
+  function setSelecting(on) { __qTapBusy = false; selecting = !!on; if (!selecting) { selected.clear(); lastSelId = null; } renderQueue(true); }
+  window.__kyEnterSelect = function (id) { __qTapBusy = false; selecting = true; if (id) { selected.add(id); lastSelId = id; } renderQueue(true); };
   window.__kyExitSelect = function () { if (selecting) setSelecting(false); };
   if (el('mbSelClose')) el('mbSelClose').addEventListener('click', function () { setSelecting(false); });
   if (el('mbSelZip')) el('mbSelZip').addEventListener('click', function () { if (el('bZip')) el('bZip').click(); });
   if (el('mbSelDel')) el('mbSelDel').addEventListener('click', function () { if (el('bRemove')) el('bRemove').click(); });
   if (el('mbSelToggleAll')) el('mbSelToggleAll').addEventListener('click', function () {
+    __qTapBusy = false;
     var live = filtered().filter(function (j) { return !j.is_webrtc; });
     if (live.length > 0 && selected.size >= live.length) { selected.clear(); lastSelId = null; }
     else { live.forEach(function (j) { selected.add(j.id); }); }
-    renderQueue();
+    renderQueue(true);
   });
   function toggleJobSel(id, shift) {
+    __qTapBusy = false;
     var list = filtered().filter(function (j) { return !j.is_webrtc; });
     if (shift && lastSelId) {
       var ids = list.map(function (j) { return j.id; });
@@ -405,11 +407,11 @@ DASH_JS_QUEUE = r"""
       if (a > -1 && b > -1) {
         var lo = Math.min(a, b), hi = Math.max(a, b);
         for (var i = lo; i <= hi; i++) selected.add(ids[i]);
-        lastSelId = id; renderQueue(); return;
+        lastSelId = id; renderQueue(true); return;
       }
     }
     if (selected.has(id)) selected.delete(id); else selected.add(id);
-    lastSelId = id; renderQueue();
+    lastSelId = id; renderQueue(true);
   }
 
   /* ---------- Transfer Actions & Simplified 7-Item Kebab Menu ---------- */

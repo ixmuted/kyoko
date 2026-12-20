@@ -246,10 +246,22 @@ UPLOAD_JS = r"""
     ['upBulkCopy', 'upBulkStop'].forEach(function (id) { el(id).disabled = upSel.size === 0; });
     el('upSelectMode').classList.toggle('hidden', !(window.__ups || []).length && !upSelecting);
   }
-  function setUpSelecting(on) { upSelecting = !!on; if (!on) upSel.clear(); syncUpToolbar(); renderUploads(); }
-  window.__kyEnterSelect = function (id) { upSelecting = true; if (id) upSel.add(id); syncUpToolbar(); renderUploads(); };
+  function syncUpSelDom() {
+    var box = el('list');
+    if (box && (window.__ups || []).length) {
+      box.classList.toggle('selecting', upSelecting);
+      box.querySelectorAll('.job[data-uid]').forEach(function (row) {
+        var on = upSel.has(row.dataset.uid);
+        row.classList.toggle('selected', on);
+        var cb = row.querySelector('input[data-usel]');
+        if (cb && cb.checked !== on) cb.checked = on;
+      });
+    }
+  }
+  function setUpSelecting(on) { upSelecting = !!on; if (!on) upSel.clear(); syncUpToolbar(); syncUpSelDom(); }
+  window.__kyEnterSelect = function (id) { upSelecting = true; if (id) upSel.add(id); syncUpToolbar(); syncUpSelDom(); };
   window.__kyExitSelect = function () { if (upSelecting) setUpSelecting(false); };
-  function toggleUpSel(id) { if (upSel.has(id)) upSel.delete(id); else upSel.add(id); syncUpToolbar(); renderUploads(); }
+  function toggleUpSel(id) { if (upSel.has(id)) upSel.delete(id); else upSel.add(id); syncUpToolbar(); syncUpSelDom(); }
 
   function renderUploads() {
     var box = el('list'), items = window.__ups || [];
@@ -312,8 +324,8 @@ UPLOAD_JS = r"""
   });
   el('upSelectMode').addEventListener('click', function () { setUpSelecting(!upSelecting); });
   el('upSelDone').addEventListener('click', function () { setUpSelecting(false); });
-  el('upSelAll').addEventListener('click', function () { (window.__ups || []).forEach(function (u) { upSel.add(u.id); }); syncUpToolbar(); renderUploads(); });
-  el('upSelNone').addEventListener('click', function () { upSel.clear(); syncUpToolbar(); renderUploads(); });
+  el('upSelAll').addEventListener('click', function () { (window.__ups || []).forEach(function (u) { upSel.add(u.id); }); syncUpToolbar(); syncUpSelDom(); });
+  el('upSelNone').addEventListener('click', function () { upSel.clear(); syncUpToolbar(); syncUpSelDom(); });
   el('upBulkCopy').addEventListener('click', function () {
     var lines = upSelected().map(function (u) { return u.magnet; }).filter(Boolean);
     if (!lines.length) { toast('No magnet links on the selected torrents', 'error'); return; }

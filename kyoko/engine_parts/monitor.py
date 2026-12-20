@@ -223,6 +223,9 @@ class MonitorMixin:
                 self.ul_history.append(agg_ul)
                 if agg_dl > self.peak_agg_speed:
                     self.peak_agg_speed = agg_dl
+                has_active_dl = any(j["status"] in ("downloading", "resolving") for j in self.jobs.values())
+            if has_active_dl:
+                self._auto_tune_peers()
 
             # Periodic RSS feed polling
             poll_sec = max(60, int(self.settings.get("rss_poll_minutes", 15)) * 60)
@@ -232,6 +235,48 @@ class MonitorMixin:
 
             self._persist_queue(force=False)
             time.sleep(CONFIG["MONITOR_INTERVAL_SEC"])
+
+    def _auto_tune_peers(self):
+        """Dynamically scale bt-max-peers and bt-request-peer-speed-limit when set to 'auto'."""
+        now = time.monotonic()
+        if now - getattr(self, "_last_peer_tune_at", 0.0) < 8.0:
+            return
+        self._last_peer_tune_at = now
+        auto_mp = str(self.settings.get("max_peers", "auto") or "auto").strip().lower() == "auto"
+        auto_psl = str(self.settings.get("bt_request_peer_speed_limit", "auto") or "auto").strip().lower() == "auto"
+        if not (auto_mp or auto_psl):
+            return
+        recent = list(self.speed_history)[-8:]
+        if len(recent) < 4:
+            return
+        avg_mb = (sum(recent) / len(recent)) / 1048576.0
+        peak_mb = max(recent) / 1048576.0
+        eff_mb = max(avg_mb, peak_mb * 0.75)
+        if eff_mb >= 20.0:
+            tier, peers, thresh = "ultra", 350, "50M"
+        elif eff_mb >= 8.0:
+            tier, peers, thresh = "fast", 280, "35M"
+        elif eff_mb >= 2.0:
+            tier, peers, thresh = "med", 200, "15M"
+        elif eff_mb >= 0.5:
+            tier, peers, thresh = "mod", 140, "6M"
+        else:
+            if len(recent) < 8 or peak_mb >= 0.5:
+                return
+            tier, peers, thresh = "low", 100, "3M"
+        if tier == getattr(self, "_auto_peer_tier", None):
+            return
+        opts = {}
+        if auto_mp:
+            opts["bt-max-peers"] = str(peers)
+        if auto_psl:
+            opts["bt-request-peer-speed-limit"] = thresh
+        if opts:
+            try:
+                self.engine.rpc("aria2.changeGlobalOption", [opts])
+                self._auto_peer_tier = tier
+            except Exception:
+                pass
 
     def _on_job_download_complete(self, job_id):
         with self.lock:

@@ -17,7 +17,8 @@ import http.client
 import urllib.error
 import xml.etree.ElementTree as ET
 from collections import deque, OrderedDict
-from concurrent.futures import ThreadPoolExecutor, wait as _cf_wait
+import gzip
+from concurrent.futures import ThreadPoolExecutor, FIRST_COMPLETED, wait as _cf_wait
 
 from kyoko.security import (
     scan_path_security, create_safe_zip, get_crypto,
@@ -42,7 +43,7 @@ from kyoko.engine_parts.helpers import (
 from kyoko.guards import MAX_CUSTOM_SEARCH_URLS, clamp_page, is_safe_xml
 from kyoko.engine_parts.search_indexes import (
     EXTRA_INDEX_ALIASES, fetch_bitsearch, fetch_eztv, fetch_nyaa_with_mirror,
-    fetch_rss_catalog, fetch_subsplease, fetch_tokyotosho,
+    fetch_rss_catalog, fetch_subsplease, fetch_tokyotosho, run_parallel_wave,
 )
 class SearchCoreMixin:
     def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, use_regex=False, sort_by="seeders", no_cache=False):
@@ -61,7 +62,7 @@ class SearchCoreMixin:
         cache_key = f"{q.lower()}|{want_src}"
         sess = None if no_cache else self._search_cache.get(cache_key)
         if not sess or (time.time() - sess.get("ts", 0)) >= 180:
-            sess = {"ts": time.time(), "items": [], "seen": set(), "next_wave": 0, "done": False}
+            sess = {"ts": time.time(), "items": [], "seen": set(), "next_wave": 0, "done": False, "lock": threading.Lock()}
             if len(self._search_cache) >= 40:
                 oldest = min(self._search_cache, key=lambda k: self._search_cache[k].get("ts", 0))
                 self._search_cache.pop(oldest, None)
@@ -69,14 +70,23 @@ class SearchCoreMixin:
 
         if not sess["done"]:
             enc = urllib.parse.quote(q)
-            ua = {"User-Agent": "KYOKO/2.0"}
+            ua = {"User-Agent": "KYOKO/2.0", "Accept-Encoding": "gzip"}
+
+            def _read_text(resp):
+                raw = resp.read()
+                if resp.headers.get("Content-Encoding", "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
+                    try:
+                        raw = gzip.decompress(raw)
+                    except Exception:
+                        pass
+                return raw.decode("utf-8", errors="ignore")
 
             def _fetch_apibay():
                 out = []
                 try:
                     req = urllib.request.Request(f"https://apibay.org/q.php?q={enc}", headers=ua)
-                    with urllib.request.urlopen(req, timeout=7) as r:
-                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    with urllib.request.urlopen(req, timeout=3.8) as r:
+                        data = json.loads(_read_text(r))
                     if isinstance(data, list):
                         for row in data[:40]:
                             ih = str(row.get("info_hash") or "").strip()
@@ -105,8 +115,8 @@ class SearchCoreMixin:
                         "&fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=downloads&rows=25&page=1&output=json"
                     )
                     req = urllib.request.Request(url, headers=ua)
-                    with urllib.request.urlopen(req, timeout=7) as r:
-                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    with urllib.request.urlopen(req, timeout=3.8) as r:
+                        data = json.loads(_read_text(r))
                     docs = (data.get("response") or {}).get("docs") or []
                     for d in docs:
                         ident = str(d.get("identifier") or "").strip()
@@ -130,8 +140,8 @@ class SearchCoreMixin:
                 out = []
                 try:
                     req = urllib.request.Request(f"https://yts.mx/api/v2/list_movies.json?query_term={enc}&limit=15", headers=ua)
-                    with urllib.request.urlopen(req, timeout=6) as r:
-                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    with urllib.request.urlopen(req, timeout=3.5) as r:
+                        data = json.loads(_read_text(r))
                     movies = ((data.get("data") or {}).get("movies")) or []
                     for mv in movies:
                         title = f"{mv.get('title', '')} ({mv.get('year', '')})".strip()
@@ -160,8 +170,8 @@ class SearchCoreMixin:
                     u = str(entry.get("url") or "").replace("{query}", enc).replace("{q}", enc)
                     src_name = str(entry.get("name") or "Custom")
                     req = urllib.request.Request(u, headers=ua)
-                    with urllib.request.urlopen(req, timeout=7) as r:
-                        raw = r.read().decode("utf-8", errors="ignore")
+                    with urllib.request.urlopen(req, timeout=3.8) as r:
+                        raw = _read_text(r)
                     if raw.lstrip().startswith(("{", "[")):
                         parsed = json.loads(raw)
                         rows = parsed if isinstance(parsed, list) else (parsed.get("results") or parsed.get("items") or [])
@@ -206,8 +216,8 @@ class SearchCoreMixin:
                 out = []
                 try:
                     req = urllib.request.Request(f"https://torrents-csv.com/service/search?q={enc}&size=25", headers=ua)
-                    with urllib.request.urlopen(req, timeout=7) as r:
-                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    with urllib.request.urlopen(req, timeout=3.8) as r:
+                        data = json.loads(_read_text(r))
                     rows = data.get("torrents") if isinstance(data, dict) else (data if isinstance(data, list) else [])
                     for row in (rows or [])[:25]:
                         ih = str(row.get("infohash") or "").strip()
@@ -222,8 +232,8 @@ class SearchCoreMixin:
                 out = []
                 try:
                     req = urllib.request.Request(f"https://solidtorrents.to/api/v1/search?q={enc}&sort=seeders", headers=ua)
-                    with urllib.request.urlopen(req, timeout=7) as r:
-                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    with urllib.request.urlopen(req, timeout=3.8) as r:
+                        data = json.loads(_read_text(r))
                     for row in (data.get("results") or [])[:25]:
                         name = str(row.get("title") or "").strip()
                         mag = str(row.get("magnet") or "").strip()
@@ -242,8 +252,8 @@ class SearchCoreMixin:
                 try:
                     body = json.dumps({"query": q, "size": 25, "order_by": "seeders", "order_direction": "desc"}).encode("utf-8")
                     req = urllib.request.Request("https://api.knaben.org/v1", data=body, headers={**ua, "Content-Type": "application/json"})
-                    with urllib.request.urlopen(req, timeout=7) as r:
-                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    with urllib.request.urlopen(req, timeout=3.8) as r:
+                        data = json.loads(_read_text(r))
                     for row in (data.get("hits") or [])[:25]:
                         name = str(row.get("title") or "").strip()
                         mag = str(row.get("magnetUrl") or "").strip()
@@ -272,9 +282,8 @@ class SearchCoreMixin:
             }
             if want_src == "all":
                 waves = [
-                    [by_src["apibay"], by_src["torrents-csv"], by_src["knaben"], by_src["yts"]],
-                    [by_src["nyaa"], by_src["solidtorrents"], by_src["bitsearch"], by_src["internet archive"]],
-                    [by_src["eztv"], by_src["subsplease"], by_src["tokyotosho"], by_src["distrowatch"], by_src["linuxtracker"]]
+                    [by_src["apibay"], by_src["torrents-csv"], by_src["knaben"], by_src["yts"], by_src["nyaa"], by_src["solidtorrents"], by_src["bitsearch"]],
+                    [by_src["internet archive"], by_src["eztv"], by_src["subsplease"], by_src["tokyotosho"], by_src["distrowatch"], by_src["linuxtracker"]]
                     + [(lambda c=c: _fetch_custom(c)) for c in customs[:4]],
                 ]
             elif want_src in by_src:
@@ -307,36 +316,28 @@ class SearchCoreMixin:
                 out.sort(key=lambda x: (x.get("seeders", 0), x.get("size", 0)), reverse=True)
             return out
 
-        filtered = _filter_sort(sess["items"])
+        slock = sess.setdefault("lock", threading.Lock())
+        with slock:
+            filtered = _filter_sort(list(sess["items"]))
         need = pg * ps
         if not sess["done"] and len(filtered) < need:
             pool = getattr(self, "_search_pool", None)
             if pool is None:
-                pool = ThreadPoolExecutor(max_workers=6)
+                pool = ThreadPoolExecutor(max_workers=14)
                 self._search_pool = pool
             while not sess["done"] and len(filtered) < need:
                 wi = sess["next_wave"]
                 if wi >= len(waves):
                     sess["done"] = True
                     break
-                futs = [pool.submit(fn) for fn in waves[wi]]
-                done_futs, _ = _cf_wait(futs, timeout=5.5)
-                for fut in done_futs:
-                    try:
-                        for item in (fut.result(timeout=0) or []):
-                            ih = str(item.get("info_hash") or "").lower()
-                            key = ih if ih else str(item.get("magnet") or "")[:120]
-                            if key and key not in sess["seen"]:
-                                sess["seen"].add(key)
-                                sess["items"].append(item)
-                    except Exception:
-                        pass
+                filtered = run_parallel_wave(pool, waves[wi], sess, _filter_sort, need)
                 sess["next_wave"] = wi + 1
                 sess["done"] = sess["next_wave"] >= len(waves)
                 sess["ts"] = time.time()
-                filtered = _filter_sort(sess["items"])
 
-        sources = sorted({it.get("source", "Other") for it in sess["items"]})
+        with slock:
+            filtered = _filter_sort(list(sess["items"]))
+            sources = sorted({it.get("source", "Other") for it in sess["items"]})
         total = len(filtered)
         pg, ps, total_pages, start = clamp_page(pg, ps, total, min_ps=6, max_ps=40, default_ps=12)
         chunk = filtered[start:start + ps]
@@ -365,7 +366,7 @@ class SearchCoreMixin:
         try:
             url = f"https://apibay.org/q.php?q={urllib.parse.quote(q)}"
             req = urllib.request.Request(url, headers={"User-Agent": "KYOKO-Search/1.0"})
-            with urllib.request.urlopen(req, timeout=6) as resp:
+            with urllib.request.urlopen(req, timeout=3.5) as resp:
                 data = json.loads(resp.read().decode("utf-8", errors="ignore"))
             if isinstance(data, list):
                 for row in data[:25]:
@@ -390,7 +391,7 @@ class SearchCoreMixin:
             try:
                 url = f"https://nyaa.si/?page=rss&q={urllib.parse.quote(q)}"
                 req = urllib.request.Request(url, headers={"User-Agent": "KYOKO-Search/1.0"})
-                with urllib.request.urlopen(req, timeout=6) as resp:
+                with urllib.request.urlopen(req, timeout=3.5) as resp:
                     root = ET.fromstring(resp.read())
                 ns = {"nyaa": "https://nyaa.si/xmlns/nyaa"}
                 for it in root.findall(".//item")[:20]:

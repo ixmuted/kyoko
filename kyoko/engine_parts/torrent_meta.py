@@ -63,7 +63,7 @@ def _fetch_one(url, timeout):
     return None
 
 
-def resolve_magnet_torrent_bytes(uri, timeout=2.5):
+def resolve_magnet_torrent_bytes(uri, timeout=2.0):
     """Try fast parallel HTTPS metadata cache lookup for a magnet URI. Returns bytes or None."""
     ih = extract_magnet_infohash(uri)
     if not ih:
@@ -71,6 +71,7 @@ def resolve_magnet_torrent_bytes(uri, timeout=2.5):
     urls = [
         f"https://itorrents.org/torrent/{ih}.torrent",
         f"https://torrage.info/torrent.php?h={ih}",
+        f"https://btcache.me/torrent/{ih}",
     ]
     pool = ThreadPoolExecutor(max_workers=len(urls))
     try:

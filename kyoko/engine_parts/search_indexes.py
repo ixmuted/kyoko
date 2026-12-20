@@ -1,5 +1,9 @@
 # kyoko/engine_parts/search_indexes.py — Additional public torrent search index fetchers.
 
+import gzip
+import threading
+import time
+from concurrent.futures import FIRST_COMPLETED, wait as _cf_wait
 import html as html_lib
 import json
 import re
@@ -28,16 +32,28 @@ def _tokens_match(text, query):
     return all(tok in hay for tok in toks)
 
 
-def _fetch_json(url, ua, timeout=7):
-    req = urllib.request.Request(url, headers=ua)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8", errors="ignore"))
+def _read_resp(r, limit=None):
+    raw = r.read(limit) if limit else r.read()
+    if r.headers.get("Content-Encoding", "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
+        try:
+            raw = gzip.decompress(raw)
+        except Exception:
+            pass
+    return raw.decode("utf-8", errors="ignore")
 
 
-def _fetch_xml(url, ua, timeout=7):
-    req = urllib.request.Request(url, headers=ua)
+def _fetch_json(url, ua, timeout=3.8):
+    hdrs = {**ua, "Accept-Encoding": "gzip"}
+    req = urllib.request.Request(url, headers=hdrs)
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        raw = r.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
+        return json.loads(_read_resp(r))
+
+
+def _fetch_xml(url, ua, timeout=3.8):
+    hdrs = {**ua, "Accept-Encoding": "gzip"}
+    req = urllib.request.Request(url, headers=hdrs)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        raw = _read_resp(r, 2 * 1024 * 1024)
     if not is_safe_xml(raw):
         return None
     return ET.fromstring(raw)
@@ -222,3 +238,49 @@ def submit_extra_indexes(io_pool, q, enc, ua):
         io_pool.submit(fetch_rss_catalog, "https://distrowatch.com/news/torrents.xml", "DistroWatch", q, ua),
         io_pool.submit(fetch_rss_catalog, "https://linuxtracker.org/rss_torrents.php?feed=dl", "LinuxTracker", q, ua),
     ]
+
+
+def run_parallel_wave(pool, fns, sess, filter_fn, need, deadline_sec=3.5, grace_sec=0.55):
+    """Run all index fetchers concurrently; return early once enough results arrive, merging stragglers in background."""
+    slock = sess.setdefault("lock", threading.Lock())
+    def _merge(new_items):
+        if not new_items:
+            return
+        with slock:
+            for item in new_items:
+                ih = str(item.get("info_hash") or "").lower()
+                key = ih if ih else str(item.get("magnet") or "")[:120]
+                if key and key not in sess["seen"]:
+                    sess["seen"].add(key)
+                    sess["items"].append(item)
+    pending = {pool.submit(fn) for fn in fns}
+    deadline = time.monotonic() + deadline_sec
+    first_hit_at = None
+    done_cnt = 0
+    with slock:
+        filtered = filter_fn(list(sess["items"]))
+    while pending:
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            break
+        if first_hit_at is not None and len(filtered) >= need:
+            grace = (first_hit_at + grace_sec) - time.monotonic()
+            if done_cnt >= 3 or grace <= 0:
+                break
+            rem = min(rem, grace)
+        done_futs, pending = _cf_wait(pending, timeout=max(0.05, rem), return_when=FIRST_COMPLETED)
+        if not done_futs:
+            break
+        for fut in done_futs:
+            done_cnt += 1
+            try:
+                _merge(fut.result(timeout=0) or [])
+            except Exception:
+                pass
+        with slock:
+            filtered = filter_fn(list(sess["items"]))
+        if filtered and first_hit_at is None:
+            first_hit_at = time.monotonic()
+    for straggler in pending:
+        straggler.add_done_callback(lambda f: _merge(f.result()) if not f.cancelled() and not f.exception() else None)
+    return filtered

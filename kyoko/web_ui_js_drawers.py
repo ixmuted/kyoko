@@ -252,7 +252,7 @@ DASH_JS_DRAWERS = r"""
     if (t.dataset.iback) { inspTab = 'menu'; renderInspBody(); return; }
     if (t.dataset.itab) { inspTab = t.dataset.itab; renderInspBody(); return; }
     if (t.dataset.sbJob) { openInspector(t.dataset.sbJob); return; }
-    if (t.dataset.inspect) { return; }
+    if (t.dataset.inspect) { openInspector(t.dataset.inspect); return; }
     if (t.dataset.job) return t.dataset.job === 'save' ? saveToDevice([t.dataset.id], 'kyoko_' + t.dataset.id + '.zip') : run(t.dataset.job, t.dataset.id);
     if (t.dataset.kebab) return kebab(t, t.dataset.kebab);
     if (t.dataset.i) return inspAction(t.dataset.i);
@@ -378,6 +378,7 @@ DASH_JS_DRAWERS = r"""
   if (el('sPrev')) el('sPrev').addEventListener('click', function () { runSearch(sPage - 1, { recordHistory: false }); });
   if (el('sNext')) el('sNext').addEventListener('click', function () { runSearch(sPage + 1, { recordHistory: false }); });
   if (el('sUrlBtn')) el('sUrlBtn').addEventListener('click', function () { var p = el('sCustom'); if (!p) return; var hid = p.classList.toggle('hidden'); el('sUrlBtn').classList.toggle('active', !hid); if (!hid) safeFocus(el('sUrl')); else if (el('sUrl')) el('sUrl').blur(); });
+  if (el('sRefreshCacheBtn')) el('sRefreshCacheBtn').addEventListener('click', function () { var b = el('sRefreshCacheBtn'); b.classList.add('is-spinning'); runSearch(sPage || 1, { force: true }); });
   if (el('sUrl')) el('sUrl').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); runCustom(); } });
   if (el('sCustomFetch')) el('sCustomFetch').addEventListener('click', runCustom);
   if (el('sSeeders')) el('sSeeders').value = String(S.min_seeders_default || 0);

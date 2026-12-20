@@ -77,10 +77,13 @@ SETTINGS_UPDATES_JS = r"""
     var pMap = { windows: 'Windows', linux: 'Linux', android: 'Android', colab: 'Colab', web: 'Web' };
     if (platBadge && res.platform) platBadge.textContent = pMap[res.platform] || 'Web';
 
+    var isCm = res.update_channel === 'commit';
     if (res.has_update) {
       var sz = fmtSize(res.asset_size);
-      setBadge('v' + res.latest + ' available', 'ok');
-      desc.textContent = 'New release ready' + (res.asset_name ? ' · ' + res.asset_name + (sz ? ' (' + sz + ')' : '') : '') + '.';
+      setBadge(isCm ? ('Commit ' + res.latest + ' available') : ('v' + res.latest + ' available'), 'ok');
+      desc.textContent = isCm
+        ? ('Latest commit ' + res.latest + ' ready on main' + (res.current_commit ? ' (current: ' + res.current_commit + ')' : '') + '.')
+        : ('New release ready' + (res.asset_name ? ' · ' + res.asset_name + (sz ? ' (' + sz + ')' : '') : '') + '.');
       if (res.platform === 'colab') {
         btnInstall.classList.add('hidden');
       } else {
@@ -91,13 +94,13 @@ SETTINGS_UPDATES_JS = r"""
         btnInstall.classList.remove('hidden');
       }
       if (res.notes) {
-        notesTitle.textContent = 'What\'s new in v' + res.latest;
+        notesTitle.textContent = isCm ? ('Latest commit (' + res.latest + ')') : ('What\'s new in v' + res.latest);
         notesBody.textContent = res.notes;
         notesRow.classList.remove('hidden');
       } else {
         notesRow.classList.add('hidden');
       }
-      if (manual && window.toast) window.toast('Update v' + res.latest + ' available', 'success');
+      if (manual && window.toast) window.toast(isCm ? ('Commit ' + res.latest + ' available') : ('Update v' + res.latest + ' available'), 'success');
       var s = (window.KYOKO && window.KYOKO.settings) || {};
       if (!manual && !autoTriggered && s.auto_update_install && res.frozen && (res.platform === 'windows' || res.platform === 'linux')) {
         autoTriggered = true;
@@ -105,7 +108,7 @@ SETTINGS_UPDATES_JS = r"""
       }
     } else {
       setBadge('Up to date', '');
-      desc.textContent = 'You are running the latest release (v' + (res.current || '1.0.0') + ').';
+      desc.textContent = isCm ? ('Up to date with latest commit' + (res.latest_commit ? ' (' + res.latest_commit + ')' : '') + '.') : ('You are running the latest release (v' + (res.current || '1.0.0') + ').');
       btnInstall.classList.add('hidden');
       notesRow.classList.add('hidden');
       if (manual && window.toast) window.toast('KYOKO is up to date', 'success');
@@ -176,6 +179,11 @@ SETTINGS_UPDATES_JS = r"""
           setBadge('Restarting…', 'ok');
           desc.textContent = res.msg || 'Update applied. Restarting KYOKO…';
           if (window.toast) window.toast(desc.textContent, 'success');
+          if (!latestData.frozen) {
+            setTimeout(function waitUp() {
+              fetch('/api/state', { cache: 'no-store' }).then(function (r) { if (r.ok) window.location.reload(); else setTimeout(waitUp, 1200); }).catch(function () { setTimeout(waitUp, 1200); });
+            }, 1800);
+          }
         } else if (res && res.manual && res.open_url) {
           stopProgPoll(true);
           window.open(res.open_url, '_blank', 'noopener');

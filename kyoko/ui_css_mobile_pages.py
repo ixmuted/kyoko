@@ -334,11 +334,13 @@ UI_CSS_MOBILE_PAGES = r"""
   .app-shell .job-line { flex-direction: row; align-items: flex-start; gap: 6px; flex-wrap: wrap; }
   .app-shell .job-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; flex: 1 1 100%; max-width: 100%; white-space: normal; overflow: hidden; overflow-wrap: anywhere; font-family: var(--font-ui); font-size: 15px; font-weight: 500; line-height: 1.32; color: var(--ink-primary); }
   .app-shell .job-meta { gap: 3px 10px; margin-top: 6px; font-size: 12px; color: var(--ink-muted); }
-  .app-shell .job .progress { position: relative; height: 4px; margin-top: 10px; border-radius: 999px; background: var(--bg-surface-2); overflow: hidden; }
-  .app-shell .job .progress > span { display: block; height: 100%; border-radius: 999px; background: var(--m-accent); transition: width 420ms cubic-bezier(.22, 1, .36, 1); }
+  .app-shell .job .progress { position: relative; height: 4px; margin-top: 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+  html[data-theme="light"] .app-shell .job .progress, html.light .app-shell .job .progress { background: rgba(31, 30, 29, 0.14); }
+  .app-shell .job .progress > span { display: block; height: 100%; border-radius: 999px; background: #FFFFFF; transition: width 360ms cubic-bezier(.22, 1, .36, 1); will-change: width; }
+  html[data-theme="light"] .app-shell .job .progress > span, html.light .app-shell .job .progress > span { background: #1F1E1D; }
   .app-shell .job .progress.warn > span { background: #E5A93B; }
   .app-shell .job .progress.bad > span { background: var(--status-danger); }
-  .app-shell .job .progress.indet > span { width: 38% !important; background: linear-gradient(90deg, transparent 0%, var(--m-accent) 42%, #8AB4F8 58%, transparent 100%); animation: kyIndetSlide 1.35s cubic-bezier(.4, 0, .2, 1) infinite; transition: none; }
+  .app-shell .job .progress.indet > span { animation: none !important; transition: width 360ms cubic-bezier(.22, 1, .36, 1); }
   /* Clean high-contrast status pills (fixes Fetching metadata clashing blue+brown) */
   .app-shell .pill.active { background: rgba(76, 141, 246, 0.16); color: #8AB4F8; border-color: rgba(76, 141, 246, 0.28); }
   .app-shell .pill.warn { background: rgba(229, 169, 59, 0.16); color: #F5C26B; border-color: rgba(229, 169, 59, 0.28); }
@@ -395,7 +397,7 @@ UI_CSS_MOBILE_PAGES = r"""
   body[data-page="settings"] [data-setting-row="download_dir"] .dir-display { display: block; width: 100%; padding: 12px 14px; border-radius: 12px; background: var(--bg-surface-2); color: var(--ink-secondary); font-size: 13px; overflow-wrap: anywhere; }
   body[data-page="settings"] [data-setting-row="download_dir"] #pickDir { width: 100%; }
 
-  body[data-page="settings"] .custom-sources-card { display: flex; flex-direction: column; align-items: stretch; gap: 10px; background: var(--bg-surface); padding: 15px 16px; border-radius: var(--m-inner-r); }
+  body[data-page="settings"] .custom-sources-card { display: flex; flex-direction: column; align-items: stretch; gap: 12px; background: var(--bg-surface); padding: 18px 18px 20px; border-radius: var(--m-inner-r); }
   body[data-page="settings"] .custom-sources-card.is-first { border-radius: var(--m-card) var(--m-card) var(--m-inner-r) var(--m-inner-r); }
   body[data-page="settings"] .custom-sources-card.is-last { border-radius: var(--m-inner-r) var(--m-inner-r) var(--m-card) var(--m-card); }
   body[data-page="settings"] .custom-sources-card.is-only { border-radius: var(--m-card); }
@@ -404,11 +406,11 @@ UI_CSS_MOBILE_PAGES = r"""
   body[data-page="settings"] .custom-sources-card #srcList:empty,
   body[data-page="settings"] .custom-sources-card #srcList[hidden] { display: none !important; }
   body[data-page="settings"] .custom-sources-card #srcList .row { background: var(--bg-surface-2); border-radius: 14px; padding: 12px 14px; margin: 0; }
-  body[data-page="settings"] .custom-sources-card .src-form { display: flex; flex-direction: column; gap: 8px; width: 100%; margin: 0; }
+  body[data-page="settings"] .custom-sources-card .src-form { display: flex; flex-direction: column; gap: 10px; width: 100%; margin: 0 !important; padding: 0 !important; }
   body[data-page="settings"] .custom-sources-card .src-form .input,
   body[data-page="settings"] .custom-sources-card .src-form .btn { width: 100% !important; max-width: none !important; min-width: 0 !important; height: 46px; min-height: 46px; }
 
-  body[data-page="settings"] .categories-card { display: flex; flex-direction: column; align-items: stretch; gap: 10px; background: var(--bg-surface); padding: 15px 16px; border-radius: var(--m-inner-r); }
+  body[data-page="settings"] .categories-card { display: flex; flex-direction: column; align-items: stretch; gap: 12px; background: var(--bg-surface); padding: 18px 18px 20px; border-radius: var(--m-inner-r); }
   body[data-page="settings"] .categories-card.is-first { border-radius: var(--m-card) var(--m-card) var(--m-inner-r) var(--m-inner-r); }
   body[data-page="settings"] .categories-card.is-last { border-radius: var(--m-inner-r) var(--m-inner-r) var(--m-card) var(--m-card); }
   body[data-page="settings"] .categories-card.is-only { border-radius: var(--m-card); }
@@ -427,7 +429,7 @@ UI_CSS_MOBILE_PAGES = r"""
     color: var(--ink-muted); background: transparent;
   }
   body[data-page="settings"] .categories-card #catChips .chip .x:active { background: rgba(255, 255, 255, 0.08); color: var(--status-danger); }
-  body[data-page="settings"] .categories-card .cat-add-row { display: flex; gap: 8px; width: 100%; align-items: center; }
+  body[data-page="settings"] .categories-card .cat-add-row { display: flex; gap: 8px; width: 100%; align-items: center; padding: 0 !important; border-bottom: 0 !important; }
   body[data-page="settings"] .categories-card #catNew { flex: 1 1 auto; min-width: 0; max-width: none !important; height: 46px; }
   body[data-page="settings"] .categories-card #catAdd { flex: none; min-width: 80px; height: 46px; }
 
