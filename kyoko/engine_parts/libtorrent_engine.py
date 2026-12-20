@@ -48,8 +48,7 @@ def _btih_from_handle(h):
     try:
         ih = h.info_hash() if hasattr(h, "info_hash") else None
         return str(ih).lower() if ih else ""
-    except Exception:
-        return ""
+    except Exception: return ""
 
 
 def _state_to_aria2(st):
