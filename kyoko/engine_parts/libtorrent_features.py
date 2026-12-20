@@ -112,3 +112,38 @@ class LibtorrentFeaturesMixin:
             except Exception:
                 pass
         return stats
+
+    def _fastresume_key(self, gid, handle=None, info_hash=""):
+        ih = str(info_hash or "").strip().lower()
+        if not ih and handle is not None:
+            try: ih = str(handle.info_hash()).lower()
+            except Exception: ih = ""
+        return ih or gid
+
+    def _load_resume_into_params(self, params, info_hash):
+        import os
+        ih = str(info_hash or "").strip().lower()
+        if not ih or not self._resume_dir:
+            return params
+        rp = os.path.join(self._resume_dir, f"{ih}.fastresume")
+        if not os.path.isfile(rp):
+            return params
+        try:
+            with open(rp, "rb") as fh:
+                raw = fh.read()
+            if not raw:
+                return params
+            if hasattr(self._lt, "read_resume_data"):
+                rp_obj = self._lt.read_resume_data(raw)
+                sp = params["save_path"] if isinstance(params, dict) else getattr(params, "save_path", "")
+                if sp:
+                    if isinstance(rp_obj, dict): rp_obj["save_path"] = sp
+                    else: rp_obj.save_path = sp
+                return rp_obj
+            if isinstance(params, dict):
+                params["resume_data"] = raw
+            elif hasattr(params, "resume_data"):
+                params.resume_data = raw
+        except Exception:
+            pass
+        return params
