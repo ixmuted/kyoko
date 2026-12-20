@@ -38,7 +38,7 @@ def _plain_query(q):
 
 
 
-def seed_created_torrent(mgr, torrent_path, src_path, rec):
+def seed_created_torrent(mgr, torrent_path, src_path, rec, seed_minutes=0):
     """Add a freshly created .torrent directly to aria2c in seed mode from its source folder."""
     import base64, os, threading, time, uuid
     from kyoko.config import CONFIG
@@ -54,7 +54,7 @@ def seed_created_torrent(mgr, torrent_path, src_path, rec):
         "dir": seed_dir,
         "bt-seed-unverified": "true",
         "seed-ratio": "0.0",
-        "seed-time": "0",
+        "seed-time": str(max(0, int(seed_minutes or 0))),
         "bt-tracker": bt_csv,
     }
     gid = mgr.engine.rpc("aria2.addTorrent", [b64, [], opts])
@@ -88,7 +88,7 @@ def seed_created_torrent(mgr, torrent_path, src_path, rec):
         "zip_path": None,
         "zip_just_ready": False,
         "drive_path": None,
-        "note": "Seeding to peers.",
+        "note": (f"Seeding ({int(seed_minutes // 60)}h timer)." if seed_minutes and seed_minutes >= 60 else "Seeding to peers."),
         "note_level": "ok",
         "io_cancel": threading.Event(),
         "created_at": time.time(),
@@ -97,3 +97,71 @@ def seed_created_torrent(mgr, torrent_path, src_path, rec):
         mgr.jobs[job_id] = job
     mgr._persist_queue(force=True)
     return True
+
+
+def annotate_upload_seeding(mgr, items):
+    """Attach live seeding bool and seed_until timestamp to upload records."""
+    import time
+    now = time.time()
+    active_keys = set()
+    with mgr.lock:
+        for j in mgr.jobs.values():
+            st = str(j.get("status") or "").lower()
+            dk = str(j.get("dedupe_key") or "")
+            if dk.startswith("seed:") and st in ("seeding", "complete", "active", "queued"):
+                active_keys.add(dk)
+    for it in items:
+        ih = str(it.get("info_hash") or "").strip()
+        until = float(it.get("seed_until") or 0)
+        is_on = bool(ih and f"seed:{ih}" in active_keys)
+        if until and until <= now:
+            is_on = False
+            until = 0.0
+        it["seeding"] = is_on
+        it["seed_until"] = until
+    return items
+
+
+def toggle_upload_seed(mgr, upload_id, enable=None, hours=6):
+    """Start (for `hours`, default 6h) or stop seeding a published upload record."""
+    import time
+    from kyoko.config import load_uploads, save_uploads
+    uid = str(upload_id or "").strip()
+    if not uid:
+        return {"ok": False, "error": "Missing upload_id"}
+    ups = load_uploads()
+    rec = next((u for u in ups if str(u.get("id")) == uid), None)
+    if not rec:
+        return {"ok": False, "error": "Upload record not found"}
+    ih = str(rec.get("info_hash") or "").strip()
+    dk = f"seed:{ih}" if ih else ""
+    active_jid, active_gid = None, None
+    with mgr.lock:
+        for jid, j in mgr.jobs.items():
+            if dk and j.get("dedupe_key") == dk:
+                active_jid, active_gid = jid, j.get("gid")
+                break
+    want = (not bool(active_jid)) if enable is None else bool(enable)
+    if not want:
+        if active_gid:
+            try:
+                mgr.engine.rpc("aria2.forceRemove", [active_gid])
+            except Exception:
+                pass
+        if active_jid:
+            with mgr.lock:
+                mgr.jobs.pop(active_jid, None)
+            mgr._persist_queue(force=True)
+        rec["seeding"] = False
+        rec["seed_until"] = 0
+        save_uploads(ups)
+        return {"ok": True, "seeding": False, "seed_until": 0}
+    hrs = max(0.5, min(24.0, float(hours or 6)))
+    ok = bool(seed_created_torrent(mgr, rec.get("torrent_path", ""), rec.get("source_path", ""), rec, seed_minutes=int(hrs * 60)))
+    if not ok:
+        return {"ok": False, "error": "Could not start seeding (file missing?)"}
+    until = time.time() + hrs * 3600
+    rec["seeding"] = True
+    rec["seed_until"] = until
+    save_uploads(ups)
+    return {"ok": True, "seeding": True, "seed_until": until, "hours": hrs}

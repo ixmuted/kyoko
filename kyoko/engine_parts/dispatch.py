@@ -245,6 +245,9 @@ def dispatch_api(manager, endpoint, payload):
                     page_size=payload.get("page_size", 12),
                     use_regex=bool(payload.get("regex", False)),
                 )
+            elif act == "toggle_upload_seed":
+                from kyoko.engine_parts.helpers import toggle_upload_seed
+                res = toggle_upload_seed(manager, payload.get("upload_id", ""), enable=payload.get("enable"), hours=payload.get("hours", 6))
             elif act == "rename_upload":
                 res = manager.rename_upload(payload.get("upload_id", ""), payload.get("name", ""))
             elif act == "delete_upload":

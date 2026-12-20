@@ -411,7 +411,8 @@ class HistoryUploadsMixin:
         q_raw = str(query or "").strip()
         match = _regex_or_words(q_raw)
         raw_pg, raw_ps = page, page_size
-        items = load_uploads()
+        from kyoko.engine_parts.helpers import annotate_upload_seeding
+        items = annotate_upload_seeding(self, load_uploads())
         filtered = []
         for it in items:
             hay = f"{it.get('name','')} {it.get('info_hash','')} {it.get('source_path','')}"
