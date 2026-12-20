@@ -13,7 +13,7 @@ from kyoko.config import (
     IN_COLAB, CONFIG, display, HTML, JSON, colab_output, fetch_live_trackers, load_settings, save_settings
 )
 from kyoko.server import KyokoHttpServer
-from kyoko.engine import Aria2Engine, ParallelTorrentManager, dispatch_api
+from kyoko.engine import Aria2Engine, LibtorrentEngine, create_engine, ParallelTorrentManager, dispatch_api
 from kyoko.web_ui import build_ui_html
 from kyoko.ui_pages import (
     render_home_page,
