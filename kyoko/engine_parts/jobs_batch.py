@@ -112,15 +112,23 @@ class JobsBatchMixin:
             if start_paused:
                 opts["pause"] = "true"
 
+            torrent_path = ""
             try:
                 if kind == "uri":
                     src_uri = payload
                     gid = self.engine.rpc("aria2.addUri", [[payload], opts])
                 else:
+                    tdir = os.path.join(CONFIG["STATE_DIR"], "torrents")
+                    os.makedirs(tdir, exist_ok=True)
+                    torrent_path = os.path.join(tdir, f"job_{job_id}.torrent")
+                    with open(torrent_path, "wb") as _tf: _tf.write(payload)
                     b64 = base64.b64encode(payload).decode("ascii")
                     gid = self.engine.rpc("aria2.addTorrent", [b64, [], opts])
                     src_uri = ""
             except Exception as e:
+                if torrent_path and os.path.isfile(torrent_path):
+                    try: os.remove(torrent_path)
+                    except OSError: pass
                 shutil.rmtree(job_dir, ignore_errors=True)
                 errors.append(f"{label}: {e}")
                 continue
@@ -129,6 +137,7 @@ class JobsBatchMixin:
                 "id": job_id,
                 "gid": gid,
                 "source_uri": src_uri,
+                "torrent_path": torrent_path,
                 "dedupe_key": dkey,
                 "job_dir": job_dir,
                 "name": label,
@@ -457,6 +466,10 @@ class JobsBatchMixin:
                 except Exception:
                     pass
 
+        tp = job.get("torrent_path") or ""
+        if tp and os.path.isfile(tp):
+            try: os.remove(tp)
+            except OSError: pass
         if delete_files:
             if job.get("zip_path") and os.path.exists(job["zip_path"]):
                 try:
@@ -482,4 +495,3 @@ class JobsBatchMixin:
         for jid in targets:
             self.remove_job(jid)
         return {"ok": True, "removed": len(targets)}
-
