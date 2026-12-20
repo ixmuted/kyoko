@@ -298,9 +298,9 @@ UI_CSS_MOBILE_COMPONENTS = r"""
     min-height: 44px; padding: 8px 12px; border-radius: 14px; gap: 10px;
     transition: background-color 140ms ease;
   }
-  /* Centered Filter transfers search bar text on mobile */
+  /* Left-aligned Filter transfers search bar text on mobile (matches Library) */
   .app-shell .toolbar .search-field input,
-  #qSearchWrap input { text-align: center; }
+  #qSearchWrap input { text-align: left; }
   /* Smooth pagination content swap (zero flicker) */
   @keyframes kyPageSwap { from { opacity: 0.35; transform: translate3d(0, 5px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
   .ky-page-swap { animation: kyPageSwap 190ms cubic-bezier(0.22, 1, 0.36, 1); }

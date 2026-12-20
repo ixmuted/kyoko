@@ -29,6 +29,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Base64
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -52,6 +53,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -407,6 +409,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        handler.postDelayed({ maybePromptAllFilesAccess() }, 1400L)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -651,6 +654,37 @@ class MainActivity : AppCompatActivity() {
             }
         }
         showToastSafe("Install Android System WebView from your app store")
+    }
+
+    private fun maybePromptAllFilesAccess() {
+        if (isFinishing || isDestroyed) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        if (Environment.isExternalStorageManager()) return
+        val prefs = getSharedPreferences("kyoko_ui", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("asked_all_files_v1", false)) return
+        prefs.edit().putBoolean("asked_all_files_v1", true).apply()
+        try {
+            AlertDialog.Builder(this)
+                .setTitle("Allow All files access?")
+                .setMessage("Saves downloads straight to Download/KYOKO with zero duplicate copies and lets Gallery index media in place. Android puts this under Special app access rather than regular Permissions.")
+                .setPositiveButton("Allow") { _, _ -> openAllFilesAccessSettings() }
+                .setNegativeButton("Not now", null)
+                .show()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun openAllFilesAccessSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+        } catch (_: Throwable) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            } catch (_: Throwable) {
+                showToastSafe("Open Settings > Apps > Special app access > All files access")
+            }
+        }
     }
 
     private fun resolveIsLightTheme(): Boolean {
