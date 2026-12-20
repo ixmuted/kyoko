@@ -282,3 +282,38 @@ class JobsControlMixin:
                 pass
         self._persist_queue(force=True)
         return {"ok": True}
+
+    def force_reannounce_job(self, job_id):
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if not job or not job.get("gid"):
+                return {"ok": False, "error": "No active transfer handle."}
+            gid = job["gid"]
+        if hasattr(self.engine, "force_reannounce"):
+            ok = bool(self.engine.force_reannounce(gid))
+            if ok:
+                self._log("info", f"Force reannounce sent for {job.get('name', job_id)}")
+            return {"ok": ok, "error": None if ok else "Could not reannounce."}
+        return {"ok": False, "error": "Force reannounce requires libtorrent engine."}
+
+    def toggle_super_seeding(self, job_id, enabled=None):
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if not job or not job.get("gid"):
+                return {"ok": False, "error": "No active transfer handle."}
+            gid = job["gid"]
+            nxt = (not bool(job.get("super_seeding"))) if enabled is None else bool(enabled)
+        if hasattr(self.engine, "set_super_seeding"):
+            ok = bool(self.engine.set_super_seeding(gid, nxt))
+            if ok:
+                with self.lock:
+                    if job_id in self.jobs:
+                        self.jobs[job_id]["super_seeding"] = nxt
+                self._log("info", f"Super-seeding {'ON' if nxt else 'OFF'} for {job.get('name', job_id)}")
+            return {"ok": ok, "super_seeding": nxt, "error": None if ok else "Could not update super-seeding."}
+        return {"ok": False, "error": "Super-seeding requires libtorrent engine."}
+
+    def get_engine_stats(self):
+        if hasattr(self.engine, "get_session_stats"):
+            return {"ok": True, "stats": self.engine.get_session_stats()}
+        return {"ok": True, "stats": {"engine": getattr(self.engine, "name", "aria2"), "handles": len(self.jobs)}}
