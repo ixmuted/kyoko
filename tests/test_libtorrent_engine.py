@@ -233,6 +233,35 @@ class TestLibtorrentEngine(unittest.TestCase):
             finally:
                 CONFIG["STATE_DIR"] = orig_state
 
+    def test_fastresume_reload_by_infohash(self):
+        orig_state = CONFIG["STATE_DIR"]
+        with tempfile.TemporaryDirectory() as tmp:
+            CONFIG["STATE_DIR"] = tmp
+            try:
+                eng = LibtorrentEngine(lt_module=_make_fake_lt())
+                eng.start(settings={"max_parallel": 4})
+                ih = "a" * 40
+                gid = eng.rpc("aria2.addUri", [[f"magnet:?xt=urn:btih:{ih}"], {"dir": tmp}])
+                eng.rpc("aria2.forcePause", [gid])
+                self.assertTrue(os.path.isfile(os.path.join(tmp, "fastresume", f"{ih}.fastresume")))
+
+                eng2 = LibtorrentEngine(lt_module=_make_fake_lt())
+                eng2.start(settings={"max_parallel": 4})
+                eng2.rpc("aria2.addUri", [[f"magnet:?xt=urn:btih:{ih}"], {"dir": tmp}])
+                loaded_params = eng2.session.handles[-1].params
+                self.assertEqual(loaded_params.get("resume_data"), b"fastresume-data")
+            finally:
+                CONFIG["STATE_DIR"] = orig_state
+
+    def test_settings_schema_normal_vs_advanced(self):
+        from kyoko.ui_settings_schema import SECTIONS as SETTINGS_SCHEMA
+        rows = {r[0]: r[4] for sec in SETTINGS_SCHEMA for r in sec["rows"]}
+        self.assertIn("engine_backend", rows)
+        self.assertFalse(rows["engine_backend"].get("adv", False))
+        for k in ("enable_upnp", "enable_natpmp", "announce_to_all_trackers"):
+            self.assertIn(k, rows)
+            self.assertTrue(rows[k].get("adv", False))
+
 
 if __name__ == "__main__":
     unittest.main()
