@@ -257,6 +257,7 @@ def get_active_transfer_status():
 
 
 _PUBLISHED_MEDIA_JOBS = set()
+_PUBLISHED_LOADED = False
 _MEDIA_EXTS = {
     ".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif", ".bmp",
     ".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".3gp",
@@ -264,12 +265,50 @@ _MEDIA_EXTS = {
 }
 
 
+def _published_jobs_file():
+    state_dir = os.environ.get("KYOKO_STATE_DIR") or ""
+    return os.path.join(state_dir, "published_media_jobs.json") if state_dir else ""
+
+
+def _load_published_jobs():
+    global _PUBLISHED_LOADED
+    if _PUBLISHED_LOADED:
+        return
+    _PUBLISHED_LOADED = True
+    path = _published_jobs_file()
+    if not path or not os.path.isfile(path):
+        return
+    try:
+        import json
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, list):
+            _PUBLISHED_MEDIA_JOBS.update(str(x) for x in data if x)
+    except Exception:
+        pass
+
+
+def _save_published_jobs():
+    path = _published_jobs_file()
+    if not path:
+        return
+    try:
+        import json
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(sorted(_PUBLISHED_MEDIA_JOBS)[-500:], f)
+    except Exception:
+        pass
+
+
 def pop_completed_media_files():
     """Return newly completed image/video/audio file paths so Android publishes them to Gallery/MediaStore."""
     mgr = _STATE.get("manager")
     if mgr is None:
         return []
+    _load_published_jobs()
     out = []
+    dirty = False
     try:
         done_states = ("complete", "seeding", "finished")
         with mgr.lock:
@@ -282,16 +321,21 @@ def pop_completed_media_files():
             jdir = str(j.get("job_dir") or "")
             if not jdir or not os.path.isdir(jdir):
                 continue
-            _PUBLISHED_MEDIA_JOBS.add(jid)
+            job_files = []
             for root, _dirs, files in os.walk(jdir):
                 for fn in files:
                     ext = os.path.splitext(fn)[1].lower()
                     if ext in _MEDIA_EXTS:
                         fp = os.path.join(root, fn)
                         if os.path.isfile(fp) and os.path.getsize(fp) > 0:
-                            out.append(fp)
-                            if len(out) >= 40:
-                                return out
+                            job_files.append(fp)
+            out.extend(job_files)
+            _PUBLISHED_MEDIA_JOBS.add(jid)
+            dirty = True
+            if len(out) >= 200:
+                break
+        if dirty:
+            _save_published_jobs()
     except Exception:
         pass
     return out

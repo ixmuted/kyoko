@@ -167,12 +167,24 @@ class KyokoService : Service() {
             }
         }
 
+        private val MIME_FALLBACKS = mapOf(
+            "mkv" to "video/x-matroska", "webm" to "video/webm", "m4v" to "video/mp4",
+            "mp4" to "video/mp4", "mov" to "video/quicktime", "avi" to "video/x-msvideo",
+            "3gp" to "video/3gpp", "webp" to "image/webp", "heic" to "image/heic",
+            "heif" to "image/heif", "jpg" to "image/jpeg", "jpeg" to "image/jpeg",
+            "png" to "image/png", "gif" to "image/gif", "bmp" to "image/bmp",
+            "mp3" to "audio/mpeg", "m4a" to "audio/mp4", "flac" to "audio/flac",
+            "wav" to "audio/wav", "ogg" to "audio/ogg", "opus" to "audio/ogg", "aac" to "audio/aac"
+        )
+
         private fun publishFileToGallery(ctx: Context, src: File) {
             try {
                 if (!src.isFile || src.length() <= 0L) return
                 val name = src.name
                 val ext = name.substringAfterLast('.', "").lowercase(Locale.US)
-                val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: return
+                val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                    ?: MIME_FALLBACKS[ext]
+                    ?: return
                 val isImg = mime.startsWith("image/")
                 val isVid = mime.startsWith("video/")
                 val isAud = mime.startsWith("audio/")
@@ -184,6 +196,10 @@ class KyokoService : Service() {
                         isVid -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI to (Environment.DIRECTORY_MOVIES + "/Kyoko")
                         else -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to (Environment.DIRECTORY_MUSIC + "/Kyoko")
                     }
+                    val sel = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.SIZE}=?"
+                    val args = arrayOf(name, "$relPath/", src.length().toString())
+                    val exists = resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), sel, args, null)?.use { it.moveToFirst() } ?: false
+                    if (exists) return
                     val values = ContentValues().apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                         put(MediaStore.MediaColumns.MIME_TYPE, mime)
