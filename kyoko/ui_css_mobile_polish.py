@@ -448,9 +448,11 @@ UI_CSS_MOBILE_POLISH = r"""
   }
   html[data-theme="light"] #searchDrawer .sheet-grabber,
   html[data-theme="light"] #createTorrentSheet .sheet-grabber,
+  html[data-theme="light"] #addForm::before,
   html[data-theme="light"] .app-shell .composer::before {
     background: rgba(0, 0, 0, 0.22);
   }
+  html[data-theme="light"] #addForm,
   html[data-theme="light"] .app-shell .composer,
   html[data-theme="light"] .app-shell .toolbar.is-select {
     box-shadow: 0 12px 36px rgba(20, 20, 19, 0.16);

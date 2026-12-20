@@ -59,11 +59,13 @@ UI_CSS_MOBILE_COMPONENTS = r"""
     border: 1px solid var(--m-border);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
     transform-origin: top right;
+    contain: none;
+    backface-visibility: visible;
     opacity: 0;
-    transform: scale(0.92);
+    transform: scale(0.96);
     pointer-events: none;
     visibility: hidden;
-    transition: transform 120ms var(--m-ease-std-acc), opacity 120ms var(--m-ease-std-acc), visibility 0s linear 120ms;
+    transition: transform 110ms var(--m-ease-std-acc), opacity 110ms var(--m-ease-std-acc), visibility 0s linear 110ms;
     scrollbar-width: none;
     -ms-overflow-style: none;
   }
@@ -75,7 +77,7 @@ UI_CSS_MOBILE_COMPONENTS = r"""
     transform: scale(1);
     pointer-events: auto;
     visibility: visible;
-    transition: transform var(--m-short-4) var(--m-ease-std), opacity var(--m-short-4) var(--m-ease-std), visibility 0s;
+    transition: transform 140ms var(--m-ease-std), opacity 140ms var(--m-ease-std), visibility 0s;
   }
   .ky-menu-header {
     padding: 8px 14px 4px;

@@ -30,6 +30,7 @@ UI_CSS_MOBILE_PAGES = r"""
 
   /* ---------- 3-Mode Bottom Sheet (Search Torrents & Create Seed/Publish ONLY) ---------- */
   #searchScrim, #createTorrentScrim {
+    z-index: 510 !important;
     background: var(--bg-scrim) !important;
     transition: opacity var(--m-med-1) var(--m-ease-std);
   }
@@ -49,7 +50,7 @@ UI_CSS_MOBILE_PAGES = r"""
     border-radius: 28px 28px 0 0 !important;
     background: var(--bg-sheet) !important;
     overflow: hidden !important;
-    isolation: isolate !important;
+    contain: none !important;
     display: flex !important;
     flex-direction: column !important;
     z-index: 520 !important;
@@ -80,7 +81,7 @@ UI_CSS_MOBILE_PAGES = r"""
     border-radius: 28px 28px 0 0 !important;
     background: var(--bg-sheet) !important;
     overflow: hidden !important;
-    isolation: isolate !important;
+    contain: none !important;
     display: flex !important;
     flex-direction: column !important;
     z-index: 520 !important;
@@ -132,7 +133,7 @@ UI_CSS_MOBILE_PAGES = r"""
   [data-snap-mode="full"] .sheet-chevron-btn svg { transform: rotate(180deg); }
 
   /* ---------- Search Torrents Sheet ---------- */
-  #searchDrawer .sr-top { gap: 10px; padding: 0 16px 6px; flex: none; border-bottom: 0 !important; }
+  #searchDrawer .sr-top { position: relative; z-index: 5; gap: 10px; padding: 0 16px 6px; flex: none; border-bottom: 0 !important; }
   #searchDrawer .sr-head { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 0 0 6px; touch-action: none; }
   #searchDrawer .sr-head-acts { display: inline-flex; align-items: center; gap: 6px; }
   #searchDrawer .sr-close, #searchDrawer .sr-kebab .ky-kebab-trigger { width: 40px; height: 40px; min-width: 40px; min-height: 40px; border-radius: 50%; background: var(--bg-surface-2); }
@@ -164,8 +165,9 @@ UI_CSS_MOBILE_PAGES = r"""
   #searchDrawer .sr-row { width: 100%; align-items: center; gap: 10px; }
   #searchDrawer .sr-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.32; max-height: 2.64em; word-break: break-word; }
   #searchDrawer .sr-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
-  #searchDrawer .sr-custom-card { border-radius: var(--m-card); background: var(--bg-surface); border: 0; padding: 14px; }
-  #searchDrawer .sr-custom-card .input { height: 44px; border-radius: 12px; background: var(--bg-surface-2); border: 0; width: 100%; font-size: 13px; padding: 0 12px; text-overflow: ellipsis; }
+  #searchDrawer .sr-custom-card { border-radius: var(--m-card); background: var(--bg-surface); border: 0; padding: 14px; min-width: 0; overflow: hidden; }
+  #searchDrawer .sr-custom-row { min-width: 0; }
+  #searchDrawer .sr-custom-card .input { box-sizing: border-box; height: 44px; border-radius: 12px; background: var(--bg-surface-2); border: 0; width: 100%; min-width: 0; max-width: 100%; font-size: 13px; padding: 0 12px; overflow-x: auto; white-space: nowrap; text-overflow: clip; }
   #searchDrawer .sr-sec-label { margin: 4px 0 8px; padding: 0; border: 0 !important; text-align: center; font-size: 13px; font-weight: 500; color: var(--ink-muted); }
   #searchDrawer #sPager { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 14px 0 8px; }
   #searchDrawer #sPager[hidden] { display: none; }
@@ -266,20 +268,22 @@ UI_CSS_MOBILE_PAGES = r"""
   .app-shell .banner .b-l { min-width: 0; flex: 1 1 auto; }
   .app-shell .banner .btn { width: auto; flex: none; height: 36px; min-height: 36px; padding: 0 14px; font-size: 13px; }
 
-  /* ---------- Add transfer: bottom sheet ---------- */
-  .app-shell .sheet-scrim { display: block; position: fixed; inset: 0; z-index: 310; background: var(--bg-scrim); opacity: 0; pointer-events: none; transition: opacity var(--m-med-1) var(--m-ease-std); }
-  body.add-sheet-open .app-shell .sheet-scrim { opacity: 1; pointer-events: auto; }
-  .app-shell .composer { position: fixed; left: 0; right: 0; bottom: var(--kb, 0px); z-index: 320; display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 22px max(16px, env(safe-area-inset-right, 0px)) calc(16px + var(--safe-bottom)) max(16px, env(safe-area-inset-left, 0px)); border: 0; border-radius: 28px 28px 0 0; background: var(--bg-surface); box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.5); transform: translate3d(0, 108%, 0); visibility: hidden; transition: transform var(--m-med-2) var(--m-ease-emp-acc), visibility 0s linear var(--m-med-2); max-height: 88dvh; overflow-y: auto; }
-  .app-shell .composer::before { content: ""; position: absolute; top: 10px; left: 50%; width: 32px; height: 4px; margin-left: -16px; border-radius: 999px; background: #555550; }
-  body.add-sheet-open .app-shell .composer { transform: translate3d(0, 0, 0); visibility: visible; transition: transform var(--m-med-4) var(--m-ease-emp-dec), visibility 0s; }
-  .app-shell .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .app-shell .sheet-title { margin: 0; font-family: var(--m-font-display); font-size: 19px; font-weight: 500; letter-spacing: -0.02em; }
-  .app-shell .sheet-close { width: 40px; height: 40px; min-width: 40px; min-height: 40px; border-radius: 50%; background: var(--m-circle); }
-  .app-shell .composer-ico { display: none; }
-  .app-shell .composer input[type="text"] { flex: none; width: 100%; height: 48px; padding: 0 16px; border: 0; border-radius: 14px; background: var(--bg-surface-2); font-size: 15.5px; }
-  .app-shell .composer-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--m-gap); width: 100%; }
-  .app-shell .composer-actions .btn { width: 100%; padding: 0 8px; }
-  .app-shell .sheet-hint { display: block; margin: 0; text-align: center; font-size: 13px; color: var(--ink-muted); }
+  /* ---------- Add transfer: bottom sheet (supports portaled #addScrim/#addForm on document.body) ---------- */
+  #addScrim, .app-shell .sheet-scrim { display: block; position: fixed; inset: 0; z-index: 510; background: var(--bg-scrim); opacity: 0; pointer-events: none; transition: opacity var(--m-med-1) var(--m-ease-std); }
+  body.add-sheet-open #addScrim, body.add-sheet-open .app-shell .sheet-scrim { opacity: 1; pointer-events: auto; }
+  #addForm, .app-shell .composer { position: fixed; left: 0; right: 0; bottom: var(--kb, 0px); z-index: 520; display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 22px max(16px, env(safe-area-inset-right, 0px)) calc(16px + var(--safe-bottom)) max(16px, env(safe-area-inset-left, 0px)); border: 0; border-radius: 28px 28px 0 0; background: var(--bg-surface); box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.5); transform: translate3d(0, 108%, 0); visibility: hidden; pointer-events: none; transition: transform var(--m-med-2) var(--m-ease-emp-acc), visibility 0s linear var(--m-med-2); max-height: 88dvh; overflow-y: auto; }
+  #addForm::before, .app-shell .composer::before { content: ""; position: absolute; top: 10px; left: 50%; width: 32px; height: 4px; margin-left: -16px; border-radius: 999px; background: #555550; }
+  body.add-sheet-open #addForm, body.add-sheet-open .app-shell .composer { transform: translate3d(0, 0, 0); visibility: visible; pointer-events: auto; transition: transform var(--m-med-4) var(--m-ease-emp-dec), visibility 0s; }
+  #addForm .sheet-head, .app-shell .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  #addForm .sheet-title, .app-shell .sheet-title { margin: 0; font-family: var(--m-font-display); font-size: 19px; font-weight: 500; letter-spacing: -0.02em; }
+  #addForm .sheet-close, .app-shell .sheet-close { width: 40px; height: 40px; min-width: 40px; min-height: 40px; border-radius: 50%; background: var(--m-circle); }
+  #addForm .composer-ico, .app-shell .composer-ico { display: none; }
+  #addForm input[type="text"], .app-shell .composer input[type="text"] { flex: none; width: 100%; height: 48px; padding: 0 16px; border: 0; border-radius: 14px; background: var(--bg-surface-2); color: var(--ink-primary); font-size: 15.5px; }
+  #addForm .composer-actions, .app-shell .composer-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--m-gap); width: 100%; }
+  #addForm .composer-actions .btn, .app-shell .composer-actions .btn { width: 100%; height: 46px; min-height: 46px; padding: 0 8px; gap: 8px; border: 0; border-radius: 999px; justify-content: center; background: var(--bg-surface-2); color: var(--ink-primary); font-family: var(--font-ui); font-size: 14.5px; font-weight: 500; white-space: nowrap; }
+  #addForm .composer-actions .btn.primary { background: var(--btn-primary-bg); color: var(--btn-primary-ink); }
+  #addForm .composer-actions .btn:disabled { opacity: 0.38; pointer-events: none; }
+  #addForm .sheet-hint, .app-shell .sheet-hint { display: block; margin: 0; text-align: center; font-size: 13px; color: var(--ink-muted); }
   .app-shell .composer-hint { display: none; }
 
   /* ---------- 2x2 M3E Stat Cards (Speed, Active, Storage) ---------- */

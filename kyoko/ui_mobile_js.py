@@ -276,7 +276,7 @@ MOBILE_UI_JS = r"""
     window.openAddSheet = function () { if (form && isPhone()) { open(); return true; } return false; };
     document.addEventListener('click', function (e) {
       if (!isPhone()) return;
-      if (e.target.closest('[data-open-add]')) { e.preventDefault(); if (form) open(); else location.href = '/workstation?new=1'; return; }
+      if (e.target.closest('[data-open-add]')) { e.preventDefault(); if (form) open(); else if (window.parent && window.parent !== window && window.parent.__kyShell) window.parent.__kyShell.goRoute('/workstation?new=1'); else location.href = '/workstation?new=1'; return; }
       if (e.target.closest('[data-open-search-empty]')) { e.preventDefault(); var sb = $('#btnSearch'); if (sb) sb.click(); return; }
     });
     var mbNew = $('#mbNew');
@@ -284,7 +284,7 @@ MOBILE_UI_JS = r"""
       mbNew.addEventListener('click', function (e) {
         if (!isPhone()) return;
         e.preventDefault(); e.stopImmediatePropagation();
-        if (form) open(); else location.href = '/workstation?new=1';
+        if (form) open(); else if (window.parent && window.parent !== window && window.parent.__kyShell) window.parent.__kyShell.goRoute('/workstation?new=1'); else location.href = '/workstation?new=1';
       }, true);
     }
     if (!form) return;

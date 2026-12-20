@@ -476,7 +476,7 @@ html, body { -webkit-tap-highlight-color: transparent; }
     .app-shell .job-name, .app-shell .h-name { font-size: 17px; }
     .app-shell .job-meta, .app-shell .h-meta { font-size: 14px; }
     .app-shell .btn, .app-shell .search-field, .app-shell .kdd-trigger { min-height: 48px; font-size: 15.5px; }
-    .app-shell .ky-sheet, .app-shell #addForm, .app-shell #searchDrawer { max-width: 620px; margin-left: auto; margin-right: auto; }
+    .app-shell .ky-sheet, #addForm, #searchDrawer { max-width: 620px; margin-left: auto; margin-right: auto; }
     .toast { font-size: 15px; padding: 12px 20px; max-width: 420px; }
   }
 }

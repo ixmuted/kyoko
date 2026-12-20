@@ -73,16 +73,18 @@ html, body {{
 .m-pager {{
   position: fixed; inset: 0; width: 100%; height: 100%; overflow: hidden;
   background: var(--bg-canvas);
-  contain: strict;
 }}
 .m-pane {{
   position: absolute; inset: 0; width: 100%; height: 100%;
   background: var(--bg-canvas); overflow: hidden;
-  z-index: 0; pointer-events: none;
-  contain: strict;
+  visibility: hidden; pointer-events: none;
+  transform: translate3d(-100%, 0, 0);
+  z-index: 0;
 }}
 .m-pane.is-active {{
-  z-index: 2; pointer-events: auto;
+  visibility: visible; pointer-events: auto;
+  transform: none;
+  z-index: 2;
 }}
 .m-pane iframe {{
   display: block; width: 100%; height: 100%; border: 0;
@@ -93,7 +95,6 @@ html, body {{
   height: var(--dock-h); padding: 6px 14px;
   background: var(--bg-sheet);
   touch-action: manipulation;
-  contain: layout style paint;
   transition: opacity 120ms ease;
 }}
 .m-dock.is-hidden {{
