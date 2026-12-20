@@ -142,6 +142,7 @@ DASH_JS_SEARCH = r"""
   function openSearch() {
     var isMob = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
     if (isMob && el('sInput')) el('sInput').value = '';
+    if (el('sClearBtn')) el('sClearBtn').hidden = !(el('sInput') && el('sInput').value.length > 0);
     showDrawer('searchDrawer');
     requestAnimationFrame(function () { requestAnimationFrame(function () {
       renderSHist(); buildSourceMenu();
