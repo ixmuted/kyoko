@@ -68,6 +68,12 @@ def _drawers_html():
         <option value="nyaa">Nyaa</option>
         <option value="solidtorrents">SolidTorrents</option>
         <option value="knaben">Knaben</option>
+        <option value="bitsearch">BitSearch</option>
+        <option value="eztv">EZTV</option>
+        <option value="subsplease">SubsPlease</option>
+        <option value="tokyotosho">TokyoTosho</option>
+        <option value="distrowatch">DistroWatch</option>
+        <option value="linuxtracker">LinuxTracker</option>
       </select>
       <select id="sSort" class="sm" aria-label="Sort search results" data-w="136px">
         <option value="seeders">Sort: Seeders</option>

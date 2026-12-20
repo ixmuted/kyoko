@@ -40,9 +40,12 @@ from kyoko.engine_parts.helpers import (
 
 
 from kyoko.guards import MAX_CUSTOM_SEARCH_URLS, clamp_page, is_safe_xml
+from kyoko.engine_parts.search_indexes import (
+    EXTRA_INDEX_ALIASES, fetch_nyaa_with_mirror, submit_extra_indexes,
+)
 class SearchCoreMixin:
     def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, use_regex=False, sort_by="seeders", no_cache=False):
-        """Multi-source parallel search across APIBay, Internet Archive, YTS, and Custom URLs."""
+        """Multi-source parallel search across 13 public torrent indexes and Custom URLs."""
         q = str(query or "").strip()
         if not q:
             return {"ok": True, "results": [], "sources": [], "total": 0, "page": 1, "page_size": page_size, "has_more": False}
@@ -265,10 +268,10 @@ class SearchCoreMixin:
                 self.io_pool.submit(_fetch_archive),
                 self.io_pool.submit(_fetch_yts),
                 self.io_pool.submit(_fetch_torrentscsv),
-                self.io_pool.submit(_fetch_nyaa),
+                self.io_pool.submit(fetch_nyaa_with_mirror, enc, ua),
                 self.io_pool.submit(_fetch_solidtorrents),
                 self.io_pool.submit(_fetch_knaben),
-            ] + [self.io_pool.submit(_fetch_custom, c) for c in customs[:4]]
+            ] + submit_extra_indexes(self.io_pool, q, enc, ua) + [self.io_pool.submit(_fetch_custom, c) for c in customs[:4]]
 
             seen_mags = set()
             for fut in futs:
@@ -286,7 +289,7 @@ class SearchCoreMixin:
 
         sources = sorted({it.get("source", "Other") for it in all_items})
         src_low = str(source or "all").lower()
-        src_aliases = {"apibay": "apibay", "archive": "internet archive", "yts": "yts", "torrentscsv": "torrents-csv", "nyaa": "nyaa", "solidtorrents": "solidtorrents", "knaben": "knaben"}
+        src_aliases = {"apibay": "apibay", "archive": "internet archive", "yts": "yts", "torrentscsv": "torrents-csv", "nyaa": "nyaa", "solidtorrents": "solidtorrents", "knaben": "knaben", **EXTRA_INDEX_ALIASES}
         want_src = src_aliases.get(src_low, src_low)
         min_s = max(0, int(min_seeders or 0))
         match = _regex_or_words(q_raw_search)

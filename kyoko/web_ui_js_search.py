@@ -165,7 +165,7 @@ DASH_JS_SEARCH = r"""
   function syncSourceDropdown() {
     var sel = el('sSource'); if (!sel) return;
     var list = (st && st.settings && st.settings.custom_search_urls) || (S && S.custom_search_urls) || [];
-    var opts = [['all', 'All sources'], ['apibay', 'APIBay'], ['archive', 'Internet Archive'], ['yts', 'YTS Movies'], ['torrentscsv', 'Torrents-CSV'], ['nyaa', 'Nyaa'], ['solidtorrents', 'SolidTorrents'], ['knaben', 'Knaben']];
+    var opts = [['all', 'All sources'], ['apibay', 'APIBay'], ['archive', 'Internet Archive'], ['yts', 'YTS Movies'], ['torrentscsv', 'Torrents-CSV'], ['nyaa', 'Nyaa'], ['solidtorrents', 'SolidTorrents'], ['knaben', 'Knaben'], ['bitsearch', 'BitSearch'], ['eztv', 'EZTV'], ['subsplease', 'SubsPlease'], ['tokyotosho', 'TokyoTosho'], ['distrowatch', 'DistroWatch'], ['linuxtracker', 'LinuxTracker']];
     list.forEach(function (c) { opts.push(['custom:' + c.url, 'Custom: ' + c.name]); });
     setOptions(sel, opts, (S && S.search_source_default) || 'all');
     buildSourceMenu();

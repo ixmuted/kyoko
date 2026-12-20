@@ -59,7 +59,7 @@ SECTIONS = [
             ("download_dir", "path", "Download folder", "Finished and active transfers are saved here.", {}),
             ("time_format", "select", "Time format", "Used for timestamps across the workspace.", {"options": [("12h", "12-hour"), ("24h", "24-hour")]}),
             ("search_source_default", "select", "Default search index", "Pre-selected in Search Torrents and the extension.", {
-                "options": [("all", "All Indexes"), ("apibay", "APIBay"), ("archive", "Internet Archive"), ("yts", "YTS Movies"), ("torrentscsv", "Torrents-CSV"), ("nyaa", "Nyaa"), ("solidtorrents", "SolidTorrents"), ("knaben", "Knaben")]
+                "options": [("all", "All Indexes"), ("apibay", "APIBay"), ("archive", "Internet Archive"), ("yts", "YTS Movies"), ("torrentscsv", "Torrents-CSV"), ("nyaa", "Nyaa"), ("solidtorrents", "SolidTorrents"), ("knaben", "Knaben"), ("bitsearch", "BitSearch"), ("eztv", "EZTV"), ("subsplease", "SubsPlease"), ("tokyotosho", "TokyoTosho"), ("distrowatch", "DistroWatch"), ("linuxtracker", "LinuxTracker")]
             }),
             ("min_seeders_default", "select", "Minimum seeders", "Default filter in Search Torrents.", {
                 "options": [("0", "Any"), ("1", "1+"), ("5", "5+"), ("20", "20+"), ("50", "50+")], "int": True
