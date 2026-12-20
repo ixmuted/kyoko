@@ -1,0 +1,203 @@
+name: CI & Builds
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Validate extension JavaScript
+        if: matrix.python-version == '3.12'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check extension JS syntax
+        if: matrix.python-version == '3.12'
+        run: |
+          for file in extension/*.js; do
+            node --check "$file"
+          done
+
+  package-extension:
+    name: Package Browser Extension
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create extension archive
+        run: |
+          mkdir -p dist
+          (cd extension && zip -r ../dist/kyoko-extension.zip . -x "*.py" "__pycache__/*")
+
+      - name: Upload extension artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kyoko-extension
+          path: dist/kyoko-extension.zip
+          retention-days: 30
+
+  build-windows:
+    name: Build Windows (x64)
+    needs: test
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: windows/requirements.txt
+
+      - name: Install Windows dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r windows/requirements.txt pillow
+
+      - name: Fetch aria2c fallback binary
+        shell: pwsh
+        run: |
+          $url = "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip"
+          $zip = Join-Path $env:TEMP "aria2.zip"
+          $out = Join-Path $env:TEMP "aria2-out"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $out -Force
+          $bin = Get-ChildItem -Path $out -Recurse -Filter "aria2c.exe" | Select-Object -First 1
+          if (-not $bin) { throw "aria2c.exe not found in archive" }
+          Copy-Item $bin.FullName -Destination "windows\aria2c.exe" -Force
+
+      - name: Generate Windows icon
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "windows\build" | Out-Null
+          python -c "from PIL import Image; img = Image.open(r'extension\icons\icon128.png').convert('RGBA'); img.save(r'windows\build\app.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128)])"
+
+      - name: Build Windows executable
+        shell: pwsh
+        run: |
+          $iconPath = (Resolve-Path "windows\build\app.ico").Path
+          python -m PyInstaller `
+            --noconfirm `
+            --clean `
+            --onedir `
+            --noconsole `
+            --name kyoko `
+            --icon "$iconPath" `
+            --add-data "app;app" `
+            --distpath "windows\dist" `
+            --workpath "windows\build" `
+            --specpath "windows\build" `
+            windows\launcher.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "windows\aria2c.exe" -Destination "windows\dist\kyoko\aria2c.exe" -Force
+
+      - name: Archive Windows build
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "windows\dist\kyoko\*" -DestinationPath "windows\dist\kyoko-windows-x64.zip" -Force
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kyoko-windows-x64
+          path: windows/dist/kyoko-windows-x64.zip
+          retention-days: 30
+
+  build-linux:
+    name: Build Linux (x64)
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq aria2 python3-gi gir1.2-webkit2-4.1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: linux/requirements.txt
+
+      - name: Install Linux dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r linux/requirements.txt
+
+      - name: Build Linux executable
+        run: |
+          python -m PyInstaller \
+            --noconfirm \
+            --clean \
+            --onedir \
+            --name kyoko \
+            --add-data "app:app" \
+            --distpath "linux/dist" \
+            --workpath "linux/build" \
+            --specpath "linux/build" \
+            linux/launcher.py
+          cp "$(command -v aria2c)" linux/dist/kyoko/aria2c
+          chmod +x linux/dist/kyoko/aria2c
+          cp extension/icons/icon128.png linux/dist/kyoko/app.png
+          cp linux/install.sh linux/dist/kyoko/install.sh
+          chmod +x linux/dist/kyoko/install.sh
+          tar -C linux/dist -czf linux/dist/kyoko-linux-x64.tar.gz kyoko
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kyoko-linux-x64
+          path: linux/dist/kyoko-linux-x64.tar.gz
+          retention-days: 30
