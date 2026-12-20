@@ -98,7 +98,7 @@ html, body {{
   transition: opacity 120ms ease;
 }}
 .m-dock.is-hidden {{
-  opacity: 0; pointer-events: none;
+  opacity: 0; visibility: hidden; pointer-events: none;
 }}
 .m-dock-inner {{
   position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));

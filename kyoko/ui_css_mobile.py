@@ -202,10 +202,14 @@ html, body { -webkit-tap-highlight-color: transparent; }
     min-height: 0;
     height: 100%;
     overflow: hidden;
-    background: var(--bg-canvas);
+    background: var(--bg-sheet);
     padding-bottom: var(--m-dock-total);
   }
-  body.kb-open .app-main { padding-bottom: 0; }
+  body.kb-open .app-main,
+  body.modal-open .app-main,
+  body.sheet-open .app-main,
+  body.add-sheet-open .app-main,
+  body.dock-hidden .app-main { padding-bottom: 0; }
 
   /* Curved top sheet NEVER scrolls out of view; inner .m-sheet-scroll scrolls inside it */
   .m-sheet-shell {

@@ -308,10 +308,11 @@ MOBILE_SHEET_JS = r"""
     var lastDockHide = null;
     function syncDock() {
       var hide = hasOpenOverlay();
+      if (hide !== lastDockHide) {
+        body.classList.toggle('dock-hidden', hide);
+      }
       if (shell) {
         shell.setDockHidden(hide, curIdx);
-      } else if (hide !== lastDockHide) {
-        body.classList.toggle('dock-hidden', hide);
       }
       lastDockHide = hide;
     }
