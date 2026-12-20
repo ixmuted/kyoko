@@ -145,7 +145,7 @@ UPLOAD_JS = r"""
         { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename publication', label: 'Name', value: u.name, maxlength: 180 }); if (n && n.trim()) { var r = await act('rename_upload', { upload_id: u.id, name: n.trim() }); toast(r.ok ? 'Renamed' : (r.error || 'Rename failed'), r.ok ? 'success' : 'error'); if (r.ok) loadUploads(upPage); } } },
         { label: 'Select', icon: 'list-checks', onClick: function () { upSelecting = true; upSel.add(u.id); syncUpToolbar(); renderUploads(); } },
         { sep: true },
-        { label: 'Stop seeding & remove', icon: 'trash-2', danger: true, onClick: function () { stopSeeding(u); } }
+        { label: (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? 'Delete' : 'Stop seeding & remove', icon: 'trash-2', danger: true, onClick: function () { stopSeeding(u); } }
       ]);
       return;
     }
@@ -238,10 +238,10 @@ UPLOAD_JS = r"""
 
   async function stopSeeding(u) {
     var ok = await dialog({
-      title: 'Stop seeding & remove?',
+      title: (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? 'Delete?' : 'Stop seeding & remove?',
       text: u.name,
       danger: true,
-      confirm: 'Stop seeding',
+      confirm: (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? 'Delete' : 'Stop seeding',
       html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="delFile"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Also delete local .torrent file</span></label>'
     });
     if (!ok) return;
@@ -335,7 +335,7 @@ UPLOAD_JS = r"""
     var ids = Array.from(upSel), n = ids.length;
     if (!n) return;
     var ok = await dialog({
-      title: 'Stop seeding ' + n + ' torrent' + (n === 1 ? '' : 's') + '?', danger: true, confirm: 'Stop seeding',
+      title: ((window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? 'Delete ' : 'Stop seeding ') + n + ' torrent' + (n === 1 ? '' : 's') + '?', danger: true, confirm: (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? 'Delete' : 'Stop seeding',
       text: 'They are removed from your published list.',
       html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="delFiles"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Also delete local .torrent files</span></label>'
     });
