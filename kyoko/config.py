@@ -389,6 +389,45 @@ def ensure_aria2_installed(log_fn=None):
     )
 
 
+def ensure_libtorrent_installed(log_fn=None):
+    """Auto-install python-libtorrent on Web/Colab/Desktop; returns True if importable, else False."""
+    try:
+        import libtorrent  # noqa: F401
+        return True
+    except Exception:
+        pass
+    if getattr(sys, "frozen", False) or os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA") or os.environ.get("KYOKO_ARIA2_BIN"):
+        return False
+
+    def log(msg):
+        if log_fn:
+            log_fn(msg)
+        else:
+            print(f"[KYOKO] {msg}")
+
+    log("libtorrent not found — installing automatically (falls back to aria2c if unavailable)...")
+    pip_cmd = [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "libtorrent"]
+    cmds = [pip_cmd]
+    if is_externally_managed():
+        cmds.append(pip_cmd + ["--break-system-packages"])
+    if platform.system().lower() == "linux" and shutil.which("apt-get"):
+        is_root = hasattr(os, "geteuid") and os.geteuid() == 0
+        sudo = "" if is_root else ("sudo -n " if shutil.which("sudo") else "")
+        cmds.append(["bash", "-c", f"{sudo}apt-get update -qq && {sudo}apt-get install -y -qq python3-libtorrent"])
+
+    for cmd in cmds:
+        try:
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90)
+            import importlib
+            importlib.invalidate_caches()
+            import libtorrent  # noqa: F401
+            log("libtorrent installed successfully.")
+            return True
+        except Exception:
+            continue
+    return False
+
+
 def list_network_interfaces():
     """Return a sorted list of active OS network interface names (e.g., eth0, wlan0, tun0, wg0)."""
     try:
