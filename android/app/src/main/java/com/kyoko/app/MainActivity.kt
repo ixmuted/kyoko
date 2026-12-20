@@ -14,6 +14,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -24,6 +25,7 @@ import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Base64
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.webkit.CookieManager
@@ -38,7 +40,10 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -65,6 +70,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var rootView: FrameLayout
     private lateinit var webView: WebView
+    private var usingWebViewFallback = false
+    private var fallbackStatusView: TextView? = null
+    private var fallbackOpenButton: Button? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingIntentUri: Uri? = null
 
@@ -323,7 +331,16 @@ class MainActivity : AppCompatActivity() {
         val systemIsLight = resolveIsLightTheme()
 
         rootView = FrameLayout(this)
-        webView = createConfiguredWebView()
+        val createdWebView = try {
+            createConfiguredWebView()
+        } catch (_: Throwable) {
+            null
+        }
+        if (createdWebView != null) {
+            webView = createdWebView
+        } else {
+            usingWebViewFallback = true
+        }
         applyThemeColors(systemIsLight)
 
         ViewCompat.setOnApplyWindowInsetsListener(rootView) { view, insets ->
@@ -344,13 +361,24 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        rootView.addView(
-            webView,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
+        if (::webView.isInitialized) {
+            rootView.addView(
+                webView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
             )
-        )
+        } else {
+            rootView.addView(
+                buildWebViewFallbackView(systemIsLight),
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            holdSplash = false
+        }
 
         setContentView(rootView)
 
@@ -393,6 +421,130 @@ class MainActivity : AppCompatActivity() {
             isHorizontalScrollBarEnabled = false
             configureWebView(this)
         }
+    }
+
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
+
+    private fun buildWebViewFallbackView(isLight: Boolean): View {
+        val bgColor = Color.parseColor(if (isLight) "#F5F4F0" else "#0B0B0B")
+        val fgColor = Color.parseColor(if (isLight) "#141413" else "#F4F4F4")
+        val mutedColor = Color.parseColor(if (isLight) "#5C5B57" else "#A3A3A3")
+        val primaryBg = Color.parseColor(if (isLight) "#141413" else "#EFEFEF")
+        val primaryFg = Color.parseColor(if (isLight) "#FFFFFF" else "#111111")
+        val strokeColor = Color.parseColor(if (isLight) "#D5D3CD" else "#2F2F2E")
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(bgColor)
+            setPadding(dp(28), dp(28), dp(28), dp(28))
+        }
+
+        val title = TextView(this).apply {
+            text = "WebView unavailable"
+            textSize = 22f
+            setTextColor(fgColor)
+            gravity = Gravity.CENTER
+        }
+
+        val body = TextView(this).apply {
+            text = "Android System WebView is missing or disabled on this device. Starting Kyoko engine so you can open it in your browser."
+            textSize = 14f
+            setTextColor(mutedColor)
+            gravity = Gravity.CENTER
+            setLineSpacing(dp(4).toFloat(), 1f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(10)
+                bottomMargin = dp(24)
+            }
+        }
+        fallbackStatusView = body
+
+        val openBtn = Button(this).apply {
+            text = if (KyokoService.isReady) "Open in Browser" else "Starting Kyoko…"
+            isEnabled = KyokoService.isReady
+            isAllCaps = false
+            textSize = 15f
+            setTextColor(primaryFg)
+            alpha = if (KyokoService.isReady) 1f else 0.6f
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setColor(primaryBg)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(50)
+            ).apply {
+                bottomMargin = dp(12)
+            }
+            setOnClickListener { openInExternalBrowser() }
+        }
+        fallbackOpenButton = openBtn
+
+        val installBtn = Button(this).apply {
+            text = "Install / Enable WebView"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(fgColor)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(1), strokeColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(48)
+            )
+            setOnClickListener { openWebViewStorePage() }
+        }
+
+        container.addView(title)
+        container.addView(body)
+        container.addView(openBtn)
+        container.addView(installBtn)
+        return container
+    }
+
+    private fun openInExternalBrowser() {
+        val url = KyokoService.baseUrl
+        if (url.isBlank()) {
+            showToastSafe("Kyoko is still starting…")
+            return
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Throwable) {
+            showToastSafe("No browser app found to open Kyoko")
+        }
+    }
+
+    private fun openWebViewStorePage() {
+        val targets = listOf(
+            Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.webview")),
+            Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview")
+            ),
+            Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:com.google.android.webview")
+            )
+        )
+        for (intent in targets) {
+            try {
+                startActivity(intent)
+                return
+            } catch (_: Throwable) {
+            }
+        }
+        showToastSafe("Install Android System WebView from your app store")
     }
 
     private fun resolveIsLightTheme(): Boolean {
@@ -515,6 +667,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun showStartError() {
         holdSplash = false
+        if (!::webView.isInitialized) {
+            fallbackStatusView?.text = "Kyoko couldn't start: ${KyokoService.lastError.take(300)}"
+            fallbackOpenButton?.apply {
+                text = "Try again"
+                isEnabled = true
+                alpha = 1f
+                setOnClickListener { retryStart() }
+            }
+            return
+        }
         val msg = android.text.Html.escapeHtml(KyokoService.lastError.take(300))
         val html = "<html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>" +
             "body{margin:0;background:#0B0B0B;color:#F4F4F4;font-family:sans-serif;display:flex;flex-direction:column;" +
@@ -530,15 +692,36 @@ class MainActivity : AppCompatActivity() {
         pollCount = 0
         loaded = false
         KyokoService.lastError = ""
+        if (usingWebViewFallback && !::webView.isInitialized) {
+            fallbackStatusView?.text = "Restarting Kyoko engine…"
+            fallbackOpenButton?.apply {
+                text = "Starting Kyoko…"
+                isEnabled = false
+                alpha = 0.6f
+            }
+        }
         KyokoService.ensureEngineStarted(applicationContext)
         pollUntilReady()
     }
 
     private fun onServerReady() {
-        if (!loaded && ::webView.isInitialized) {
-            loaded = true
-            webView.loadUrl(KyokoService.baseUrl)
-            handler.postDelayed({ holdSplash = false }, 220)
+        if (!loaded) {
+            if (::webView.isInitialized) {
+                loaded = true
+                webView.loadUrl(KyokoService.baseUrl)
+                handler.postDelayed({ holdSplash = false }, 220)
+            } else if (usingWebViewFallback) {
+                loaded = true
+                holdSplash = false
+                fallbackStatusView?.text =
+                    "Android System WebView is missing or disabled on this device. Kyoko's engine is running — open it in your browser."
+                fallbackOpenButton?.apply {
+                    text = "Open in Browser"
+                    isEnabled = true
+                    alpha = 1f
+                    setOnClickListener { openInExternalBrowser() }
+                }
+            }
         }
         dispatchPendingIntent()
     }
