@@ -90,7 +90,7 @@ SECTIONS = [
         "rows": [
             ("sequential", "switch", "Sequential download by default", "Fetch pieces in order so media can play early.", {}),
             ("start_paused", "switch", "Start new transfers paused", "Queue new transfers without starting them immediately.", {}),
-            ("max_parallel", "num", "Parallel downloads", "Maximum concurrent active transfers (1–16).", {"min": 1, "max": 16}),
+            ("max_parallel", "num", "Parallel downloads", "Maximum concurrent active transfers (1–16).", {"min": 1, "max": 16, "placeholder": "3"}),
             ("save_device_zip_mode", "select", "ZIP archive behavior", "Single files stream directly unless set to Always ZIP.", {
                 "options": [("multi_only", "ZIP multi-file only"), ("always_zip", "Always ZIP"), ("never_zip", "Never ZIP")]
             }),
@@ -442,8 +442,9 @@ def render_widget(kind, s, port=6888):
         plat_label = {"windows": "Windows", "linux": "Linux", "android": "Android", "colab": "Colab"}.get(detect_platform(), "Web")
         return (
             f'<button type="button" class="upd-mobile-trigger-card" id="btnOpenUpdModal" aria-haspopup="dialog">'
-            f'<div class="row-main"><div class="row-title">KYOKO v{E(APP_VERSION)}</div>'
-            f'<div class="row-desc" id="updMobileSummary">{E(plat_label)} · Tap to check for updates</div></div>'
+            f'<div class="row-main"><div class="row-title">Version &amp; Status</div>'
+            f'<div class="upd-meta-lines"><div class="upd-meta-line"><span>Version</span><span class="mono">v{E(APP_VERSION)}</span></div>'
+            f'<div class="upd-meta-line"><span>Platform</span><span>{E(plat_label)}</span></div><div class="upd-meta-line"><span>Status</span><span id="updMobileSummary">Up to date</span></div></div></div>'
             f'<span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 18)}</span></button>'
             '<div class="upd-inline-desktop">'
             '<div class="row" data-setting-row="version_status" data-cat="updates" data-label="Version and updates" data-hay="version update github release auto check download install">'

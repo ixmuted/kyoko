@@ -96,8 +96,14 @@ MOBILE_SHEET_JS = r"""
       var curIdx = order.indexOf(mode);
       if (curIdx < 0) curIdx = 2;
 
+      var vh = getVh();
+      var pulled = curOffset - startOffset;
       if (vy < -0.55) {
         snapTo(order[Math.max(0, curIdx - 1)], true);
+        return;
+      }
+      if (mode === 'full' && (vy > 0.55 || pulled > vh * 0.28)) {
+        snapTo('closed', false);
         return;
       }
       if (vy > 0.55) {

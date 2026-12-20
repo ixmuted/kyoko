@@ -10,7 +10,7 @@ UI_CSS_MOBILE = r"""
    ============================================================================ */
 html, body { -webkit-tap-highlight-color: transparent; }
 .m-sheet-shell, .m-sheet-scroll { display: contents; }
-.m-collapsing-hero, .mobile-dock, .sb-more, .sb-fab, .sheet-head, .sheet-hint, .sheet-scrim, .mb-back, .mb-only, .set-info-link, .dir-display, .upd-mobile-trigger-card, .upd-modal-scrim, .empty-cta-row { display: none; }
+.m-collapsing-hero, .mobile-dock, .sb-more, .sb-fab, .sheet-head, .sheet-hint, .sheet-scrim, .mb-back, .mb-only, .set-info-link, .dir-display, .upd-mobile-trigger-card, .upd-modal-scrim, .empty-cta-row, .hist-mobile-search-wrap { display: none; }
 .custom-sources-card, .categories-card, .upd-inline-desktop { display: contents; }
 :root { --bg-sheet: var(--bg-canvas); --m-circle: var(--bg-surface-2); }
 .set-nav-group { display: contents; }
@@ -151,16 +151,18 @@ html, body { -webkit-tap-highlight-color: transparent; }
     --m-ease-std-acc: cubic-bezier(.3, 0, 1, 1);
     --m-ease-emp-dec: cubic-bezier(.05, .7, .1, 1);
     --m-ease-emp-acc: cubic-bezier(.3, 0, .8, .15);
-    --font-ui: var(--font-system);
-    --m-font-display: "Newsreader", Georgia, "Times New Roman", serif;
+    --font-ui: var(--font-serif);
+    --m-font-display: var(--font-serif);
   }
+  html[data-font="sans"] { --font-ui: var(--font-sans); }
+  html[data-font="system"] { --font-ui: var(--font-system); }
   html.is-android-app { --safe-bottom: 0px; }
   html, body {
     height: 100dvh;
     overflow: hidden;
     overscroll-behavior: none;
     background: var(--bg-canvas);
-    font-family: var(--font-system);
+    font-family: var(--font-ui);
     color: var(--ink-primary);
     -webkit-font-smoothing: antialiased;
   }
@@ -251,7 +253,7 @@ html, body { -webkit-tap-highlight-color: transparent; }
   .m-collapsing-hero.is-collapsed { max-height: 0; padding-top: 0; padding-bottom: 0; }
   .m-large-title {
     display: block;
-    font-family: var(--font-system);
+    font-family: var(--font-ui);
     font-size: 30px;
     font-weight: 700;
     line-height: 1.16;
@@ -306,7 +308,7 @@ html, body { -webkit-tap-highlight-color: transparent; }
     margin: 0;
   }
   .app-shell .empty p {
-    font-family: var(--font-system);
+    font-family: var(--font-ui);
     font-size: 14px;
     line-height: 1.45;
     color: var(--ink-muted);
@@ -418,7 +420,7 @@ html, body { -webkit-tap-highlight-color: transparent; }
   .app-shell .mb-search-clear { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--ink-secondary); transition: transform var(--m-short-3) var(--m-ease-std), opacity var(--m-short-3) var(--m-ease-std); }
   .app-shell .mb-search-clear:active { transform: scale(0.88); }
   .app-shell .mb-actions .ky-kebab { display: inline-flex; position: relative; }
-  .app-shell .mb-title { flex: 1 1 auto; min-width: 0; margin: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-system); font-size: 19px; font-weight: 600; letter-spacing: -0.015em; color: var(--ink-primary); }
+  .app-shell .mb-title { flex: 1 1 auto; min-width: 0; margin: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-ui); font-size: 19px; font-weight: 600; letter-spacing: -0.015em; color: var(--ink-primary); }
   .app-shell .mb-title.mb-brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; }
   .app-shell .mb-brand .brand-avatar { width: 30px; height: 30px; border-radius: 9px; flex: none; }
   .app-shell .mb-brand .sb-wordmark { font-family: var(--m-font-display); font-size: 22px; font-weight: 500; letter-spacing: -0.02em; }

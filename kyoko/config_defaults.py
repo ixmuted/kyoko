@@ -87,7 +87,7 @@ DEFAULT_SETTINGS = {
     "auto_update_install": False,
     "developer_mode": False,
     "default_sort": "added_desc",
-    "theme": "dark",
+    "theme": "system",
     "ui_font": "serif",
     # Display & UX preferences
     "time_format": "12h",

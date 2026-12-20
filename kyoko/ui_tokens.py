@@ -277,9 +277,9 @@ def render_footer(active, standalone=True):
 def page_shell(title, active, body, script="", settings=None, token="", standalone=True,
                surface_app=True, page_class="", right_html="", head_extra=""):
     s = settings or {}
-    theme = s.get("theme", "dark")
+    theme = s.get("theme", "system")
     if theme not in ("dark", "light", "system"):
-        theme = "dark"
+        theme = "system"
     ui_font = s.get("ui_font", "serif")
     if ui_font not in ("serif", "sans", "system"):
         ui_font = "serif"
@@ -307,6 +307,7 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
         "r=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}"
         "var d=document.documentElement;d.setAttribute('data-theme',r);"
         "d.classList.toggle('dark',r==='dark');d.classList.toggle('light',r==='light');"
+        "var mc=document.querySelector('meta[name=theme-color]');if(mc){var ph=window.matchMedia&&matchMedia('(max-width:899px)').matches;mc.setAttribute('content',r==='dark'?(ph?'#0B0B0B':'#262624'):(ph?'#F5F4F0':'#FAF9F5'));}"
         "try{var f=localStorage.getItem('kyoko-font');if(f==='serif'||f==='sans'||f==='system')d.setAttribute('data-font',f);}catch(e){}"
         "try{if(/KyokoAndroid/i.test(navigator.userAgent||''))d.classList.add('is-android-app');"
         "var m=navigator.deviceMemory,c=navigator.hardwareConcurrency,co=window.matchMedia&&matchMedia('(pointer: coarse)').matches;"
@@ -324,29 +325,21 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
             cur = ' aria-current="page"' if on else ""
             dock_ico = "upload-nav" if k == "upload" else ico
             fill = dock_ico + "-filled"
-            badge = '<span class="mdock-badge" id="mdockActive" hidden>0</span>' if k == "dashboard" else ""
             dock_links.append(
                 f'<a class="mdock-item{" active" if on else ""}" href="{href}" data-route="{href}" data-nav-key="{k}" aria-label="{lbl}"{cur}>'
                 f'<span class="mdock-ico"><span class="ico-line">{icon(dock_ico, 22)}</span><span class="ico-fill">{icon(fill, 22)}</span></span>'
-                f'<span class="mdock-lbl">{lbl}</span>{badge}</a>'
+                f'<span class="mdock-lbl">{lbl}</span></a>'
             )
         dock_html = (
             '<nav class="mobile-dock" id="mobileDock" aria-label="Mobile navigation">'
             '<span class="mdock-pill" id="mdockPill" aria-hidden="true"></span>'
             + "".join(dock_links) + '</nav>'
         )
-        large_titles = {"dashboard": "Kyoko", "upload": "Upload", "history": "Library", "settings": "Settings"}
-        lg_title_html = (
-            f'<div class="m-collapsing-hero" id="mCollapsingHero" aria-hidden="true">'
-            f'<span class="m-large-title" id="mLargeTitle">{large_titles.get(active, "Kyoko")}</span>'
-            f'</div>'
-            if active in ("upload", "history", "settings") else ""
-        )
         shell_html = (
             f'{render_header(active, standalone, right_html)}'
             f'<div class="app-shell" id="appShell" data-sidebar="open">'
             f'{_render_sidebar(active)}'
-            f'<main class="app-main" id="mainContent">{_render_mobile_bar(active)}{lg_title_html}'
+            f'<main class="app-main" id="mainContent">{_render_mobile_bar(active)}'
             f'<div class="m-sheet-shell" id="mSheetShell"><div class="m-sheet-scroll" id="mSheetScroll">{body}</div></div>'
             f'</main>'
             f'{dock_html}'

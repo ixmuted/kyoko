@@ -141,7 +141,7 @@ def _colab_bar_html(auto_sync_chk):
   </div>"""
 
 
-def build_ui_html(port, token, standalone=True, default_theme="dark", time_format="12h", settings=None):
+def build_ui_html(port, token, standalone=True, default_theme="system", time_format="12h", settings=None):
     s = dict(settings or {})
     s.setdefault("theme", default_theme)
     s.setdefault("time_format", time_format)

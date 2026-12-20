@@ -364,7 +364,7 @@ class JobsBatchMixin:
     def pause_job(self, job_id):
         with self.lock:
             job = self.jobs.get(job_id)
-            if not job or job["status"] not in ("resolving", "downloading", "queued"):
+            if not job or job["status"] in ("paused", "complete", "error"):
                 return {"ok": False}
             gid = job["gid"]
         try:

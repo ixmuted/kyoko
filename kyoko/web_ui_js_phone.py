@@ -68,7 +68,7 @@ DASH_JS_PHONE = r"""
   if (el('sKebabMenu')) el('sKebabMenu').addEventListener('click', function (e) {
     var b = e.target.closest('[data-skebab]'); if (!b) return;
     var k = b.dataset.skebab;
-    if (k === 'custom') { var p = el('sCustom'); if (p) { p.classList.remove('hidden'); safeFocus(el('sUrl')); } }
+    if (k === 'custom') { var p = el('sCustom'); if (p) { var hid = p.classList.toggle('hidden'); b.classList.toggle('is-active', !hid); if (!hid) safeFocus(el('sUrl')); else if (el('sUrl')) el('sUrl').blur(); } }
     else if (k === 'clear-cache') { clearSCache(); toast('Cached searches cleared', 'success'); runSearch(0, { recordHistory: false }); }
     else if (k === 'clear-history') { clearAllSHist(); toast('Search history cleared', 'success'); }
   });

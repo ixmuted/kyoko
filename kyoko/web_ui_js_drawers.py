@@ -186,7 +186,7 @@ DASH_JS_DRAWERS = r"""
       var paths = boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.getAttribute('data-path'); }).filter(Boolean);
       if (!paths.length) { toast('Select at least one file', 'error'); return; }
       var z = await act('zip_items', { paths: paths, archive_name: 'kyoko_files.zip' });
-      if (z.ok && z.url) { download(z.url, z.path); toast('Saving archive', 'success'); } else toast(z.error || 'Failed', 'error'); return;
+      if (z.ok && z.url) { download(z.url, z.path, z.filename); toast('Saving archive', 'success'); } else toast(z.error || 'Failed', 'error'); return;
     }
     if (a === 'addtr') { var t = (el('iAddTr').value || '').trim(); if (!t) return; var r2 = await run('add_trackers', id, { trackers: t }); if (r2.ok) { toast('Trackers added', 'success'); el('iAddTr').value = ''; } }
   }
@@ -265,9 +265,9 @@ DASH_JS_DRAWERS = r"""
   if (el('bAll')) el('bAll').addEventListener('click', function () { filtered().forEach(function (j) { if (!j.is_webrtc) selected.add(j.id); }); renderQueue(); });
   if (el('bNone')) el('bNone').addEventListener('click', function () { selected.clear(); lastSelId = null; renderQueue(); });
   if (el('bDone')) el('bDone').addEventListener('click', function () { setSelecting(false); });
-  if (el('bPause')) el('bPause').addEventListener('click', async function () { var r = await run('bulk_action', null, { sub_action: 'pause', job_ids: Array.from(selected) }); toast('Paused ' + (r.count || 0), 'success'); });
-  if (el('bResume')) el('bResume').addEventListener('click', async function () { var r = await run('bulk_action', null, { sub_action: 'resume', job_ids: Array.from(selected) }); toast('Resumed ' + (r.count || 0), 'success'); });
-  if (el('bZip')) el('bZip').addEventListener('click', function () { saveToDevice(Array.from(selected), 'kyoko_selected.zip'); });
+  if (el('bPause')) el('bPause').addEventListener('click', async function () { if (!selected.size) return; var r = await run('bulk_action', null, { sub_action: 'pause', job_ids: Array.from(selected) }); poll(); setSelecting(false); toast(r.ok ? ('Paused ' + (r.count || 0) + ' transfer(s)') : (r.error || 'Could not pause'), r.ok ? 'success' : 'error'); });
+  if (el('bResume')) el('bResume').addEventListener('click', async function () { if (!selected.size) return; var r = await run('bulk_action', null, { sub_action: 'resume', job_ids: Array.from(selected) }); poll(); setSelecting(false); toast(r.ok ? ('Resumed ' + (r.count || 0) + ' transfer(s)') : (r.error || 'Could not resume'), r.ok ? 'success' : 'error'); });
+  if (el('bZip')) el('bZip').addEventListener('click', async function () { if (!selected.size) return; await saveToDevice(Array.from(selected), 'kyoko_selected.zip'); setSelecting(false); });
   if (el('bRemove')) el('bRemove').addEventListener('click', async function () {
     var ok = await dialog({ title: 'Remove ' + selected.size + ' transfer(s)?', danger: true, confirm: 'Remove', html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="rmFiles"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Delete files from disk</span></label>' });
     if (!ok) return;
@@ -317,7 +317,7 @@ DASH_JS_DRAWERS = r"""
   ['sSource', 'sSort', 'sSeeders'].forEach(function (id) { if (el(id)) el(id).addEventListener('change', function () { if (id === 'sSource' && el('sSource').value.indexOf('custom:') === 0) runSearch(1, { recordHistory: false }); else if (sInput && sInput.value.trim()) runSearch(1, { recordHistory: false }); }); });
   if (el('sPrev')) el('sPrev').addEventListener('click', function () { runSearch(sPage - 1, { recordHistory: false }); });
   if (el('sNext')) el('sNext').addEventListener('click', function () { runSearch(sPage + 1, { recordHistory: false }); });
-  if (el('sUrlBtn')) el('sUrlBtn').addEventListener('click', function () { var p = el('sCustom'); p.classList.toggle('hidden'); el('sUrlBtn').classList.toggle('active', !p.classList.contains('hidden')); if (!p.classList.contains('hidden')) safeFocus(el('sUrl')); });
+  if (el('sUrlBtn')) el('sUrlBtn').addEventListener('click', function () { var p = el('sCustom'); if (!p) return; var hid = p.classList.toggle('hidden'); el('sUrlBtn').classList.toggle('active', !hid); if (!hid) safeFocus(el('sUrl')); else if (el('sUrl')) el('sUrl').blur(); });
   if (el('sUrl')) el('sUrl').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); runCustom(); } });
   if (el('sCustomFetch')) el('sCustomFetch').addEventListener('click', runCustom);
   if (el('sSeeders')) el('sSeeders').value = String(S.min_seeders_default || 0);

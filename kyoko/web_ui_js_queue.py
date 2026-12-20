@@ -40,18 +40,20 @@ DASH_JS_QUEUE = r"""
     var has = items.some(function (o) { return o[0] === cur; });
     sel.value = has ? cur : (keep || items[0][0]);
   }
-  function download(url, path) {
+  function download(url, path, filename) {
     if (!K.standalone && K.inColab && path && window.colabDownload) { window.colabDownload(path); return; }
     var full = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(K.token);
+    var absUrl = full;
+    try { absUrl = new URL(full, location.origin).href; } catch (e) {}
+    var nm = filename || String(path || '').split(/[\\/]/).pop() || 'kyoko_download';
     if (window.KyokoNative && typeof window.KyokoNative.saveToDevice === 'function') {
-      /* Android: stream in-process into MediaStore.Downloads (system downloader rejects loopback URLs) */
-      var nm = String(path || url || '').split(/[\\/]/).pop().split('?')[0] || 'kyoko_download';
+      /* Android: stream in-process into MediaStore.Downloads using absolute loopback URL */
       window.__onNativeSaveResult = function (ok, msg) { toast(ok ? 'Saved to Downloads: ' + msg : 'Save failed: ' + msg, ok ? 'success' : 'error'); };
-      try { window.KyokoNative.saveToDevice(full, nm, ''); return; } catch (e) {}
+      try { window.KyokoNative.saveToDevice(absUrl, nm, ''); return; } catch (e) {}
     }
     var a = document.createElement('a');
-    a.href = full;
-    a.download = ''; document.body.appendChild(a); a.click(); a.remove();
+    a.href = absUrl;
+    a.download = nm; document.body.appendChild(a); a.click(); a.remove();
   }
   function jobHash(j) { return j.info_hash || extractInfoHash(j.magnet || j.source || ''); }
   function jobMagnet(j) { return j.magnet || (j.source && /^magnet:/i.test(j.source) ? j.source : buildMagnet(jobHash(j), j.name)); }
@@ -320,6 +322,13 @@ DASH_JS_QUEUE = r"""
     if (!selecting) { selected.clear(); lastSelId = null; }
     renderQueue();
   }
+  window.__kyEnterSelect = function (id) {
+    __qTapBusy = false;
+    selecting = true;
+    if (id) { selected.add(id); lastSelId = id; }
+    renderQueue();
+  };
+  window.__kyExitSelect = function () { if (selecting) setSelecting(false); };
   function toggleJobSel(id, shift) {
     var list = filtered().filter(function (j) { return !j.is_webrtc; });
     if (shift && lastSelId) {
@@ -361,7 +370,7 @@ DASH_JS_QUEUE = r"""
   async function saveToDevice(ids, name) {
     toast('Preparing download\u2026');
     var r = await act('zip_items', { job_ids: ids, archive_name: name || 'kyoko_download.zip' });
-    if (r.ok && r.url) { download(r.url, r.path); toast('Saving ' + (r.filename || 'file'), 'success'); }
+    if (r.ok && r.url) { download(r.url, r.path, r.filename); toast('Saving ' + (r.filename || 'file'), 'success'); }
     else if (r.open_inspector) { toast(r.error, 'error'); openInspector(ids[0]); }
     else toast(r.error || 'No finished files found yet', 'error');
   }
@@ -411,7 +420,6 @@ DASH_JS_QUEUE = r"""
       { sep: true },
       { label: 'Copy magnet', icon: 'magnet', hidden: !mag, onClick: function () { copyText(mag).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
       { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename transfer', label: 'Name', value: j.name, maxlength: 180 }); if (n) { var r = await run('rename', id, { name: n }); if (r.ok) toast('Renamed', 'success'); } } },
-      { label: 'Recheck integrity', icon: 'refresh-cw', onClick: async function () { var r = await run('recheck', id); if (r.ok) toast('Recheck started', 'success'); } },
       { sep: true },
       { label: 'Remove', icon: 'trash-2', danger: true, onClick: function () { removeJob(id); } }
     ]);

@@ -267,7 +267,7 @@ CORE_JS_PART2 = r"""
     document.documentElement.classList.toggle('dark', !!dark);
     document.documentElement.classList.toggle('light', !dark);
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-    var mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.setAttribute('content', dark ? '#262624' : '#FAF9F5');
+    var mc = document.querySelector('meta[name="theme-color"]'); if (mc) { var ph = window.matchMedia && matchMedia('(max-width: 899px)').matches; mc.setAttribute('content', dark ? (ph ? '#0B0B0B' : '#262624') : (ph ? '#F5F4F0' : '#FAF9F5')); }
     K.theme = mode;
   };
   if (window.matchMedia) {

@@ -260,6 +260,8 @@ UPLOAD_JS = r"""
     el('upSelectMode').classList.toggle('hidden', !(window.__ups || []).length && !upSelecting);
   }
   function setUpSelecting(on) { upSelecting = !!on; if (!on) upSel.clear(); syncUpToolbar(); renderUploads(); }
+  window.__kyEnterSelect = function (id) { upSelecting = true; if (id) upSel.add(id); syncUpToolbar(); renderUploads(); };
+  window.__kyExitSelect = function () { if (upSelecting) setUpSelecting(false); };
   function toggleUpSel(id) { if (upSel.has(id)) upSel.delete(id); else upSel.add(id); syncUpToolbar(); renderUploads(); }
 
   function renderUploads() {
@@ -410,8 +412,8 @@ def render_upload_page(manager, port, token, search_box_fn, pager_fn):
     </div>
 
     <div class="field">
-      <label for="tname">Torrent name</label>
-      <input id="tname" class="input" maxlength="180" placeholder="Optional. Defaults to the file or folder name">
+      <label for="tname">Torrent Name</label>
+      <input id="tname" class="input" maxlength="180" placeholder="Torrent Name">
     </div>
 
     <div class="accordion">

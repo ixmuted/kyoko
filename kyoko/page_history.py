@@ -101,6 +101,12 @@ HISTORY_JS = r"""
     if (!selecting) sel.clear();
     syncToolbar(); renderList();
   }
+  window.__kyEnterSelect = function (id) {
+    selecting = true;
+    if (id) sel.add(id);
+    syncToolbar(); renderList();
+  };
+  window.__kyExitSelect = function () { if (selecting) setSelecting(false); };
   function toggleSel(id) {
     if (sel.has(id)) sel.delete(id); else sel.add(id);
     syncToolbar(); renderList();

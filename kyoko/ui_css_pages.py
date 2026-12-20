@@ -107,8 +107,12 @@ UI_CSS_PAGES = r"""
   .page.settings-page { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; padding-bottom: 0; }
   .page.settings-page > .page-head { flex: none; }
   .page.settings-page .set-shell { flex: 1; min-height: 0; align-items: stretch; overflow: hidden; }
-  .page.settings-page .set-rail { position: static; height: 100%; overflow-y: auto; padding-bottom: 24px; scrollbar-width: thin; }
-  .page.settings-page .set-pane { height: 100%; overflow-y: auto; padding-right: 6px; padding-bottom: 48px; overscroll-behavior: contain; }
+  .page.settings-page .set-rail { position: static; height: 100%; overflow-y: hidden; padding-bottom: 8px; scrollbar-width: none; -ms-overflow-style: none; }
+  .page.settings-page .set-rail::-webkit-scrollbar { display: none; }
+  .page.settings-page .set-pane { height: 100%; overflow-y: auto; padding-right: 0; padding-bottom: 16px; overscroll-behavior: contain; scrollbar-width: none; -ms-overflow-style: none; }
+  .page.settings-page .set-pane::-webkit-scrollbar { display: none; }
+  .page.settings-page .set-pane.no-scroll { overflow-y: hidden; }
+  .page.settings-page .set-rail.can-scroll { overflow-y: auto; }
 }
 .set-shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 40px; align-items: start; }
 .set-rail { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 14px; }

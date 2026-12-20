@@ -227,8 +227,7 @@ SETTINGS_UPDATES_JS = r"""
     if (mStatus && badge) { mStatus.textContent = badge.textContent; mStatus.className = badge.className; }
     if (mDesc && desc) mDesc.textContent = desc.textContent;
     if (mobileSummary && badge) {
-      var pTxt = platBadge ? platBadge.textContent.trim() : '';
-      mobileSummary.textContent = (pTxt ? pTxt + ' · ' : '') + badge.textContent.trim();
+      mobileSummary.textContent = badge.textContent.trim();
     }
     if (btnMCheck) btnMCheck.disabled = btnCheck.disabled;
     if (btnMInstall && btnInstall) {

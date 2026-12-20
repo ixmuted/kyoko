@@ -103,7 +103,7 @@ UI_CSS_MOBILE_PAGES = r"""
   #searchDrawer .sr-head { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 0 0 6px; touch-action: none; }
   #searchDrawer .sr-head-acts { display: inline-flex; align-items: center; gap: 6px; }
   #searchDrawer .sr-close, #searchDrawer .sr-kebab .ky-kebab-trigger { width: 40px; height: 40px; min-width: 40px; min-height: 40px; border-radius: 50%; background: var(--bg-surface-2); }
-  #searchDrawer .drawer-title { text-align: center; font-family: var(--font-system); font-size: 17.5px; font-weight: 600; letter-spacing: -0.01em; }
+  #searchDrawer .drawer-title { text-align: center; font-family: var(--font-ui); font-size: 17.5px; font-weight: 600; letter-spacing: -0.01em; }
   #searchDrawer .search-field.block { height: 50px; border-radius: 999px; background: var(--bg-surface-2); border: 0; padding: 0 16px; }
   #searchDrawer .search-field.block input { font-size: 15.5px; }
   #searchDrawer .search-field.block kbd { display: none !important; }
@@ -113,6 +113,9 @@ UI_CSS_MOBILE_PAGES = r"""
   #searchDrawer #sSortDd,
   #searchDrawer #sSeedSeg,
   #searchDrawer .sr-seed-header,
+  #searchDrawer #sHistWrap,
+  #searchDrawer .shist-wrap,
+  #searchDrawer [data-skebab="clear-history"],
   #searchDrawer [data-skebab="clear-cache"],
   #searchDrawer #sCustomFetch,
   #searchDrawer .sr-custom-foot { display: none !important; }
@@ -145,7 +148,7 @@ UI_CSS_MOBILE_PAGES = r"""
     display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; align-items: center;
     gap: 8px; padding: 0 16px 10px; flex: none; touch-action: none;
   }
-  #createTorrentSheet .ky-sheet-title { text-align: center; font-family: var(--font-system); font-size: 17.5px; font-weight: 600; }
+  #createTorrentSheet .ky-sheet-title { text-align: center; font-family: var(--font-ui); font-size: 17.5px; font-weight: 600; }
   #createTorrentSheet .ky-sheet-body {
     flex: 1 1 auto; min-height: 0; padding: 8px 16px 20px;
     overflow-y: hidden; overscroll-behavior-y: contain;
@@ -156,7 +159,8 @@ UI_CSS_MOBILE_PAGES = r"""
     border-top: 1px solid var(--m-border); background: var(--bg-sheet);
   }
   #createTorrentSheet .ky-sheet-foot .form-hint,
-  #createTorrentSheet #storageHint { display: none !important; }
+  #createTorrentSheet #storageHint,
+  #createTorrentSheet .accordion { display: none !important; }
   #createTorrentSheet .accordion-head {
     min-height: 50px; padding: 0 16px; border-radius: 16px; background: var(--bg-surface);
     display: flex; align-items: center; justify-content: space-between; width: 100%; border: 0;
@@ -174,7 +178,7 @@ UI_CSS_MOBILE_PAGES = r"""
   #createTorrentSheet .chips .chip {
     height: 44px; min-height: 44px; width: 100%; justify-content: center;
     border-radius: 999px; background: var(--bg-surface-2); border: 0;
-    font-family: var(--font-system); font-size: 14px; font-weight: 500;
+    font-family: var(--font-ui); font-size: 14px; font-weight: 500;
     transition: transform var(--m-short-2) var(--m-ease-std-acc), background-color var(--m-short-3) var(--m-ease-std);
   }
   #createTorrentSheet .chips .chip:active { transform: scale(0.96); }
@@ -196,7 +200,7 @@ UI_CSS_MOBILE_PAGES = r"""
   .app-shell .composer::before { content: ""; position: absolute; top: 10px; left: 50%; width: 32px; height: 4px; margin-left: -16px; border-radius: 999px; background: #555550; }
   body.add-sheet-open .app-shell .composer { transform: translate3d(0, 0, 0); visibility: visible; transition: transform var(--m-med-4) var(--m-ease-emp-dec), visibility 0s; }
   .app-shell .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .app-shell .sheet-title { margin: 0; font-family: var(--font-system); font-size: 19px; font-weight: 600; letter-spacing: -0.015em; }
+  .app-shell .sheet-title { margin: 0; font-family: var(--font-ui); font-size: 19px; font-weight: 600; letter-spacing: -0.015em; }
   .app-shell .sheet-close { width: 40px; height: 40px; min-width: 40px; min-height: 40px; border-radius: 50%; background: var(--m-circle); }
   .app-shell .composer-ico { display: none; }
   .app-shell .composer input[type="text"] { flex: none; width: 100%; height: 48px; padding: 0 16px; border: 0; border-radius: 14px; background: var(--bg-surface-2); font-size: 15.5px; }
@@ -245,13 +249,13 @@ UI_CSS_MOBILE_PAGES = r"""
   .app-shell .list-card { display: flex; flex-direction: column; gap: 6px; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
   .app-shell .group-head { display: flex; align-items: center; gap: 8px; padding: 10px 6px 4px; border: 0; margin: 0; background: transparent; font-size: 12.5px; font-weight: 500; color: var(--ink-muted); letter-spacing: 0.01em; }
   .app-shell .group-head .n { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--bg-surface); font-size: 11px; line-height: 19px; text-align: center; }
-  .app-shell .job { position: relative; display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: start; column-gap: 12px; padding: 14px 14px; border: 1px solid transparent; border-radius: var(--m-card); background: var(--bg-surface); animation: kyCardIn var(--m-med-1) var(--m-ease-std-dec); transition: transform var(--m-short-2) var(--m-ease-std-acc), background-color var(--m-short-3) var(--m-ease-std); }
+  .app-shell .job { position: relative; display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: start; column-gap: 12px; padding: 14px 14px; border: 1px solid transparent; border-radius: var(--m-card); background: var(--bg-surface); transition: transform var(--m-short-2) var(--m-ease-std-acc), background-color var(--m-short-3) var(--m-ease-std); }
   .app-shell .job:last-child { border-bottom: 1px solid transparent; }
   .app-shell .job:active { transform: scale(0.99); background: var(--bg-surface-2); }
   .app-shell .job.selected, .app-shell .job.selected:hover { border-color: var(--m-accent); background: var(--m-accent-tint); }
   .app-shell .job-ico { width: 38px; height: 38px; border-radius: 12px; background: var(--bg-surface-2); }
   .app-shell .job-line { flex-direction: row; align-items: flex-start; gap: 6px; flex-wrap: wrap; }
-  .app-shell .job-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; flex: 1 1 100%; max-width: 100%; white-space: normal; overflow: hidden; overflow-wrap: anywhere; font-family: var(--font-system); font-size: 15px; font-weight: 500; line-height: 1.32; color: var(--ink-primary); }
+  .app-shell .job-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; flex: 1 1 100%; max-width: 100%; white-space: normal; overflow: hidden; overflow-wrap: anywhere; font-family: var(--font-ui); font-size: 15px; font-weight: 500; line-height: 1.32; color: var(--ink-primary); }
   .app-shell .job-meta { gap: 3px 10px; margin-top: 6px; font-size: 12px; color: var(--ink-muted); }
   .app-shell .job .progress { height: 3.5px; margin-top: 10px; border-radius: 999px; background: var(--bg-surface-2); overflow: hidden; }
   .app-shell .job-time { position: absolute; right: 14px; bottom: 12px; font-size: 11.5px; color: var(--ink-muted); }
@@ -268,7 +272,7 @@ UI_CSS_MOBILE_PAGES = r"""
   .app-shell .form-card { padding: 18px 16px; border-radius: var(--m-card); background: var(--bg-surface); border: 0; overflow: hidden; }
   .app-shell .form-card-head { align-items: center; gap: 12px; margin-bottom: 14px; }
   .app-shell .form-card-head .tile { flex: none; width: 44px; height: 44px; border-radius: 14px; }
-  .app-shell .form-card-title { font-family: var(--font-system); font-size: 18px; font-weight: 600; }
+  .app-shell .form-card-title { font-family: var(--font-ui); font-size: 18px; font-weight: 600; }
   .app-shell .form-card-sub, .app-shell .dz-sub, .app-shell .form-hint { font-size: 13px; overflow-wrap: anywhere; color: var(--ink-muted); }
   .app-shell .dropzone { padding: 20px 14px; gap: 8px; border-radius: 18px; background: var(--bg-surface-1); }
   .app-shell .dropzone .il { width: 76px; }
@@ -283,7 +287,7 @@ UI_CSS_MOBILE_PAGES = r"""
   .app-shell #resultBody .cluster { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--m-gap); width: 100%; }
   .app-shell #resultBody .cluster .btn { width: 100%; }
   .app-shell .sec-head { margin: 14px 4px 10px; }
-  .app-shell .sec-title { font-family: var(--font-system); font-size: 18px; font-weight: 600; }
+  .app-shell .sec-title { font-family: var(--font-ui); font-size: 18px; font-weight: 600; }
 
   /* ---------- Settings Specific Widgets ---------- */
   body[data-page="settings"] [data-setting-row="download_dir"] .dir-path-input { display: none !important; }
@@ -291,7 +295,11 @@ UI_CSS_MOBILE_PAGES = r"""
   body[data-page="settings"] [data-setting-row="download_dir"] .dir-display { display: block; width: 100%; padding: 12px 14px; border-radius: 12px; background: var(--bg-surface-2); color: var(--ink-secondary); font-size: 13px; overflow-wrap: anywhere; }
   body[data-page="settings"] [data-setting-row="download_dir"] #pickDir { width: 100%; }
 
-  body[data-page="settings"] .custom-sources-card { display: flex; flex-direction: column; align-items: stretch; gap: 10px; background: var(--bg-surface); padding: 15px 16px; border-radius: var(--m-inner-r) var(--m-inner-r) var(--m-card) var(--m-card); }
+  body[data-page="settings"] .custom-sources-card { display: flex; flex-direction: column; align-items: stretch; gap: 10px; background: var(--bg-surface); padding: 15px 16px; border-radius: var(--m-inner-r); }
+  body[data-page="settings"] .custom-sources-card.is-first { border-radius: var(--m-card) var(--m-card) var(--m-inner-r) var(--m-inner-r); }
+  body[data-page="settings"] .custom-sources-card.is-last { border-radius: var(--m-inner-r) var(--m-inner-r) var(--m-card) var(--m-card); }
+  body[data-page="settings"] .custom-sources-card.is-only { border-radius: var(--m-card); }
+  body[data-page="settings"] .custom-sources-card > .row { padding: 0 !important; background: transparent !important; border-radius: 0 !important; margin: 0 !important; }
   body[data-page="settings"] .custom-sources-card #srcList { display: flex; flex-direction: column; gap: 6px; width: 100%; }
   body[data-page="settings"] .custom-sources-card #srcList:empty,
   body[data-page="settings"] .custom-sources-card #srcList[hidden] { display: none !important; }
@@ -300,7 +308,11 @@ UI_CSS_MOBILE_PAGES = r"""
   body[data-page="settings"] .custom-sources-card .src-form .input,
   body[data-page="settings"] .custom-sources-card .src-form .btn { width: 100% !important; max-width: none !important; min-width: 0 !important; height: 46px; min-height: 46px; }
 
-  body[data-page="settings"] .categories-card { display: flex; flex-direction: column; align-items: stretch; gap: 10px; background: var(--bg-surface); padding: 15px 16px; border-radius: var(--m-inner-r) var(--m-inner-r) var(--m-card) var(--m-card); }
+  body[data-page="settings"] .categories-card { display: flex; flex-direction: column; align-items: stretch; gap: 10px; background: var(--bg-surface); padding: 15px 16px; border-radius: var(--m-inner-r); }
+  body[data-page="settings"] .categories-card.is-first { border-radius: var(--m-card) var(--m-card) var(--m-inner-r) var(--m-inner-r); }
+  body[data-page="settings"] .categories-card.is-last { border-radius: var(--m-inner-r) var(--m-inner-r) var(--m-card) var(--m-card); }
+  body[data-page="settings"] .categories-card.is-only { border-radius: var(--m-card); }
+  body[data-page="settings"] .categories-card > .row { padding: 0 !important; background: transparent !important; border-radius: 0 !important; margin: 0 !important; }
   body[data-page="settings"] .categories-card #catChips { display: flex; flex-direction: column; gap: 6px; margin: 0; width: 100%; }
   body[data-page="settings"] .categories-card #catChips:empty { display: none; }
   body[data-page="settings"] .categories-card #catChips .chip {

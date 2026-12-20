@@ -31,7 +31,7 @@ MOBILE_UI_JS = r"""
   function syncGroupCorners() {
     if (!isPhone()) return;
     $$('.set-nav-group, .set-rows').forEach(function (group) {
-      var selector = group.classList.contains('set-rows') ? ':scope > .row' : ':scope > .set-nav-btn';
+      var selector = group.classList.contains('set-rows') ? ':scope > .row, :scope > .upd-mobile-trigger-card, :scope > .custom-sources-card, :scope > .categories-card' : ':scope > .set-nav-btn';
       var kids = Array.prototype.slice.call(group.querySelectorAll(selector));
       var visible = kids.filter(function (el) {
         if (el.hidden) return false;
@@ -351,12 +351,36 @@ MOBILE_UI_JS = r"""
 
   /* ---------- On-screen keyboard offset ---------- */
   function initKeyboard() {
+    var blurT = null;
+    function isTextField(el) {
+      if (!el) return false;
+      var tag = (el.tagName || '').toUpperCase();
+      if (tag === 'TEXTAREA') return true;
+      if (tag === 'INPUT') {
+        var tp = (el.type || 'text').toLowerCase();
+        return ['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color', 'hidden'].indexOf(tp) < 0;
+      }
+      return el.isContentEditable === true;
+    }
+    document.addEventListener('focusin', function (e) {
+      if (!isPhone() || !isTextField(e.target)) return;
+      clearTimeout(blurT);
+      document.body.classList.add('kb-open');
+    });
+    document.addEventListener('focusout', function () {
+      if (!isPhone()) return;
+      clearTimeout(blurT);
+      blurT = setTimeout(function () {
+        if (!isTextField(document.activeElement)) document.body.classList.remove('kb-open');
+      }, 120);
+    });
     var vv = window.visualViewport;
     if (!vv) return;
     function sync() {
       var kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
       document.documentElement.style.setProperty('--kb', (kb > 80 ? Math.round(kb) : 0) + 'px');
-      document.body.classList.toggle('kb-open', kb > 120);
+      if (kb > 120) document.body.classList.add('kb-open');
+      else if (!isTextField(document.activeElement)) document.body.classList.remove('kb-open');
     }
     vv.addEventListener('resize', sync);
     vv.addEventListener('scroll', sync);

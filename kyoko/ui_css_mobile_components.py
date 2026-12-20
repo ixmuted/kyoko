@@ -25,7 +25,7 @@ UI_CSS_MOBILE_COMPONENTS = r"""
   .app-shell .btn, .app-shell .btn.sm, .app-shell .btn.lg {
     height: 46px; min-height: 46px; padding: 0 18px; gap: 8px; border: 0; border-radius: 999px;
     justify-content: center; background: var(--bg-surface-2); color: var(--ink-primary);
-    font-family: var(--font-system); font-size: 14.5px; font-weight: 500; white-space: nowrap;
+    font-family: var(--font-ui); font-size: 14.5px; font-weight: 500; white-space: nowrap;
     transition: transform var(--m-short-2) var(--m-ease-std-acc), background-color var(--m-short-3) var(--m-ease-std), opacity var(--m-short-3) var(--m-ease-std);
   }
   .app-shell .btn.lg { height: 50px; min-height: 50px; font-size: 15.5px; }
@@ -36,7 +36,7 @@ UI_CSS_MOBILE_COMPONENTS = r"""
   .app-shell .icon-btn { min-width: 44px; min-height: 44px; transition: transform var(--m-short-2) var(--m-ease-std-acc), background-color var(--m-short-3) var(--m-ease-std); }
   .app-shell .search-field { height: var(--m-ctl); padding: 0 16px; border-radius: 999px; background: var(--bg-surface-2); border: 0; }
   .app-shell .search-field.block { width: 100%; }
-  .app-shell .input, .app-shell .kdd-trigger { height: 46px; border-radius: 12px; background: var(--bg-surface-2); border: 1px solid transparent; color: var(--ink-primary); font-family: var(--font-system); font-size: 15px; }
+  .app-shell .input, .app-shell .kdd-trigger { height: 46px; border-radius: 12px; background: var(--bg-surface-2); border: 1px solid transparent; color: var(--ink-primary); font-family: var(--font-ui); font-size: 15px; }
   .app-shell .input:focus { border-color: var(--m-accent); }
   .app-shell textarea.input { height: auto; padding-top: 12px; }
   .app-shell .kdd { display: block; width: 100%; min-width: 0; }
@@ -82,7 +82,7 @@ UI_CSS_MOBILE_COMPONENTS = r"""
   }
   .ky-menu-header {
     padding: 8px 14px 4px;
-    font-family: var(--font-system);
+    font-family: var(--font-ui);
     font-size: 12px;
     font-weight: 500;
     color: var(--ink-muted);
@@ -99,7 +99,7 @@ UI_CSS_MOBILE_COMPONENTS = r"""
     padding: 0 14px;
     gap: 12px;
     border-radius: 16px;
-    font-family: var(--font-system);
+    font-family: var(--font-ui);
     font-size: 15.5px;
     font-weight: 400;
     color: var(--ink-primary);
@@ -164,7 +164,7 @@ UI_CSS_MOBILE_COMPONENTS = r"""
     padding: 0 14px;
     gap: 12px;
     border-radius: 16px;
-    font-family: var(--font-system);
+    font-family: var(--font-ui);
     font-size: 15.5px;
     color: var(--ink-primary);
     background: transparent;
@@ -200,7 +200,7 @@ UI_CSS_MOBILE_COMPONENTS = r"""
   body[data-page="settings"] .set-nav-btn {
     display: flex; align-items: center; gap: 14px; width: 100%; min-height: 58px; padding: 0 18px;
     border: 0; border-radius: var(--m-inner-r); background: var(--bg-surface); color: var(--ink-primary);
-    font-family: var(--font-system); font-size: 16px; font-weight: 500;
+    font-family: var(--font-ui); font-size: 16px; font-weight: 500;
     transition: background-color var(--m-short-2) var(--m-ease-std), transform var(--m-short-2) var(--m-ease-std-acc), border-radius var(--m-short-3) var(--m-ease-std);
   }
   body[data-page="settings"] .set-nav-btn:first-child,
@@ -231,7 +231,7 @@ UI_CSS_MOBILE_COMPONENTS = r"""
   body[data-page="settings"].mobile-set-detail .page-head,
   body[data-page="settings"].mobile-set-detail .set-rail,
   body[data-page="settings"].mobile-set-detail .set-mobile-back { display: none; }
-  body[data-page="settings"].mobile-set-detail .set-pane { display: block; animation: kySlideInRight var(--m-med-1) var(--m-ease-std-dec); }
+  body[data-page="settings"].mobile-set-detail .set-pane { display: block; }
   body[data-page="settings"] .set-section-head { margin: 2px 6px 12px; }
   body[data-page="settings"] .set-section-title { display: none; }
   body[data-page="settings"] .set-section-head .row-desc { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--ink-muted); }
@@ -269,8 +269,8 @@ UI_CSS_MOBILE_COMPONENTS = r"""
   body[data-page="settings"] .set-rows .row:has(> .row-ctl .sw) .row-ctl {
     width: auto; flex: none; margin-top: 0; justify-content: flex-end;
   }
-  body[data-page="settings"] .set-rows .row-title { font-family: var(--font-system); font-size: 15.5px; font-weight: 500; color: var(--ink-primary); }
-  body[data-page="settings"] .set-rows .row-desc { font-family: var(--font-system); font-size: 13px; line-height: 1.4; color: var(--ink-muted); }
+  body[data-page="settings"] .set-rows .row-title { font-family: var(--font-ui); font-size: 15.5px; font-weight: 500; color: var(--ink-primary); }
+  body[data-page="settings"] .set-rows .row-desc { font-family: var(--font-ui); font-size: 13px; line-height: 1.4; color: var(--ink-muted); }
   body[data-page="settings"] .set-rows .row.adv-only[hidden] { display: none; }
   body[data-page="settings"] [data-setting-row="settings_mode"] { flex-direction: column !important; align-items: stretch !important; gap: 10px; }
   body[data-page="settings"] [data-setting-row="settings_mode"] .row-ctl { width: 100% !important; }

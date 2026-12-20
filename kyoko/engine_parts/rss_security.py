@@ -180,6 +180,7 @@ class RssSecurityMixin:
                     "mode": "direct",
                     "zipped": False,
                     "filename": os.path.basename(real_f),
+                    "path": real_f,
                     "size_bytes": os.path.getsize(real_f),
                     "url": f"/download_file?path={urllib.parse.quote(real_f, safe='')}",
                 }
