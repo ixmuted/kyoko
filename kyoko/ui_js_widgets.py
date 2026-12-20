@@ -44,7 +44,9 @@ CORE_JS_PART2 = r"""
       var margin = isMob ? 18 : 8;
       var left = Math.min(Math.max(12, r.right - pw), window.innerWidth - pw - margin);
       var top = r.bottom + 6, flipUp = false;
-      if (top + ph > window.innerHeight - 12 && r.top > ph + 12) { top = Math.max(12, r.top - ph - 6); flipUp = true; }
+      var safeBottom = window.innerHeight - (isMob ? 84 : 12);
+      if (top + ph > safeBottom && r.top > 12) { top = Math.max(12, Math.min(r.top - ph - 6, safeBottom - ph)); flipUp = true; }
+      else if (top + ph > safeBottom) { top = Math.max(12, safeBottom - ph); }
       pop.style.transformOrigin = flipUp ? 'bottom right' : 'top right';
       pop.style.left = Math.round(left) + 'px'; pop.style.top = Math.round(top) + 'px';
     }
