@@ -182,10 +182,10 @@ class TestLibtorrentEngine(unittest.TestCase):
 
     def test_create_engine_fallback(self):
         with patch("kyoko.engine.is_libtorrent_available", return_value=False):
-            self.assertIsInstance(create_engine({"engine_backend": "auto"}), Aria2Engine)
+            self.assertIsInstance(create_engine({"engine_backend": "auto"}, auto_install=False), Aria2Engine)
         with patch("kyoko.engine.is_libtorrent_available", return_value=True):
-            self.assertIsInstance(create_engine({"engine_backend": "aria2"}), Aria2Engine)
-            self.assertIsInstance(create_engine({"engine_backend": "auto"}), LibtorrentEngine)
+            self.assertIsInstance(create_engine({"engine_backend": "aria2"}, auto_install=False), Aria2Engine)
+            self.assertIsInstance(create_engine({"engine_backend": "auto"}, auto_install=False), LibtorrentEngine)
 
     def test_full_rpc_lifecycle(self):
         orig_state = CONFIG["STATE_DIR"]
