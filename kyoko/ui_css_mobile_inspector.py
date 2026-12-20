@@ -25,12 +25,14 @@ UI_CSS_MOBILE_INSPECTOR = r"""
     box-shadow: 0 -14px 44px rgba(0, 0, 0, 0.52);
     transform: translate3d(0, 104%, 0);
     visibility: hidden;
+    opacity: 0;
     pointer-events: none;
     transition: transform 240ms cubic-bezier(0.3, 0, 0.8, 0.15), max-height 280ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 240ms;
   }
   #insp.drawer.open {
     transform: translate3d(0, 0, 0);
     visibility: visible;
+    opacity: 1;
     pointer-events: auto;
     transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), max-height 280ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s;
   }

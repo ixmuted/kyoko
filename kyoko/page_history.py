@@ -155,7 +155,7 @@ HISTORY_JS = r"""
   function renderList() {
     var box = el('libList');
     var filtered = q || statusFilter !== 'all';
-    document.body.classList.toggle('lib-is-empty', !items.length && !filtered);
+    document.body.classList.toggle('lib-is-empty', !items.length && !filtered); document.body.classList.toggle('lib-has-items', !!(items.length || filtered));
     if (!items.length) {
       box.className = '';
       var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());

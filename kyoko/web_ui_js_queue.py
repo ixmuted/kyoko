@@ -309,7 +309,7 @@ DASH_JS_QUEUE = r"""
     if (__qTapBusy && !force) { __qRenderPending = true; return; }
     __qRenderPending = false;
     var box = el('queue'), pager = el('qPager'), all = (st && st.jobs) || [];
-    document.body.classList.toggle('ws-is-empty', !all.length);
+    document.body.classList.toggle('ws-is-empty', !all.length); document.body.classList.toggle('ws-has-items', !!all.length);
     var valid = new Set(all.map(function (j) { return j.id; }));
     selected.forEach(function (id) { if (!valid.has(id)) selected.delete(id); });
     var hasLive = all.some(function (j) { return !j.is_webrtc; });

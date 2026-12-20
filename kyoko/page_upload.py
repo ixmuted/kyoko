@@ -266,7 +266,7 @@ UPLOAD_JS = r"""
 
   function renderUploads() {
     var box = el('list'), items = window.__ups || [];
-    document.body.classList.toggle('up-is-empty', !items.length && !upQuery);
+    document.body.classList.toggle('up-is-empty', !items.length && !upQuery); document.body.classList.toggle('up-has-items', !!(items.length || upQuery));
     if (!items.length) {
       box.className = '';
       var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());

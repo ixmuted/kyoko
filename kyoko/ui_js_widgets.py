@@ -305,9 +305,9 @@ CORE_JS_PART2 = r"""
     var toastKind = k === 'error' ? 'error' : 'success';
     if (force || s.notify_toasts !== false) toast(title, toastKind, { body: body || '', important: true });
     if (s.notify_sound === true) playNotifySound();
-    var wantNative = force ? (s.notify_browser_desktop !== false || kyokoHasNativeNotify() !== 'web') : !!s.notify_browser_desktop;
-    if (!wantNative) return;
     var rt = kyokoHasNativeNotify();
+    var wantNative = rt === 'android' ? true : (force ? (s.notify_browser_desktop !== false || rt !== 'web') : !!s.notify_browser_desktop);
+    if (!wantNative) return;
     if (rt === 'android') {
       try { window.KyokoNative.notify(String(title || 'Kyoko'), String(body || ''), k); } catch (e1) {}
     } else if (rt === 'desktop') {
