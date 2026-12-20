@@ -16,19 +16,24 @@ _STATE = {
 
 
 def _build_page_provider(manager, http_srv):
-    from kyoko.web_ui import build_ui_html
-    from kyoko.ui_pages import (
-        render_home_page,
-        render_upload_page,
-        render_history_page,
-        render_settings_page,
-        render_help_page,
-        render_privacy_page,
-        render_security_page,
-        render_terms_page,
-        render_info_page,
-        render_not_found_page,
-    )
+    try:
+        from kyoko.web_ui import build_ui_html
+        from kyoko.ui_pages import (
+            render_home_page,
+            render_upload_page,
+            render_history_page,
+            render_settings_page,
+            render_help_page,
+            render_privacy_page,
+            render_security_page,
+            render_terms_page,
+            render_info_page,
+            render_not_found_page,
+        )
+    except ImportError:
+        def _native_only(_route):
+            return "<!doctype html><title>KYOKO</title><p>KYOKO native Android API server.</p>"
+        return _native_only
 
     def page_provider(route):
         st = dict(manager.settings)

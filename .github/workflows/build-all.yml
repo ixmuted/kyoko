@@ -33,11 +33,18 @@ jobs:
       - name: Run KYOKO unit tests
         run: python3 -m unittest discover -s tests -v
 
-      - name: Sync KYOKO Python package into Android app
+      - name: Sync KYOKO Python package into Android app (core backend only)
         run: |
           rm -rf android/app/src/main/python/kyoko
-          mkdir -p android/app/src/main/python
-          cp -r kyoko android/app/src/main/python/kyoko
+          mkdir -p android/app/src/main/python/kyoko
+          cp -r kyoko/* android/app/src/main/python/kyoko/
+          rm -rf \
+            android/app/src/main/python/kyoko/static \
+            android/app/src/main/python/kyoko/assets.py \
+            android/app/src/main/python/kyoko/ui_*.py \
+            android/app/src/main/python/kyoko/page_*.py \
+            android/app/src/main/python/kyoko/web_ui*.py \
+            android/app/src/main/python/kyoko/tui*.py
           find android/app/src/main/python/kyoko -name "__pycache__" -type d -exec rm -rf {} +
 
       - name: Fetch official Android ARM64 aria2c binary
@@ -160,9 +167,17 @@ jobs:
         shell: pwsh
         run: |
           $iconPath = (Resolve-Path "windows\build\kyoko.ico").Path
-          $kyokoDir = (Resolve-Path "kyoko").Path
+          $stageDir = Join-Path (Get-Location) "windows\build\kyoko_pkg"
           $distDir  = Join-Path (Get-Location) "windows\dist"
           $workDir  = Join-Path (Get-Location) "windows\build"
+          if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+          Copy-Item -Path "kyoko\*" -Destination $stageDir -Recurse -Force
+          Remove-Item -Force -ErrorAction SilentlyContinue `
+            "$stageDir\android_entry.py", `
+            "$stageDir\tui.py", `
+            "$stageDir\tui_render.py"
+          Get-ChildItem -Path $stageDir -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
           python -m PyInstaller `
             --noconfirm `
             --clean `
@@ -170,7 +185,10 @@ jobs:
             --noconsole `
             --name Kyoko `
             --icon "$iconPath" `
-            --add-data "${kyokoDir};kyoko" `
+            --exclude-module kyoko.android_entry `
+            --exclude-module kyoko.tui `
+            --exclude-module kyoko.tui_render `
+            --add-data "${stageDir};kyoko" `
             --distpath "$distDir" `
             --workpath "$workDir" `
             --specpath "$workDir" `
@@ -212,12 +230,21 @@ jobs:
 
       - name: Build Linux binary
         run: |
+          STAGE_DIR="$PWD/linux/build/kyoko_pkg"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR"
+          cp -r kyoko/* "$STAGE_DIR/"
+          rm -f "$STAGE_DIR/android_entry.py" "$STAGE_DIR/tui.py" "$STAGE_DIR/tui_render.py"
+          find "$STAGE_DIR" -name "__pycache__" -type d -exec rm -rf {} +
           python3 -m PyInstaller \
             --noconfirm \
             --clean \
             --onedir \
             --name kyoko \
-            --add-data "$PWD/kyoko:kyoko" \
+            --exclude-module kyoko.android_entry \
+            --exclude-module kyoko.tui \
+            --exclude-module kyoko.tui_render \
+            --add-data "$STAGE_DIR:kyoko" \
             --distpath "$PWD/linux/dist" \
             --workpath "$PWD/linux/build" \
             --specpath "$PWD/linux/build" \
