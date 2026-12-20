@@ -329,4 +329,55 @@ UI_CSS_MOBILE_COMPONENTS = r"""
     transition-duration: 0.001ms !important;
   }
 }
+/* ============================================================================
+   NATIVE CROSS-DOCUMENT VIEW TRANSITIONS (Mobile <= 899px ONLY; Desktop untouched)
+   ============================================================================ */
+@view-transition { navigation: auto; }
+@media (min-width: 900px) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+@media (max-width: 899px) {
+  .app-shell .mobile-bar { view-transition-name: ky-bar; }
+  .app-shell .m-sheet-shell { view-transition-name: ky-sheet; }
+  .mdock-item[data-nav-key="dashboard"] .mdock-ico { view-transition-name: ky-ico-0; }
+  .mdock-item[data-nav-key="upload"] .mdock-ico { view-transition-name: ky-ico-1; }
+  .mdock-item[data-nav-key="history"] .mdock-ico { view-transition-name: ky-ico-2; }
+  .mdock-item[data-nav-key="settings"] .mdock-ico { view-transition-name: ky-ico-3; }
+}
+@keyframes kyVtOutLeft { from { opacity: 1; transform: translate3d(0, 0, 0); } to { opacity: 0; transform: translate3d(-18%, 0, 0); } }
+@keyframes kyVtInRight { from { opacity: 0.25; transform: translate3d(24%, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes kyVtOutRight { from { opacity: 1; transform: translate3d(0, 0, 0); } to { opacity: 0; transform: translate3d(18%, 0, 0); } }
+@keyframes kyVtInLeft { from { opacity: 0.25; transform: translate3d(-24%, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes kyVtFadeOut { from { opacity: 1; } to { opacity: 0; } }
+@keyframes kyVtFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes kyVtIcoPop { 0% { opacity: 0.3; transform: scale(0.86); } 65% { opacity: 1; transform: scale(1.06); } 100% { opacity: 1; transform: scale(1); } }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-group(ky-dock) { z-index: 50; animation: none; }
+::view-transition-old(ky-dock), ::view-transition-new(ky-dock) { animation: none; }
+::view-transition-group(ky-dock-pill) {
+  z-index: 51;
+  animation-duration: 280ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+::view-transition-old(ky-dock-pill), ::view-transition-new(ky-dock-pill) { animation: none; height: 100%; }
+::view-transition-group(ky-ico-0), ::view-transition-group(ky-ico-1),
+::view-transition-group(ky-ico-2), ::view-transition-group(ky-ico-3) { z-index: 52; animation: none; }
+::view-transition-old(ky-ico-0), ::view-transition-old(ky-ico-1),
+::view-transition-old(ky-ico-2), ::view-transition-old(ky-ico-3) { animation: kyVtFadeOut 130ms ease both; }
+::view-transition-new(ky-ico-0), ::view-transition-new(ky-ico-1),
+::view-transition-new(ky-ico-2), ::view-transition-new(ky-ico-3) { animation: kyVtIcoPop 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+::view-transition-group(ky-bar) { z-index: 48; animation-duration: 180ms; }
+::view-transition-old(ky-bar) { animation: kyVtFadeOut 130ms ease both; }
+::view-transition-new(ky-bar) { animation: kyVtFadeIn 180ms ease both; }
+::view-transition-group(ky-sheet) { z-index: 10; overflow: hidden; }
+::view-transition-old(ky-sheet) { animation: kyVtFadeOut 160ms ease both; }
+::view-transition-new(ky-sheet) { animation: kyVtFadeIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html[data-vt="forward"]::view-transition-old(ky-sheet) { animation: kyVtOutLeft 230ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html[data-vt="forward"]::view-transition-new(ky-sheet) { animation: kyVtInRight 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html[data-vt="back"]::view-transition-old(ky-sheet) { animation: kyVtOutRight 230ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html[data-vt="back"]::view-transition-new(ky-sheet) { animation: kyVtInLeft 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+
 """

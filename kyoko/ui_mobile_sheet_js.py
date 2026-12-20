@@ -276,42 +276,65 @@ MOBILE_SHEET_JS = r"""
     }
   }
 
-  /* ---------- M3 Page Transitions, Horizontal Swipe Nav & Dynamic Footer ---------- */
+  /* ---------- Claude-Style Cross-Document View Transitions, Gliding Dock Pill & Swipe Nav ---------- */
   function initMobilePageNav() {
-    if (!isPhone()) return;
     var ROUTES = ['/workstation', '/upload', '/history', '/settings'];
-    var main = document.getElementById('mainContent') || document.querySelector('.app-shell .page');
-
-    /* 1. Play incoming M3 transition (Lateral Shared Axis X for swipes, Fade-Through for tabs) */
-    try {
-      var dir = sessionStorage.getItem('ky_nav_dir') || '';
-      if (dir) sessionStorage.removeItem('ky_nav_dir');
-      if (main && dir) {
-        var cls = dir === 'left' ? 'ky-enter-left' : (dir === 'right' ? 'ky-enter-right' : 'ky-enter-fade');
-        main.classList.add(cls);
-        setTimeout(function () { main.classList.remove(cls); }, 240);
+    function routeIdx(url) {
+      try {
+        var p = new URL(url, location.origin).pathname;
+        return ROUTES.indexOf(p);
+      } catch (e) { return -1; }
+    }
+    /* Skip cross-document View Transitions on desktop (>= 900px) */
+    window.addEventListener('pageswap', function (e) {
+      if (!e.viewTransition) return;
+      if (!isPhone()) { e.viewTransition.skipTransition(); return; }
+      if (e.activation && e.activation.from && e.activation.entry) {
+        var f = routeIdx(e.activation.from.url), t = routeIdx(e.activation.entry.url);
+        if (f >= 0 && t >= 0 && f !== t) {
+          var dir = t > f ? 'forward' : 'back';
+          document.documentElement.setAttribute('data-vt', dir);
+          try { sessionStorage.setItem('ky_vt_dir', dir); } catch (err) {}
+        }
       }
-    } catch (e) {}
+    });
+    window.addEventListener('pagereveal', function (e) {
+      if (!e.viewTransition) return;
+      if (!isPhone()) { e.viewTransition.skipTransition(); return; }
+      if (e.activation && e.activation.from && e.activation.entry) {
+        var f = routeIdx(e.activation.from.url), t = routeIdx(e.activation.entry.url);
+        if (f >= 0 && t >= 0 && f !== t) {
+          document.documentElement.setAttribute('data-vt', t > f ? 'forward' : 'back');
+        }
+      }
+      e.viewTransition.finished.finally(function () {
+        document.documentElement.removeAttribute('data-vt');
+      });
+    });
+
+    if (!isPhone()) return;
+    var sheet = document.getElementById('mSheetShell') || document.getElementById('mainContent');
+    var curIdx = ROUTES.indexOf(location.pathname);
 
     function popDockIcon(link) {
       if (!link) return;
       link.classList.remove('is-tap-pop');
       void link.offsetWidth;
       link.classList.add('is-tap-pop');
-      setTimeout(function () { link.classList.remove('is-tap-pop'); }, 420);
+      setTimeout(function () { link.classList.remove('is-tap-pop'); }, 380);
     }
 
-    function navigateWithMotion(href, dir) {
+    function goRoute(href, targetIdx) {
       if (!href) return;
-      try { sessionStorage.setItem('ky_nav_dir', dir || 'fade'); } catch (e) {}
-      if (main) {
-        var outCls = dir === 'left' ? 'ky-exit-left' : (dir === 'right' ? 'ky-exit-right' : 'ky-exit-fade');
-        main.classList.add(outCls);
-      }
-      setTimeout(function () { window.location.href = href; }, 95);
+      var dir = (curIdx >= 0 && targetIdx >= 0 && targetIdx !== curIdx)
+        ? (targetIdx > curIdx ? 'forward' : 'back')
+        : 'fade';
+      document.documentElement.setAttribute('data-vt', dir);
+      try { sessionStorage.setItem('ky_vt_dir', dir); } catch (e) {}
+      window.location.href = href;
     }
 
-    /* 2. Dynamic bottom dock: active tab = zero reload/flicker + scroll top + icon bounce */
+    /* 1. Dynamic bottom dock: instant 0ms navigation + GPU gliding pill; active tab scrolls top + bounces */
     var dock = document.querySelector('.app-shell .mobile-dock');
     if (dock) {
       dock.addEventListener('click', function (e) {
@@ -327,14 +350,14 @@ MOBILE_SHEET_JS = r"""
           return;
         }
         e.preventDefault();
-        popDockIcon(a);
-        navigateWithMotion(href, 'fade');
+        a.classList.add('is-tapping');
+        goRoute(href, ROUTES.indexOf(href));
       });
     }
 
-    /* 3. Horizontal swipe between the 4 top-level pages */
-    var curIdx = ROUTES.indexOf(location.pathname);
-    if (curIdx < 0) return;
+    /* 2. Horizontal swipe between the 4 top-level pages (live finger tracking + pill nudge + instant VT handoff) */
+    if (curIdx < 0 || !sheet) return;
+    var activePill = dock ? dock.querySelector('.mdock-item.active .mdock-pill') : null;
     var sx = 0, sy = 0, st = 0, swiping = false, lockedAxis = 0, dx = 0, sRaf = 0;
 
     function canSwipe(target) {
@@ -364,11 +387,18 @@ MOBILE_SHEET_JS = r"""
       }
       if (lockedAxis !== 1) { swiping = false; return; }
       var nextIdx = mx < 0 ? curIdx + 1 : curIdx - 1;
-      dx = (nextIdx < 0 || nextIdx >= ROUTES.length) ? mx * 0.16 : mx * 0.34;
-      if (!sRaf && main) {
+      var hasTarget = nextIdx >= 0 && nextIdx < ROUTES.length;
+      dx = hasTarget ? mx * 0.42 : mx * 0.14;
+      if (!sRaf) {
         sRaf = requestAnimationFrame(function () {
           sRaf = 0;
-          if (swiping && main) main.style.transform = 'translate3d(' + Math.round(dx) + 'px, 0, 0)';
+          if (!swiping) return;
+          sheet.style.transform = 'translate3d(' + Math.round(dx) + 'px, 0, 0)';
+          if (activePill && hasTarget) {
+            var nudge = Math.max(-18, Math.min(18, -dx * 0.24));
+            activePill.style.transition = 'none';
+            activePill.style.transform = 'translate3d(calc(-50% + ' + Math.round(nudge) + 'px), -50%, 0)';
+          }
         });
       }
     }, { passive: true });
@@ -378,17 +408,23 @@ MOBILE_SHEET_JS = r"""
       swiping = false;
       if (sRaf) { cancelAnimationFrame(sRaf); sRaf = 0; }
       if (lockedAxis !== 1) return;
-      var rawDx = dx / 0.34;
+      var rawDx = dx / 0.42;
       var vx = Math.abs(rawDx) / Math.max(1, Date.now() - st);
       var targetIdx = rawDx < 0 ? curIdx + 1 : curIdx - 1;
-      if (targetIdx >= 0 && targetIdx < ROUTES.length && (Math.abs(rawDx) > 72 || (Math.abs(rawDx) > 36 && vx > 0.45))) {
-        var dir = targetIdx > curIdx ? 'left' : 'right';
-        if (main) main.style.transform = '';
-        navigateWithMotion(ROUTES[targetIdx], dir);
-      } else if (main) {
-        main.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
-        main.style.transform = 'translate3d(0, 0, 0)';
-        setTimeout(function () { if (main) { main.style.transition = ''; main.style.transform = ''; } }, 190);
+      if (targetIdx >= 0 && targetIdx < ROUTES.length && (Math.abs(rawDx) > 64 || (Math.abs(rawDx) > 32 && vx > 0.42))) {
+        goRoute(ROUTES[targetIdx], targetIdx);
+      } else {
+        sheet.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+        sheet.style.transform = 'translate3d(0, 0, 0)';
+        if (activePill) {
+          activePill.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+          activePill.style.transform = 'translate3d(-50%, -50%, 0)';
+        }
+        setTimeout(function () {
+          sheet.style.transition = '';
+          sheet.style.transform = '';
+          if (activePill) { activePill.style.transition = ''; activePill.style.transform = ''; }
+        }, 230);
       }
     }
     document.addEventListener('touchend', endSwipe, { passive: true });

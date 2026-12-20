@@ -331,7 +331,8 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
         "try{if(/KyokoAndroid/i.test(navigator.userAgent||''))d.classList.add('is-android-app');"
         "var m=navigator.deviceMemory,c=navigator.hardwareConcurrency,co=window.matchMedia&&matchMedia('(pointer: coarse)').matches;"
         "if(co&&((m&&m<=4)||(c&&c<=4)))d.classList.add('is-low-end');}catch(e){}"
-        "try{if(localStorage.getItem('kyoko_sb_collapsed')==='1'){d.setAttribute('data-sb-init','collapsed');d.setAttribute('data-no-anim','1');}}catch(e){}})();" % (json.dumps(theme), json.dumps(ui_font))
+        "try{if(localStorage.getItem('kyoko_sb_collapsed')==='1'){d.setAttribute('data-sb-init','collapsed');d.setAttribute('data-no-anim','1');}}catch(e){}"
+        "try{var vt=sessionStorage.getItem('ky_vt_dir');if(vt){d.setAttribute('data-vt',vt);sessionStorage.removeItem('ky_vt_dir');}}catch(e){}})();" % (json.dumps(theme), json.dumps(ui_font))
     )
     body_cls = ("surface-app " if surface_app else "") + (page_class or "")
     icons_json = _json_script(icon_json_map(JS_ICON_NAMES))
@@ -344,9 +345,10 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
             cur = ' aria-current="page"' if on else ""
             dock_ico = "upload-nav" if k == "upload" else ico
             fill = dock_ico + "-filled"
+            pill = '<span class="mdock-pill" aria-hidden="true"></span>' if on else ""
             dock_links.append(
                 f'<a class="mdock-item{" active" if on else ""}" href="{href}" data-route="{href}" data-nav-key="{k}" aria-label="{lbl}"{cur}>'
-                f'<span class="mdock-ico"><span class="ico-line">{icon(dock_ico, 22)}</span><span class="ico-fill">{icon(fill, 22)}</span></span>'
+                f'{pill}<span class="mdock-ico"><span class="ico-line">{icon(dock_ico, 22)}</span><span class="ico-fill">{icon(fill, 22)}</span></span>'
                 f'<span class="mdock-lbl">{lbl}</span></a>'
             )
         dock_html = (
@@ -380,6 +382,7 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="{theme_color}">
+<meta name="view-transition" content="same-origin">
 <title>{doc_title}</title>
 {FAVICON_TAG}
 {GOOGLE_FONTS_TAG}

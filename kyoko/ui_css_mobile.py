@@ -405,30 +405,23 @@ html, body { -webkit-tap-highlight-color: transparent; }
   body[data-page="settings"].mobile-set-detail #mbSetSearch,
   body[data-page="settings"].mobile-set-detail .mb-actions { display: none !important; }
 
-  /* ---------- Bottom Navigation with Dynamic GPU Icon Micro-Animations ---------- */
+  /* ---------- Claude-Style Bottom Dock with Gliding Pill & Spring Icon Motion ---------- */
   .app-shell .mobile-dock {
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center;
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; height: var(--m-dock-total);
     padding: 6px 14px calc(6px + var(--safe-bottom)); background: var(--bg-sheet); border: 0;
     transition: opacity 150ms ease;
+    view-transition-name: ky-dock;
   }
   body.kb-open .app-shell .mobile-dock, body.add-sheet-open .app-shell .mobile-dock, body.sheet-open .app-shell .mobile-dock { opacity: 0; pointer-events: none; }
-  @keyframes kyDockBounce { 0% { transform: scale(1); } 35% { transform: scale(0.84); } 72% { transform: scale(1.12); } 100% { transform: scale(1); } }
+  @keyframes kyDockBounce { 0% { transform: scale(1); } 35% { transform: scale(0.84); } 72% { transform: scale(1.1); } 100% { transform: scale(1); } }
   @keyframes kyDockSpin { 0% { transform: rotate(0deg) scale(0.9); } 65% { transform: rotate(72deg) scale(1.08); } 100% { transform: rotate(60deg) scale(1); } }
-  @keyframes kyDockLift { 0% { transform: translate3d(0, 0, 0); } 45% { transform: translate3d(0, -4px, 0) scale(1.08); } 100% { transform: translate3d(0, 0, 0); } }
-  @keyframes kyNavEnterLeft { from { opacity: 0.25; transform: translate3d(26px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
-  @keyframes kyNavEnterRight { from { opacity: 0.25; transform: translate3d(-26px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
-  @keyframes kyNavFadeIn { from { opacity: 0.35; transform: scale(0.992); } to { opacity: 1; transform: scale(1); } }
-  .mdock-item.is-tap-pop .mdock-ico { animation: kyDockBounce 360ms cubic-bezier(0.22, 1, 0.36, 1); }
-  .mdock-item.is-tap-pop[href="/settings"] .mdock-ico svg { animation: kyDockSpin 380ms cubic-bezier(0.22, 1, 0.36, 1); }
-  .mdock-item.is-tap-pop[href="/upload"] .mdock-ico svg { animation: kyDockLift 360ms cubic-bezier(0.22, 1, 0.36, 1); }
-  .app-shell .page.ky-enter-left { animation: kyNavEnterLeft 210ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-  .app-shell .page.ky-enter-right { animation: kyNavEnterRight 210ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-  .app-shell .page.ky-enter-fade { animation: kyNavFadeIn 190ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-  .app-shell .page.ky-exit-left { opacity: 0.15; transform: translate3d(-22px, 0, 0); transition: opacity 100ms ease, transform 100ms ease; }
-  .app-shell .page.ky-exit-right { opacity: 0.15; transform: translate3d(22px, 0, 0); transition: opacity 100ms ease, transform 100ms ease; }
-  .app-shell .page.ky-exit-fade { opacity: 0.2; transition: opacity 95ms ease; }
-  .mdock-pill { display: none !important; }
+  @keyframes kyDockLift { 0% { transform: translate3d(0, 0, 0); } 45% { transform: translate3d(0, -3.5px, 0) scale(1.08); } 100% { transform: translate3d(0, 0, 0); } }
+  @keyframes kyPillSquish { 0% { transform: translate3d(-50%, -50%, 0) scale(1); } 35% { transform: translate3d(-50%, -50%, 0) scale(0.88, 0.92); } 72% { transform: translate3d(-50%, -50%, 0) scale(1.06, 1.02); } 100% { transform: translate3d(-50%, -50%, 0) scale(1); } }
+  .mdock-item.is-tap-pop .mdock-ico { animation: kyDockBounce 340ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .mdock-item.is-tap-pop .mdock-pill { animation: kyPillSquish 340ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .mdock-item.is-tap-pop[href="/settings"] .mdock-ico svg { animation: kyDockSpin 360ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .mdock-item.is-tap-pop[href="/upload"] .mdock-ico svg { animation: kyDockLift 340ms cubic-bezier(0.22, 1, 0.36, 1); }
   .mdock-item {
     position: relative;
     z-index: 1;
@@ -439,21 +432,39 @@ html, body { -webkit-tap-highlight-color: transparent; }
     min-width: 0;
     color: var(--ink-muted);
     text-decoration: none;
-    transition: color var(--m-short-3) var(--m-ease-std);
+    transition: color 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
+  .mdock-pill {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 60px;
+    height: 38px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    transform: translate3d(-50%, -50%, 0);
+    pointer-events: none;
+    z-index: 0;
+    view-transition-name: ky-dock-pill;
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease;
+  }
+  html.light .mdock-pill, html[data-theme="light"] .mdock-pill { background: rgba(0, 0, 0, 0.08); }
   .mdock-ico {
+    position: relative;
+    z-index: 2;
     display: grid;
     place-items: center;
-    width: 64px;
-    height: 36px;
+    width: 60px;
+    height: 38px;
     border-radius: 999px;
     background: transparent;
-    transition: transform var(--m-short-2) var(--m-ease-std-acc);
+    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease;
   }
   .mdock-ico svg { width: 22px; height: 22px; stroke-width: 1.75; }
-  .mdock-item:active .mdock-ico { transform: scale(0.92); }
+  .mdock-item:active .mdock-ico, .mdock-item.is-tapping .mdock-ico { transform: scale(0.88); }
+  .mdock-item:not(.active):active .mdock-ico, .mdock-item:not(.active).is-tapping .mdock-ico { background: rgba(255, 255, 255, 0.06); }
+  html.light .mdock-item:not(.active):active .mdock-ico, html[data-theme="light"] .mdock-item:not(.active):active .mdock-ico { background: rgba(0, 0, 0, 0.05); }
   .mdock-item.active { color: var(--ink-primary); }
-  .mdock-item.active .mdock-ico { background: transparent !important; }
   .mdock-ico .ico-fill { display: none; }
   .mdock-ico .ico-line { display: inline-flex; }
   .mdock-item.active .ico-fill { display: inline-flex; }
