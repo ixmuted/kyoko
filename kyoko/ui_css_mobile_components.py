@@ -278,7 +278,7 @@ UI_CSS_MOBILE_COMPONENTS = r"""
   body[data-page="settings"] #modeBtn { width: 100%; height: 46px; min-height: 46px; justify-content: center; padding: 0 16px; gap: 10px; border-radius: 999px; background: var(--bg-surface-2); border: 0; font-size: 14.5px; color: var(--ink-primary); }
   body[data-page="settings"] #modeBtn.active { background: var(--m-accent-tint); color: var(--m-accent); }
   body[data-page="settings"] .set-search-wrap { display: none; }
-  body[data-page="settings"].set-search-open:not(.mobile-set-detail) .set-search-wrap { display: block; position: relative; animation: kySheetIn 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+  body[data-page="settings"].set-search-open:not(.mobile-set-detail) .set-search-wrap { display: block; position: relative; animation: kFade 110ms ease-out; }
   /* Compact, smooth top-5 Settings search suggestions container */
   body[data-page="settings"] #settingsSearchPopover.spop {
     position: absolute; top: calc(100% + 8px); left: 0; right: 0; z-index: 90;
@@ -341,12 +341,7 @@ UI_CSS_MOBILE_COMPONENTS = r"""
   body[data-page="upload"]:not(.up-has-items) #upToolbar:not(.is-select),
   body[data-page="upload"]:not(.up-has-items) .app-shell .sec-head,
   body[data-page="history"]:not(.lib-has-items) #hToolbar:not(.is-select) { display: none !important; }
-  .app-shell .mobile-bar { view-transition-name: ky-bar; }
-  .app-shell .m-sheet-shell { view-transition-name: ky-sheet; }
-  .mdock-item[data-nav-key="dashboard"] .mdock-ico { view-transition-name: ky-ico-0; }
-  .mdock-item[data-nav-key="upload"] .mdock-ico { view-transition-name: ky-ico-1; }
-  .mdock-item[data-nav-key="history"] .mdock-ico { view-transition-name: ky-ico-2; }
-  .mdock-item[data-nav-key="settings"] .mdock-ico { view-transition-name: ky-ico-3; }
+  /* Mobile view transitions intentionally omitted to prevent WebView compositor layer flicker */
 }
 @keyframes kyVtOutLeft { from { opacity: 1; transform: translate3d(0, 0, 0); } to { opacity: 0; transform: translate3d(-18%, 0, 0); } }
 @keyframes kyVtInRight { from { opacity: 0.25; transform: translate3d(24%, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }

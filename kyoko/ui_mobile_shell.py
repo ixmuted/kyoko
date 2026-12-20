@@ -200,9 +200,17 @@ html, body {{
     }} catch (e) {{}}
   }}
 
+  function resetActiveTab() {{
+    try {{
+      var w = frames[cur] && frames[cur].contentWindow;
+      if (w && w.dispatchEvent) w.dispatchEvent(new Event('kyoko-tab-reselect'));
+    }} catch (e) {{}}
+    scrollActiveTop();
+  }}
+
   btns.forEach(function (b, i) {{
     b.addEventListener('click', function () {{
-      if (i === cur) {{ scrollActiveTop(); return; }}
+      if (i === cur) {{ resetActiveTab(); return; }}
       setTab(i);
     }});
   }});

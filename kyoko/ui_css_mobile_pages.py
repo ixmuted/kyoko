@@ -24,7 +24,7 @@ UI_CSS_MOBILE_PAGES = r"""
   .hist-mobile-search-wrap { display: none; margin: 0 0 12px; }
   body[data-page="history"].hist-search-open .hist-mobile-search-wrap {
     display: block;
-    animation: kySheetIn var(--m-short-4) var(--m-ease-std-dec);
+    animation: kFade 110ms ease-out;
   }
   .hist-mobile-search-wrap .mb-search { width: 100%; height: var(--m-ctl); }
 
@@ -161,7 +161,7 @@ UI_CSS_MOBILE_PAGES = r"""
     overflow-y: hidden; overscroll-behavior-y: contain;
   }
   #searchDrawer[data-snap-mode="full"] .drawer-body { overflow-y: auto; }
-  #searchDrawer .sr-item { content-visibility: auto; contain-intrinsic-size: auto 92px; height: 92px; min-height: 92px; box-sizing: border-box; display: flex; align-items: center; border-radius: var(--m-card); background: var(--bg-surface); margin-bottom: 6px; border: 0; padding: 12px 14px; }
+  #searchDrawer .sr-item { height: 92px; min-height: 92px; box-sizing: border-box; display: flex; align-items: center; border-radius: var(--m-card); background: var(--bg-surface); margin-bottom: 6px; border: 0; padding: 12px 14px; }
   #searchDrawer .sr-row { width: 100%; align-items: center; gap: 10px; }
   #searchDrawer .sr-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.32; max-height: 2.64em; word-break: break-word; }
   #searchDrawer .sr-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }

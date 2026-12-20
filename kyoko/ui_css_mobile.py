@@ -53,6 +53,8 @@ html, body { -webkit-tap-highlight-color: transparent; }
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
+  .job { content-visibility: visible !important; contain-intrinsic-size: none !important; }
+  .ky-bottom-sheet { contain: none !important; backface-visibility: visible !important; }
 }
 
 /* ============================================================================
@@ -410,7 +412,6 @@ html, body { -webkit-tap-highlight-color: transparent; }
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; height: var(--m-dock-total);
     padding: 6px 14px calc(6px + var(--safe-bottom)); background: var(--bg-sheet); border: 0;
     transition: opacity 150ms ease;
-    view-transition-name: ky-dock;
   }
   html.is-embed .app-shell .mobile-dock { display: none !important; }
   body.kb-open .app-shell .mobile-dock, body.add-sheet-open .app-shell .mobile-dock, body.sheet-open .app-shell .mobile-dock, body.dock-hidden .app-shell .mobile-dock { opacity: 0; pointer-events: none; }

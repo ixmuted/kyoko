@@ -337,6 +337,34 @@ MOBILE_SHEET_JS = r"""
       syncDock();
     }).observe(body, { attributes: true, attributeFilter: ['class'], childList: true });
     window.addEventListener('kyoko-tab-active', syncDock);
+    window.addEventListener('kyoko-tab-reselect', function () {
+      if (!isPhone()) return;
+      if (typeof closeAllMenus === 'function') closeAllMenus(false);
+      if (typeof window.__kySettingsRoot === 'function') window.__kySettingsRoot();
+      if (body.classList.contains('set-search-open')) {
+        body.classList.remove('set-search-open');
+        var si = $('#settingsSearchInput'); if (si) { try { si.blur(); } catch (e) {} }
+      }
+      if (body.classList.contains('hist-search-open')) {
+        body.classList.remove('hist-search-open');
+        var hb = $('#mbHistSearch'); if (hb) hb.setAttribute('aria-expanded', 'false');
+        var hi = $('#hSearch'); if (hi) { try { hi.blur(); } catch (e) {} }
+      }
+      if (body.classList.contains('add-sheet-open')) {
+        var ac = $('#addClose'); if (ac) ac.click(); else body.classList.remove('add-sheet-open');
+      }
+      if (window.KYOKO_UI && window.KYOKO_UI.closeCreateSheet) window.KYOKO_UI.closeCreateSheet();
+      if (typeof window.__kyExitSelect === 'function') window.__kyExitSelect();
+      var sc = $('#mSheetScroll');
+      if (sc && sc.scrollTop > 4) sc.scrollTo({ top: 0, behavior: 'smooth' });
+      else window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    document.addEventListener('click', function (e) {
+      var actDock = e.target.closest('.mobile-dock .mdock-item.active');
+      if (!actDock || !isPhone()) return;
+      e.preventDefault();
+      window.dispatchEvent(new Event('kyoko-tab-reselect'));
+    });
     syncDock();
 
     /* Embedded inside /m persistent ViewPager shell */

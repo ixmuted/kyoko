@@ -430,6 +430,7 @@ MOBILE_UI_JS = r"""
     window.addEventListener('hashchange', function () {
       if (isPhone() && location.hash && location.hash.length > 1) enterDetail(false);
     });
+    window.__kySettingsRoot = function () { if (body.classList.contains('mobile-set-detail')) enterList(false); };
     window.__escStack.push(function () { if (isPhone() && body.classList.contains('mobile-set-detail')) { enterList(false); return true; } return false; });
     if (mqPhone.addEventListener) mqPhone.addEventListener('change', syncViewport);
     else if (mqPhone.addListener) mqPhone.addListener(syncViewport);
