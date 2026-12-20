@@ -316,16 +316,20 @@ class KyokoService : Service() {
                         val count = status[PyObject.fromJava("active_cnt")]?.toInt() ?: 0
                         val seedCnt = status[PyObject.fromJava("seeding_cnt")]?.toInt() ?: 0
                         keepRunningInBackground = status[PyObject.fromJava("keep_bg")]?.toBoolean() ?: true
-                        syncPowerProfile(appCtx)
-                        publishCompletedMedia(appCtx, py)
-
                         if (active && count > 0) {
+                            syncPowerProfile(appCtx)
+                            publishCompletedMedia(appCtx, py)
                             val pm = appCtx.getSystemService(PowerManager::class.java)
                             val powerSave = pm?.isPowerSaveMode == true
                             val dlSpd = status[PyObject.fromJava("dl_speed")]?.toLong() ?: 0L
                             val ulSpd = status[PyObject.fromJava("ul_speed")]?.toLong() ?: 0L
                             val seedingOnly = seedCnt > 0 && dlSpd == 0L && (status[PyObject.fromJava("progress")]?.toInt() ?: 0) >= 100
-                            idleTickSkip = if (powerSave) 3 else if (!appInForeground || seedingOnly) 1 else 0
+                            idleTickSkip = when {
+                                powerSave -> 6
+                                seedingOnly -> 5
+                                !appInForeground -> 2
+                                else -> 0
+                            }
                             val info = DownloadProgress(
                                 title = status[PyObject.fromJava("title")]?.toString()
                                     ?.takeIf { it.isNotBlank() } ?: (if (seedingOnly) "Seeding…" else "Downloading…"),
@@ -363,7 +367,9 @@ class KyokoService : Service() {
                                 updateForegroundNotification(appCtx, info)
                             }
                         } else {
-                            idleTickSkip = 2 // ~4.5s cadence while idle in foreground
+                            idleTickSkip = 4 // ~7.5s cadence while idle in foreground
+                            publishCompletedMedia(appCtx, py)
+                            releaseDownloadWakeLock()
                             if (isForegroundActive) {
                                 val svc = activeServiceRef?.get()
                                 if (svc != null) {

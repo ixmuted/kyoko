@@ -39,7 +39,6 @@ from kyoko.engine_parts.helpers import (
     ENGINE_RESTART_KEYS, SERVER_RESTART_KEYS, _regex_or_words, _plain_query,
 )
 
-
 from kyoko.guards import clamp_page, sanitize_display_name
 class HistoryUploadsMixin:
     def _log(self, level, message):
@@ -446,6 +445,8 @@ class HistoryUploadsMixin:
                 kept.append(it)
         if not target:
             return {"ok": False, "error": "Upload record not found"}
+        try: from kyoko.engine_parts.helpers import toggle_upload_seed; toggle_upload_seed(self, uid, enable=False)
+        except Exception: pass
         if delete_file:
             tp = target.get("torrent_path") or ""
             if tp and os.path.isfile(tp):
