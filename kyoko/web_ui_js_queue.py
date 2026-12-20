@@ -240,7 +240,7 @@ DASH_JS_QUEUE = r"""
     var toggleBtn = j.status === 'complete'
       ? '<button class="icon-btn sm" type="button" data-job="save" data-id="' + esc(j.id) + '" title="Save to device" aria-label="Save to device">' + I('download', 16) + '</button>'
       : '<button class="icon-btn sm" type="button" data-job="' + (paused ? 'resume' : 'pause') + '" data-id="' + esc(j.id) + '" title="' + (paused ? 'Resume' : 'Pause') + '" aria-label="' + (paused ? 'Resume' : 'Pause') + '">' + I(paused ? 'play' : 'pause', 16) + '</button>';
-    var inspBtn = j.is_webrtc ? '' : '<button class="icon-btn sm" type="button" data-inspect="' + esc(j.id) + '" title="Inspect &amp; files" aria-label="Inspect transfer">' + I('sliders-horizontal', 16) + '</button>';
+    var inspBtn = j.is_webrtc ? '' : '<button class="icon-btn sm" type="button" data-inspect="' + esc(j.id) + '" title="Transfer details" aria-label="Transfer details">' + I('sliders-horizontal', 16) + '</button>';
     var prog = j.status === 'complete' ? '' : '<div class="progress ' + pCls + '"><span style="width:' + pct + '%"></span></div>';
     var note = (j.status === 'error' && j.note) ? '<div class="job-note">' + esc(j.note) + '</div>' : '';
     return '<div class="job st-' + stt[1] + (selected.has(j.id) ? ' selected' : '') + '" data-id="' + esc(j.id) + '">' +
@@ -485,7 +485,7 @@ DASH_JS_QUEUE = r"""
     }
     var canSave = S.show_save_to_device_btn !== 'never' && (j.status === 'complete' || (j.files && j.files.length));
     KMenu.open(btn, [
-      { label: 'Inspect & files', icon: 'sliders-horizontal', onClick: function () { openInspector(id); } },
+      { label: 'Transfer details', icon: 'sliders-horizontal', onClick: function () { openInspector(id); } },
       { label: 'Open folder', icon: 'folder', hidden: !!(K.inColab || /KyokoAndroid/i.test(navigator.userAgent || '') || (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches)), onClick: function () { openFolder(id); } },
       { label: 'Save to device', icon: 'download', hidden: !canSave, onClick: function () { saveToDevice([id], 'kyoko_' + id + '.zip'); } },
       { sep: true },

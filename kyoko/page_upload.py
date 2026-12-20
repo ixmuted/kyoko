@@ -315,7 +315,6 @@ UPLOAD_JS = r"""
           '<span class="pill ok">Seeding</span>' + (u.private ? '<span class="badge">Private</span>' : '') + '</div><div class="job-meta">' + meta + '</div></div>' +
         '<div class="job-actions">' +
           (u.magnet ? '<button class="icon-btn sm" type="button" data-copy="' + esc(u.magnet) + '" data-tip="Copy magnet" aria-label="Copy magnet">' + I('torrent', 16) + '</button>' : '') +
-          '<button class="icon-btn sm" type="button" data-udet="' + esc(u.id) + '" data-tip="Transfer details" aria-label="Transfer details">' + I('info', 16) + '</button>' +
           '<button class="icon-btn sm" type="button" data-uk="' + esc(u.id) + '" data-tip="More actions" aria-label="More actions">' + I('ellipsis-vertical', 16) + '</button>' +
         '</div></div>';
     }).join('');

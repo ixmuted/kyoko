@@ -162,7 +162,6 @@ HISTORY_JS = r"""
       '<div class="job-actions">' +
         (src && !(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone()) ? '<button class="icon-btn sm" type="button" data-readd="' + esc(h.id) + '" title="Restore" aria-label="Restore">' + I('refresh-cw', 16) + '</button>' : '') +
         (h.save_path && !K.inColab && !/KyokoAndroid/i.test(navigator.userAgent || '') && !(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) ? '<button class="icon-btn sm" type="button" data-open-dir="' + esc(h.id) + '" data-tip="Open folder" aria-label="Open folder">' + I('folder-open', 16) + '</button>' : '') +
-        '<button class="icon-btn sm" type="button" data-hdet="' + esc(h.id) + '" data-tip="Transfer details" aria-label="Transfer details">' + I('info', 16) + '</button>' +
         '<button class="icon-btn sm" type="button" data-hk="' + esc(h.id) + '" title="More actions" aria-label="More actions">' + KEBAB_ICO + '</button>' +
       '</div></div>';
   }

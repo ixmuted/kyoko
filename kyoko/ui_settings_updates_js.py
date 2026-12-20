@@ -42,8 +42,10 @@ SETTINGS_UPDATES_JS = r"""
   }
 
   function setBadge(text, cls) {
+    var nextCls = 'badge' + (cls ? ' ' + cls : '');
+    if (badge.textContent === text && badge.className === nextCls) return;
     badge.textContent = text;
-    badge.className = 'badge' + (cls ? ' ' + cls : '');
+    badge.className = nextCls;
     if (typeof syncModalUi === 'function') syncModalUi();
   }
 
@@ -134,26 +136,31 @@ SETTINGS_UPDATES_JS = r"""
 
   function startProgPoll() {
     if (!progRow) return;
-    progRow.classList.remove('hidden');
-    progBar.style.width = '0%';
-    progPct.textContent = '0%';
-    progLbl.textContent = latestData && latestData.is_git ? 'Pulling changes…' : 'Starting download…';
     stopProgPoll(false);
+    var shown = false;
     progTimer = setInterval(function () {
       postAction('update_progress', {}).then(function (p) {
         if (!p || !p.ok) return;
+        var ph = p.phase || 'idle';
+        if (ph === 'idle') return;
+        if (!shown) {
+          shown = true;
+          progRow.classList.remove('hidden');
+        }
         var pct = Math.max(0, Math.min(100, Number(p.pct || 0)));
-        if (p.phase === 'restarting' || p.phase === 'done') pct = 100;
-        progBar.style.width = pct + '%';
+        if (ph === 'restarting' || ph === 'done') pct = 100;
+        var wStr = pct + '%';
+        if (progBar.style.width !== wStr) progBar.style.width = wStr;
         var txt = p.msg || 'Updating…';
-        if (p.total > 0 && p.phase === 'downloading') {
+        if (p.total > 0 && ph === 'downloading') {
           txt = fmtSize(p.done) + ' / ' + fmtSize(p.total);
         }
-        progLbl.textContent = txt;
-        progPct.textContent = pct + '%';
-        if (typeof syncModalUi === 'function') syncModalUi();
+        var changed = false;
+        if (progLbl.textContent !== txt) { progLbl.textContent = txt; changed = true; }
+        if (progPct.textContent !== wStr) { progPct.textContent = wStr; changed = true; }
+        if (changed && typeof syncModalUi === 'function') syncModalUi();
       }).catch(function () {});
-    }, 300);
+    }, 350);
   }
 
   function runInstall() {
@@ -174,12 +181,13 @@ SETTINGS_UPDATES_JS = r"""
     busy = true;
     btnInstall.disabled = true;
     btnInstallLbl.textContent = latestData.is_git ? 'Updating…' : 'Downloading…';
-    setBadge(latestData.is_git ? 'Pulling…' : 'Downloading…', '');
+    setBadge(latestData.is_git ? 'Updating…' : 'Downloading…', '');
     startProgPoll();
     postAction('apply_update', { asset_url: latestData.asset_url || '', asset_name: latestData.asset_name || '' })
       .then(function (res) {
         if (res && res.restarting) {
           stopProgPoll(false);
+          if (progRow) progRow.classList.remove('hidden');
           if (progBar) progBar.style.width = '100%';
           if (progPct) progPct.textContent = '100%';
           if (progLbl) progLbl.textContent = 'Restarting KYOKO…';
@@ -202,12 +210,15 @@ SETTINGS_UPDATES_JS = r"""
           if (window.toast) window.toast(desc.textContent, 'success');
         } else {
           stopProgPoll(true);
+          var errMsg = (res && res.error) || 'Update failed';
+          desc.textContent = errMsg;
           setBadge('Update failed', 'warn');
-          if (window.toast) window.toast((res && res.error) || 'Update failed', 'error');
+          if (window.toast) window.toast(errMsg, 'error');
         }
       })
       .catch(function () {
         stopProgPoll(true);
+        desc.textContent = 'Failed to apply update.';
         setBadge('Update failed', 'warn');
         if (window.toast) window.toast('Failed to apply update', 'error');
       })
@@ -215,6 +226,7 @@ SETTINGS_UPDATES_JS = r"""
         busy = false;
         btnInstall.disabled = false;
         if (latestData && latestData.has_update) btnInstallLbl.textContent = latestData.is_git ? 'Update & restart' : 'Download & install';
+        if (typeof syncModalUi === 'function') syncModalUi();
       });
   }
 

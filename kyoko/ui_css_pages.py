@@ -129,7 +129,6 @@ UI_CSS_PAGES = r"""
 .set-nav-btn[data-cat-btn="danger"] { color: var(--status-danger); }
 .set-nav-btn[data-cat-btn="danger"].active { background: var(--status-danger-soft); }
 .set-pane { min-width: 0; }
-.set-section:not([hidden]) { animation: kyPageSwap 200ms var(--ease) both; }
 .set-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .set-section-title { font-family: var(--font-display); font-size: 26px; font-weight: 500; letter-spacing: -0.015em; line-height: 1.2; }
 span.set-section-title { font-size: 18px; }

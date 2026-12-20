@@ -148,7 +148,7 @@ html.light,
   --radius-xl: var(--rad-xl);
   --radius-full: var(--rad-pill);
 
-  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --sb-w: 264px;
   --sb-w-collapsed: 64px;
 }

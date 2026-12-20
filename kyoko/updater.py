@@ -297,38 +297,55 @@ def _safe_before_exit(cb):
 
 def _apply_git_update(on_before_exit=None):
     root = _repo_root()
+    stashed = False
     try:
-        st = subprocess.run(["git", "-C", root, "status", "--porcelain"], capture_output=True, text=True, timeout=10)
+        st = subprocess.run(["git", "-C", root, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True, timeout=10)
         if st.returncode != 0:
             _set_prog("idle", 0, 0, "")
             return {"ok": False, "error": "Unable to inspect git status."}
-        if (st.stdout or "").strip():
-            _set_prog("idle", 0, 0, "")
-            return {"ok": False, "error": "Local edits detected. Commit or stash changes before updating."}
+        dirty_lines = [
+            ln for ln in (st.stdout or "").splitlines()
+            if ln.strip() and not ln.strip().endswith(".kyoko_commit")
+        ]
+        if dirty_lines:
+            _set_prog("downloading", 0, 0, "Saving local edits to stash…")
+            sp = subprocess.run(["git", "-C", root, "stash", "push", "-m", "kyoko-auto-update"], capture_output=True, text=True, timeout=20)
+            if sp.returncode != 0:
+                _set_prog("idle", 0, 0, "")
+                return {"ok": False, "error": f"Could not save local edits before updating: {(sp.stderr or sp.stdout or 'git stash failed').strip()[:140]}"}
+            stashed = "no local changes to save" not in (sp.stdout or "").lower()
         _set_prog("downloading", 0, 0, "Pulling latest commit…")
         pull = subprocess.run(["git", "-C", root, "pull", "--ff-only", "origin", "main"], capture_output=True, text=True, timeout=45)
         if pull.returncode != 0:
             pull = subprocess.run(["git", "-C", root, "pull", "--ff-only"], capture_output=True, text=True, timeout=45)
         if pull.returncode != 0:
-            msg = (pull.stderr or pull.stdout or "git pull failed").strip()[:160]
+            if stashed:
+                subprocess.run(["git", "-C", root, "stash", "pop"], capture_output=True, text=True, timeout=20)
             _set_prog("idle", 0, 0, "")
-            return {"ok": False, "error": f"Update failed: {msg}"}
+            return {"ok": False, "error": f"Update failed: {(pull.stderr or pull.stdout or 'git pull failed').strip()[:160]}"}
+        stash_note = ""
+        if stashed:
+            pop = subprocess.run(["git", "-C", root, "stash", "pop"], capture_output=True, text=True, timeout=20)
+            if pop.returncode != 0:
+                subprocess.run(["git", "-C", root, "reset", "--hard", "HEAD"], capture_output=True, text=True, timeout=20)
+                stash_note = " Your local edits were saved in git stash."
         _save_local_commit(_local_commit())
         if "already up to date" in (pull.stdout or "").lower():
             _set_prog("done", 1, 1, "Already up to date.")
-            return {"ok": True, "restarting": False, "msg": "Already up to date."}
+            return {"ok": True, "restarting": False, "msg": "Already up to date." + stash_note}
         _set_prog("restarting", 1, 1, "Restarting KYOKO…")
-
         def _reexec():
             _safe_before_exit(on_before_exit)
             try:
                 os.execv(sys.executable, [sys.executable] + sys.argv)
             except Exception:
                 os._exit(0)
-
         threading.Timer(0.8, _reexec).start()
-        return {"ok": True, "restarting": True, "msg": "Updated via git pull. Restarting KYOKO…"}
+        return {"ok": True, "restarting": True, "msg": "Updated via git pull. Restarting KYOKO…" + stash_note}
     except Exception as exc:
+        if stashed:
+            try: subprocess.run(["git", "-C", root, "stash", "pop"], capture_output=True, text=True, timeout=20)
+            except Exception: pass
         _set_prog("idle", 0, 0, "")
         return {"ok": False, "error": f"Git update failed: {exc}"}
 
