@@ -166,7 +166,8 @@ UI_CSS_MOBILE_PAGES = r"""
   #searchDrawer .sr-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
   #searchDrawer .sr-custom-card { border-radius: var(--m-card); background: var(--bg-surface); border: 0; padding: 14px; min-width: 0; overflow: hidden; }
   #searchDrawer .sr-custom-row { min-width: 0; }
-  #searchDrawer .sr-custom-card .input { box-sizing: border-box; height: 44px; border-radius: 12px; background: var(--bg-surface-2); border: 0; width: 100%; min-width: 0; max-width: 100%; font-size: 13px; padding: 0 12px; overflow-x: auto; white-space: nowrap; text-overflow: clip; }
+  #searchDrawer .sr-custom-card .input { box-sizing: border-box; height: 44px; border-radius: 12px; background: var(--bg-surface-2); border: 0; width: 100%; min-width: 0; max-width: 100%; font-size: 11px; letter-spacing: -0.02em; padding: 0 10px; overflow-x: auto; white-space: nowrap; text-overflow: clip; }
+  #searchDrawer .sr-custom-card .input::placeholder { font-size: 11px; letter-spacing: -0.02em; }
   #searchDrawer .sr-sec-label { margin: 4px 0 8px; padding: 0; border: 0 !important; text-align: center; font-size: 13px; font-weight: 500; color: var(--ink-muted); }
   #searchDrawer #sPager { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 14px 0 8px; }
   #searchDrawer #sPager[hidden] { display: none; }
