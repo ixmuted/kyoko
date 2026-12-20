@@ -7,12 +7,18 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -20,11 +26,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -35,6 +45,7 @@ fun WorkstationScreen(
     onSaveToDownloads: (String, String, String) -> Unit
 ) {
     val ctx = LocalContext.current
+    val pal = KyokoColors
     val st = vm.state
     var showAddDialog by remember { mutableStateOf(false) }
     var showSearchSheet by remember { mutableStateOf(false) }
@@ -55,136 +66,150 @@ fun WorkstationScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize().background(pal.canvas)) {
         if (vm.isSelectingJobs) {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = { vm.exitJobSelect() }) {
-                        Icon(Icons.Default.Close, contentDescription = "Exit selection")
-                    }
-                },
-                title = { Text("${vm.selectedJobIds.size} selected") },
-                actions = {
-                    IconButton(
-                        onClick = { vm.bulkJobAction("pause") },
-                        enabled = vm.selectedJobIds.isNotEmpty()
-                    ) {
-                        Icon(Icons.Default.Pause, contentDescription = "Pause selected")
-                    }
-                    IconButton(
-                        onClick = { vm.bulkJobAction("resume") },
-                        enabled = vm.selectedJobIds.isNotEmpty()
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = "Resume selected")
-                    }
-                    IconButton(
-                        onClick = { showBulkRemoveConfirm = true },
-                        enabled = vm.selectedJobIds.isNotEmpty()
-                    ) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete selected", tint = MaterialTheme.colorScheme.error)
-                    }
-                    Box {
-                        IconButton(onClick = { showSelMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "Selection options")
-                        }
-                        DropdownMenu(expanded = showSelMenu, onDismissRequest = { showSelMenu = false }) {
-                            val allSelected = filteredJobs.isNotEmpty() && vm.selectedJobIds.size >= filteredJobs.size
-                            DropdownMenuItem(
-                                text = { Text(if (allSelected) "Deselect all" else "Select all") },
-                                onClick = {
-                                    showSelMenu = false
-                                    vm.toggleSelectAllJobs(filteredJobs.map { it.id })
-                                }
-                            )
-                        }
-                    }
-                }
-            )
-        } else {
-            TopAppBar(
-                title = {
-                    Text(
-                        "KYOKO",
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                actions = {
-                    IconButton(onClick = { showSearchSheet = true }) {
-                        Icon(Icons.Default.Search, contentDescription = "Search torrents")
-                    }
-                    IconButton(onClick = { showAddDialog = true }) {
-                        Icon(Icons.Default.Add, contentDescription = "Add transfer")
-                    }
-                    Box {
-                        IconButton(onClick = { showTopMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "Queue options")
-                        }
-                        DropdownMenu(expanded = showTopMenu, onDismissRequest = { showTopMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Select items") },
-                                leadingIcon = { Icon(Icons.Default.CheckBox, contentDescription = null) },
-                                enabled = filteredJobs.isNotEmpty(),
-                                onClick = {
-                                    showTopMenu = false
-                                    vm.enterJobSelect()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Pause all") },
-                                leadingIcon = { Icon(Icons.Default.Pause, contentDescription = null) },
-                                onClick = {
-                                    showTopMenu = false
-                                    vm.jobAction("pause_all", toastOk = "Paused all")
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Resume all") },
-                                leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
-                                onClick = {
-                                    showTopMenu = false
-                                    vm.jobAction("resume_all", toastOk = "Resumed all")
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Clear completed") },
-                                leadingIcon = { Icon(Icons.Default.ClearAll, contentDescription = null) },
-                                onClick = {
-                                    showTopMenu = false
-                                    vm.jobAction("clear_finished", toastOk = "Cleared finished")
-                                }
-                            )
-                        }
-                    }
-                }
-            )
-        }
-
-        // Compact live stats bar
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .background(pal.sheet)
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { vm.exitJobSelect() }) {
+                    Icon(Icons.Default.Close, contentDescription = "Exit selection", tint = pal.ink)
+                }
+                Text(
+                    "${vm.selectedJobIds.size} selected",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = pal.ink,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { vm.bulkJobAction("pause") }, enabled = vm.selectedJobIds.isNotEmpty()) {
+                    Icon(Icons.Default.Pause, contentDescription = "Pause selected", tint = pal.inkSecondary)
+                }
+                IconButton(onClick = { vm.bulkJobAction("resume") }, enabled = vm.selectedJobIds.isNotEmpty()) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = "Resume selected", tint = pal.inkSecondary)
+                }
+                IconButton(onClick = { showBulkRemoveConfirm = true }, enabled = vm.selectedJobIds.isNotEmpty()) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete selected", tint = pal.err)
+                }
+                Box {
+                    IconButton(onClick = { showSelMenu = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "Selection options", tint = pal.inkSecondary)
+                    }
+                    DropdownMenu(expanded = showSelMenu, onDismissRequest = { showSelMenu = false }) {
+                        val allSelected = filteredJobs.isNotEmpty() && vm.selectedJobIds.size >= filteredJobs.size
+                        DropdownMenuItem(
+                            text = { Text(if (allSelected) "Deselect all" else "Select all") },
+                            onClick = {
+                                showSelMenu = false
+                                vm.toggleSelectAllJobs(filteredJobs.map { it.id })
+                            }
+                        )
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(pal.borderHairline))
+        } else {
+            // Minimal web-parity header with orange Kyoko circle logo
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.kyoko_logo),
+                    contentDescription = "KYOKO",
+                    modifier = Modifier.size(30.dp).clip(CircleShape)
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "Workstation",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = pal.ink,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(pal.surface2)
+                        .clickable { showSearchSheet = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Search, contentDescription = "Search torrents", tint = pal.ink, modifier = Modifier.size(19.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(pal.surface2)
+                        .clickable { showAddDialog = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Add transfer", tint = pal.ink, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(2.dp))
+                Box {
+                    IconButton(onClick = { showTopMenu = true }, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "Queue options", tint = pal.inkSecondary, modifier = Modifier.size(20.dp))
+                    }
+                    DropdownMenu(expanded = showTopMenu, onDismissRequest = { showTopMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Select items") },
+                            leadingIcon = { Icon(Icons.Default.CheckBox, contentDescription = null) },
+                            enabled = filteredJobs.isNotEmpty(),
+                            onClick = { showTopMenu = false; vm.enterJobSelect() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Pause all") },
+                            leadingIcon = { Icon(Icons.Default.Pause, contentDescription = null) },
+                            onClick = { showTopMenu = false; vm.jobAction("pause_all", toastOk = "Paused all") }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Resume all") },
+                            leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
+                            onClick = { showTopMenu = false; vm.jobAction("resume_all", toastOk = "Resumed all") }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Clear completed") },
+                            leadingIcon = { Icon(Icons.Default.ClearAll, contentDescription = null) },
+                            onClick = { showTopMenu = false; vm.jobAction("clear_finished", toastOk = "Cleared finished") }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Subtle live speed & free space readout
+        if (st.dlSpeed > 0L || st.ulSpeed > 0L || st.freeBytes > 0L) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "↓ ${fmtSpeed(st.dlSpeed)}  •  ↑ ${fmtSpeed(st.ulSpeed)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = "↓ ${fmtSpeed(st.dlSpeed)}  ·  ↑ ${fmtSpeed(st.ulSpeed)}",
+                    fontSize = 11.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = pal.inkMuted
                 )
-                Text(
-                    text = if (st.freeBytes > 0) "${fmtBytes(st.freeBytes)} free" else "",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (st.freeBytes > 0L) {
+                    Text(
+                        text = "${fmtBytes(st.freeBytes)} free",
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = pal.inkMuted
+                    )
+                }
             }
         }
 
-        // Filter chips
+        // Sleek rounded pill filter row matching web UI
         val filters = listOf(
             "all" to "All",
             "active" to "Active",
@@ -194,50 +219,88 @@ fun WorkstationScreen(
             "error" to "Errors"
         )
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(filters) { (key, label) ->
-                FilterChip(
-                    selected = vm.statusFilter == key,
-                    onClick = { vm.statusFilter = key },
-                    label = { Text(label) }
-                )
+                val sel = vm.statusFilter == key
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (sel) pal.accentTint else pal.surface2)
+                        .border(
+                            width = 1.dp,
+                            color = if (sel) pal.accent.copy(alpha = 0.45f) else Color.Transparent,
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        .clickable { vm.statusFilter = key }
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (sel) pal.accent else pal.inkSecondary
+                    )
+                }
             }
         }
 
         if (filteredJobs.isEmpty()) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
+                modifier = Modifier.fillMaxSize().padding(32.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        Icons.Default.Inbox,
-                        contentDescription = null,
-                        modifier = Modifier.size(48.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(pal.surface2),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(24.dp), tint = pal.inkMuted)
+                    }
+                    Spacer(Modifier.height(14.dp))
                     Text(
                         if (st.jobs.isEmpty()) "No active transfers" else "No matching transfers",
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleLarge,
+                        color = pal.ink
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        "Tap + to add a magnet or .torrent, or tap Search.",
+                        "Add a magnet link, .torrent file, or search to start downloading.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = pal.inkMuted
                     )
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { showAddDialog = true },
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = pal.brand, contentColor = Color.White)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add transfer", fontSize = 13.5.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { showSearchSheet = true },
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, pal.border)
+                        ) {
+                            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp), tint = pal.ink)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Search", fontSize = 13.5.sp, color = pal.ink)
+                        }
+                    }
                 }
             }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(filteredJobs, key = { it.id }) { job ->
                     JobCard(
@@ -418,24 +481,37 @@ private fun JobCard(
     onToggleSequential: () -> Unit,
     onRemove: () -> Unit
 ) {
+    val pal = KyokoColors
     var menuExpanded by remember { mutableStateOf(false) }
     val paused = job.status in listOf("paused", "error")
     val isDone = job.status in listOf("complete", "seeding")
+    val isErr = job.status == "error"
     val animProgress by animateFloatAsState(
         targetValue = (job.pct / 100f).coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
         label = "job_progress"
     )
+    val (pillLabel, pillBg, pillFg) = when (job.status) {
+        "downloading", "resolving", "syncing_drive", "packaging" -> Triple(
+            job.status.replace("_", " ").replaceFirstChar { it.uppercase() },
+            pal.activeSoft, pal.accent
+        )
+        "paused", "queued" -> Triple(
+            job.status.replaceFirstChar { it.uppercase() },
+            pal.warnSoft, pal.warn
+        )
+        "complete", "seeding" -> Triple(
+            if (job.status == "seeding") "Seeding" else "Done",
+            pal.okSoft, pal.ok
+        )
+        "error" -> Triple("Error", pal.errSoft, pal.err)
+        else -> Triple(job.status.replaceFirstChar { it.uppercase() }, pal.surface2, pal.inkMuted)
+    }
 
-    Card(
+    Surface(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-            } else {
-                MaterialTheme.colorScheme.surface
-            }
-        ),
+        color = if (selected) pal.accentTint.copy(alpha = 0.65f) else pal.card,
+        border = BorderStroke(1.dp, if (selected) pal.accent else pal.border),
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(tween(200, easing = FastOutSlowInEasing))
@@ -453,48 +529,121 @@ private fun JobCard(
                     Checkbox(
                         checked = selected,
                         onCheckedChange = { onToggleSelect() },
-                        modifier = Modifier.padding(end = 8.dp)
+                        colors = CheckboxDefaults.colors(checkedColor = pal.accent, checkmarkColor = Color.White),
+                        modifier = Modifier.padding(end = 6.dp).size(24.dp)
                     )
+                    Spacer(Modifier.width(6.dp))
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(pal.surface2),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                isDone -> Icons.Default.CheckCircle
+                                isErr -> Icons.Default.Warning
+                                paused -> Icons.Default.Pause
+                                else -> Icons.Default.Download
+                            },
+                            contentDescription = null,
+                            tint = when {
+                                isDone -> pal.ok
+                                isErr -> pal.err
+                                paused -> pal.warn
+                                else -> pal.accent
+                            },
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = job.name,
                         style = MaterialTheme.typography.titleSmall,
+                        color = pal.ink,
                         fontWeight = FontWeight.Medium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(4.dp))
-                    val statusText = job.status.replaceFirstChar { it.uppercase() }
-                    val sizeText = if (job.totalBytes > 0) "${fmtBytes(job.doneBytes)} / ${fmtBytes(job.totalBytes)}" else fmtBytes(job.doneBytes)
-                    val speedText = if (job.dlSpeed > 0) " • ↓ ${fmtSpeed(job.dlSpeed)}" else if (job.ulSpeed > 0) " • ↑ ${fmtSpeed(job.ulSpeed)}" else ""
-                    val etaText = if (job.eta != null && job.eta > 0) " • ${fmtEta(job.eta)}" else ""
-                    val peerText = if (job.peers > 0) " • ${job.peers} peers" else ""
-                    Text(
-                        text = "$statusText • $sizeText$speedText$etaText$peerText",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (job.status == "error") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        KyokoStatusPill(pillLabel, pillBg, pillFg)
+                        val sizeText = if (job.totalBytes > 0) "${fmtBytes(job.doneBytes)} / ${fmtBytes(job.totalBytes)}" else if (job.doneBytes > 0) fmtBytes(job.doneBytes) else ""
+                        if (sizeText.isNotEmpty()) {
+                            Text(
+                                text = sizeText,
+                                fontSize = 11.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = pal.inkMuted,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    val speedParts = buildList {
+                        if (job.dlSpeed > 0) add("↓ ${fmtSpeed(job.dlSpeed)}")
+                        else if (job.ulSpeed > 0) add("↑ ${fmtSpeed(job.ulSpeed)}")
+                        if (job.eta != null && job.eta > 0) add(fmtEta(job.eta))
+                        if (job.peers > 0) add("${job.peers} peers")
+                    }
+                    if (speedParts.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = speedParts.joinToString(" · "),
+                            fontSize = 11.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = pal.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 if (!selecting) {
+                    Spacer(Modifier.width(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (!isDone) {
-                            IconButton(onClick = onTogglePause) {
-                                Icon(
-                                    if (paused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                    contentDescription = if (paused) "Resume" else "Pause"
+                        val btnBg = when {
+                            isDone -> pal.surface2
+                            paused -> pal.accent
+                            else -> pal.accentTint
+                        }
+                        val btnFg = when {
+                            isDone -> pal.ink
+                            paused -> Color.White
+                            else -> pal.accent
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(btnBg)
+                                .border(
+                                    width = if (!isDone && !paused) 1.dp else 0.dp,
+                                    color = if (!isDone && !paused) pal.accent.copy(alpha = 0.25f) else Color.Transparent,
+                                    shape = RoundedCornerShape(12.dp)
                                 )
-                            }
-                        } else {
-                            IconButton(onClick = onSaveToDevice) {
-                                Icon(Icons.Default.Download, contentDescription = "Save to Downloads")
-                            }
+                                .clickable { if (isDone) onSaveToDevice() else onTogglePause() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    isDone -> Icons.Default.Download
+                                    paused -> Icons.Default.PlayArrow
+                                    else -> Icons.Default.Pause
+                                },
+                                contentDescription = if (isDone) "Save to Downloads" else if (paused) "Resume" else "Pause",
+                                tint = btnFg,
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
                         Box {
-                            IconButton(onClick = { menuExpanded = true }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "More actions")
+                            IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "More actions", tint = pal.inkMuted, modifier = Modifier.size(19.dp))
                             }
                             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                                 DropdownMenuItem(
@@ -527,8 +676,8 @@ private fun JobCard(
                                     onClick = { menuExpanded = false; onRename() }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Remove", color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                    text = { Text("Remove", color = pal.err) },
+                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = pal.err) },
                                     onClick = { menuExpanded = false; onRemove() }
                                 )
                             }
@@ -537,22 +686,33 @@ private fun JobCard(
                 }
             }
             if (!isDone && !selecting) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
+                val barColor = when {
+                    isErr -> pal.err
+                    paused -> pal.warn
+                    else -> pal.accent
+                }
                 if (job.status == "resolving" && job.totalBytes == 0L) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(4.dp))
+                    LinearProgressIndicator(
+                        color = barColor,
+                        trackColor = pal.surface2,
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(999.dp))
+                    )
                 } else {
                     LinearProgressIndicator(
                         progress = { animProgress },
-                        modifier = Modifier.fillMaxWidth().height(4.dp)
+                        color = barColor,
+                        trackColor = pal.surface2,
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(999.dp))
                     )
                 }
             }
-            if (job.note.isNotBlank() && job.status == "error") {
-                Spacer(Modifier.height(4.dp))
+            if (job.note.isNotBlank() && isErr) {
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = job.note,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    color = pal.err,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
