@@ -67,33 +67,61 @@ DASH_JS_DRAWERS = r"""
 
   /* ---------- Tabbed Inspect Slide-Over Drawer (Hosts the 8 Relocated Power Actions) ---------- */
   var inspId = null, inspFiles = [], inspInitSel = {}, inspTr = [], inspTab = 'overview', inspData = null, inspScan = null;
+  function isPhoneInsp() { return !!(window.matchMedia && window.matchMedia('(max-width: 899px)').matches); }
+  function syncInspHead() {
+    var head = el('insp') && el('insp').querySelector('.drawer-head'); if (!head) return;
+    var titleEl = head.querySelector('.drawer-title span');
+    var backBtn = el('inspBackBtn');
+    var mob = isPhoneInsp(), isSub = mob && inspTab !== 'menu';
+    if (isSub && !backBtn) {
+      backBtn = document.createElement('button'); backBtn.type = 'button'; backBtn.id = 'inspBackBtn';
+      backBtn.className = 'icon-btn insp-back-btn'; backBtn.setAttribute('data-iback', '1'); backBtn.setAttribute('aria-label', 'Back');
+      backBtn.innerHTML = I('arrow-left', 18); head.insertBefore(backBtn, head.firstChild);
+    } else if (!isSub && backBtn) backBtn.remove();
+    var subNames = { overview: 'Overview', files: 'Files (' + inspFiles.length + ')', trackers: 'Peers & Trackers', actions: 'Actions & Safety' };
+    if (titleEl) titleEl.textContent = isSub ? (subNames[inspTab] || 'Transfer details') : ((inspData && inspData.name) || 'Transfer details');
+  }
   async function openInspector(id) {
-    inspId = id; inspTab = 'overview'; inspScan = null; inspInitSel = {};
+    inspId = id; inspTab = isPhoneInsp() ? 'menu' : 'overview'; inspScan = null; inspInitSel = {};
     showDrawer('insp', 'Transfer details', skelHtml());
     var r = await act('get_details', { job_id: id });
     if (!r.ok) { el('insp').querySelector('.drawer-body').innerHTML = '<div class="empty">' + esc(r.error || 'Not found') + '</div>'; return; }
     inspData = r; inspFiles = r.files || []; inspTr = r.trackers || [];
     inspFiles.forEach(function (f) { inspInitSel[String(f.index)] = !!f.selected; });
-    el('insp').querySelector('.drawer-title span').textContent = r.name || 'Transfer details';
     renderInspBody();
   }
   window.openInspect = openInspector;
 
   function renderInspBody() {
-    var r = inspData || {}, j = jobById(inspId) || {};
+    var r = inspData || {}, j = jobById(inspId) || {}, mob = isPhoneInsp();
     var h = jobHash(j) || r.info_hash || '', mag = jobMagnet(j) || r.magnet || '', dir = r.job_dir || j.job_dir || '';
-    var tabDefs = [['overview', 'Overview'], ['files', 'Files (' + inspFiles.length + ')'], ['trackers', 'Peers & Trackers'], ['actions', 'Actions & Safety']];
-    var tabs = '<div class="insp-tabs">' + tabDefs.map(function (t) {
+    syncInspHead();
+    var tabDefs = [['overview', 'Overview', 'info'], ['files', 'Files (' + inspFiles.length + ')', 'folder'], ['trackers', 'Peers & Trackers', 'radio-tower'], ['actions', 'Actions & Safety', 'sliders-horizontal']];
+    var tabs = mob ? '' : ('<div class="insp-tabs">' + tabDefs.map(function (t) {
       return '<button type="button" class="insp-tab' + (inspTab === t[0] ? ' active' : '') + '" data-itab="' + t[0] + '">' + t[1] + '</button>';
-    }).join('') + '</div>';
+    }).join('') + '</div>');
     var content = '';
-    if (inspTab === 'overview') {
-      var stLabel = (STATUS[r.status] && STATUS[r.status][0]) || r.status || 'Queued';
-      content = '<div class="insp-pane">' +
-        '<div class="insp-row"><span>Status</span><span class="badge">' + esc(stLabel) + '</span></div>' +
-        '<div class="insp-row"><span>Size &amp; progress</span><span class="mono">' + fmtBytes(j.done_bytes) + ' / ' + fmtBytes(j.total_bytes) + ' (' + Number(j.pct || 0).toFixed(1) + '%)</span></div>' +
-        '<div class="insp-row"><span>Speed</span><span class="mono">\u2193 ' + fmtRate(j.dl_speed) + ' \u00b7 \u2191 ' + fmtRate(j.ul_speed) + '</span></div>' +
-        '<div class="insp-row"><span>Seeders / peers</span><span class="mono">' + (j.seeders || 0) + ' / ' + (j.peers || 0) + ' \u00b7 ETA ' + fmtEta(j.eta) + '</span></div>' +
+    if (mob && inspTab === 'menu') {
+      content = '<div class="insp-menu-list">' + tabDefs.map(function (t) {
+        return '<button type="button" class="insp-menu-row" data-itab="' + t[0] + '">' +
+          '<span class="insp-menu-ico">' + I(t[2], 19) + '</span>' +
+          '<span class="insp-menu-lbl">' + t[1] + '</span>' +
+          '<span class="insp-menu-chev">' + I('chevron-right', 16) + '</span></button>';
+      }).join('') + '</div>';
+    } else if (inspTab === 'overview') {
+      var stLabel = (STATUS[j.status || r.status] && STATUS[j.status || r.status][0]) || j.status || r.status || 'Queued';
+      var topCards = mob
+        ? '<div class="insp-stats-grid">' +
+            '<div class="insp-stat"><div class="insp-stat-k">Status</div><div class="insp-stat-v">' + esc(stLabel) + '</div><div class="insp-stat-s">' + esc(j.category || 'Default') + '</div></div>' +
+            '<div class="insp-stat"><div class="insp-stat-k">Progress</div><div class="insp-stat-v mono">' + Number(j.pct || 0).toFixed(1) + '%</div><div class="insp-stat-s mono">' + fmtBytes(j.done_bytes) + ' / ' + fmtBytes(j.total_bytes) + '</div></div>' +
+            '<div class="insp-stat"><div class="insp-stat-k">Speed</div><div class="insp-stat-v mono">\u2193 ' + fmtRate(j.dl_speed) + '</div><div class="insp-stat-s mono">\u2191 ' + fmtRate(j.ul_speed) + '</div></div>' +
+            '<div class="insp-stat"><div class="insp-stat-k">Peers</div><div class="insp-stat-v mono">' + (j.seeders || 0) + ' / ' + (j.peers || 0) + '</div><div class="insp-stat-s">ETA ' + fmtEta(j.eta) + '</div></div>' +
+          '</div>'
+        : '<div class="insp-row"><span>Status</span><span class="badge">' + esc(stLabel) + '</span></div>' +
+          '<div class="insp-row"><span>Size &amp; progress</span><span class="mono">' + fmtBytes(j.done_bytes) + ' / ' + fmtBytes(j.total_bytes) + ' (' + Number(j.pct || 0).toFixed(1) + '%)</span></div>' +
+          '<div class="insp-row"><span>Speed</span><span class="mono">\u2193 ' + fmtRate(j.dl_speed) + ' \u00b7 \u2191 ' + fmtRate(j.ul_speed) + '</span></div>' +
+          '<div class="insp-row"><span>Seeders / peers</span><span class="mono">' + (j.seeders || 0) + ' / ' + (j.peers || 0) + ' \u00b7 ETA ' + fmtEta(j.eta) + '</span></div>';
+      content = topCards + '<div class="insp-pane">' +
         '<div class="insp-row"><span>Folder</span><span class="insp-val-wrap"><span class="mono insp-val-trunc" title="' + esc(dir) + '">' + esc(dir || '--') + '</span>' +
           (dir ? '<button class="icon-btn sm" type="button" data-copy="' + esc(dir) + '" title="Copy folder path" aria-label="Copy folder path">' + I('copy', 14) + '</button>' : '') + '</span></div>' +
         (h ? '<div class="insp-row"><span>Infohash</span><span class="insp-val-wrap"><span class="mono insp-val-trunc" title="' + esc(h) + '">' + esc(h) + '</span><button class="icon-btn sm" type="button" data-copy="' + esc(h) + '" title="Copy Infohash" aria-label="Copy Infohash">' + I('hash', 14) + '</button></span></div>' : '') +
@@ -101,13 +129,13 @@ DASH_JS_DRAWERS = r"""
         '<button class="btn" data-i="save" type="button">' + I('download', 15) + '<span>Save to device</span></button>' +
         ((K.inColab || /KyokoAndroid/i.test(navigator.userAgent || '') || (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches)) ? '' : '<button class="btn" data-i="folder" type="button">' + I('folder', 15) + '<span>Open folder</span></button>') +
         (mag || h ? '<button class="btn" data-i="qr" type="button">' + I('qr-code', 15) + '<span>Share QR</span></button>' : '') +
-        (mag ? '<button class="btn" type="button" data-copy="' + esc(mag) + '">' + I('torrent', 15) + '<span>Copy magnet</span></button>' : '') + '</div>';
+        (!mob && mag ? '<button class="btn" type="button" data-copy="' + esc(mag) + '">' + I('torrent', 15) + '<span>Copy magnet</span></button>' : '') + '</div>';
     } else if (inspTab === 'files') {
       content = '<div class="insp-pane"><div class="search-field block" id="iFSearch"><span class="search-ico">' + I('search', 15) + '</span><input type="text" placeholder="Filter files" aria-label="Filter files"><button type="button" class="search-clear-btn clear" aria-label="Clear">' + I('x', 15) + '</button></div>' +
         '<div id="iFiles" style="max-height:340px;overflow-y:auto"></div>' +
-        '<div class="insp-files-bar" id="iFilesBar" hidden><button class="btn primary" data-i="apply" id="iBtnApply" type="button" hidden>Apply</button><button class="btn" data-i="all" id="iBtnAll" type="button" hidden>Select all</button><button class="btn" data-i="none" id="iBtnNone" type="button" hidden>None</button><button class="btn" data-i="zipsel" id="iBtnZip" type="button" hidden>' + I('file-archive', 15) + '<span>Zip selected</span></button></div></div>';
+        '<div class="insp-files-bar" id="iFilesBar" hidden><button class="btn primary" data-i="apply" id="iBtnApply" type="button" hidden>' + I('check', 15) + '<span>Apply</span></button><button class="btn" data-i="all" id="iBtnAll" type="button" hidden>' + I('check-all', 15) + '<span>Select all</span></button><button class="btn" data-i="none" id="iBtnNone" type="button" hidden>' + I('circle-x', 15) + '<span>Clear</span></button><button class="btn" data-i="zipsel" id="iBtnZip" type="button" hidden>' + I('file-archive', 15) + '<span>Zip selected</span></button></div></div>';
     } else if (inspTab === 'trackers') {
-      content = '<div class="insp-pane"><div class="insp-row"><span>Swarm</span><span class="mono">' + (j.seeders || 0) + ' seeders \u00b7 ' + (j.peers || 0) + ' peers \u00b7 ' + inspTr.length + ' trackers</span></div>' +
+      content = '<div class="insp-pane insp-tr-stack' + (inspTr.length ? ' has-tr' : '') + '"><div class="insp-row insp-swarm-row"><span>Swarm</span><span class="mono">' + (j.seeders || 0) + ' seeders \u00b7 ' + (j.peers || 0) + ' peers \u00b7 ' + inspTr.length + ' trackers</span></div>' +
         '<div id="iTr" style="max-height:240px;overflow-y:auto"></div>' +
         '<div class="field" style="padding-top:10px;border-top:1px solid var(--border-hairline)"><textarea id="iAddTr" class="input mono" rows="2" placeholder="Tracker URLs, one per line"></textarea><button class="btn" data-i="addtr" type="button" style="align-self:flex-start">' + I('plus', 15) + '<span>Add trackers</span></button></div></div>';
     } else {
@@ -193,10 +221,11 @@ DASH_JS_DRAWERS = r"""
 
   /* ---------- Event Wiring (Null-Safe for Colab) ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-job],[data-inspect],[data-kebab],[data-sb-job],[data-add-idx],[data-sr-copy],[data-use-src],[data-rm-src],[data-i],[data-itab],[data-tab]');
+    var t = e.target.closest('[data-job],[data-inspect],[data-kebab],[data-sb-job],[data-add-idx],[data-sr-copy],[data-use-src],[data-rm-src],[data-i],[data-itab],[data-iback],[data-tab]');
     if (!t) return;
     if (t.dataset.rmSrc) { e.stopPropagation(); act('remove_custom_search', { id: t.dataset.rmSrc }).then(function (r) { if (r.state) apply(r.state); toast('Source removed', 'success'); }); return; }
     if (t.dataset.useSrc) { el('sUrl').value = t.dataset.useSrc; runCustom(); return; }
+    if (t.dataset.iback) { inspTab = 'menu'; renderInspBody(); return; }
     if (t.dataset.itab) { inspTab = t.dataset.itab; renderInspBody(); return; }
     if (t.dataset.sbJob) { openInspector(t.dataset.sbJob); return; }
     if (t.dataset.inspect) { openInspector(t.dataset.inspect); return; }
@@ -253,11 +282,13 @@ DASH_JS_DRAWERS = r"""
 
   if (el('qSearchWrap')) bindSearch(el('qSearchWrap'), function () { page = 1; renderQueue(); }, 120);
   if (el('btnQueueMenu')) el('btnQueueMenu').addEventListener('click', function () {
+    var c = { active: 0, paused: 0, done: 0 };
+    ((st && st.jobs) || []).forEach(function (j) { var g = groupOf(j); if (c[g] != null) c[g]++; });
     KMenu.open(this, [
-      { label: 'Pause all', icon: 'pause', onClick: function () { run('pause_all'); toast('Paused all'); } },
-      { label: 'Resume all', icon: 'play', onClick: function () { run('resume_all'); toast('Resumed all'); } },
+      { label: 'Pause all', icon: 'pause', disabled: c.active === 0, onClick: function () { run('pause_all'); toast('Paused all'); } },
+      { label: 'Resume all', icon: 'play', disabled: c.paused === 0, onClick: function () { run('resume_all'); toast('Resumed all'); } },
       { sep: true },
-      { label: 'Clear completed', icon: 'trash-2', danger: true, onClick: async function () { if (await dialog({ title: 'Clear completed?', text: 'Files stay on disk.', confirm: 'Clear' })) run('clear_finished'); } }
+      { label: 'Clear completed', icon: 'trash-2', danger: true, disabled: c.done === 0, onClick: async function () { if (await dialog({ title: 'Clear completed?', text: 'Files stay on disk.', confirm: 'Clear' })) run('clear_finished'); } }
     ]);
   });
   if (el('qPrev')) el('qPrev').addEventListener('click', function () { page = Math.max(1, page - 1); renderQueue(); });

@@ -190,7 +190,7 @@ a, button, input, select, textarea, label { -webkit-tap-highlight-color: transpa
 body {
   background: var(--bg-canvas);
   color: var(--ink-primary);
-  font-family: var(--font-sans);
+  font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -199,12 +199,17 @@ body {
 }
 h1, h2, h3, h4, p { margin: 0; }
 a { color: inherit; }
+button, input, select, textarea { font-family: inherit; }
 button { font: inherit; color: inherit; }
 img, svg { display: block; max-width: 100%; }
 ::selection { background: var(--accent-brand-soft); color: var(--ink-primary); }
 :focus-visible { outline: 2px solid var(--accent-focus); outline-offset: 2px; border-radius: 6px; }
 .hidden, [hidden] { display: none !important; }
 @media (hover: none) and (pointer: coarse), (max-width: 899px) { .desktop-only { display: none !important; } }
+@media (hover: none) and (pointer: coarse) {
+  html, body, .app-shell, .app-shell * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  input, textarea, [contenteditable="true"], .selectable { -webkit-user-select: text !important; user-select: text !important; -webkit-touch-callout: default !important; }
+}
 .mono { font-family: var(--font-mono); font-size: 0.92em; letter-spacing: -0.01em; }
 .text-muted { color: var(--ink-muted); }
 .grow { flex: 1; min-width: 0; }
@@ -216,7 +221,7 @@ img, svg { display: block; max-width: 100%; }
 kbd {
   display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px;
   border: 1px solid var(--border-subtle); border-bottom-width: 2px; border-radius: 6px; background: var(--bg-surface-2);
-  color: var(--ink-secondary); font-family: var(--font-sans); font-size: 11px; font-weight: 500; line-height: 1; white-space: nowrap;
+  color: var(--ink-secondary); font-family: var(--font-ui); font-size: 11px; font-weight: 500; line-height: 1; white-space: nowrap;
 }
 .inline-code, code.inline-code {
   padding: 1px 6px; border-radius: 6px; background: var(--bg-surface-2); border: 1px solid var(--border-hairline);
@@ -369,7 +374,7 @@ input[type="checkbox"]:not(.sw input):not([role="switch"]):indeterminate {
 .banner .b-l svg { color: var(--accent-focus); }
 
 .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 44px 20px; color: var(--ink-secondary); }
-.empty h3 { font-family: var(--font-serif); font-size: 20px; font-weight: 500; color: var(--ink-primary); margin-top: 6px; }
+.empty h3 { font-family: var(--font-display); font-size: 20px; font-weight: 500; color: var(--ink-primary); margin-top: 6px; }
 .empty p { font-size: 13.5px; max-width: 360px; color: var(--ink-muted); }
 .empty .il { width: 150px; height: auto; margin-bottom: 4px; }
 .empty .btn { margin-top: 10px; }

@@ -170,20 +170,60 @@ def is_running():
 
 
 def get_active_transfer_status():
-    """Return active download count and speed so Android KyokoService runs ONLY while downloading."""
+    """Return active download progress, title, speed, and ETA so Android shows a Material 3 progress notification ONLY while downloading."""
+    empty = {
+        "active": False, "active_cnt": 0, "title": "", "progress": 0,
+        "indeterminate": True, "dl_speed": 0, "completed": 0, "total": 0, "eta": -1,
+    }
     mgr = _STATE.get("manager")
     if mgr is None:
-        return {"active": False, "active_cnt": 0, "dl_speed": 0}
+        return empty
     try:
         snap = mgr.snapshot()
         jobs = snap.get("jobs") or []
         active_states = ("resolving", "downloading", "syncing_drive", "packaging", "queued")
         active_jobs = [j for j in jobs if str(j.get("status", "")).lower() in active_states]
+        if not active_jobs:
+            return empty
         dl_speed = sum(int(j.get("download_speed") or 0) for j in active_jobs)
+        completed = sum(int(j.get("completed") or 0) for j in active_jobs)
+        total = sum(int(j.get("total") or 0) for j in active_jobs)
+        if total > 0:
+            pct = max(0, min(100, int(round((completed * 100.0) / total))))
+            indeterminate = False
+        else:
+            raw_pcts = [float(j.get("progress") or 0.0) for j in active_jobs]
+            avg = sum(raw_pcts) / len(raw_pcts) if raw_pcts else 0.0
+            pct = max(0, min(100, int(round(avg))))
+            indeterminate = pct <= 0
+        eta = int((total - completed) / dl_speed) if (dl_speed > 0 and total > completed) else -1
+        if len(active_jobs) == 1:
+            raw_name = str(active_jobs[0].get("name") or "").strip()
+            title = raw_name if (raw_name and raw_name.lower() != "magnet link") else "Fetching metadata…"
+        else:
+            title = f"Downloading {len(active_jobs)} transfers"
         return {
-            "active": len(active_jobs) > 0,
+            "active": True,
             "active_cnt": len(active_jobs),
+            "title": title[:64],
+            "progress": pct,
+            "indeterminate": indeterminate,
             "dl_speed": dl_speed,
+            "completed": completed,
+            "total": total,
+            "eta": eta,
         }
     except Exception:
-        return {"active": False, "active_cnt": 0, "dl_speed": 0}
+        return empty
+
+
+def cancel_active_downloads():
+    """Pause/cancel all currently active downloads from the Android notification Cancel button without killing the local server."""
+    mgr = _STATE.get("manager")
+    if mgr is None:
+        return False
+    try:
+        mgr.pause_all()
+        return True
+    except Exception:
+        return False

@@ -18,7 +18,7 @@ UI_CSS_COMPONENTS = r"""
 .page.narrow { max-width: 640px; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
 .page-head-text { min-width: 0; }
-.page-title { font-family: var(--font-serif); font-size: 32px; font-weight: 500; line-height: 1.15; letter-spacing: -0.02em; color: var(--ink-primary); }
+.page-title { font-family: var(--font-display); font-size: 32px; font-weight: 500; line-height: 1.15; letter-spacing: -0.02em; color: var(--ink-primary); }
 .page-sub { margin-top: 6px; font-size: 14px; color: var(--ink-muted); }
 .page-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
@@ -30,7 +30,7 @@ UI_CSS_COMPONENTS = r"""
 .sb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 44px; padding: 0 2px 0 8px; margin-bottom: 8px; }
 .sb-brand { display: inline-flex; align-items: center; gap: 10px; min-width: 0; text-decoration: none; color: var(--ink-primary); }
 .brand-avatar { width: 26px; height: 26px; border-radius: 8px; object-fit: cover; flex: none; }
-.sb-wordmark { font-family: var(--font-serif); font-size: 22px; font-weight: 500; letter-spacing: -0.015em; line-height: 1; }
+.sb-wordmark { font-family: var(--font-display); font-size: 22px; font-weight: 500; letter-spacing: -0.015em; line-height: 1; }
 .sb-toggle { flex: none; }
 .sb-nav { display: flex; flex-direction: column; gap: 2px; }
 .sb-item {
@@ -127,6 +127,7 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .menu-item:hover, .menu-item:focus-visible { background: var(--hover); color: var(--ink-primary); outline: 0; }
 .menu-item.danger { color: var(--status-danger); }
 .menu-item.danger:hover { background: var(--status-danger-soft); }
+.menu-item:disabled, .menu-item.is-disabled { opacity: 0.42; pointer-events: none; cursor: default; }
 .menu-sep { height: 1px; margin: 5px 4px; background: var(--border-hairline); }
 
 /* ============================ Custom dropdown (replaces native select) ============================ */
@@ -162,7 +163,7 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .modal-head-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 14px 14px 22px; border-bottom: 1px solid var(--border-hairline); }
 .modal-head-bar .modal-title { margin: 0; font-size: 20px; }
 .modal-inner { padding: 18px 22px 22px; }
-.modal-title { margin: 0 0 6px; font-family: var(--font-serif); font-size: 23px; font-weight: 500; line-height: 1.2; letter-spacing: -0.01em; }
+.modal-title { margin: 0 0 6px; font-family: var(--font-display); font-size: 23px; font-weight: 500; line-height: 1.2; letter-spacing: -0.01em; }
 .modal-text { margin: 0 0 12px; font-size: 14px; line-height: 1.55; color: var(--ink-secondary); overflow-wrap: anywhere; }
 .modal-body { margin: 14px 0 0; display: flex; flex-direction: column; gap: 12px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
@@ -185,7 +186,7 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 310; display: flex; flex-direction: column; width: min(480px, 100vw); background: var(--bg-canvas); border-left: 1px solid var(--border-subtle); box-shadow: var(--shadow-drawer); transform: translateX(102%); visibility: hidden; transition: transform 260ms var(--ease), visibility 260ms; }
 .drawer.open, .drawer[data-open="true"] { transform: none; visibility: visible; }
 .drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 14px 14px 20px; border-bottom: 1px solid var(--border-hairline); }
-.drawer-title { min-width: 0; font-family: var(--font-serif); font-size: 22px; font-weight: 500; letter-spacing: -0.01em; }
+.drawer-title { min-width: 0; font-family: var(--font-display); font-size: 22px; font-weight: 500; letter-spacing: -0.01em; }
 .drawer-title span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drawer-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 24px; }
 .sr-top { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 0; }
@@ -285,7 +286,7 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 
 .panel { padding: 20px; border: 1px solid var(--border-subtle); border-radius: var(--rad-xl); background: var(--bg-surface); }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-.panel-title { font-family: var(--font-serif); font-size: 20px; font-weight: 500; }
+.panel-title { font-family: var(--font-display); font-size: 20px; font-weight: 500; }
 
 .qr-wrap { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .qr-wrap .cluster { width: 100%; }

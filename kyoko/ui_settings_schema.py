@@ -109,12 +109,12 @@ SECTIONS = [
         "id": "engine", "icon": "cpu", "title": "Engine",
         "sub": "BitTorrent and WebRTC routing, local hub status, and aria2 tuning.",
         "rows": [
-            ("torrent_engine_mode", "select", "Engine mode", "Auto uses aria2c online and switches to WebRTC offline.", {
+            ("torrent_engine_mode", "select", "Engine mode", "Auto uses Normal online and switches to WebRTC offline.", {
                 "options": [
-                    ("auto", "Auto (Normal online, WebRTC offline)"),
-                    ("normal", "Normal (aria2c)"),
-                    ("webtorrent", "WebRTC / Browser Hub"),
-                    ("both", "Both Normal & WebRTC"),
+                    ("auto", "Auto"),
+                    ("normal", "Normal"),
+                    ("webtorrent", "WebRTC"),
+                    ("both", "Both"),
                 ]
             }),
             ("webtorrent_enabled", "switch", "Prefer WebRTC / Browser Hub", "Enable in-browser WebTorrent peers alongside local hub.", {"id": "addWebRtc"}),
@@ -290,7 +290,7 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
     )
 
 def _render_engine_table(s, port):
-    mode_map = {"auto": "Auto", "normal": "Normal (aria2c)", "webtorrent": "WebRTC", "both": "Normal + WebRTC"}
+    mode_map = {"auto": "Auto", "normal": "Normal", "webtorrent": "WebRTC", "both": "Both"}
     mode_lbl = mode_map.get(str(s.get("torrent_engine_mode") or "auto"), "Auto")
     host = "0.0.0.0 (LAN)" if s.get("lan_enabled") and not IN_COLAB else "127.0.0.1 (Loopback)"
     return (
@@ -475,7 +475,6 @@ def render_widget(kind, s, port=6888):
             '</div>'
             '<div class="upd-modal-scrim" id="updModalScrim" role="dialog" aria-modal="true" aria-label="Updates and Version"><div class="upd-modal-card">'
             f'<div class="upd-modal-head"><div class="upd-modal-title-wrap">{icon("refresh-cw", 20)}<span>Updates</span></div><button type="button" class="upd-modal-close" id="btnCloseUpdModal" aria-label="Close">{icon("x", 18)}</button></div>'
-            f'<div class="upd-modal-badges"><span class="badge">v<span id="updModalVer">{E(APP_VERSION)}</span></span><span class="badge" id="updModalPlat">{E(plat_label)}</span><span class="badge" id="updModalStatus">Not checked</span></div>'
             '<p class="upd-modal-desc" id="updModalDesc">Check GitHub Releases for newer builds.</p>'
             '<div class="hidden" id="updModalProgWrap"><div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-muted);margin-bottom:6px"><span id="updModalProgLbl">Downloading update…</span><span id="updModalProgPct" class="mono">0%</span></div><div style="height:4px;border-radius:999px;background:var(--bg-surface-2);overflow:hidden"><div id="updModalProgBar" style="height:100%;width:0%;background:var(--m-accent);border-radius:999px;transition:width .22s ease"></div></div></div>'
             '<div class="upd-modal-notes hidden" id="updModalNotes"></div>'

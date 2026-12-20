@@ -392,7 +392,7 @@ CORE_JS_PART3 = r"""
       if (cur && (!e.relatedTarget || !cur.contains(e.relatedTarget))) hide();
     });
     document.addEventListener('pointerdown', hide, true);
-    document.addEventListener('scroll', hide, true);
+    document.addEventListener('scroll', hide, { capture: true, passive: true });
   }
   function sbDotState(j) { return j.status === 'complete' ? 'ok' : (j.status === 'error' ? 'err' : ((j.status === 'paused' || j.status === 'queued') ? 'warn' : 'active')); }
   function sbRender(r) {

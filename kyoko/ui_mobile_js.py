@@ -162,60 +162,7 @@ MOBILE_UI_JS = r"""
   }
 
 """ + MOBILE_SHEET_JS + r"""
-  function initCollapsingHeader() {
-    var scroller = $('#mSheetScroll'), hero = $('#mCollapsingHero'), big = $('#mLargeTitle'), small = $('#mbTitle');
-    if (!scroller || !hero || !big || !small) return;
-    var ticking = false;
-    function sync() {
-      ticking = false;
-      if (!isPhone()) return;
-      if (document.body.classList.contains('mobile-set-detail')) return;
-      var y = scroller.scrollTop || 0;
-      var p = Math.min(1, Math.max(0, y / 44));
-      hero.classList.toggle('is-collapsed', p >= 0.85);
-      big.style.opacity = String(1 - p);
-      big.style.transform = 'translate3d(0,' + Math.round(-p * 12) + 'px,0)';
-      small.style.opacity = String(p);
-      small.style.transform = 'translate3d(0,' + Math.round((1 - p) * 6) + 'px,0)';
-    }
-    scroller.addEventListener('scroll', function () {
-      if (!ticking) { ticking = true; requestAnimationFrame(sync); }
-    }, { passive: true });
-    sync();
-  }
-
-  /* ---------- Sliding Bottom-Dock Pill (64x36dp centered) & Animated SVGs ---------- */
-  function initDockPill() {
-    var dock = $('#mobileDock'), pill = $('#mdockPill');
-    if (!dock || !pill) return;
-    function place(item, animate) {
-      if (!item || !isPhone()) return;
-      var dr = dock.getBoundingClientRect();
-      var ir = item.getBoundingClientRect();
-      var pw = pill.offsetWidth || 64;
-      var x = Math.round(ir.left - dr.left + (ir.width - pw) / 2);
-      if (!animate) pill.style.transition = 'none';
-      pill.style.transform = 'translate3d(' + x + 'px, 0, 0)';
-      dock.classList.add('has-pill');
-      pill.classList.add('is-ready');
-      if (!animate) {
-        requestAnimationFrame(function () { pill.style.transition = ''; });
-      }
-    }
-    var active = dock.querySelector('.mdock-item.active');
-    if (active) place(active, false);
-    dock.addEventListener('click', function (e) {
-      var item = e.target.closest('.mdock-item');
-      if (!item) return;
-      place(item, true);
-      item.classList.add('is-animating');
-      setTimeout(function () { item.classList.remove('is-animating'); }, 360);
-    });
-    window.addEventListener('resize', function () {
-      var cur = dock.querySelector('.mdock-item.active');
-      if (cur) place(cur, false);
-    });
-  }
+  /* Static flicker-free header and pure-CSS dock pill (zero JS layout jump on load/scroll) */
 
   /* ---------- Upload / Create Seed: 3-Mode Bottom Sheet (Half default, Large, Full) ---------- */
   function initCreateSheet() {
@@ -228,7 +175,7 @@ MOBILE_UI_JS = r"""
       sheet.classList.add('is-open'); sheet.setAttribute('aria-hidden', 'false');
       scrim.setAttribute('data-open', 'true'); scrim.setAttribute('aria-hidden', 'false');
       if (isPhone()) {
-        if (snap) snap.open('half');
+        if (snap) snap.open('large');
         pushLayer('createsheet', function () { close(true); });
       }
     }
@@ -404,23 +351,26 @@ MOBILE_UI_JS = r"""
       return t ? t.textContent.trim() : rootTitle;
     }
     function enterList(fromPop) {
-      body.classList.add('mobile-set-list');
+      body.classList.add('mobile-set-list', 'is-back-nav');
       body.classList.remove('mobile-set-detail');
+      setTimeout(function () { body.classList.remove('is-back-nav'); }, 220);
       if (title) title.textContent = rootTitle;
       if (!fromPop) popLayer('set');
       setTimeout(function () {
         if (history.replaceState && location.hash && body.classList.contains('mobile-set-list')) history.replaceState(history.state, '', location.pathname);
       }, 90);
       resetScroll();
-      requestAnimationFrame(syncGroupCorners);
+      syncGroupCorners();
+      if (window.syncMobileSettingsScrollLock) requestAnimationFrame(window.syncMobileSettingsScrollLock);
     }
     function enterDetail(push) {
-      body.classList.remove('mobile-set-list');
+      body.classList.remove('mobile-set-list', 'is-back-nav');
       body.classList.add('mobile-set-detail');
       if (title) title.textContent = paneTitle();
       if (push) pushLayer('set', function () { enterList(true); });
       resetScroll();
-      requestAnimationFrame(syncGroupCorners);
+      syncGroupCorners();
+      if (window.syncMobileSettingsScrollLock) requestAnimationFrame(window.syncMobileSettingsScrollLock);
     }
     function syncViewport() {
       if (!isPhone()) {
@@ -437,7 +387,7 @@ MOBILE_UI_JS = r"""
       if (e.target.closest('#modeBtn')) { setTimeout(syncGroupCorners, 20); return; }
       if (e.target.closest('[data-cat-btn]') || e.target.closest('.spop-row')) {
         var wasDetail = body.classList.contains('mobile-set-detail');
-        setTimeout(function () { enterDetail(!wasDetail); }, 10);
+        enterDetail(!wasDetail);
       }
     });
     if (back) back.addEventListener('click', function () { enterList(false); });
@@ -453,8 +403,6 @@ MOBILE_UI_JS = r"""
   document.addEventListener('DOMContentLoaded', function () {
     initRecentSearchToggle();
     initMenus();
-    initCollapsingHeader();
-    initDockPill();
     initDocBack();
     initCreateSheet();
     initSettingsSearch();
@@ -464,6 +412,6 @@ MOBILE_UI_JS = r"""
     initCardTap();
     initKeyboard();
     initMobileSettings();
-    requestAnimationFrame(syncGroupCorners);
+    syncGroupCorners();
   });
 """

@@ -62,11 +62,9 @@ UI_CSS_MOBILE_POLISH = r"""
   }
 
   /* ---------- 2. Zero Overclipping & Proper Ellipsis (...) Discipline ---------- */
-  .m-sheet-scroll,
   .app-shell .page,
   body[data-page="settings"] .set-pane {
-    overflow-x: clip;
-    -webkit-overflow-scrolling: touch;
+    overflow-x: hidden;
   }
   .app-shell .page,
   .app-shell .page.wide {
@@ -241,23 +239,14 @@ UI_CSS_MOBILE_POLISH = r"""
   .app-shell .job.is-lp-pop {
     animation: kyLongPressPop 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
-  .app-shell .job.selected,
-  .app-shell .job.selected:hover {
-    border-color: var(--m-accent);
-    background: var(--m-accent-tint);
-    box-shadow: inset 0 0 0 1px rgba(76, 141, 246, 0.16);
-  }
-  .app-shell .selecting .job {
-    grid-template-columns: 26px 38px minmax(0, 1fr);
-    column-gap: 11px;
-  }
-  .app-shell .selecting .job-check {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    align-self: center;
-    animation: kyCheckSlideIn 220ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
-  }
+  body.is-selecting .app-shell .stats, body.is-selecting .app-shell #queueToolbar, body.is-selecting .app-shell #hToolbar, body.is-selecting .app-shell .mb-search, body.is-selecting .app-shell .lib-search-row { display: none !important; }
+  body.is-selecting .app-shell .selecting::before { content: attr(data-sel-heading); display: block; padding: 4px 12px 10px; font-family: var(--m-font-display); font-size: 24px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink-primary); }
+  .app-shell .selecting .job { grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; column-gap: 14px; min-height: 54px; padding: 14px 12px; border: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.05); border-radius: 14px; background: transparent; box-shadow: none; transition: background-color 140ms ease; }
+  .app-shell .selecting .job:last-child { border-bottom-color: transparent; }
+  html.light .app-shell .selecting .job, html[data-theme="light"] .app-shell .selecting .job { border-bottom-color: rgba(0, 0, 0, 0.05); }
+  .app-shell .selecting .job.selected, .app-shell .selecting .job.selected:hover { border-color: transparent; background: rgba(76, 141, 246, 0.09); box-shadow: none; }
+  html.light .app-shell .selecting .job.selected, html[data-theme="light"] .app-shell .selecting .job.selected { background: rgba(26, 115, 232, 0.08); }
+  .app-shell .selecting .job-check { display: flex; align-items: center; justify-content: center; align-self: center; }
   .app-shell .job-check input[type="checkbox"]:not(.sw input):not([role="switch"]) {
     appearance: none;
     -webkit-appearance: none;
@@ -340,16 +329,17 @@ UI_CSS_MOBILE_POLISH = r"""
   }
 
   /* ---------- 5. Settings Sub-Pages Micro-Craft ---------- */
-  /* Top bar subtle scroll hairline */
-  .mobile-bar.is-scrolled {
-    border-bottom: 1px solid var(--m-border);
+  /* Zero-reflow top bar & silky dropdown-curve Settings transitions */
+  body[data-page="settings"].mobile-set-detail .set-pane {
+    animation: kySlideInRight 180ms var(--m-ease-std) both;
   }
   body[data-page="settings"].mobile-set-list.is-back-nav .set-rail {
-    animation: kySlideInLeft var(--m-med-1) var(--m-ease-std-dec);
+    animation: kySlideInLeft 180ms var(--m-ease-std) both;
   }
 
-  /* Engine loopback table as a clean M3E rounded card */
+  /* Engine loopback table: never clip off-screen on 360dp phones */
   body[data-page="settings"] .set-table {
+    display: table !important;
     width: 100%;
     table-layout: fixed;
     border-collapse: separate;
@@ -360,33 +350,36 @@ UI_CSS_MOBILE_POLISH = r"""
     border-radius: var(--m-card);
     overflow: hidden;
   }
+  body[data-page="settings"] .set-table thead,
+  body[data-page="settings"] .set-table tbody {
+    min-width: 0 !important;
+  }
   body[data-page="settings"] .set-table th,
   body[data-page="settings"] .set-table td {
-    padding: 11px 10px;
-    font-size: 12.5px;
+    padding: 10px 6px;
+    font-size: 11.5px;
     text-align: left;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   body[data-page="settings"] .set-table th {
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 500;
     color: var(--ink-muted);
     border-bottom: 1px solid var(--m-divider);
   }
   body[data-page="settings"] .set-table th:first-child,
-  body[data-page="settings"] .set-table td:first-child {
-    width: 44%;
-    padding-left: 14px;
-  }
+  body[data-page="settings"] .set-table td:first-child { width: 38%; padding-left: 12px; }
+  body[data-page="settings"] .set-table th:nth-child(2),
+  body[data-page="settings"] .set-table td:nth-child(2) { width: 20%; }
+  body[data-page="settings"] .set-table th:nth-child(3),
+  body[data-page="settings"] .set-table td:nth-child(3) { width: 24%; }
   body[data-page="settings"] .set-table th:last-child,
   body[data-page="settings"] .set-table td:last-child {
-    width: 18%;
-    text-align: right;
-    padding-right: 14px;
-    font-variant-numeric: tabular-nums;
+    width: 18%; text-align: right; padding-right: 12px; font-variant-numeric: tabular-nums;
   }
+  body[data-page="settings"] .set-table .badge { padding: 2px 7px; font-size: 10.5px; }
 
   /* Theme picker cards micro-polish */
   body[data-page="settings"] .theme-picker {

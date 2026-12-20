@@ -31,7 +31,8 @@ APP_ROUTES = ("dashboard", "upload", "history", "settings")
 DOCS_ROUTES = ("help", "privacy", "terms", "cookies", "security", "info", "not_found")
 
 BRAND_SVG = f'<img class="brand-avatar" src="{KYOKO_LOGO_DATA_URI}" alt="KYOKO">'
-FAVICON_TAG = f'<link rel="icon" type="image/jpeg" href="{KYOKO_LOGO_DATA_URI}">'
+MOBILE_BRAND_SVG = f'<picture class="brand-pic"><source media="(max-width: 899px)" srcset="/static/kyoko_logo.svg"><img class="brand-avatar" src="{KYOKO_LOGO_DATA_URI}" alt="KYOKO"></picture>'
+FAVICON_TAG = f'<link rel="icon" type="image/png" href="{KYOKO_LOGO_DATA_URI}">'
 GOOGLE_FONTS_TAG = (
     '<link rel="preconnect" href="https://fonts.googleapis.com">'
     '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
@@ -124,9 +125,9 @@ def _kebab_item(label, ico, attrs, cls=""):
 def _ws_menu_html():
     """Mobile Workstation kebab popover (Claude pattern): Pause, Resume, Select transfers, Clear."""
     acts = (
-        _kebab_item("Pause", "pause", 'data-qact="pause_all"')
-        + _kebab_item("Resume", "play", 'data-qact="resume_all"')
-        + _kebab_item("Select transfers", "list-checks", 'data-qact="select_mode"')
+        _kebab_item("Pause", "pause", 'data-qact="pause_all" disabled aria-disabled="true"', " is-disabled")
+        + _kebab_item("Resume", "play", 'data-qact="resume_all" disabled aria-disabled="true"', " is-disabled")
+        + _kebab_item("Select transfers", "list-checks", 'data-qact="select_mode" disabled aria-disabled="true"', " is-disabled")
     )
     clear_item = _kebab_item("Clear", "trash", 'data-qact="clear_done" disabled aria-disabled="true"', " is-danger is-disabled")
     return (
@@ -180,7 +181,7 @@ def _render_mobile_bar(active="dashboard"):
                 f'{icon(ico, 20)}</button>')
 
     if active == "dashboard":
-        title = f'<a href="/workstation" class="mb-title mb-brand" aria-label="KYOKO Workstation">{BRAND_SVG}<span class="sb-wordmark">Kyoko</span></a>'
+        title = f'<a href="/workstation" class="mb-title mb-brand" aria-label="KYOKO Workstation">{MOBILE_BRAND_SVG}<span class="sb-wordmark">Kyoko</span></a>'
         actions = ('<div class="mb-pair">' + circle("mbSearch", "search", "Search torrents", "#btnSearch")
                    + circle("mbNew", "plus", "New transfer") + '</div>' + _ws_menu_html())
     elif active == "history":
@@ -200,10 +201,28 @@ def _render_mobile_bar(active="dashboard"):
         actions = circle("mbSetSearch", "search", "Search settings")
     else:
         title = f'<span class="mb-title" id="mbTitle">{html_lib.escape("KYOKO")}</span>'
+    sel_bar = ""
+    if active in ("dashboard", "history"):
+        zip_btn = circle("mbSelZip", "file-archive", "Save selected as zip") if active == "dashboard" else ""
+        del_btn = circle("mbSelDel", "trash-2", "Delete selected", cls=" is-danger")
+        sel_kebab = (
+            '<div class="ky-kebab mb-sel-menu" id="mbSelMenuWrap">'
+            f'<button type="button" class="icon-btn mb-circle-btn ky-kebab-trigger" id="mbSelMenuBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Selection options">{icon("more-vertical", 20)}</button>'
+            '<div class="ky-kebab-menu mb-sel-pill" role="menu" hidden>'
+            f'<button type="button" class="ky-kebab-item" role="menuitem" id="mbSelToggleAll">{icon("circle", 18)}<span class="ky-item-label" id="mbSelToggleLbl">Select all</span></button>'
+            '</div></div>'
+        )
+        sel_bar = (
+            '<div class="mb-sel-bar" id="mbSelBar">'
+            + circle("mbSelClose", "x", "Exit selection")
+            + '<span class="mb-title" id="mbSelCount">0 selected</span>'
+            + '<div class="mb-actions"><div class="mb-pair">' + zip_btn + del_btn + sel_kebab + '</div></div>'
+            + '</div>'
+        )
     return f"""
 <header class="mobile-bar" data-route-active="{html_lib.escape(active)}">
   {back}{title}
-  <div class="mb-actions">{actions}</div>
+  <div class="mb-actions">{actions}</div>{sel_bar}
 </header>"""
 
 
@@ -308,11 +327,11 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
         "var d=document.documentElement;d.setAttribute('data-theme',r);"
         "d.classList.toggle('dark',r==='dark');d.classList.toggle('light',r==='light');"
         "var mc=document.querySelector('meta[name=theme-color]');if(mc){var ph=window.matchMedia&&matchMedia('(max-width:899px)').matches;mc.setAttribute('content',r==='dark'?(ph?'#0B0B0B':'#262624'):(ph?'#F5F4F0':'#FAF9F5'));}"
-        "try{var f=localStorage.getItem('kyoko-font');if(f==='serif'||f==='sans'||f==='system')d.setAttribute('data-font',f);}catch(e){}"
+        "try{localStorage.setItem('kyoko-font',%s);}catch(e){}"
         "try{if(/KyokoAndroid/i.test(navigator.userAgent||''))d.classList.add('is-android-app');"
         "var m=navigator.deviceMemory,c=navigator.hardwareConcurrency,co=window.matchMedia&&matchMedia('(pointer: coarse)').matches;"
         "if(co&&((m&&m<=4)||(c&&c<=4)))d.classList.add('is-low-end');}catch(e){}"
-        "try{if(localStorage.getItem('kyoko_sb_collapsed')==='1'){d.setAttribute('data-sb-init','collapsed');d.setAttribute('data-no-anim','1');}}catch(e){}})();" % json.dumps(theme)
+        "try{if(localStorage.getItem('kyoko_sb_collapsed')==='1'){d.setAttribute('data-sb-init','collapsed');d.setAttribute('data-no-anim','1');}}catch(e){}})();" % (json.dumps(theme), json.dumps(ui_font))
     )
     body_cls = ("surface-app " if surface_app else "") + (page_class or "")
     icons_json = _json_script(icon_json_map(JS_ICON_NAMES))
@@ -332,7 +351,6 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
             )
         dock_html = (
             '<nav class="mobile-dock" id="mobileDock" aria-label="Mobile navigation">'
-            '<span class="mdock-pill" id="mdockPill" aria-hidden="true"></span>'
             + "".join(dock_links) + '</nav>'
         )
         shell_html = (

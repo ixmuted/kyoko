@@ -154,8 +154,9 @@ html, body { -webkit-tap-highlight-color: transparent; }
     --font-ui: var(--font-serif);
     --m-font-display: var(--font-serif);
   }
-  html[data-font="sans"] { --font-ui: var(--font-sans); }
-  html[data-font="system"] { --font-ui: var(--font-system); }
+  html[data-font="serif"] { --font-ui: var(--font-serif); --m-font-display: var(--font-serif); }
+  html[data-font="sans"] { --font-ui: var(--font-sans); --m-font-display: var(--font-sans); }
+  html[data-font="system"] { --font-ui: var(--font-system); --m-font-display: var(--font-system); }
   html.is-android-app { --safe-bottom: 0px; }
   html, body {
     height: 100dvh;
@@ -165,7 +166,10 @@ html, body { -webkit-tap-highlight-color: transparent; }
     font-family: var(--font-ui);
     color: var(--ink-primary);
     -webkit-font-smoothing: antialiased;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   }
+  .app-shell, .app-shell * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  input, textarea, [contenteditable="true"], .selectable { -webkit-user-select: text !important; user-select: text !important; -webkit-touch-callout: default !important; }
   .mono, code, pre, .stat-val, .job-speed, .job-pct, .job-meta { font-variant-numeric: tabular-nums; }
   .mono, code, pre, kbd, .inline-code { font-family: var(--font-mono); }
 
@@ -224,6 +228,8 @@ html, body { -webkit-tap-highlight-color: transparent; }
     overflow-x: hidden;
     overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;
+    contain: layout paint style;
+    transform: translateZ(0);
   }
 
   /* Page inside the curved sheet (disable desktop .page transform animation) */
@@ -240,39 +246,11 @@ html, body { -webkit-tap-highlight-color: transparent; }
   .app-shell .page, .app-shell .ws-shell, .app-shell .panel, .app-shell .form-card, .app-shell .row, .app-shell .row-main { min-width: 0; }
   .app-shell .page-head { margin-bottom: 10px; }
 
-  /* ---------- Claude Android Collapsing Large Title (above curved sheet on #0B0B0B) ---------- */
-  .m-collapsing-hero {
-    display: block;
-    background: var(--bg-canvas);
-    padding: 2px max(var(--m-side), env(safe-area-inset-left, 0px)) 14px;
-    max-height: 60px;
-    flex: none;
-    overflow: hidden;
-    transition: max-height 160ms var(--m-ease-std), padding 160ms var(--m-ease-std);
-  }
-  .m-collapsing-hero.is-collapsed { max-height: 0; padding-top: 0; padding-bottom: 0; }
-  .m-large-title {
-    display: block;
-    font-family: var(--font-ui);
-    font-size: 30px;
-    font-weight: 700;
-    line-height: 1.16;
-    letter-spacing: -0.025em;
-    color: var(--ink-primary);
-    transform-origin: left center;
-    transition: opacity 150ms var(--m-ease-std), transform 150ms var(--m-ease-std);
-  }
-  body[data-page="settings"].mobile-set-detail .m-collapsing-hero { display: none; }
-  body[data-page="upload"] .mb-title,
-  body[data-page="history"] .mb-title,
-  body[data-page="settings"]:not(.mobile-set-detail) .mb-title {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0);
-  }
-  body[data-page="settings"].mobile-set-detail .mb-title {
-    opacity: 1 !important;
-    transform: none !important;
-  }
+  /* ---------- Static Flicker-Free Mobile Header & Smooth View Transitions ---------- */
+  .m-collapsing-hero { display: none !important; }
+  .app-shell .mobile-bar { view-transition-name: ky-bar; }
+  .app-shell .mobile-dock { view-transition-name: ky-dock; }
+  .m-sheet-shell { view-transition-name: ky-sheet; }
 
   /* ---------- Breathing Empty States + CTA Pills ---------- */
   .app-shell .empty {
@@ -330,10 +308,9 @@ html, body { -webkit-tap-highlight-color: transparent; }
     font-size: 14.5px;
   }
 
-  /* Empty state scroll-lock & chrome hiding for Workstation, Upload & Library */
-  body.ws-is-empty .app-shell .stats,
+  /* Empty state layout: keep Workstation stat cards always visible */
   body.ws-is-empty .app-shell .toolbar:not(.is-select) { display: none !important; }
-  body.ws-is-empty .m-sheet-scroll,
+  body.ws-is-empty .app-shell .empty { padding: 24px 20px; }
   body.up-is-empty .m-sheet-scroll,
   body.lib-is-empty .m-sheet-scroll {
     overflow: hidden !important;
@@ -344,7 +321,7 @@ html, body { -webkit-tap-highlight-color: transparent; }
   body.lib-is-empty .app-shell .page {
     display: flex;
     flex-direction: column;
-    height: 100%;
+    min-height: 100%;
   }
   body.ws-is-empty .ws-shell,
   body.ws-is-empty #queue,
@@ -423,26 +400,19 @@ html, body { -webkit-tap-highlight-color: transparent; }
   .app-shell .mb-title { flex: 1 1 auto; min-width: 0; margin: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-ui); font-size: 19px; font-weight: 600; letter-spacing: -0.015em; color: var(--ink-primary); }
   .app-shell .mb-title.mb-brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; }
   .app-shell .mb-brand .brand-avatar { width: 30px; height: 30px; border-radius: 9px; flex: none; }
-  .app-shell .mb-brand .sb-wordmark { font-family: var(--m-font-display); font-size: 22px; font-weight: 500; letter-spacing: -0.02em; }
-  .app-shell .mb-back { display: none; animation: kySlideInLeft var(--m-short-4) var(--m-ease-std-dec) both; }
+  .app-shell .mb-brand .sb-wordmark { display: inline-block; flex: none; font-family: var(--m-font-display); font-size: 22px; font-weight: 500; letter-spacing: -0.02em; }
+  .app-shell .mb-back { display: none; }
   body[data-page="settings"].mobile-set-detail .app-shell .mb-back { display: inline-flex; }
   body[data-page="settings"].mobile-set-detail #mbSetSearch { display: none; }
-  @media (max-width: 360px) { .app-shell .mb-brand .sb-wordmark { display: none; } }
 
   /* ---------- Bottom Navigation with 64x36dp Sliding Pill & Animated SVGs ---------- */
   .app-shell .mobile-dock {
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center;
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; height: var(--m-dock-total);
-    padding: 6px 14px calc(6px + var(--safe-bottom)); background: var(--bg-canvas); border: 0;
+    padding: 6px 14px calc(6px + var(--safe-bottom)); background: var(--bg-sheet); border: 0;
   }
   body.kb-open .app-shell .mobile-dock, body.add-sheet-open .app-shell .mobile-dock, body:has(#searchDrawer.open) .app-shell .mobile-dock, body:has(#createTorrentSheet.is-open) .app-shell .mobile-dock { opacity: 0; pointer-events: none; }
-  .mdock-pill {
-    position: absolute; top: 13px; left: 0; width: 64px; height: 36px; border-radius: 999px;
-    background: var(--bg-surface-2); pointer-events: none; z-index: 0; opacity: 0;
-    transform: translate3d(0, 0, 0);
-    transition: transform var(--m-med-2) var(--m-ease-std), opacity var(--m-short-3) var(--m-ease-std);
-  }
-  .mdock-pill.is-ready { opacity: 1; }
+  .mdock-pill { display: none !important; }
   .mdock-item {
     position: relative;
     z-index: 1;
@@ -467,21 +437,35 @@ html, body { -webkit-tap-highlight-color: transparent; }
   .mdock-ico svg { width: 22px; height: 22px; stroke-width: 1.75; }
   .mdock-item:active .mdock-ico { transform: scale(0.92); }
   .mdock-item.active { color: var(--ink-primary); }
-  .mobile-dock:not(.has-pill) .mdock-item.active .mdock-ico { background: var(--bg-surface-2); }
+  .mdock-item.active .mdock-ico { background: transparent !important; }
   .mdock-ico .ico-fill { display: none; }
   .mdock-ico .ico-line { display: inline-flex; }
-  .mdock-item.active .ico-fill { display: inline-flex; animation: kyDockPop var(--m-med-1) var(--m-ease-emp-dec); }
+  .mdock-item.active .ico-fill { display: inline-flex; }
   .mdock-item.active .ico-line { display: none; }
-  .mdock-item[data-nav-key="dashboard"].is-animating .ico-fill svg,
-  .mdock-item[data-nav-key="dashboard"].active .ico-fill svg { animation: kyDockWsPop var(--m-med-1) var(--m-ease-emp-dec); }
-  .mdock-item[data-nav-key="upload"].is-animating .ico-fill svg,
-  .mdock-item[data-nav-key="upload"].active .ico-fill svg { animation: kyDockUploadLift var(--m-med-2) var(--m-ease-emp-dec); }
-  .mdock-item[data-nav-key="history"].is-animating .ico-fill svg,
-  .mdock-item[data-nav-key="history"].active .ico-fill svg { animation: kyDockLibSettle var(--m-med-1) var(--m-ease-emp-dec); }
-  .mdock-item[data-nav-key="settings"].is-animating .ico-fill svg,
-  .mdock-item[data-nav-key="settings"].active .ico-fill svg { animation: kyDockGearSpin var(--m-med-3) var(--m-ease-emp-dec); }
   .mdock-lbl { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .mdock-badge { position: absolute; top: 5px; left: calc(50% + 10px); min-width: 18px; height: 18px; padding: 0 5px; display: grid; place-items: center; border-radius: 9px; background: var(--m-accent); color: #fff; font-size: 11px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; animation: kyBadgePop var(--m-short-4) var(--m-ease-emp-dec); }
   .mdock-badge[hidden] { display: none; }
+  @media (min-width: 600px) and (max-width: 899px) {
+    :root { --m-bar-h: 68px; --m-dock-h: 70px; --m-pad: 24px; }
+    body { font-size: 16.5px; }
+    .app-shell .page, .app-shell .page.wide { max-width: 760px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
+    .app-shell .mobile-bar, .app-shell .mobile-dock { padding-left: max(24px, calc((100vw - 760px) / 2)); padding-right: max(24px, calc((100vw - 760px) / 2)); }
+    .app-shell .mb-brand .brand-avatar { width: 38px; height: 38px; border-radius: 11px; }
+    .app-shell .mb-brand .sb-wordmark, .app-shell .mb-title { font-size: 26px; }
+    .app-shell .mobile-bar .mb-circle, .app-shell .mobile-bar .mb-icon-btn { width: 48px; height: 48px; }
+    .app-shell .mobile-bar svg { width: 23px; height: 23px; }
+    .mdock-ico svg { width: 26px; height: 26px; }
+    .mdock-item { min-height: 56px; }
+    .app-shell .ws-stats { gap: 14px; }
+    .app-shell .ws-stat { padding: 18px 20px; border-radius: 22px; }
+    .app-shell .ws-stat-v { font-size: 28px; }
+    .app-shell .ws-stat-l, .app-shell .ws-stat-s { font-size: 14.5px; }
+    .app-shell .job, .app-shell .h-row { padding: 18px 20px; border-radius: 22px; }
+    .app-shell .job-name, .app-shell .h-name { font-size: 17px; }
+    .app-shell .job-meta, .app-shell .h-meta { font-size: 14px; }
+    .app-shell .btn, .app-shell .search-field, .app-shell .kdd-trigger { min-height: 48px; font-size: 15.5px; }
+    .app-shell .ky-sheet, .app-shell #addForm, .app-shell #searchDrawer { max-width: 620px; margin-left: auto; margin-right: auto; }
+    .toast { font-size: 15px; padding: 12px 20px; max-width: 420px; }
+  }
 }
 """

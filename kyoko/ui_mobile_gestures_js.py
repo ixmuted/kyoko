@@ -52,7 +52,6 @@ MOBILE_GESTURES_JS = r"""
         clearHold();
         triggered = true;
         suppressClickUntil = Date.now() + 450;
-        try { if (navigator.vibrate) navigator.vibrate(14); } catch (err) {}
         window.__kyEnterSelect(targetId);
         if (typeof pushLayer === 'function' && typeof window.__kyExitSelect === 'function') {
           pushLayer('select', function () { window.__kyExitSelect(); });
@@ -89,12 +88,11 @@ MOBILE_GESTURES_JS = r"""
       }
     }, true);
 
-    /* Prevent native context menu on mobile cards while long-pressing */
+    /* Prevent native Android copy/paste context menu everywhere except input boxes */
     document.addEventListener('contextmenu', function (e) {
       if (!isPhone()) return;
-      if (e.target && e.target.closest && e.target.closest('.app-shell .job')) {
-        e.preventDefault();
-      }
+      if (e.target && e.target.closest && e.target.closest('input, textarea, [contenteditable="true"], .selectable')) return;
+      e.preventDefault();
     });
   }
 
@@ -145,9 +143,21 @@ MOBILE_GESTURES_JS = r"""
     }).catch(function () {});
   }
 
-  /* ---------- Desktop/Web/Colab: disable Settings scrolling when nothing overflows ---------- */
+  /* ---------- Settings scroll lock (Desktop & Mobile root when nothing overflows) ---------- */
+  function syncMobileSettingsScrollLock() {
+    var sc = $('#mSheetScroll');
+    if (!sc) return;
+    if (!isPhone() || document.body.getAttribute('data-page') !== 'settings' || !document.body.classList.contains('mobile-set-list')) {
+      sc.classList.remove('no-scroll');
+      return;
+    }
+    sc.classList.remove('no-scroll');
+    sc.classList.toggle('no-scroll', sc.scrollHeight <= sc.clientHeight + 2);
+  }
+  window.syncMobileSettingsScrollLock = syncMobileSettingsScrollLock;
   function syncDesktopScrollLock() {
-    if (isPhone() || document.body.getAttribute('data-page') !== 'settings') return;
+    if (document.body.getAttribute('data-page') !== 'settings') return;
+    if (isPhone()) { syncMobileSettingsScrollLock(); return; }
     var pane = document.querySelector('.page.settings-page .set-pane');
     var rail = document.querySelector('.page.settings-page .set-rail');
     if (pane) pane.classList.toggle('no-scroll', pane.scrollHeight <= pane.clientHeight + 2);
@@ -157,7 +167,7 @@ MOBILE_GESTURES_JS = r"""
     if (document.body.getAttribute('data-page') !== 'settings') return;
     window.addEventListener('resize', syncDesktopScrollLock, { passive: true });
     document.addEventListener('click', function (e) {
-      if (e.target && e.target.closest && e.target.closest('[data-cat-btn], #modeBtn, #catAdd, #srcAdd')) {
+      if (e.target && e.target.closest && e.target.closest('[data-cat-btn], #modeBtn, #catAdd, #srcAdd, #mbBack, #mbSetSearch')) {
         requestAnimationFrame(syncDesktopScrollLock);
       }
     });
@@ -168,7 +178,6 @@ MOBILE_GESTURES_JS = r"""
   document.addEventListener('DOMContentLoaded', function () {
     initLongPressSelect();
     initDirExpand();
-    initScrollHairline();
     initClearHistoryState();
     initDesktopScrollLock();
   });

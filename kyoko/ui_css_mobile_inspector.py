@@ -105,12 +105,75 @@ UI_CSS_MOBILE_INSPECTOR = r"""
     border-color: transparent;
   }
 
-  /* Overview segmented M3E card */
+  /* Settings-style 4-tile main menu */
+  #insp .insp-menu-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    animation: kySlideInLeft 180ms var(--m-ease-std) both;
+  }
+  #insp .insp-menu-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 56px;
+    padding: 0 16px;
+    border: 0;
+    background: var(--bg-surface);
+    color: var(--ink-primary);
+    font-family: var(--font-ui);
+    font-size: 16px;
+    font-weight: 500;
+    text-align: left;
+    border-radius: var(--m-inner-r);
+    transition: background-color 140ms var(--m-ease-std), transform 120ms var(--m-ease-std-acc);
+  }
+  #insp .insp-menu-row:first-child { border-radius: var(--m-card) var(--m-card) var(--m-inner-r) var(--m-inner-r); }
+  #insp .insp-menu-row:last-child { border-radius: var(--m-inner-r) var(--m-inner-r) var(--m-card) var(--m-card); }
+  #insp .insp-menu-row:active { background: var(--bg-surface-2); transform: scale(0.99); }
+  #insp .insp-menu-ico { display: inline-flex; color: var(--ink-secondary); flex: none; }
+  #insp .insp-menu-lbl { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #insp .insp-menu-chev { display: inline-flex; color: var(--ink-muted); flex: none; }
+
+  /* 2x2 Overview stat cards (matching Workstation) */
+  #insp .insp-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    animation: kySlideInRight 180ms var(--m-ease-std) both;
+  }
+  #insp .insp-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 14px;
+    border-radius: var(--m-card);
+    background: var(--bg-surface);
+    border: 1px solid var(--m-border);
+    min-width: 0;
+  }
+  #insp .insp-stat-k { font-size: 12.5px; color: var(--ink-muted); }
+  #insp .insp-stat-v { font-size: 19px; font-weight: 600; color: var(--ink-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #insp .insp-stat-s { font-size: 12px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Overview & sub-page segmented M3E cards */
   #insp .insp-pane {
     display: flex;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
+    animation: kySlideInRight 180ms var(--m-ease-std) both;
+  }
+  /* Connect Swarm tile cleanly into tracker list below */
+  #insp .insp-tr-stack.has-tr .insp-swarm-row {
+    border-radius: var(--m-card) var(--m-card) var(--m-inner-r) var(--m-inner-r) !important;
+  }
+  #insp .insp-tr-stack.has-tr #iTr .insp-file:first-child {
+    border-radius: var(--m-inner-r) !important;
+  }
+  #insp .insp-tr-stack.has-tr #iTr .insp-file:only-child {
+    border-radius: var(--m-inner-r) var(--m-inner-r) var(--m-card) var(--m-card) !important;
   }
   #insp .insp-row {
     display: flex;
@@ -229,8 +292,8 @@ UI_CSS_MOBILE_INSPECTOR = r"""
   #insp .insp-files-bar {
     position: sticky;
     bottom: 0;
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     margin-top: 10px;
     padding: 10px 0 2px;
@@ -238,9 +301,10 @@ UI_CSS_MOBILE_INSPECTOR = r"""
     border-top: 1px solid var(--m-border);
   }
   #insp .insp-files-bar .btn {
-    flex: 1 1 auto;
-    height: 42px;
-    min-height: 42px;
+    width: 100%;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 12px;
     font-size: 13.5px;
   }
 
@@ -288,9 +352,22 @@ UI_CSS_MOBILE_INSPECTOR = r"""
   body.kb-open .app-shell .page.wide {
     padding-bottom: 24px !important;
   }
-  body[data-page="settings"].mobile-set-list.is-back-nav .set-rail {
-    animation: none !important;
+  /* Smooth cross-document sheet crossfade (matches dropdown easing, zero bar/dock flash) */
+}
+@view-transition { navigation: auto; }
+@media (max-width: 899px) {
+  ::view-transition-group(ky-bar),
+  ::view-transition-group(ky-dock) {
+    animation: none;
   }
+  ::view-transition-old(ky-sheet) {
+    animation: 120ms cubic-bezier(.3, 0, 1, 1) both kyVtOut;
+  }
+  ::view-transition-new(ky-sheet) {
+    animation: 180ms cubic-bezier(.2, 0, 0, 1) both kyVtIn;
+  }
+  @keyframes kyVtOut { from { opacity: 1; } to { opacity: 0; } }
+  @keyframes kyVtIn { from { opacity: 0; } to { opacity: 1; } }
 
   /* ---------- 8. Updates Tile Merged Corners & Proper Labels/Lines ---------- */
   body[data-page="settings"] .set-rows > .upd-mobile-trigger-card {

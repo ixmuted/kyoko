@@ -7,7 +7,7 @@ SETTINGS_JS = r"""
   var K = window.KYOKO, el = function (id) { return document.getElementById(id); };
   function isPhone() { return window.matchMedia && window.matchMedia('(max-width: 899px)').matches; }
   var cats = [], rules = [], serverSettings = {}, activeCat = 'general';
-  var MODE_LABELS = { auto: 'Auto', normal: 'Normal (aria2c)', webtorrent: 'WebRTC', both: 'Normal + WebRTC' };
+  var MODE_LABELS = { auto: 'Auto', normal: 'Normal', webtorrent: 'WebRTC', both: 'Both' };
   var DANGEROUS = {
     lan_enabled: { on: true, msg: 'Exposing Kyoko on your LAN allows other devices on your network to reach the UI and API.' },
     allow_overwrite: { on: true, msg: 'Allowing overwrites can replace existing files in your download folder without warning.' },
@@ -248,7 +248,7 @@ SETTINGS_JS = r"""
       var ok = await dialog({ title: 'Confirm change', text: DANGEROUS[key].msg, danger: true, confirm: c.checked ? 'Enable' : 'Disable' });
       if (!ok) { c.checked = !c.checked; return; }
     }
-    if (key === 'ui_font' && window.applyFont) applyFont(c.value); var p = {}; p[key] = readCtl(c); savePatch(p, !!c.dataset.restart);
+    var p = {}; p[key] = readCtl(c); var okF = await savePatch(p, !!c.dataset.restart); if (key === 'ui_font' && okF) { var isNative = !!(window.KyokoNative || (window.pywebview && window.pywebview.api)); if (isNative) toast('Font saved — restart Kyoko to apply', 'info'); else { if (window.applyFont) applyFont(c.value); location.reload(); } }
   });
   function commitTextCtl(c) {
     if (!c || !c.dataset || !c.dataset.key || c.disabled) return;
@@ -455,7 +455,7 @@ SETTINGS_JS = r"""
     viewLog: async function () {
       var r = await act('get_logs');
       var lines = (r.logs || []).map(function (l) { return typeof l === 'string' ? l : ((l.time || l.ts || '') + ' ' + (l.level || '') + ' ' + (l.msg || l.message || JSON.stringify(l))); });
-      dialog({ title: 'Engine log', wide: true, flushHead: true, hideCancel: true, confirm: 'Close', html: '<div class="hash"><pre style="max-height:340px;overflow:auto;font-size:12px">' + (lines.length ? esc(lines.slice(-150).join('\n')) : 'No messages yet.') + '</pre></div>' });
+      dialog({ title: 'Engine log', wide: true, flushHead: true, hideActions: true, html: '<div class="hash"><pre style="max-height:340px;overflow:auto;font-size:12px">' + (lines.length ? esc(lines.slice(-150).join('\n')) : 'No messages yet.') + '</pre></div>' });
     },
     clearHistory: async function () { if (!await typedConfirm({ title: 'Clear transfer history?', text: 'Removes all past transfer entries. Files remain on disk.', word: 'CLEAR', confirm: 'Clear history' })) return; var r = await act('clear_history'); if (r.ok) { var cb = document.querySelector('[data-do="clearHistory"]'); if (cb) cb.disabled = true; } toast(r.ok ? 'History cleared' : (r.error || 'Failed'), r.ok ? 'success' : 'error'); },
     resetSettings: async function () { if (!await typedConfirm({ title: 'Reset all settings?', text: 'Restores factory defaults. Transfers and history remain intact.', word: 'RESET', confirm: 'Reset settings' })) return; var r = await act('reset_settings'); if (r.ok) { toast('Settings reset', 'success'); setTimeout(function () { location.reload(); }, 600); } else toast(r.error || 'Reset failed', 'error'); },

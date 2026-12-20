@@ -80,7 +80,7 @@ HISTORY_JS = r"""
     var s = source(h);
     if (!s) { toast('No source link saved for this transfer', 'error'); return; }
     var r = await api('add', { text: s, category: h.category || 'Default' });
-    toast(r.ok ? 'Added to Workstation' : (r.error || 'Could not re-add'), r.ok ? 'success' : 'error');
+    toast(r.ok ? 'Restored to Workstation' : (r.error || 'Could not restore'), r.ok ? 'success' : 'error');
   }
   async function openFolder(h) {
     if (!h.save_path) return;
@@ -91,10 +91,21 @@ HISTORY_JS = r"""
   /* ---------- Selection ---------- */
   function selectedItems() { return items.filter(function (h) { return sel.has(h.id); }); }
   function syncToolbar() {
+    var emptyAll = !items.length && !q && statusFilter === 'all';
     el('hToolbar').classList.toggle('is-select', selecting);
+    document.body.classList.toggle('is-selecting', selecting);
     el('hSelN').textContent = sel.size + ' selected';
+    var msc = el('mbSelCount'); if (msc) msc.textContent = sel.size + ' selected';
+    var msd = el('mbSelDel'), mst = el('mbSelToggleLbl');
+    if (msd) msd.disabled = sel.size === 0;
+    if (mst) mst.textContent = (items.length > 0 && sel.size >= items.length) ? 'Deselect all' : 'Select all';
     ['hBulkReadd', 'hBulkCopy', 'hBulkDelete'].forEach(function (id) { el(id).disabled = sel.size === 0; });
-    el('hSelectMode').classList.toggle('hidden', !items.length && !selecting);
+    var smDis = !items.length && !selecting; el('hSelectMode').disabled = smDis; el('hSelectMode').classList.toggle('is-disabled', smDis); el('hSelectMode').setAttribute('aria-disabled', smDis ? 'true' : 'false');
+    ['hClear', 'hClearInline'].forEach(function (id) {
+      var b = el(id); if (b) { b.disabled = emptyAll; b.classList.toggle('is-disabled', emptyAll); b.setAttribute('aria-disabled', emptyAll ? 'true' : 'false'); }
+    });
+    var hs = document.querySelector('[data-hselect]');
+    if (hs) { hs.disabled = !items.length; hs.classList.toggle('is-disabled', !items.length); hs.setAttribute('aria-disabled', !items.length ? 'true' : 'false'); }
   }
   function setSelecting(on) {
     selecting = !!on;
@@ -107,6 +118,13 @@ HISTORY_JS = r"""
     syncToolbar(); renderList();
   };
   window.__kyExitSelect = function () { if (selecting) setSelecting(false); };
+  if (el('mbSelClose')) el('mbSelClose').addEventListener('click', function () { setSelecting(false); });
+  if (el('mbSelDel')) el('mbSelDel').addEventListener('click', function () { if (el('hBulkDelete')) el('hBulkDelete').click(); });
+  if (el('mbSelToggleAll')) el('mbSelToggleAll').addEventListener('click', function () {
+    if (items.length > 0 && sel.size >= items.length) sel.clear();
+    else items.forEach(function (h) { sel.add(h.id); });
+    syncToolbar(); renderList();
+  });
   function toggleSel(id) {
     if (sel.has(id)) sel.delete(id); else sel.add(id);
     syncToolbar(); renderList();
@@ -126,9 +144,10 @@ HISTORY_JS = r"""
       '<span class="job-ico">' + I(st[2], 18) + '</span>' +
       '<div class="job-info"><div class="job-line"><span class="job-name" title="' + esc(h.name) + '">' + esc(h.name || 'Untitled transfer') + '</span>' +
         '<span class="pill ' + st[1] + '">' + esc(st[0]) + '</span></div><div class="job-meta">' + meta.join('') + '</div></div>' +
+      '<span class="job-sel-size">' + esc(h.size ? fmtBytes(h.size) : '--') + '</span>' +
       '<span class="job-time"' + (d ? ' data-tip="' + esc(fmtFullDateTime(d)) + '"' : '') + '>' + esc(fmtTime(d)) + '</span>' +
       '<div class="job-actions">' +
-        (src ? '<button class="icon-btn sm" type="button" data-readd="' + esc(h.id) + '" title="Re-add to Workstation" aria-label="Re-add">' + I('plus', 16) + '</button>' : '') +
+        (src ? '<button class="icon-btn sm" type="button" data-readd="' + esc(h.id) + '" title="Restore" aria-label="Restore">' + I('refresh-cw', 16) + '</button>' : '') +
         (h.save_path && !K.inColab && !/KyokoAndroid/i.test(navigator.userAgent || '') && !(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) ? '<button class="icon-btn sm" type="button" data-open-dir="' + esc(h.id) + '" data-tip="Open folder" aria-label="Open folder">' + I('folder-open', 16) + '</button>' : '') +
         '<button class="icon-btn sm" type="button" data-hk="' + esc(h.id) + '" title="More actions" aria-label="More actions">' + KEBAB_ICO + '</button>' +
       '</div></div>';
@@ -227,10 +246,10 @@ HISTORY_JS = r"""
       if (!h) return;
       var src = source(h), ih = itemHash(h);
       KMenu.open(k, [
-        { label: 'Re-add to Workstation', icon: 'plus', hidden: !src, onClick: function () { readd(h); } },
+        { label: 'Restore', icon: 'refresh-cw', hidden: !src, onClick: function () { readd(h); } },
         { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename entry', label: 'Name', value: h.name, maxlength: 180 }); if (n && n.trim()) { var res = await act('rename_history', { entry_id: h.id, name: n.trim() }); toast(res.ok ? 'Renamed' : (res.error || 'Rename failed'), res.ok ? 'success' : 'error'); if (res.ok) load(hp); } } },
         { label: 'Open folder', icon: 'folder-open', hidden: !h.save_path || !!K.inColab || /KyokoAndroid/i.test(navigator.userAgent || '') || !!(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches), onClick: function () { openFolder(h); } },
-        { label: 'Copy magnet', icon: 'magnet', hidden: !src, onClick: function () { copyText(src).then(function (ok) { copied(ok, 'Magnet'); }); } },
+        { label: 'Copy magnet', icon: 'torrent', hidden: !src, onClick: function () { copyText(src).then(function (ok) { copied(ok, 'Magnet'); }); } },
         { label: 'Copy infohash', icon: 'hash', hidden: !ih, onClick: function () { copyText(ih).then(function (ok) { copied(ok, 'Infohash'); }); } },
         { label: 'Share QR', icon: 'qr-code', hidden: !src && !ih, onClick: function () { openQrModal(h.name, src, ih); } },
         { label: 'Download .torrent', icon: 'download', hidden: !h.torrent_path, onClick: function () {
@@ -261,7 +280,7 @@ HISTORY_JS = r"""
     var lines = selectedItems().map(source).filter(Boolean);
     if (!lines.length) { toast('None of the selected entries have a saved link', 'error'); return; }
     var r = await api('add', { text: lines.join('\n'), category: 'Default' });
-    toast(r.ok ? 'Added ' + (r.added || lines.length) + ' to Workstation' : (r.error || 'Could not re-add'), r.ok ? 'success' : 'error');
+    toast(r.ok ? 'Restored ' + (r.added || lines.length) + ' to Workstation' : (r.error || 'Could not restore'), r.ok ? 'success' : 'error');
   });
   el('hBulkCopy').addEventListener('click', function () {
     var lines = selectedItems().map(source).filter(Boolean);
@@ -402,14 +421,14 @@ def render_history_page(manager, port, token, search_box_fn=None, pager_fn=None)
       <button class="btn sm ghost" id="hSelNone" type="button">Clear</button>
     </div>
     <div class="tb-group" data-when="select">
-      <button class="btn sm" id="hBulkReadd" type="button">{icon("plus", 14)}<span>Re-add</span></button>
-      <button class="btn sm" id="hBulkCopy" type="button">{icon("magnet", 14)}<span>Copy links</span></button>
+      <button class="btn sm" id="hBulkReadd" type="button">{icon("refresh-cw", 14)}<span>Restore</span></button>
+      <button class="btn sm" id="hBulkCopy" type="button">{icon("torrent", 14)}<span>Copy links</span></button>
       <button class="btn sm danger" id="hBulkDelete" type="button">{icon("trash-2", 14)}<span>Delete</span></button>
       <button class="btn sm primary" id="hSelDone" type="button">Done</button>
     </div>
   </div>
 
-  <div id="libList">
+  <div id="libList" data-sel-heading="Library">
     <div class="sr-skel" style="padding:12px 0">
       <div class="sr-skel-card"><div class="sr-skel-bar" style="width:52%"></div><div class="sr-skel-bar" style="width:28%;height:9px"></div></div>
     </div>

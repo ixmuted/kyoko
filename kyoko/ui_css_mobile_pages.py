@@ -150,17 +150,38 @@ UI_CSS_MOBILE_PAGES = r"""
   }
   #createTorrentSheet .ky-sheet-title { text-align: center; font-family: var(--font-ui); font-size: 17.5px; font-weight: 600; }
   #createTorrentSheet .ky-sheet-body {
-    flex: 1 1 auto; min-height: 0; padding: 8px 16px 20px;
+    flex: 0 1 auto; min-height: 0; max-height: calc(70dvh - 130px); padding: 8px 16px 12px;
     overflow-y: hidden; overscroll-behavior-y: contain;
   }
-  #createTorrentSheet[data-snap-mode="full"] .ky-sheet-body { overflow-y: auto; }
+  #createTorrentSheet[data-snap-mode="large"] .ky-sheet-body { overflow-y: auto; }
+  #createTorrentSheet[data-snap-mode="full"] .ky-sheet-body { flex: 1 1 auto; max-height: none; overflow-y: auto; }
   #createTorrentSheet .ky-sheet-foot {
-    flex: none; padding: 12px 16px calc(16px + var(--safe-bottom));
-    border-top: 1px solid var(--m-border); background: var(--bg-sheet);
+    flex: none; padding: 4px 16px calc(16px + var(--safe-bottom));
+    border-top: 0; background: transparent;
   }
+  #createTorrentSheet .ky-sheet-foot #create { width: 100%; }
   #createTorrentSheet .ky-sheet-foot .form-hint,
   #createTorrentSheet #storageHint,
+  #createTorrentSheet #tnameField,
   #createTorrentSheet .accordion { display: none !important; }
+  #createTorrentSheet .up-chosen {
+    display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px;
+    border-radius: 16px; background: var(--bg-surface); border: 1px solid var(--m-border);
+    animation: kySheetIn 180ms var(--m-ease-std) both;
+  }
+  #createTorrentSheet .up-chosen > svg { flex: none; color: var(--ink-muted); }
+  #createTorrentSheet .up-inline-name {
+    flex: 1 1 auto; min-width: 0; height: 34px; padding: 0 8px;
+    border: 1px solid transparent; border-radius: 10px; background: transparent;
+    color: var(--ink-primary); font-family: var(--font-ui); font-size: 14.5px;
+    text-overflow: ellipsis; outline: none;
+    transition: background-color 150ms var(--m-ease-std), border-color 150ms var(--m-ease-std);
+  }
+  #createTorrentSheet .up-inline-name:focus { background: var(--bg-surface-2); border-color: var(--m-accent); }
+  #createTorrentSheet .up-chosen-size {
+    flex: none; white-space: nowrap; font-size: 12.5px; font-variant-numeric: tabular-nums;
+  }
+  #createTorrentSheet .up-chosen .icon-btn { flex: none; width: 34px; height: 34px; min-width: 34px; min-height: 34px; }
   #createTorrentSheet .accordion-head {
     min-height: 50px; padding: 0 16px; border-radius: 16px; background: var(--bg-surface);
     display: flex; align-items: center; justify-content: space-between; width: 100%; border: 0;
@@ -235,15 +256,14 @@ UI_CSS_MOBILE_PAGES = r"""
   #upToolbar { grid-template-columns: minmax(0, 1fr) auto; }
   #upToolbar .search-field { grid-column: auto; }
 
-  .app-shell .toolbar.is-select { position: fixed; left: 12px; right: 12px; bottom: calc(var(--m-dock-total) + 10px); z-index: 46; display: flex; flex-wrap: wrap; align-items: center; gap: var(--m-gap); padding: 12px; border: 0; border-radius: 24px; background: var(--m-pop); box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55); animation: kySheetIn var(--m-med-1) var(--m-ease-std-dec); }
-  .app-shell .toolbar.is-select::after { content: ""; order: 2; flex: 0 0 100%; height: 0; margin-top: -8px; }
-  .app-shell .toolbar.is-select .tb-group[data-when="select"] { display: contents; }
-  .app-shell .toolbar.is-select .sel-count { order: 1; flex: 1 1 auto; padding-left: 6px; font-size: 15px; font-weight: 600; }
-  .app-shell .toolbar.is-select .btn.ghost { order: 1; flex: 0 0 auto; height: 38px; min-height: 38px; padding: 0 12px; font-size: 13.5px; color: var(--ink-secondary); }
-  .app-shell .toolbar.is-select .btn.sm:not(.ghost):not(.primary) { order: 3; flex: 1 1 0; min-width: 0; flex-direction: column; gap: 5px; height: 58px; min-height: 58px; padding: 0 4px; border-radius: 16px; background: rgba(255, 255, 255, 0.06); font-size: 11.5px; line-height: 1.15; text-align: center; white-space: normal; }
-  .app-shell .toolbar.is-select .btn.danger { color: var(--status-danger); }
-  .app-shell .toolbar.is-select .btn.primary { order: 4; flex: 1 1 100%; }
-  .app-shell:has(.toolbar.is-select) .page { padding-bottom: 180px; }
+  /* Claude-style Contextual Selection Top Bar (ditch bottom floating panel) */
+  .app-shell .toolbar.is-select { display: none !important; }
+  .mb-sel-bar { display: none; align-items: center; gap: 12px; width: 100%; }
+  body.is-selecting .app-shell .mobile-bar > :not(.mb-sel-bar) { display: none !important; }
+  body.is-selecting .app-shell .mb-sel-bar { display: flex; }
+  .mb-sel-pill { min-width: 176px !important; padding: 6px !important; border-radius: 28px !important; }
+  .mb-sel-pill .ky-kebab-item { min-height: 44px; border-radius: 22px; padding: 0 14px; font-size: 15px; }
+  .app-shell .mb-sel-bar .mb-circle-btn:disabled { opacity: 0.38; pointer-events: none; }
 
   /* ---------- Crisp 2-Zone Transfer & Library Cards ---------- */
   .app-shell .list-card { display: flex; flex-direction: column; gap: 6px; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
@@ -259,12 +279,22 @@ UI_CSS_MOBILE_PAGES = r"""
   .app-shell .job-meta { gap: 3px 10px; margin-top: 6px; font-size: 12px; color: var(--ink-muted); }
   .app-shell .job .progress { height: 3.5px; margin-top: 10px; border-radius: 999px; background: var(--bg-surface-2); overflow: hidden; }
   .app-shell .job-time { position: absolute; right: 14px; bottom: 12px; font-size: 11.5px; color: var(--ink-muted); }
-  .app-shell .job-actions { opacity: 1; visibility: visible; gap: 6px; align-self: start; }
-  .app-shell .job-actions .icon-btn { width: 36px; height: 36px; min-width: 36px; min-height: 36px; border-radius: 50%; background: var(--bg-surface-2); }
+  .app-shell .job-actions { opacity: 1; visibility: visible; gap: 6px; align-self: start; align-items: center; }
+  .app-shell .job-actions .icon-btn { width: 36px; height: 36px; min-width: 36px; min-height: 36px; border-radius: 50%; background: transparent; color: var(--ink-muted); }
+  .app-shell .job-actions [data-job="pause"] { width: 38px; height: 38px; min-width: 38px; min-height: 38px; border-radius: 12px; background: var(--m-accent-tint); color: var(--m-accent); border: 1px solid rgba(76, 141, 246, 0.24); }
+  .app-shell .job-actions [data-job="resume"] { width: 38px; height: 38px; min-width: 38px; min-height: 38px; border-radius: 12px; background: var(--m-accent); color: #fff; }
+  .app-shell .job-actions [data-job="save"] { width: 38px; height: 38px; min-width: 38px; min-height: 38px; border-radius: 12px; background: var(--bg-surface-2); color: var(--ink-primary); }
   .app-shell .job-actions [data-inspect] { display: none; }
-  .app-shell .selecting .job { grid-template-columns: 24px 38px minmax(0, 1fr); }
-  .app-shell .selecting .job-actions { display: none; }
-  .app-shell .job-check input { width: 22px; height: 22px; accent-color: var(--m-accent); }
+  .job-sel-size { display: none; }
+  .app-shell .selecting { gap: 2px; }
+  .app-shell .selecting .group-head { display: none; }
+  .app-shell .selecting .job { grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; column-gap: 14px; padding: 13px 10px; border: 0; border-radius: 12px; background: transparent; box-shadow: none; }
+  .app-shell .selecting .job.selected, .app-shell .selecting .job.selected:hover { border-color: transparent; background: rgba(255, 255, 255, 0.04); }
+  html.light .app-shell .selecting .job.selected, html[data-theme="light"] .app-shell .selecting .job.selected { background: rgba(0, 0, 0, 0.04); }
+  .app-shell .selecting .job-ico, .app-shell .selecting .job-actions, .app-shell .selecting .job-time, .app-shell .selecting .job .pill, .app-shell .selecting .job-meta, .app-shell .selecting .job .progress, .app-shell .selecting .job-note { display: none !important; }
+  .app-shell .selecting .job-name { -webkit-line-clamp: 1; white-space: nowrap; text-overflow: ellipsis; font-size: 15.5px; font-weight: 450; line-height: 1.3; }
+  .app-shell .selecting .job-sel-size { display: inline-block; flex: none; font-size: 13.5px; color: var(--ink-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .app-shell .job-check input { width: 20px; height: 20px; border-radius: 6px; accent-color: var(--m-accent); }
   .app-shell .pager { justify-content: center; gap: 12px; margin-top: 14px; }
   .app-shell .pager-btn { width: 44px; height: 44px; border-radius: 50%; }
 
@@ -381,10 +411,54 @@ UI_CSS_MOBILE_PAGES = r"""
   body .modal-card { border-radius: 28px; background: var(--bg-surface); animation: kyModalPop var(--m-med-1) var(--m-ease-std-dec); }
   body .modal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   body .modal-actions .btn { width: 100%; }
+  .brand-pic { display: inline-flex; flex: none; line-height: 0; }
+  .toast-container {
+    left: 16px;
+    right: 16px;
+    bottom: 20px;
+    align-items: center;
+    justify-content: center;
+  }
   body[data-page="dashboard"] .toast-container,
   body[data-page="upload"] .toast-container,
   body[data-page="history"] .toast-container,
-  body[data-page="settings"] .toast-container { bottom: calc(var(--m-dock-total) + 12px); }
+  body[data-page="settings"] .toast-container { bottom: calc(var(--m-dock-total) + 14px); }
+  .toast {
+    min-width: 0;
+    width: auto;
+    max-width: min(340px, calc(100vw - 32px));
+    padding: 10px 16px;
+    gap: 9px;
+    border-radius: 999px;
+    background: #282826;
+    color: #F5F4EF;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.48), 0 1px 2px rgba(0, 0, 0, 0.30);
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 1.35;
+    letter-spacing: -0.005em;
+    animation: kyMobToastIn 210ms cubic-bezier(0.2, 0, 0, 1);
+    transition: opacity 160ms ease, transform 160ms ease;
+    cursor: pointer;
+  }
+  .toast.leaving { opacity: 0; transform: translateY(6px) scale(0.97); }
+  .toast.error { border-color: rgba(229, 96, 79, 0.42); }
+  .toast.success .toast-icon { color: #4ADE80; }
+  .toast.error .toast-icon { color: #F07167; }
+  .toast.info .toast-icon { color: #A6A39B; }
+  .toast .toast-text { overflow-wrap: break-word; }
+  .toast .toast-close { display: none; }
+  html[data-theme="light"] .toast {
+    background: #1F1E1C;
+    color: #FAF9F5;
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: 0 10px 28px rgba(20, 20, 19, 0.24), 0 1px 2px rgba(20, 20, 19, 0.14);
+  }
+  @keyframes kyMobToastIn {
+    from { opacity: 0; transform: translateY(10px) scale(0.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
   .cookie-notice, #cookieBanner { display: none !important; }
 }
 """

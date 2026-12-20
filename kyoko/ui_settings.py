@@ -100,4 +100,4 @@ def render_settings_page(manager, port, token):
   <input type="file" id="importFile" accept="application/json,.json" class="hidden">
 </div>
 </div>"""
-    return page_shell("Settings", "settings", body, SETTINGS_JS + "\n" + SETTINGS_UPDATES_JS, settings=s, token=token)
+    return page_shell("Settings", "settings", body, SETTINGS_JS + "\n" + SETTINGS_UPDATES_JS, settings=s, token=token, page_class="mobile-set-list")

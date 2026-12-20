@@ -28,12 +28,7 @@ UPLOAD_JS = r"""
   ].join('\n');
 
   function dl(url) {
-    var a = document.createElement('a');
-    a.href = url;
-    a.download = '';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    var a = document.createElement('a'); a.href = url; a.download = ''; document.body.appendChild(a); a.click(); a.remove();
   }
 
   function totalPickedBytes() {
@@ -41,17 +36,22 @@ UPLOAD_JS = r"""
   }
 
   function renderPicked() {
-    var box = el('picked'), tot = totalPickedBytes(), bm = el('batchMeta');
+    var box = el('picked'), tot = totalPickedBytes(), bm = el('batchMeta'), tn = el('tname');
     if (bm) {
       bm.hidden = !picked.length;
-      bm.textContent = picked.length ? ('· ' + picked.length + ' selected (' + fmtBytes(tot) + ' / 2 GB)') : '';
+      bm.textContent = picked.length ? ('· ' + picked.length + (picked.length === 1 ? ' file (' : ' files (') + fmtBytes(tot) + ' / 2 GB)') : '';
     }
     box.innerHTML = picked.map(function (f, i) {
-      return '<div class="up-chosen">' + I('file', 16) +
-        '<span class="nm">' + esc(f.webkitRelativePath || f.name) + '</span>' +
-        '<span class="text-muted mono">' + fmtBytes(f.size) + '</span>' +
+      var raw = f.webkitRelativePath || f.name || '';
+      var nmCell = i === 0
+        ? '<input type="text" class="up-inline-name" id="upInlineName" maxlength="120" value="' + esc((tn && tn.value.trim()) || raw) + '" placeholder="Torrent name" aria-label="Torrent name">'
+        : '<span class="nm">' + esc(raw) + '</span>';
+      return '<div class="up-chosen">' + I('file', 16) + nmCell +
+        '<span class="up-chosen-size text-muted mono">' + fmtBytes(f.size) + '</span>' +
         '<button type="button" class="icon-btn sm" data-rm-pick="' + i + '" aria-label="Remove file">' + I('x', 14) + '</button></div>';
     }).join('');
+    var inl = el('upInlineName');
+    if (inl && tn) inl.addEventListener('input', function () { tn.value = inl.value; });
     box.classList.toggle('hidden', !picked.length);
   }
 
@@ -411,9 +411,9 @@ def render_upload_page(manager, port, token, search_box_fn, pager_fn):
       <div class="form-hint">Use a path for files larger than the browser limit.</div>
     </div>
 
-    <div class="field">
+    <div class="field" id="tnameField">
       <label for="tname">Torrent Name</label>
-      <input id="tname" class="input" maxlength="180" placeholder="Torrent Name">
+      <input id="tname" class="input" maxlength="120" placeholder="Torrent Name">
     </div>
 
     <div class="accordion">

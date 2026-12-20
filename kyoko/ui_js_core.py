@@ -90,23 +90,40 @@ CORE_JS_PART1 = r"""
   };
 
   /* ---------- Toasts ---------- */
+  var _MOB_NOISY_RX = /^(paused all|resumed all|moved up|moved down|force start|recheck started|selection updated|trackers added|renamed|source removed|custom source saved|engine mode:|updated local engine mode:|drive auto-sync|cached searches cleared|search history cleared|notifications allowed|no magnet uri|preparing download|scanning|checking feeds|opening github release|opening release download)/i;
   window.toast = function (msg, kind, opts) {
     if (kind === true) kind = 'error';
     kind = kind || 'info';
+    opts = opts || {};
     var box = $('#toasts'); if (!box) return;
     var text = (msg && typeof msg === 'object')
       ? String(msg.title || msg.text || '') + (msg.body ? ' — ' + msg.body : '')
-      : String(msg == null ? '' : msg) + (opts && opts.body ? ' — ' + opts.body : '');
+      : String(msg == null ? '' : msg) + (opts.body ? ' — ' + opts.body : '');
+    if (!text.trim()) return;
+    var isMob = !!(window.KyokoNative || (window.matchMedia && window.matchMedia('(max-width: 899px)').matches));
+    if (isMob && kind !== 'error' && !opts.important) {
+      if (_MOB_NOISY_RX.test(text.trim())) return;
+    }
     var el = document.createElement('div');
-    el.className = 'toast ' + kind;
+    el.className = 'toast ' + kind + (isMob ? ' toast-mobile' : '');
     el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
     el.innerHTML = '<span class="toast-icon">' + I(kind === 'error' ? 'triangle-alert' : (kind === 'success' ? 'circle-check' : 'info'), 15) + '</span><span class="toast-text"></span><button type="button" class="toast-close" aria-label="Dismiss">' + I('x', 14) + '</button>';
     el.querySelector('.toast-text').textContent = text;
-    function kill() { el.classList.add('leaving'); setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 180); }
+    var dead = false;
+    function kill() {
+      if (dead) return;
+      dead = true;
+      el.classList.add('leaving');
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 180);
+    }
     el.querySelector('.toast-close').addEventListener('click', kill);
+    if (isMob) {
+      el.addEventListener('click', kill);
+      while (box.firstChild) box.removeChild(box.firstChild);
+    }
     box.appendChild(el);
-    while (box.children.length > 4) box.removeChild(box.firstChild);
-    setTimeout(kill, kind === 'error' ? 5200 : 3200);
+    while (box.children.length > (isMob ? 1 : 4)) box.removeChild(box.firstChild);
+    setTimeout(kill, kind === 'error' ? (isMob ? 4200 : 5200) : (isMob ? 2400 : 3200));
   };
 
   /* ---------- API ---------- */

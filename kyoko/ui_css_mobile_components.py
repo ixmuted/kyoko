@@ -107,6 +107,8 @@ UI_CSS_MOBILE_COMPONENTS = r"""
     transition: background-color var(--m-short-2) var(--m-ease-std), transform var(--m-short-2) var(--m-ease-std-acc);
   }
   .ky-kebab-item svg, .ky-dd-opt svg { width: 20px; height: 20px; flex: none; stroke-width: 1.75; }
+  .ky-kebab-item:disabled, .ky-kebab-item.is-disabled { opacity: 0.36; pointer-events: none; }
+  .m-sheet-scroll.no-scroll { overflow-y: hidden !important; overscroll-behavior: none !important; }
   .ky-kebab-item:active:not(:disabled), .ky-dd-opt:active { transform: scale(0.98); background: rgba(255, 255, 255, 0.06); }
   .ky-kebab-item.is-active, .ky-dd-opt.is-active {
     background: var(--m-accent-tint);

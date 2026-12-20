@@ -28,9 +28,10 @@ CORE_JS_PART2 = r"""
         if (!it || it.hidden) return;
         if (it.sep) { var s = document.createElement('div'); s.className = 'menu-sep'; pop.appendChild(s); return; }
         var b = document.createElement('button');
-        b.type = 'button'; b.className = 'menu-item' + (it.danger ? ' danger' : ''); b.setAttribute('role', 'menuitem');
+        b.type = 'button'; b.className = 'menu-item' + (it.danger ? ' danger' : '') + (it.disabled ? ' is-disabled' : ''); b.setAttribute('role', 'menuitem');
+        if (it.disabled) { b.disabled = true; b.setAttribute('aria-disabled', 'true'); }
         b.innerHTML = I(it.icon || 'circle-dot', 15) + '<span>' + esc(it.label) + '</span>';
-        b.addEventListener('click', function () { KMenu.close(); try { it.onClick && it.onClick(); } catch (err) { console.error(err); } });
+        b.addEventListener('click', function () { if (it.disabled || b.disabled) return; KMenu.close(); try { it.onClick && it.onClick(); } catch (err) { console.error(err); } });
         pop.appendChild(b);
       });
       pop.classList.add('active'); pop.setAttribute('data-open', 'true');
@@ -171,7 +172,7 @@ CORE_JS_PART2 = r"""
     if (e.target && e.target.closest && e.target.closest('.kdd-pop,.menu-pop')) return;
     if (selCur) { if (document.body.contains(selCur.trigger)) selPosition(selCur); else closeAllSelects(); }
     if (menuPop && menuPop.getAttribute('data-open') === 'true') { if (KMenu.anchor && document.body.contains(KMenu.anchor)) KMenu.place(); else KMenu.close(); }
-  }, true);
+  }, { capture: true, passive: true });
   function upgradeAll(root) { $$('select', root || document).forEach(window.upgradeSelect); }
   window.upgradeAllSelects = upgradeAll;
   new MutationObserver(function (muts) {
@@ -302,7 +303,7 @@ CORE_JS_PART2 = r"""
       if (k !== 'error' && k !== 'upload' && s.notify_on_complete === false) return;
     }
     var toastKind = k === 'error' ? 'error' : 'success';
-    if (force || s.notify_toasts !== false) toast(title, toastKind, { body: body || '' });
+    if (force || s.notify_toasts !== false) toast(title, toastKind, { body: body || '', important: true });
     if (s.notify_sound === true) playNotifySound();
     var wantNative = force ? (s.notify_browser_desktop !== false || kyokoHasNativeNotify() !== 'web') : !!s.notify_browser_desktop;
     if (!wantNative) return;

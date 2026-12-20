@@ -68,6 +68,10 @@ class Aria2Engine:
         bt_port = int(cfg.get("bt_port", 6881) or 6881)
         max_peers = max(10, min(500, int(cfg.get("max_peers", 200) or 200)))
 
+        is_android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA") or os.environ.get("KYOKO_ARIA2_BIN"))
+        file_alloc = "none" if is_android else (cfg.get("file_allocation") if cfg.get("file_allocation") in ("none", "prealloc", "trunc", "falloc") else "trunc")
+        dht_path = os.path.join(CONFIG["STATE_DIR"], "dht.dat")
+        dht6_path = os.path.join(CONFIG["STATE_DIR"], "dht6.dat")
         aria2_bin = resolve_aria2_binary() or "aria2c"
         cmd = [
             aria2_bin,
@@ -87,7 +91,7 @@ class Aria2Engine:
             f"--bt-max-open-files={max(16, min(2048, int(cfg.get('bt_max_open_files', 256) or 256)))}",
             f"--disk-cache={max(16, min(256, int(cfg.get('disk_cache_mb', 64) or 64)))}M",
             f"--optimize-concurrent-downloads={'true' if cfg.get('optimize_concurrent_downloads', True) else 'false'}",
-            "--async-dns=true",
+            f"--async-dns={'false' if is_android else 'true'}",
             "--enable-mmap=false",
             f"--bt-request-peer-speed-limit={cfg.get('bt_request_peer_speed_limit') or '200K'}",
             f"--bt-tracker-connect-timeout={max(3, min(120, int(cfg.get('tracker_timeout', 15) or 15)))}",
@@ -96,6 +100,10 @@ class Aria2Engine:
             f"--bt-require-crypto={'true' if cfg.get('require_crypto') else 'false'}",
             f"--enable-dht={'true' if cfg.get('enable_dht', True) else 'false'}",
             f"--enable-dht6={'true' if (cfg.get('enable_dht', True) and cfg.get('enable_dht6', True)) else 'false'}",
+            f"--dht-file-path={dht_path}",
+            f"--dht-file-path6={dht6_path}",
+            "--dht-entry-point=router.bittorrent.com:6881",
+            "--dht-entry-point=dht.transmissionbt.com:6881",
             f"--bt-enable-lpd={'true' if cfg.get('enable_lpd', True) else 'false'}",
             f"--enable-peer-exchange={'true' if cfg.get('enable_pex', True) else 'false'}",
             "--follow-torrent=true",
@@ -104,13 +112,15 @@ class Aria2Engine:
             f"--seed-time={seed_time}",
             f"--seed-ratio={seed_ratio:.2f}",
             "--bt-detach-seed-only=true",
-            f"--file-allocation={cfg.get('file_allocation') if cfg.get('file_allocation') in ('none', 'prealloc', 'trunc', 'falloc') else 'trunc'}",
+            f"--file-allocation={file_alloc}",
             "--continue=true",
             f"--allow-overwrite={'true' if cfg.get('allow_overwrite', True) else 'false'}",
             "--auto-file-renaming=false",
             f"--bt-stop-timeout={CONFIG['STALL_TIMEOUT_SEC']}",
             "--console-log-level=error",
         ]
+        if is_android:
+            cmd.append("--check-certificate=false")
         cmd.append(f"--max-tries={max(0, min(30, int(cfg.get('max_tries', 8) or 0)))}")
         cmd.append(f"--retry-wait={max(0, min(60, int(cfg.get('piece_retry_wait', 2) or 0)))}")
         cmd.append(f"--connect-timeout={max(3, min(120, int(cfg.get('connect_timeout', 15) or 15)))}")

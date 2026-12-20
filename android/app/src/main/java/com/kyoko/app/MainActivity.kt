@@ -175,6 +175,7 @@ class MainActivity : AppCompatActivity() {
         }
         val builder = NotificationCompat.Builder(this, KyokoService.TRANSFERS_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_kyoko)
+            .setLargeIcon(KyokoService.renderLogoBitmap(this))
             .setColor(accent)
             .setContentTitle(title.ifBlank { "KYOKO" })
             .setContentText(body)
@@ -273,7 +274,7 @@ class MainActivity : AppCompatActivity() {
         rootView = FrameLayout(this)
         webView = WebView(this).apply {
             overScrollMode = View.OVER_SCROLL_NEVER
-            isHapticFeedbackEnabled = true
+            isHapticFeedbackEnabled = false
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
         }
@@ -321,13 +322,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyThemeColors(isLight: Boolean) {
-        val bgColor = Color.parseColor(if (isLight) "#FAF9F5" else "#0B0B0B")
+        val bgColor = Color.parseColor(if (isLight) "#F5F4F0" else "#0B0B0B")
+        val sheetColor = Color.parseColor(if (isLight) "#FFFFFF" else "#141413")
         rootView.setBackgroundColor(bgColor)
         webView.setBackgroundColor(bgColor)
         @Suppress("DEPRECATION")
         window.statusBarColor = bgColor
         @Suppress("DEPRECATION")
-        window.navigationBarColor = bgColor
+        window.navigationBarColor = sheetColor
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.isAppearanceLightStatusBars = isLight
         controller.isAppearanceLightNavigationBars = isLight

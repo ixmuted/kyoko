@@ -38,7 +38,7 @@ DASH_JS_PHONE = r"""
       var sel = el('qSort'); if (sel) { sel.value = srt.dataset.sort; sel.dispatchEvent(new Event('change', { bubbles: true })); }
       markActive(wsMenu, 'data-sort', srt.dataset.sort); return;
     }
-    if (!act2) return;
+    if (!act2 || act2.disabled) return;
     var a = act2.dataset.qact;
     if (a === 'pause_all') { run('pause_all'); toast('Paused all'); }
     else if (a === 'resume_all') { run('resume_all'); toast('Resumed all'); }

@@ -78,6 +78,11 @@ class MonitorMixin:
                         self.engine.rpc("aria2.removeDownloadResult", [gid])
                     except Exception:
                         pass
+                    try:
+                        if getattr(self, "trackers_csv", ""):
+                            self.engine.rpc("aria2.changeOption", [new_gid, {"bt-tracker": self.trackers_csv}])
+                    except Exception:
+                        pass
                     with self.lock:
                         if jid in self.jobs:
                             self.jobs[jid]["gid"] = new_gid

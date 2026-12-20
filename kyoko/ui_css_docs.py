@@ -26,7 +26,7 @@ CSS_DOCS = r"""
 }
 
 .help-hero { max-width: 760px; margin: 0 auto; padding: 64px 24px 40px; text-align: center; }
-.help-hero h1 { font-family: var(--font-serif); font-size: clamp(2.2rem, 4.6vw, 3.2rem); font-weight: 500; line-height: 1.08; letter-spacing: -0.025em; margin-bottom: 14px; }
+.help-hero h1 { font-family: var(--font-display); font-size: clamp(2.2rem, 4.6vw, 3.2rem); font-weight: 500; line-height: 1.08; letter-spacing: -0.025em; margin-bottom: 14px; }
 .help-hero p { font-size: 16.5px; color: var(--ink-secondary); margin-bottom: 26px; }
 .help-search { display: flex; align-items: center; gap: 10px; height: 52px; max-width: 580px; margin: 0 auto; padding: 0 16px; border: 1px solid var(--border-medium); border-radius: var(--rad-xl); background: var(--bg-surface); color: var(--ink-muted); box-shadow: var(--shadow-sm); transition: border-color 140ms, box-shadow 140ms; }
 .help-search:focus-within { border-color: var(--accent-focus); box-shadow: 0 0 0 3px var(--accent-focus-ring); }
@@ -40,7 +40,7 @@ CSS_DOCS = r"""
 .help-card { display: flex; flex-direction: column; gap: 6px; padding: 22px; border: 1px solid var(--border-subtle); border-radius: var(--rad-xl); background: var(--bg-surface); color: inherit; text-decoration: none; transition: border-color 140ms, background-color 140ms, transform 140ms var(--ease); }
 .help-card:hover { border-color: var(--border-strong); background: var(--bg-surface-1); transform: translateY(-1px); }
 .help-card-ico { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 8px; border-radius: 12px; background: var(--accent-brand-soft); color: var(--accent-brand-ink); }
-.help-card h3 { font-family: var(--font-serif); font-size: 20px; font-weight: 500; }
+.help-card h3 { font-family: var(--font-display); font-size: 20px; font-weight: 500; }
 .help-card p { font-size: 13.5px; line-height: 1.55; color: var(--ink-secondary); }
 .help-grid { display: grid; grid-template-columns: 210px minmax(0, 700px) 200px; gap: 40px; align-items: start; justify-content: space-between; }
 .help-tree { position: sticky; top: 86px; display: flex; flex-direction: column; gap: 2px; }
@@ -59,7 +59,7 @@ CSS_DOCS = r"""
 @media (max-width: 560px) { .help-cards { grid-template-columns: minmax(0, 1fr); } .help-hero { padding-top: 40px; } }
 
 .doc section { margin-bottom: 48px; scroll-margin-top: 86px; }
-.doc h2 { margin-bottom: 14px; font-family: var(--font-serif); font-size: 28px; font-weight: 500; letter-spacing: -0.015em; line-height: 1.2; }
+.doc h2 { margin-bottom: 14px; font-family: var(--font-display); font-size: 28px; font-weight: 500; letter-spacing: -0.015em; line-height: 1.2; }
 .doc h3 { margin: 24px 0 8px; font-size: 16px; font-weight: 600; }
 .doc p, .doc li { font-size: 15.5px; line-height: 1.7; color: var(--ink-secondary); }
 .doc p { margin-bottom: 14px; }
@@ -83,7 +83,7 @@ CSS_DOCS = r"""
 .legal-nav-links a { padding: 5px 11px; border-radius: var(--rad-pill); font-size: 13px; color: var(--ink-muted); text-decoration: none; }
 .legal-nav-links a:hover { color: var(--ink-primary); }
 .legal-nav-links a.active { background: var(--bg-surface-2); color: var(--ink-primary); font-weight: 500; }
-.legal-h1 { margin-bottom: 30px; font-family: var(--font-serif); font-size: clamp(2.3rem, 5vw, 3.3rem); font-weight: 500; line-height: 1.06; letter-spacing: -0.03em; }
+.legal-h1 { margin-bottom: 30px; font-family: var(--font-display); font-size: clamp(2.3rem, 5vw, 3.3rem); font-weight: 500; line-height: 1.06; letter-spacing: -0.03em; }
 .legal-meta { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; padding: 18px 0 24px; border-top: 1px solid var(--border-hairline); }
 .legal-meta-k { margin-bottom: 4px; font-size: 12px; color: var(--ink-muted); }
 .legal-meta-v { font-size: 13.5px; font-weight: 500; }
@@ -96,14 +96,14 @@ CSS_DOCS = r"""
 .legal-toc-menu .toc { display: flex; flex-direction: column; gap: 2px; }
 .legal-toc-menu .toc a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--rad-sm); font-size: 13.5px; color: var(--ink-secondary); text-decoration: none; }
 .legal-toc-menu .toc a:hover, .legal-toc-menu .toc a.on { background: var(--hover); color: var(--ink-primary); }
-.legal-prose.doc p, .legal-prose.doc li { font-family: var(--font-serif); font-size: 17.5px; line-height: 1.65; color: var(--ink-primary); opacity: 0.92; }
+.legal-prose.doc p, .legal-prose.doc li { font-family: var(--font-display); font-size: 17.5px; line-height: 1.65; color: var(--ink-primary); opacity: 0.92; }
 .legal-prose.doc h2 { font-size: 27px; }
-.doc .btn { font-family: var(--font-sans); }
+.doc .btn { font-family: var(--font-ui); }
 .cookie-tbl { width: 100%; margin: 18px 0 20px; border-collapse: collapse; font-size: 14px; }
 .cookie-tbl th, .cookie-tbl td { padding: 12px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border-hairline); }
 .cookie-tbl th { font-size: 12px; font-weight: 600; color: var(--ink-muted); }
 .cookie-tbl td:first-child { width: 32%; font-weight: 500; color: var(--ink-primary); }
-.cookie-tbl td { font-family: var(--font-sans); font-size: 14px; color: var(--ink-secondary); }
+.cookie-tbl td { font-family: var(--font-ui); font-size: 14px; color: var(--ink-secondary); }
 @media print { .doc-util-bar, .legal-sticky-toc, .page-foot, .legal-top { display: none !important; } body { background: #fff; color: #000; } }
 /* Section 10: Mobile cleanup for standalone Help, Privacy, Terms, Security pages */
 @media (max-width: 899px) {
@@ -133,7 +133,7 @@ CSS_DOCS = r"""
   margin: 0 auto;
   background: var(--info-bg);
   color: var(--info-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-ui);
   overflow: hidden;
 }
 html[data-theme="light"] .info-page {
@@ -189,7 +189,7 @@ html[data-theme="light"] body[data-page="info"] {
 }
 .info-large-title {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-ui);
   font-size: 40px;
   font-weight: 700;
   letter-spacing: -0.025em;

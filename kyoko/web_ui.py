@@ -265,7 +265,7 @@ def build_ui_html(port, token, standalone=True, default_theme="system", time_for
     </div>
   </div>
 
-  <div class="queue-list list-card" id="queue">
+  <div class="queue-list list-card" id="queue" data-sel-heading="Transfers">
     <div class="sr-skel" style="padding:18px"><div class="sr-skel-card"><div class="sr-skel-bar" style="width:62%"></div><div class="sr-skel-bar" style="width:32%;height:9px"></div></div></div>
   </div>
   <div class="pager hidden" id="qPager">

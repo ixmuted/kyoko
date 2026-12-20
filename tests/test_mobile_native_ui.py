@@ -30,7 +30,6 @@ class MobileNativeUiTests(unittest.TestCase):
         self.assertIn('id="mbSearch"', _render_mobile_bar("dashboard"))
         self.assertIn('id="mbWsMenu"', _render_mobile_bar("dashboard"))
         self.assertIn('id="hSortBtn"', _render_mobile_bar("history"))
-        self.assertIn('id="hSortBtn"', _render_mobile_bar("history"))
         self.assertIn('id="hClear"', _render_mobile_bar("history"))
         self.assertIn('id="mbBack"', _render_mobile_bar("settings"))
         self.assertIn('id="mbSetSearch"', _render_mobile_bar("settings"))
@@ -44,11 +43,23 @@ class MobileNativeUiTests(unittest.TestCase):
     def test_android_notification_identity(self):
         svc = (ROOT / "android/app/src/main/java/com/kyoko/app/KyokoService.kt").read_text()
         self.assertIn("ACTION_IDLE_STOP", svc)
-        self.assertIn("Downloading", svc)
-        self.assertNotIn("Local workstation running", svc)
-        self.assertNotIn("setLargeIcon", svc)
+        self.assertIn("ACTION_CANCEL_DOWNLOADS", svc)
+        self.assertIn("setProgress(100,", svc)
+        self.assertIn("CATEGORY_PROGRESS", svc)
+        self.assertIn("setOnlyAlertOnce(true)", svc)
+        self.assertIn('"Cancel"', svc)
         self.assertIn("R.drawable.ic_stat_kyoko", svc)
+        self.assertNotIn('setContentTitle("KYOKO")', svc)
+        self.assertNotIn("Local workstation running", svc)
+        self.assertIn("setLargeIcon", svc)
+        self.assertIn("R.drawable.ic_kyoko_logo", svc)
         self.assertNotIn("stat_sys_download_done", svc)
+
+    def test_font_propagates_across_all_surfaces(self):
+        self.assertIn("font-family: var(--font-ui);", UI_CSS)
+        self.assertIn('--m-font-display: var(--font-sans);', UI_CSS)
+        self.assertIn('--m-font-display: var(--font-system);', UI_CSS)
+        self.assertNotIn("body {\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-family: var(--font-sans);", UI_CSS)
 
 
 if __name__ == "__main__":

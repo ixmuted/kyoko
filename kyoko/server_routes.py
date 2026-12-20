@@ -232,6 +232,21 @@ def build_handler_class(server_ref_obj):
                     self._send_json({"ok": False, "error": "Forbidden"}, code=403)
                 return
 
+            if path == "/static/kyoko_logo.svg":
+                svg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "kyoko_logo.svg")
+                if os.path.isfile(svg_path):
+                    with open(svg_path, "rb") as _sf:
+                        raw = _sf.read()
+                    self.send_response(200)
+                    self._send_cors()
+                    self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+                    self.send_header("Cache-Control", "public, max-age=86400")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    if not head_only:
+                        self.wfile.write(raw)
+                    return
+
             if path == "/health":
                 payload = {"ok": True, "app": "KYOKO", "port": self.server_ref.port}
                 raw = json.dumps(payload).encode("utf-8")

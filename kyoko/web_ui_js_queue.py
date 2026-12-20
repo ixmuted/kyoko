@@ -125,9 +125,19 @@ DASH_JS_QUEUE = r"""
     $$('[data-count-for]').forEach(function (n) { n.textContent = c[n.dataset.countFor] != null ? c[n.dataset.countFor] : 0; });
     var act0 = document.querySelector('#wsFilterMenu .is-active [data-count-for]'); if (act0 && el('wsFilterCount')) el('wsFilterCount').textContent = act0.textContent;
     var qm = el('btnQueueMenu');
-    if (qm) qm.classList.toggle('hidden', connState !== 'live' || (c.active + c.paused + c.done) === 0);
-    var clrBtn = document.querySelector('#mbWsMenuWrap [data-qact="clear_done"]');
-    if (clrBtn) { clrBtn.disabled = c.done === 0; clrBtn.classList.toggle('is-disabled', c.done === 0); clrBtn.setAttribute('aria-disabled', c.done === 0 ? 'true' : 'false'); }
+    if (qm) {
+      var qEmpty = (c.active + c.paused + c.done) === 0;
+      qm.classList.toggle('hidden', connState !== 'live');
+      qm.disabled = qEmpty; qm.classList.toggle('is-disabled', qEmpty); qm.setAttribute('aria-disabled', qEmpty ? 'true' : 'false');
+    }
+    function setQAct(act, dis) {
+      var b = document.querySelector('#mbWsMenuWrap [data-qact="' + act + '"]');
+      if (b) { b.disabled = dis; b.classList.toggle('is-disabled', dis); b.setAttribute('aria-disabled', dis ? 'true' : 'false'); }
+    }
+    setQAct('pause_all', c.active === 0);
+    setQAct('resume_all', c.paused === 0);
+    setQAct('select_mode', c.all === 0);
+    setQAct('clear_done', c.done === 0);
   }
   var pendingApply = null, pendingTimer = null;
   function apply(r) {
@@ -254,6 +264,7 @@ DASH_JS_QUEUE = r"""
         '<div class="job-line"><span class="job-name" title="' + esc(j.name) + '">' + esc(j.name) + '</span><span class="pill ' + stt[1] + '">' + esc(stt[0]) + '</span></div>' +
         '<div class="job-meta">' + jobMetaHtml(j, pct) + '</div>' + prog + note +
       '</div>' +
+      '<span class="job-sel-size">' + esc(j.total_bytes ? fmtBytes(j.total_bytes) : (j.done_bytes ? fmtBytes(j.done_bytes) : '--')) + '</span>' +
       '<div class="job-actions">' + toggleBtn + inspBtn +
         '<button class="icon-btn sm" type="button" data-kebab="' + esc(j.id) + '" aria-label="More actions" aria-expanded="false">' + KEBAB_SVG + '</button>' +
       '</div></div>';
@@ -272,9 +283,26 @@ DASH_JS_QUEUE = r"""
     if (!hasLive && selecting) { selecting = false; selected.clear(); }
     var selOn = selecting && connState === 'live';
     var tb = el('queueToolbar'); if (tb) tb.classList.toggle('is-select', selOn);
-    var smb = el('btnSelectMode'); if (smb) smb.classList.toggle('hidden', !hasLive || connState !== 'live');
+    document.body.classList.toggle('is-selecting', selOn);
+    var msc = el('mbSelCount'); if (msc) msc.textContent = selected.size + ' selected';
+    var msz = el('mbSelZip'), msd = el('mbSelDel'), mst = el('mbSelToggleLbl');
+    if (msz) msz.disabled = selected.size === 0;
+    if (msd) msd.disabled = selected.size === 0;
+    var liveList = filtered().filter(function (j) { return !j.is_webrtc; });
+    if (mst) mst.textContent = (liveList.length > 0 && selected.size >= liveList.length) ? 'Deselect all' : 'Select all';
+    var smb = el('btnSelectMode');
+    if (smb) {
+      var smDis = !hasLive || connState !== 'live';
+      smb.classList.toggle('hidden', connState !== 'live');
+      smb.disabled = smDis; smb.classList.toggle('is-disabled', smDis); smb.setAttribute('aria-disabled', smDis ? 'true' : 'false');
+    }
     if (el('bulkN')) el('bulkN').textContent = selected.size + ' selected';
-    ['bPause', 'bResume', 'bZip', 'bRemove'].forEach(function (id) { var b = el(id); if (b) b.disabled = selected.size === 0; });
+    var selJobs = all.filter(function (j) { return selected.has(j.id); });
+    var canPause = selJobs.some(function (j) { return groupOf(j) === 'active'; });
+    var canResume = selJobs.some(function (j) { return groupOf(j) === 'paused'; });
+    if (el('bPause')) el('bPause').disabled = !canPause;
+    if (el('bResume')) el('bResume').disabled = !canResume;
+    ['bZip', 'bRemove'].forEach(function (id) { var b = el(id); if (b) b.disabled = selected.size === 0; });
     var base = 'queue-list' + (selOn ? ' selecting' : '');
     if (!all.length) {
       pager.classList.add('hidden');
@@ -295,6 +323,26 @@ DASH_JS_QUEUE = r"""
     box.className = base + ' list-card';
     var pages = Math.max(1, Math.ceil(list.length / PS)); if (page > pages) page = pages;
     var slice = list.slice((page - 1) * PS, page * PS);
+    if (selOn) {
+      var prevNodes = box.querySelectorAll('.job[data-id]');
+      var sameOrder = prevNodes.length === slice.length;
+      for (var si = 0; sameOrder && si < slice.length; si++) {
+        if (prevNodes[si].dataset.id !== String(slice[si].id)) sameOrder = false;
+      }
+      if (sameOrder && slice.length > 0) {
+        for (var ui = 0; ui < slice.length; ui++) {
+          var jx = slice[ui], rowEl = prevNodes[ui], on = selected.has(jx.id);
+          rowEl.classList.toggle('selected', on);
+          var cb = rowEl.querySelector('input[data-sel]'); if (cb && cb.checked !== on) cb.checked = on;
+          var sz = rowEl.querySelector('.job-sel-size');
+          if (sz) {
+            var txtSz = jx.total_bytes ? fmtBytes(jx.total_bytes) : (jx.done_bytes ? fmtBytes(jx.done_bytes) : '--');
+            if (sz.textContent !== txtSz) sz.textContent = txtSz;
+          }
+        }
+        return;
+      }
+    }
     var grouped = tab === 'all' && QSORT === 'queue';
     var counts = {}; list.forEach(function (j) { var g = groupKey(j); counts[g] = (counts[g] || 0) + 1; });
     var html = '', lastG = null;
@@ -329,6 +377,15 @@ DASH_JS_QUEUE = r"""
     renderQueue();
   };
   window.__kyExitSelect = function () { if (selecting) setSelecting(false); };
+  if (el('mbSelClose')) el('mbSelClose').addEventListener('click', function () { setSelecting(false); });
+  if (el('mbSelZip')) el('mbSelZip').addEventListener('click', function () { if (el('bZip')) el('bZip').click(); });
+  if (el('mbSelDel')) el('mbSelDel').addEventListener('click', function () { if (el('bRemove')) el('bRemove').click(); });
+  if (el('mbSelToggleAll')) el('mbSelToggleAll').addEventListener('click', function () {
+    var live = filtered().filter(function (j) { return !j.is_webrtc; });
+    if (live.length > 0 && selected.size >= live.length) { selected.clear(); lastSelId = null; }
+    else { live.forEach(function (j) { selected.add(j.id); }); }
+    renderQueue();
+  });
   function toggleJobSel(id, shift) {
     var list = filtered().filter(function (j) { return !j.is_webrtc; });
     if (shift && lastSelId) {
@@ -405,7 +462,7 @@ DASH_JS_QUEUE = r"""
           var r = await api('add', { text: mag || j.source || '', category: 'Default' });
           if (r.ok) { await run('remove', id); toast('Moved to local engine', 'success'); poll(); }
         } },
-        { label: 'Copy magnet', icon: 'magnet', hidden: !mag, onClick: function () { copyText(mag).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
+        { label: 'Copy magnet', icon: 'torrent', hidden: !mag, onClick: function () { copyText(mag).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
         { label: 'Share QR', icon: 'qr-code', hidden: !mag && !h, onClick: function () { openQrModal(j.name, mag, h); } },
         { sep: true },
         { label: 'Remove', icon: 'trash-2', danger: true, onClick: function () { removeJob(id); } }
@@ -418,7 +475,7 @@ DASH_JS_QUEUE = r"""
       { label: 'Open folder', icon: 'folder', hidden: !!(K.inColab || /KyokoAndroid/i.test(navigator.userAgent || '') || (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches)), onClick: function () { openFolder(id); } },
       { label: 'Save to device', icon: 'download', hidden: !canSave, onClick: function () { saveToDevice([id], 'kyoko_' + id + '.zip'); } },
       { sep: true },
-      { label: 'Copy magnet', icon: 'magnet', hidden: !mag, onClick: function () { copyText(mag).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
+      { label: 'Copy magnet', icon: 'torrent', hidden: !mag, onClick: function () { copyText(mag).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
       { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename transfer', label: 'Name', value: j.name, maxlength: 180 }); if (n) { var r = await run('rename', id, { name: n }); if (r.ok) toast('Renamed', 'success'); } } },
       { sep: true },
       { label: 'Remove', icon: 'trash-2', danger: true, onClick: function () { removeJob(id); } }
