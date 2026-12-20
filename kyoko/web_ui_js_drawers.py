@@ -250,7 +250,7 @@ DASH_JS_DRAWERS = r"""
     if (t.dataset.iback) { inspTab = 'menu'; renderInspBody(); return; }
     if (t.dataset.itab) { inspTab = t.dataset.itab; renderInspBody(); return; }
     if (t.dataset.sbJob) { openInspector(t.dataset.sbJob); return; }
-    if (t.dataset.inspect) { openInspector(t.dataset.inspect); return; }
+    if (t.dataset.inspect) { return; }
     if (t.dataset.job) return t.dataset.job === 'save' ? saveToDevice([t.dataset.id], 'kyoko_' + t.dataset.id + '.zip') : run(t.dataset.job, t.dataset.id);
     if (t.dataset.kebab) return kebab(t, t.dataset.kebab);
     if (t.dataset.i) return inspAction(t.dataset.i);
