@@ -72,7 +72,7 @@ class Aria2Engine:
         bt_port = int(cfg.get("bt_port", 6881) or 6881)
         is_android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA") or os.environ.get("KYOKO_ARIA2_BIN"))
         raw_mp = str(cfg.get("max_peers", "auto") or "auto").strip().lower()
-        max_peers = (90 if is_android else 160) if raw_mp == "auto" else max(10, min(500, int(raw_mp)))
+        max_peers = (110 if is_android else 200) if raw_mp == "auto" else max(10, min(500, int(raw_mp)))
         raw_psl = str(cfg.get("bt_request_peer_speed_limit", "auto") or "auto").strip().lower()
         peer_speed_limit = ("1M" if is_android else "2M") if (not raw_psl or raw_psl == "auto") else raw_psl.upper()
 
