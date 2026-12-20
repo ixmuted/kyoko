@@ -145,7 +145,7 @@ UPLOAD_JS = r"""
         { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename publication', label: 'Name', value: u.name, maxlength: 180 }); if (n && n.trim()) { var r = await act('rename_upload', { upload_id: u.id, name: n.trim() }); toast(r.ok ? 'Renamed' : (r.error || 'Rename failed'), r.ok ? 'success' : 'error'); if (r.ok) loadUploads(upPage); } } },
         { label: 'Select', icon: 'list-checks', onClick: function () { upSelecting = true; upSel.add(u.id); syncUpToolbar(); renderUploads(); } },
         { label: u.seeding ? 'Stop seeding' : 'Seed (6h)', icon: 'sprout', onClick: async function () { var r = await act('toggle_upload_seed', { upload_id: u.id, enable: !u.seeding, hours: 6 }); toast(r.ok ? (r.seeding ? 'Seeding for 6 hours' : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error'); if (r.ok) loadUploads(upPage); } },
-        { sep: true }, { label: (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? 'Delete' : 'Stop seeding & remove', icon: 'trash-2', danger: true, onClick: function () { stopSeeding(u); } }
+        { sep: true }, { label: 'Delete', icon: 'trash-2', danger: true, onClick: function () { stopSeeding(u); } }
       ]);
       return;
     }
@@ -205,14 +205,14 @@ UPLOAD_JS = r"""
         trackers: el('trackers').value,
         comment: el('comment').value.trim(),
         private: el('priv').checked,
-        auto_seed: !(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone())
+        auto_seed: false
       });
     } catch (err) {
       r = { ok: false, error: (err && err.message) || 'Upload interrupted' };
     } finally {
       submitting = false;
       btn.disabled = false;
-      btn.innerHTML = I('sprout', 16) + '<span>' + ((window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? 'Create' : 'Create &amp; seed') + '</span>';
+      btn.innerHTML = I('sprout', 16) + '<span>Create</span>';
     }
     if (!r.ok) { toast(r.error || 'Could not create torrent', 'error'); return; }
     var pubName = (r.upload && r.upload.name) || el('tname').value.trim() || 'Torrent';
@@ -239,10 +239,10 @@ UPLOAD_JS = r"""
 
   async function stopSeeding(u) {
     var ok = await dialog({
-      title: (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? 'Delete?' : 'Stop seeding & remove?',
+      title: 'Delete?',
       text: u.name,
       danger: true,
-      confirm: (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? 'Delete' : 'Stop seeding',
+      confirm: 'Delete',
       html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="delFile"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Also delete local .torrent file</span></label>'
     });
     if (!ok) return;
@@ -336,7 +336,7 @@ UPLOAD_JS = r"""
     var ids = Array.from(upSel), n = ids.length;
     if (!n) return;
     var ok = await dialog({
-      title: ((window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? 'Delete ' : 'Stop seeding ') + n + ' torrent' + (n === 1 ? '' : 's') + '?', danger: true, confirm: (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) ? 'Delete' : 'Stop seeding',
+      title: 'Delete ' + n + ' torrent' + (n === 1 ? '' : 's') + '?', danger: true, confirm: 'Delete',
       text: 'They are removed from your published list.',
       html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="delFiles"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Also delete local .torrent files</span></label>'
     });
@@ -466,7 +466,7 @@ def render_upload_page(manager, port, token, search_box_fn, pager_fn):
     </div>
     <div class="ky-sheet-foot form-foot">
       <span class="form-hint">Saved to <span class="mono" id="storage">~/.kyoko/created</span></span>
-      <button class="btn primary lg" id="create" type="button">{icon("sprout", 16)}<span>Create &amp; seed</span></button>
+      <button class="btn primary lg" id="create" type="button">{icon("sprout", 16)}<span>Create</span></button>
     </div>
   </section>
 
@@ -488,7 +488,7 @@ def render_upload_page(manager, port, token, search_box_fn, pager_fn):
       </div>
       <div class="tb-group" data-when="select">
         <button class="btn sm" id="upBulkCopy" type="button">{icon("torrent", 14)}<span>Copy links</span></button>
-        <button class="btn sm danger" id="upBulkStop" type="button">{icon("trash-2", 14)}<span>Stop seeding</span></button>
+        <button class="btn sm danger" id="upBulkStop" type="button">{icon("trash-2", 14)}<span>Delete</span></button>
         <button class="btn sm primary" id="upSelDone" type="button">Done</button>
       </div>
     </div>
