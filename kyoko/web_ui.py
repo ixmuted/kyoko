@@ -97,7 +97,7 @@ def _drawers_html():
         <span class="sr-custom-hint">Use <span class="inline-code">{{query}}</span> or <span class="inline-code">{{q}}</span></span>
       </div>
       <div class="sr-custom-row">
-        <input id="sUrl" class="input mono" type="url" placeholder="https://index.example/search?q={{query}}" aria-label="Custom search URL" spellcheck="false">
+        <input id="sUrl" class="input mono" type="url" placeholder="https://site.org/search?q={{query}}" aria-label="Custom search URL" spellcheck="false">
         <button class="btn primary sm" id="sCustomFetch" type="button">{icon("search", 14)}<span>Fetch</span></button>
       </div>
       <div class="sr-custom-foot">

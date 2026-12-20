@@ -165,7 +165,7 @@ UI_CSS_MOBILE_PAGES = r"""
   #searchDrawer .sr-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.32; max-height: 2.64em; word-break: break-word; }
   #searchDrawer .sr-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
   #searchDrawer .sr-custom-card { border-radius: var(--m-card); background: var(--bg-surface); border: 0; padding: 14px; }
-  #searchDrawer .sr-custom-card .input { height: 46px; border-radius: 12px; background: var(--bg-surface-2); border: 0; width: 100%; }
+  #searchDrawer .sr-custom-card .input { height: 44px; border-radius: 12px; background: var(--bg-surface-2); border: 0; width: 100%; font-size: 13px; padding: 0 12px; text-overflow: ellipsis; }
   #searchDrawer .sr-sec-label { margin: 4px 0 8px; padding: 0; border: 0 !important; text-align: center; font-size: 13px; font-weight: 500; color: var(--ink-muted); }
   #searchDrawer #sPager { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 14px 0 8px; }
   #searchDrawer #sPager[hidden] { display: none; }

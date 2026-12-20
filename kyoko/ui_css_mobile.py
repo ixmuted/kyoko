@@ -435,20 +435,18 @@ html, body { -webkit-tap-highlight-color: transparent; }
     transition: color 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .mdock-pill {
-    position: absolute; top: 50%; left: 50%; width: 52px; height: 42px; border-radius: 22px;
+    position: absolute; top: 50%; left: 50%; width: 52px; height: 40px; border-radius: 20px;
     background: rgba(255, 255, 255, 0.12); transform: translate3d(-50%, -50%, 0);
-    pointer-events: none; z-index: 0; view-transition-name: ky-dock-pill;
-    animation: kyPillMorph 300ms cubic-bezier(0.22, 1, 0.36, 1);
-    transition: border-radius 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease;
+    pointer-events: none; z-index: 0;
   }
   html.light .mdock-pill, html[data-theme="light"] .mdock-pill { background: rgba(0, 0, 0, 0.08); }
   .mdock-ico {
     position: relative; z-index: 2; display: grid; place-items: center;
-    width: 52px; height: 42px; border-radius: 22px; background: transparent;
-    transition: border-radius 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease;
+    width: 52px; height: 40px; border-radius: 20px; background: transparent;
+    transition: transform 90ms ease-out;
   }
   .mdock-ico svg { width: 22px; height: 22px; stroke-width: 1.75; }
-  .mdock-item:not(.active):active .mdock-ico, .mdock-item:not(.active).is-tapping .mdock-ico { border-radius: 13px; transform: scale(0.92); }
+  .mdock-item:not(.active):active .mdock-ico, .mdock-item:not(.active).is-tapping .mdock-ico { transform: scale(0.94); }
   .mdock-item:not(.active):active .mdock-ico, .mdock-item:not(.active).is-tapping .mdock-ico { background: rgba(255, 255, 255, 0.08); }
   html.light .mdock-item:not(.active):active .mdock-ico, html[data-theme="light"] .mdock-item:not(.active):active .mdock-ico { background: rgba(0, 0, 0, 0.06); }
   .mdock-item.active { color: var(--ink-primary); }
