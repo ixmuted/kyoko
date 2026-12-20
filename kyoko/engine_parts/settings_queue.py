@@ -53,6 +53,7 @@ class SettingsQueueMixin:
                     data.append({
                         "id": j["id"],
                         "source_uri": j.get("source_uri") or "",
+                        "torrent_path": j.get("torrent_path") or "",
                         "dedupe_key": j.get("dedupe_key") or "",
                         "job_dir": j.get("job_dir") or "",
                         "name": j.get("name") or "",
@@ -89,13 +90,15 @@ class SettingsQueueMixin:
             jdir = rec.get("job_dir") or os.path.join(CONFIG["WORK_DIR"], f"job_{jid}")
             st = rec.get("status", "complete")
             src_uri = rec.get("source_uri") or ""
+            torrent_path = rec.get("torrent_path") or ""
+            has_torrent_file = bool(torrent_path and os.path.isfile(torrent_path))
             cat = rec.get("category") or "Default"
             tags = list(rec.get("tags") or [])
 
             if st == "complete":
                 # Completed transfers from prior sessions live in Library/History, not the live Workstation session queue.
                 continue
-            elif st in ("resolving", "downloading", "queued", "paused") and src_uri:
+            elif st in ("resolving", "downloading", "queued", "paused") and (src_uri or has_torrent_file):
                 os.makedirs(jdir, exist_ok=True)
                 opts = {"dir": jdir, "bt-tracker": self.trackers_csv}
                 if rec.get("sequential"):
@@ -107,13 +110,19 @@ class SettingsQueueMixin:
                 if st == "paused":
                     opts["pause"] = "true"
                 try:
-                    gid = self.engine.rpc("aria2.addUri", [[src_uri], opts])
+                    if src_uri:
+                        gid = self.engine.rpc("aria2.addUri", [[src_uri], opts])
+                    else:
+                        with open(torrent_path, "rb") as _tf:
+                            b64 = base64.b64encode(_tf.read()).decode("ascii")
+                        gid = self.engine.rpc("aria2.addTorrent", [b64, [], opts])
                 except Exception:
                     continue
                 self.jobs[jid] = {
                     "id": jid,
                     "gid": gid,
                     "source_uri": src_uri,
+                    "torrent_path": torrent_path,
                     "dedupe_key": rec.get("dedupe_key") or f"restored:{jid}",
                     "job_dir": jdir,
                     "name": rec.get("name") or "Restored Torrent",
@@ -400,4 +409,3 @@ class SettingsQueueMixin:
         res = self.update_settings(fresh)
         self._log("info", "Reset settings to defaults")
         return res
-
