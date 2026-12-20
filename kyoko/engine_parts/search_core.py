@@ -41,7 +41,7 @@ from kyoko.engine_parts.helpers import (
 
 from kyoko.guards import MAX_CUSTOM_SEARCH_URLS, clamp_page, is_safe_xml
 class SearchCoreMixin:
-    def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, use_regex=False, sort_by="seeders"):
+    def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, use_regex=False, sort_by="seeders", no_cache=False):
         """Multi-source parallel search across APIBay, Internet Archive, YTS, and Custom URLs."""
         q = str(query or "").strip()
         if not q:
@@ -50,7 +50,7 @@ class SearchCoreMixin:
         q_raw_search = q
         q = _plain_query(q)
         cache_key = q.lower()
-        cached = self._search_cache.get(cache_key)
+        cached = None if no_cache else self._search_cache.get(cache_key)
         if cached and (time.time() - cached["ts"]) < 180:
             all_items = list(cached["items"])
         else:

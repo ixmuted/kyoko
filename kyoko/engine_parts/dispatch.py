@@ -108,6 +108,7 @@ def dispatch_api(manager, endpoint, payload):
                     page_size=payload.get("page_size", 12),
                     min_seeders=payload.get("min_seeders", 0),
                     use_regex=bool(payload.get("regex", False)),
+                    no_cache=bool(payload.get("no_cache", False)),
                 )
             elif act == "get_history":
                 res = manager.get_history(

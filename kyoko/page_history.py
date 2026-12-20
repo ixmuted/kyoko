@@ -207,11 +207,19 @@ HISTORY_JS = r"""
     if (c) toggleSel(c);
   });
   document.addEventListener('click', function (e) {
-    if (e.target.closest('#mbHistSearch')) {
+    var mbHistBtn = e.target.closest('#mbHistSearch');
+    if (mbHistBtn) {
       var openS = !document.body.classList.contains('hist-search-open');
       document.body.classList.toggle('hist-search-open', openS);
+      mbHistBtn.setAttribute('aria-expanded', openS ? 'true' : 'false');
       var hsi = el('hSearch');
-      if (openS && hsi) setTimeout(function () { try { hsi.focus(); } catch (err) {} }, 40);
+      if (openS) {
+        var sc = el('mSheetScroll');
+        if (sc && sc.scrollTop > 0) sc.scrollTop = 0;
+        if (hsi) setTimeout(function () { try { hsi.focus(); } catch (err) {} }, 40);
+      } else if (hsi) {
+        try { hsi.blur(); } catch (err) {}
+      }
       return;
     }
     var hfilt = e.target.closest('[data-hfilter]');

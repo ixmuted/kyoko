@@ -292,16 +292,55 @@ MOBILE_SHEET_JS = r"""
     var sheet = document.getElementById('mSheetShell') || document.getElementById('mainContent');
     var curIdx = ROUTES.indexOf(location.pathname);
 
+    /* Overlay-aware dock hiding (covers all drawers, bottom sheets, modals, and keyboard) */
+    var body = document.body;
+    var OVERLAY_OPEN_SEL = '.drawer.open, .drawer[data-open="true"], .drawer-bg.open, .drawer-bg[data-open="true"], ' +
+      '.ky-bottom-sheet.is-open, .ky-bottom-sheet[data-open="true"], ' +
+      '.modal-backdrop.open, .modal-scrim.open, .modal-scrim[data-open="true"], ' +
+      '#updModalScrim.is-open, #cookiePrefsModal[data-open="true"], #palBg[data-open="true"]';
+    var OVERLAY_WATCH_SEL = '.drawer, .drawer-bg, .ky-bottom-sheet, .modal-backdrop, .modal-scrim, #updModalScrim, #cookiePrefsModal, #palBg';
+
+    function hasOpenOverlay() {
+      if (body.classList.contains('sheet-open') || body.classList.contains('add-sheet-open') || body.classList.contains('kb-open')) return true;
+      return !!document.querySelector(OVERLAY_OPEN_SEL);
+    }
+
+    var lastDockHide = null;
+    function syncDock() {
+      var hide = hasOpenOverlay();
+      if (shell) {
+        shell.setDockHidden(hide, curIdx);
+      } else if (hide !== lastDockHide) {
+        body.classList.toggle('dock-hidden', hide);
+      }
+      lastDockHide = hide;
+    }
+
+    var attrObs = new MutationObserver(syncDock);
+    function watchOverlayNode(node) {
+      if (!node || node.nodeType !== 1 || node.__kyDockWatched) return;
+      if (node.matches && node.matches(OVERLAY_WATCH_SEL)) {
+        node.__kyDockWatched = true;
+        attrObs.observe(node, { attributes: true, attributeFilter: ['class', 'data-open'] });
+      }
+    }
+    document.querySelectorAll(OVERLAY_WATCH_SEL).forEach(watchOverlayNode);
+    new MutationObserver(function (muts) {
+      muts.forEach(function (m) {
+        if (m.type === 'childList') {
+          Array.prototype.forEach.call(m.addedNodes, function (n) {
+            watchOverlayNode(n);
+            if (n && n.querySelectorAll) n.querySelectorAll(OVERLAY_WATCH_SEL).forEach(watchOverlayNode);
+          });
+        }
+      });
+      syncDock();
+    }).observe(body, { attributes: true, attributeFilter: ['class'], childList: true });
+    window.addEventListener('kyoko-tab-active', syncDock);
+    syncDock();
+
     /* Embedded inside /m persistent ViewPager shell */
     if (shell) {
-      var body = document.body;
-      function syncDock() {
-        var hide = body.classList.contains('sheet-open') || body.classList.contains('add-sheet-open') || body.classList.contains('kb-open');
-        shell.setDockHidden(hide);
-      }
-      new MutationObserver(syncDock).observe(body, { attributes: true, attributeFilter: ['class'] });
-      syncDock();
-
       var root = document.documentElement;
       new MutationObserver(function () {
         if (shell.getIndex && shell.getIndex() === curIdx) {
@@ -335,70 +374,6 @@ MOBILE_SHEET_JS = r"""
         });
       }
     }
-
-    /* 1:1 Horizontal swipe between the 4 top-level pages */
-    if (curIdx < 0) return;
-    var sx = 0, sy = 0, st = 0, swiping = false, lockedAxis = 0, lastMx = 0, sRaf = 0;
-
-    function canSwipe(target) {
-      if (!isPhone()) return false;
-      var b = document.body;
-      if (b.classList.contains('sheet-open') || b.classList.contains('add-sheet-open') ||
-          b.classList.contains('is-selecting') || b.classList.contains('mobile-set-detail') ||
-          b.classList.contains('kb-open')) return false;
-      if (document.querySelector('.drawer.open, .ky-bottom-sheet.is-open, .modal-scrim.open, .ky-kebab.is-open, .ky-dd.is-open, .kdd.open')) return false;
-      if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"], .no-swipe, .mobile-dock, .mobile-bar')) return false;
-      return true;
-    }
-
-    document.addEventListener('touchstart', function (e) {
-      if (e.touches.length !== 1 || !canSwipe(e.target)) { swiping = false; return; }
-      var t = e.touches[0];
-      if (t.clientX < 20 || t.clientX > window.innerWidth - 20) { swiping = false; return; }
-      sx = t.clientX; sy = t.clientY; st = Date.now(); lastMx = 0; lockedAxis = 0; swiping = true;
-    }, { passive: true });
-
-    document.addEventListener('touchmove', function (e) {
-      if (!swiping || e.touches.length !== 1) return;
-      var t = e.touches[0], mx = t.clientX - sx, my = t.clientY - sy;
-      if (!lockedAxis) {
-        if (Math.abs(mx) < 10 && Math.abs(my) < 10) return;
-        lockedAxis = (Math.abs(mx) > Math.abs(my) * 1.25) ? 1 : 2;
-        if (lockedAxis === 1 && shell) shell.dragStart();
-      }
-      if (lockedAxis !== 1) { swiping = false; return; }
-      lastMx = mx;
-      if (!sRaf) {
-        sRaf = requestAnimationFrame(function () {
-          sRaf = 0;
-          if (!swiping) return;
-          if (shell) shell.dragMove(lastMx);
-          else if (sheet) sheet.style.transform = 'translate3d(' + Math.round(lastMx * 0.36) + 'px, 0, 0)';
-        });
-      }
-    }, { passive: true });
-
-    function endSwipe() {
-      if (!swiping) return;
-      swiping = false;
-      if (sRaf) { cancelAnimationFrame(sRaf); sRaf = 0; }
-      if (lockedAxis !== 1) return;
-      var vx = Math.abs(lastMx) / Math.max(1, Date.now() - st);
-      if (shell) {
-        shell.dragEnd(lastMx, vx);
-        return;
-      }
-      var targetIdx = lastMx < 0 ? curIdx + 1 : curIdx - 1;
-      if (targetIdx >= 0 && targetIdx < ROUTES.length && (Math.abs(lastMx) > 68 || (Math.abs(lastMx) > 34 && vx > 0.42))) {
-        window.location.href = ROUTES[targetIdx];
-      } else if (sheet) {
-        sheet.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
-        sheet.style.transform = 'translate3d(0, 0, 0)';
-        setTimeout(function () { if (sheet) { sheet.style.transition = ''; sheet.style.transform = ''; } }, 230);
-      }
-    }
-    document.addEventListener('touchend', endSwipe, { passive: true });
-    document.addEventListener('touchcancel', endSwipe, { passive: true });
   }
 
   window.KYOKO_UI = window.KYOKO_UI || {};

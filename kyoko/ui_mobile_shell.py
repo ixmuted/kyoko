@@ -86,6 +86,9 @@ html, body {{
   position: relative; width: 25%; height: 100%; flex: 0 0 25%;
   background: var(--bg-canvas); overflow: hidden;
 }}
+.m-pane.is-offscreen {{ visibility: hidden; }}
+@keyframes mPaneFade {{ from {{ opacity: 0.72; }} to {{ opacity: 1; }} }}
+.m-pane.is-jump-in {{ animation: mPaneFade 150ms cubic-bezier(0.22, 1, 0.36, 1); }}
 .m-pane iframe {{
   display: block; width: 100%; height: 100%; border: 0;
   background: var(--bg-canvas);
@@ -172,9 +175,20 @@ html, body {{
   var pill = document.getElementById('mPill');
   var btns = Array.prototype.slice.call(dock.querySelectorAll('.md-btn'));
   var frames = [0, 1, 2, 3].map(function (i) {{ return document.getElementById('pane' + i); }});
-  var cur = 0, morphTimer = null, dragActive = false;
+  var panes = frames.map(function (f) {{ return f ? f.parentNode : null; }});
+  var cur = 0, morphTimer = null, hideTimer = null;
+  var paneHidden = [false, false, false, false];
 
   document.addEventListener('contextmenu', function (e) {{ e.preventDefault(); }});
+
+  function syncPaneVisibility(activeIdx, prevIdx) {{
+    panes.forEach(function (p, i) {{
+      if (!p) return;
+      var keep = (i === activeIdx) || (prevIdx != null && i === prevIdx);
+      p.classList.toggle('is-offscreen', !keep);
+    }});
+  }}
+  syncPaneVisibility(0, null);
 
   function ensureLoaded(idx) {{
     var f = frames[idx];
@@ -184,7 +198,7 @@ html, body {{
     }}
   }}
 
-  /* Warm-load sibling panes right after Workstation paints so swipes are instant */
+  /* Warm-load sibling panes right after Workstation paints so tab taps are instant */
   window.addEventListener('load', function () {{
     setTimeout(function () {{ ensureLoaded(1); }}, 220);
     setTimeout(function () {{ ensureLoaded(2); }}, 420);
@@ -201,14 +215,29 @@ html, body {{
   function setTab(idx, animate) {{
     idx = Math.max(0, Math.min(3, idx));
     ensureLoaded(idx);
-    if (idx > 0) ensureLoaded(idx - 1);
-    if (idx < 3) ensureLoaded(idx + 1);
-    var changed = idx !== cur;
+    var prev = cur;
+    var changed = idx !== prev;
+    var dist = Math.abs(idx - prev);
+    var slideTrack = (animate !== false) && dist === 1;
     cur = idx;
-    track.classList.toggle('is-dragging', animate === false);
+    clearTimeout(hideTimer);
+    if (slideTrack) {{
+      syncPaneVisibility(idx, prev);
+      track.classList.remove('is-dragging');
+      hideTimer = setTimeout(function () {{ syncPaneVisibility(cur, null); }}, 300);
+    }} else {{
+      syncPaneVisibility(idx, null);
+      track.classList.add('is-dragging');
+      if (changed && animate !== false && panes[idx]) {{
+        panes[idx].classList.remove('is-jump-in');
+        void panes[idx].offsetWidth;
+        panes[idx].classList.add('is-jump-in');
+      }}
+    }}
     pillSlot.classList.toggle('is-dragging', animate === false);
     track.style.transform = 'translate3d(' + (-idx * 25) + '%, 0, 0)';
     pillSlot.style.transform = 'translate3d(' + (idx * 100) + '%, 0, 0)';
+    dock.classList.toggle('is-hidden', !!paneHidden[cur]);
     btns.forEach(function (b, i) {{
       var on = i === idx;
       b.classList.toggle('active', on);
@@ -256,8 +285,10 @@ html, body {{
       }}
       return false;
     }},
-    setDockHidden: function (hide) {{
-      dock.classList.toggle('is-hidden', !!hide);
+    setDockHidden: function (hide, fromIdx) {{
+      var target = (typeof fromIdx === 'number' && fromIdx >= 0 && fromIdx < 4) ? fromIdx : cur;
+      paneHidden[target] = !!hide;
+      if (target === cur) dock.classList.toggle('is-hidden', !!paneHidden[cur]);
     }},
     syncAppearance: function (theme, font) {{
       var r = theme === 'light' ? 'light' : 'dark';
@@ -277,32 +308,9 @@ html, body {{
       }});
       try {{ if (window.KyokoNative && window.KyokoNative.setTheme) window.KyokoNative.setTheme(r); }} catch (e) {{}}
     }},
-    dragStart: function () {{
-      dragActive = true;
-      if (cur > 0) ensureLoaded(cur - 1);
-      if (cur < 3) ensureLoaded(cur + 1);
-      track.classList.add('is-dragging');
-      pillSlot.classList.add('is-dragging');
-    }},
-    dragMove: function (dx) {{
-      if (!dragActive) return;
-      var vw = window.innerWidth || 360;
-      var eff = dx;
-      if ((cur === 0 && dx > 0) || (cur === 3 && dx < 0)) eff = dx * 0.22;
-      var pct = (-cur * 25) + (eff / vw) * 25;
-      track.style.transform = 'translate3d(' + pct.toFixed(3) + '%, 0, 0)';
-      var pIdx = Math.max(0, Math.min(3, cur - (eff / vw)));
-      pillSlot.style.transform = 'translate3d(' + (pIdx * 100).toFixed(2) + '%, 0, 0)';
-    }},
-    dragEnd: function (dx, vx) {{
-      if (!dragActive) return;
-      dragActive = false;
-      var vw = window.innerWidth || 360;
-      var next = cur;
-      if (dx < 0 && cur < 3 && (Math.abs(dx) > vw * 0.22 || (Math.abs(dx) > 36 && vx > 0.36))) next = cur + 1;
-      else if (dx > 0 && cur > 0 && (Math.abs(dx) > vw * 0.22 || (Math.abs(dx) > 36 && vx > 0.36))) next = cur - 1;
-      setTab(next, true);
-    }}
+    dragStart: function () {{}},
+    dragMove: function () {{}},
+    dragEnd: function () {{}}
   }};
 
   window.__kyHandleBack = function () {{

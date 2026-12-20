@@ -334,7 +334,6 @@ html, body { -webkit-tap-highlight-color: transparent; }
   }
   body.up-is-empty .app-shell .sec-head,
   body.up-is-empty #upToolbar:not(.is-select) { display: none !important; }
-  body.lib-is-empty #hMobSearchWrap,
   body.lib-is-empty #hToolbar:not(.is-select) { display: none !important; }
 
   /* ---------- Top Header Bar & 46dp Circular / Segmented Buttons ---------- */
@@ -414,7 +413,7 @@ html, body { -webkit-tap-highlight-color: transparent; }
     view-transition-name: ky-dock;
   }
   html.is-embed .app-shell .mobile-dock { display: none !important; }
-  body.kb-open .app-shell .mobile-dock, body.add-sheet-open .app-shell .mobile-dock, body.sheet-open .app-shell .mobile-dock { opacity: 0; pointer-events: none; }
+  body.kb-open .app-shell .mobile-dock, body.add-sheet-open .app-shell .mobile-dock, body.sheet-open .app-shell .mobile-dock, body.dock-hidden .app-shell .mobile-dock { opacity: 0; pointer-events: none; }
   @keyframes kyDockBounce { 0% { transform: scale(1); } 35% { transform: scale(0.84); } 72% { transform: scale(1.1); } 100% { transform: scale(1); } }
   @keyframes kyDockSpin { 0% { transform: rotate(0deg) scale(0.9); } 65% { transform: rotate(72deg) scale(1.08); } 100% { transform: rotate(60deg) scale(1); } }
   @keyframes kyDockLift { 0% { transform: translate3d(0, 0, 0); } 45% { transform: translate3d(0, -3.5px, 0) scale(1.08); } 100% { transform: translate3d(0, 0, 0); } }

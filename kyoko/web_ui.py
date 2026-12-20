@@ -22,6 +22,7 @@ def _drawers_html():
         <div class="ky-kebab sr-kebab" id="sKebabWrap">
           <button type="button" class="icon-btn sm ky-kebab-trigger" id="sKebabBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Search options">{icon("more-vertical", 20)}<span class="ky-badge-dot" id="sKebabDot" hidden></span></button>
           <div class="ky-kebab-menu" id="sKebabMenu" role="menu" hidden>
+            <button type="button" class="ky-kebab-item" role="menuitem" data-skebab="refresh">{icon("refresh-cw", 20)}<span class="ky-item-label">Refresh search</span></button>
             <button type="button" class="ky-kebab-item" role="menuitem" data-skebab="custom">{icon("globe", 20)}<span class="ky-item-label">Custom</span></button>
             <div class="ky-menu-header sr-seed-header">Minimum seeders</div>
           <div class="ky-seg" id="sSeedSeg" role="group" aria-label="Minimum seeders">

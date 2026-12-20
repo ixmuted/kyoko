@@ -211,7 +211,7 @@ DASH_JS_SEARCH = r"""
       if (hit.fresh) { setSearchBusy(false); return; }
       setSearchBusy(true); /* stale: keep showing it, revalidate in the background */
     } else { setSearchBusy(true); status.textContent = ''; box.innerHTML = skelHtml(); pager.classList.add('hidden'); }
-    var r = await act('search', { query: q, source: src, sort_by: sort, page: sPage, page_size: 12, min_seeders: minSeeds });
+    var r = await act('search', { query: q, source: src, sort_by: sort, page: sPage, page_size: 12, min_seeders: minSeeds, no_cache: !!(opts && opts.force) });
     if (seq !== sSeq) return;
     setSearchBusy(false);
     if (!r.ok) { if (hit) return; searchItems = []; box.innerHTML = '<div class="empty">' + esc(r.error || 'Search unavailable offline') + '</div>'; return; }

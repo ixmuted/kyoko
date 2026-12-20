@@ -338,7 +338,6 @@ UI_CSS_MOBILE_COMPONENTS = r"""
   body[data-page="dashboard"]:not(.ws-has-items) #queueToolbar:not(.is-select),
   body[data-page="upload"]:not(.up-has-items) #upToolbar:not(.is-select),
   body[data-page="upload"]:not(.up-has-items) .app-shell .sec-head,
-  body[data-page="history"]:not(.lib-has-items) #hMobSearchWrap,
   body[data-page="history"]:not(.lib-has-items) #hToolbar:not(.is-select) { display: none !important; }
   .app-shell .mobile-bar { view-transition-name: ky-bar; }
   .app-shell .m-sheet-shell { view-transition-name: ky-sheet; }
