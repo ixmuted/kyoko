@@ -284,10 +284,10 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         save_path = opts.get("dir") or CONFIG["WORK_DIR"]
         os.makedirs(save_path, exist_ok=True)
         params = self._lt.parse_magnet_uri(uri) if hasattr(self._lt, "parse_magnet_uri") else {"url": uri}
-        if isinstance(params, dict):
-            params["save_path"] = save_path
-        else:
-            params.save_path = save_path
+        if isinstance(params, dict): params["save_path"] = save_path
+        else: params.save_path = save_path
+        m_ih = re.search(r"btih:([a-fA-F0-9]{40})", uri)
+        if m_ih: params = self._load_resume_into_params(params, m_ih.group(1))
         handle = self.session.add_torrent(params)
         gid = self._new_gid()
         self._apply_opts_to_handle(handle, opts)
@@ -301,6 +301,8 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         os.makedirs(save_path, exist_ok=True)
         ti = self._lt.torrent_info(self._lt.bdecode(raw_bytes))
         params = {"ti": ti, "save_path": save_path}
+        t_ih = str(ti.info_hash()).lower() if hasattr(ti, "info_hash") else ""
+        if t_ih: params = self._load_resume_into_params(params, t_ih)
         handle = self.session.add_torrent(params)
         gid = self._new_gid()
         self._apply_opts_to_handle(handle, opts)
