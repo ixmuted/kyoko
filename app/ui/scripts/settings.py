@@ -166,7 +166,7 @@ SETTINGS_UPDATES_JS = r"""
     }
     latestData = res;
     if (res.html_url && relLink) relLink.href = res.html_url;
-    var pMap = { windows: 'Windows', linux: 'Linux', android: 'Android', colab: 'Colab', web: 'Web' };
+    var pMap = { windows: 'Windows', linux: 'Linux', colab: 'Colab', web: 'Web' };
     if (platBadge && res.platform) platBadge.textContent = pMap[res.platform] || 'Web';
 
     var isCm = res.update_channel === 'commit';

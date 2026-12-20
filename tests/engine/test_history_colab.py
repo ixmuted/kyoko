@@ -110,14 +110,14 @@ class TestHistoryAndColabDrive(unittest.TestCase):
         for token in ("#262624", "#FAF9F5", "#C6613F", "#D97757"):
             self.assertIn(token, UI_TOKENS_CSS)
 
-        ext_css = (ROOT / "extension" / "popup.css").read_text(encoding="utf-8")
+        ext_css = (ROOT / "extension" / "popup" / "popup.css").read_text(encoding="utf-8")
         for token in ("#262624", "#FAF9F5", "#C6613F", "#D97757"):
             self.assertIn(token, ext_css)
 
-        ext_html = (ROOT / "extension" / "popup.html").read_text(encoding="utf-8")
+        ext_html = (ROOT / "extension" / "popup" / "popup.html").read_text(encoding="utf-8")
         self.assertNotRegex(ext_html, r"\son[a-z]+\s*=")
         self.assertNotRegex(ext_html, r"<script(?![^>]*\bsrc=)[^>]*>")
-        self.assertIn('<script src="icons.js"></script>', ext_html)
+        self.assertIn('<script src="../lib/icons.js"></script>', ext_html)
         self.assertIn('<script src="popup.js"></script>', ext_html)
 
 if __name__ == "__main__":

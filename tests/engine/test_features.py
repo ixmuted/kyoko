@@ -31,10 +31,10 @@ class TestKyokoV2Features(unittest.TestCase):
         ext = ROOT / "extension"
         self.assertFalse((ext / "workspace.html").exists())
         self.assertFalse((ext / "workspace.js").exists())
-        bg = (ext / "background.js").read_text(encoding="utf-8")
+        bg = (ext / "background" / "service_worker.js").read_text(encoding="utf-8")
         self.assertIn('.toLowerCase() === "kyoko"', bg)
         self.assertIn("/workstation", bg)
-        popup_html = (ext / "popup.html").read_text(encoding="utf-8")
+        popup_html = (ext / "popup" / "popup.html").read_text(encoding="utf-8")
         self.assertIn("icons/icon48.png", popup_html)
         self.assertNotIn("btnAutoSync", popup_html)
         self.assertNotIn("btnSearchClear", popup_html)

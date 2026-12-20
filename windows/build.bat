@@ -25,13 +25,13 @@ if exist "extension\icons\icon128.png" (
   )
 )
 
-echo [KYOKO v1.2] Building windows\dist\Kyoko\Kyoko.exe ...
+echo [KYOKO v1.2] Building windows\dist\kyoko\kyoko.exe ...
 python -m PyInstaller ^
   --noconfirm ^
   --clean ^
   --onedir ^
   --noconsole ^
-  --name Kyoko ^
+  --name kyoko ^
   %ICON_ARGS% ^
   --add-data "%CD%\app;app" ^
   --distpath "%CD%\windows\dist" ^
@@ -41,8 +41,8 @@ python -m PyInstaller ^
 if errorlevel 1 exit /b 1
 
 if exist "windows\aria2c.exe" (
-  copy /Y "windows\aria2c.exe" "windows\dist\Kyoko\aria2c.exe" >nul
+  copy /Y "windows\aria2c.exe" "windows\dist\kyoko\aria2c.exe" >nul
 )
 
-echo [KYOKO v1.2] Done! Launch windows\dist\Kyoko\Kyoko.exe
+echo [KYOKO v1.2] Done! Launch windows\dist\kyoko\kyoko.exe
 endlocal

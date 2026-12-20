@@ -31,7 +31,7 @@ async function ensureOffscreen() {
     const has = chrome.offscreen.hasDocument ? await chrome.offscreen.hasDocument() : false;
     if (!has) {
       await chrome.offscreen.createDocument({
-        url: "offscreen.html",
+        url: "offscreen/offscreen.html",
         reasons: ["WEB_RTC"],
         justification: "Maintain WebRTC BitTorrent tracker signaling when local Kyoko daemon is offline.",
       });
@@ -79,7 +79,7 @@ const _seenJobStatus = new Map();
 let _pollPrimed = false;
 
 function notify(title, message, id) {
-  const opts = { type: "basic", iconUrl: "icons/icon128.png", title, message, contextMessage: "KYOKO" };
+  const opts = { type: "basic", iconUrl: "../icons/icon128.png", title, message, contextMessage: "KYOKO" };
   if (id) chrome.notifications.create(id, opts);
   else chrome.notifications.create(opts);
 }

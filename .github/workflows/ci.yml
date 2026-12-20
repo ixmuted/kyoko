@@ -55,9 +55,7 @@ jobs:
       - name: Check extension JS syntax
         if: matrix.python-version == '3.12'
         run: |
-          for file in extension/*.js; do
-            node --check "$file"
-          done
+          find extension -name "*.js" -print0 | xargs -0 -n1 node --check
 
   package-extension:
     name: Package Browser Extension

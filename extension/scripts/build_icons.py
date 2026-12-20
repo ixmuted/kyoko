@@ -13,7 +13,7 @@ ICONS_B64 = {
 
 
 def ensure_icons():
-    out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'icons')
+    out_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'icons')
     os.makedirs(out_dir, exist_ok=True)
     for sz, b64 in ICONS_B64.items():
         path = os.path.join(out_dir, f'icon{sz}.png')

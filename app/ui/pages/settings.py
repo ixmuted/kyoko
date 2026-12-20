@@ -179,7 +179,7 @@ SECTIONS = [
             ("notify_on_error", "switch", "On transfer error", "Notify if a transfer stops with an error.", {}),
             ("notify_on_upload", "switch", "On torrent published", "Notify when a created torrent starts seeding.", {}),
             ("notify_toasts", "switch", "In-page toast notices", "Quiet status cards in the bottom-right corner.", {}),
-            ("notify_browser_desktop", "switch", "System notifications", "Native OS alerts on desktop, Android, or browser.", {}),
+            ("notify_browser_desktop", "switch", "System notifications", "Native OS alerts on desktop or browser.", {}),
             ("notify_badge", "switch", "App icon badge", "Show the +1/+2 notification badge on the Android app icon.", {}),
             ("notify_sound", "switch", "Notification sound", "Play a subtle chime or custom audio clip.", {}),
         ],
@@ -216,7 +216,7 @@ SECTIONS = [
     },
     {
         "id": "updates", "icon": "refresh-cw", "title": "Updates & Version",
-        "sub": "Check GitHub Releases, review changes, and update Windows, Linux, or Android.",
+        "sub": "Check GitHub Releases, review changes, and update Windows, Linux, or Web.",
         "rows": [
             ("auto_update_check", "switch", "Check for updates automatically", "Quietly check GitHub Releases when Settings opens.", {}),
             ("auto_update_install", "switch", "Auto-install desktop updates", "Automatically download and install new releases on Windows and Linux.", {}),
@@ -455,7 +455,7 @@ def render_widget(kind, s, port=6888):
     if kind == "updates":
         from app.core.updater import detect_platform
         from app.ui.scripts.settings import render_updates_widget
-        plat_label = {"windows": "Windows", "linux": "Linux", "android": "Android", "colab": "Colab"}.get(detect_platform(), "Web")
+        plat_label = {"windows": "Windows", "linux": "Linux", "colab": "Colab"}.get(detect_platform(), "Web")
         return render_updates_widget(plat_label)
     if kind == "danger":
         mode_row = ('<div class="row" data-setting-row="settings_mode" data-cat="danger" data-label="Advanced settings mode" data-hay="advanced standard normal settings mode expert"><div class="row-main"><div class="row-title">Settings mode</div><div class="row-desc">Show or hide advanced engine, network, and security controls.</div></div>' + f'<div class="row-ctl"><button type="button" class="btn sm" id="modeBtn" aria-label="Switch settings mode">{icon("sliders-horizontal", 15)}<span>Switch to Advanced settings</span></button></div></div>')
