@@ -24,7 +24,6 @@ UI_CSS_MOBILE_PAGES = r"""
   .hist-mobile-search-wrap { display: none; margin: 0 0 12px; }
   body[data-page="history"].hist-search-open .hist-mobile-search-wrap {
     display: block;
-    animation: kFade 110ms ease-out;
   }
   .hist-mobile-search-wrap .mb-search { width: 100%; height: var(--m-ctl); }
 
@@ -453,20 +452,18 @@ UI_CSS_MOBILE_PAGES = r"""
   }
   body[data-page="settings"] .upd-mobile-trigger-card:active { background: var(--bg-surface-2); }
   .upd-modal-scrim {
-    position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100dvh !important;
-    z-index: 600 !important; background: var(--bg-scrim);
-    display: flex; align-items: center; justify-content: center; padding: 20px;
-    opacity: 0; pointer-events: none; visibility: hidden;
-    transition: opacity 160ms cubic-bezier(.3, 0, .8, .15), visibility 0s linear 160ms;
+    position: fixed !important; inset: 0 !important;
+    z-index: 600 !important; background: var(--bg-scrim) !important;
+    display: none; align-items: center; justify-content: center; padding: 20px;
+    pointer-events: none;
   }
-  .upd-modal-scrim.is-open { opacity: 1; pointer-events: auto; visibility: visible; transition: opacity var(--m-med-1) var(--m-ease-std-dec), visibility 0s; }
+  .upd-modal-scrim.is-open { display: flex; pointer-events: auto; }
   .upd-modal-card {
     width: min(92vw, 380px); max-height: 82dvh; overflow-y: auto;
     border-radius: 28px; background: var(--bg-surface); border: 1px solid var(--m-border);
     padding: 20px; display: flex; flex-direction: column; gap: 14px;
-    transform: scale(0.94); transition: transform var(--m-med-1) var(--m-ease-std-dec);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
   }
-  .upd-modal-scrim.is-open .upd-modal-card { transform: scale(1); }
   .upd-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .upd-modal-title-wrap { display: inline-flex; align-items: center; gap: 10px; font-family: var(--m-font-display); font-size: 18px; font-weight: 500; letter-spacing: -0.015em; color: var(--ink-primary); }
   .upd-modal-title-wrap svg { width: 20px; height: 20px; flex: none; color: var(--m-accent); }

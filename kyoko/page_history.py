@@ -215,8 +215,8 @@ HISTORY_JS = r"""
       var hsi = el('hSearch');
       if (openS) {
         var sc = el('mSheetScroll');
-        if (sc && sc.scrollTop > 0) sc.scrollTop = 0;
-        if (hsi) setTimeout(function () { try { hsi.focus(); } catch (err) {} }, 40);
+        if (sc && sc.scrollTop > 4) sc.scrollTop = 0;
+        if (hsi) requestAnimationFrame(function () { try { hsi.focus({ preventScroll: true }); } catch (err) { try { hsi.focus(); } catch (e2) {} } });
       } else if (hsi) {
         try { hsi.blur(); } catch (err) {}
       }
