@@ -11,10 +11,8 @@ import urllib.parse
 from kyoko.config import CONFIG
 from kyoko.engine_parts.libtorrent_features import LibtorrentFeaturesMixin
 
-try:
-    import libtorrent as _lt
-except Exception:
-    _lt = None
+try: import libtorrent as _lt
+except Exception: _lt = None
 
 DHT_BOOTSTRAP_NODES = (
     "dht.libtorrent.org:25401,"
@@ -26,6 +24,11 @@ DHT_BOOTSTRAP_NODES = (
 
 
 def is_libtorrent_available():
+    global _lt
+    if _lt is None:
+        try:
+            import libtorrent as _loaded_lt; _lt = _loaded_lt
+        except Exception: pass
     return _lt is not None
 
 
