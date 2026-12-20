@@ -50,7 +50,7 @@ def _bootstrap_services(max_parallel=None, speed_limit=None, standalone_web=Fals
     settings["download_dir"] = CONFIG["WORK_DIR"]
     save_settings(settings)
 
-    engine = Aria2Engine()
+    engine = create_engine(settings)
     engine.start(settings=settings, log_fn=log_fn)
     trackers = fetch_live_trackers()
     manager = ParallelTorrentManager(engine, trackers, settings=settings)
