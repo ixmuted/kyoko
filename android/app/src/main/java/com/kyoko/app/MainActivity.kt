@@ -13,7 +13,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -427,30 +432,100 @@ class MainActivity : AppCompatActivity() {
         return (value * resources.displayMetrics.density).toInt()
     }
 
-    private fun buildWebViewFallbackView(isLight: Boolean): View {
-        val bgColor = Color.parseColor(if (isLight) "#F5F4F0" else "#0B0B0B")
-        val fgColor = Color.parseColor(if (isLight) "#141413" else "#F4F4F4")
-        val mutedColor = Color.parseColor(if (isLight) "#5C5B57" else "#A3A3A3")
-        val primaryBg = Color.parseColor(if (isLight) "#141413" else "#EFEFEF")
-        val primaryFg = Color.parseColor(if (isLight) "#FFFFFF" else "#111111")
-        val strokeColor = Color.parseColor(if (isLight) "#D5D3CD" else "#2F2F2E")
+    private fun createBrowserVectorIcon(iconColor: Int, bgColor: Int, borderColor: Int): View {
+        val badgeSize = dp(64)
+        return object : View(this) {
+            private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = bgColor
+            }
+            private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = dp(1).toFloat()
+                color = borderColor
+            }
+            private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = resources.displayMetrics.density * 1.9f
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                color = iconColor
+            }
+            private val oval = RectF()
+            private val path = Path()
 
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(bgColor)
-            setPadding(dp(28), dp(28), dp(28), dp(28))
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val w = width.toFloat()
+                val h = height.toFloat()
+                val half = borderPaint.strokeWidth / 2f
+                val r = dp(18).toFloat()
+                oval.set(half, half, w - half, h - half)
+                canvas.drawRoundRect(oval, r, r, bgPaint)
+                canvas.drawRoundRect(oval, r, r, borderPaint)
+
+                // Clean globe SVG-style vector icon matching Kyoko stroke weight
+                val cx = w / 2f
+                val cy = h / 2f
+                val rad = resources.displayMetrics.density * 12.5f
+                canvas.drawCircle(cx, cy, rad, strokePaint)
+                oval.set(cx - rad * 0.45f, cy - rad, cx + rad * 0.45f, cy + rad)
+                canvas.drawOval(oval, strokePaint)
+                path.reset()
+                path.moveTo(cx - rad * 0.94f, cy - rad * 0.34f)
+                path.lineTo(cx + rad * 0.94f, cy - rad * 0.34f)
+                path.moveTo(cx - rad * 0.94f, cy + rad * 0.34f)
+                path.lineTo(cx + rad * 0.94f, cy + rad * 0.34f)
+                canvas.drawPath(path, strokePaint)
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(badgeSize, badgeSize).apply {
+                bottomMargin = dp(20)
+            }
         }
+    }
+
+    private fun buildWebViewFallbackView(isLight: Boolean): View {
+        // Exact Kyoko mobile theme tokens from ui_mobile_shell.py / web UI
+        val bgColor = Color.parseColor(if (isLight) "#F5F4F0" else "#0B0B0B")
+        val surfaceColor = Color.parseColor(if (isLight) "#FFFFFF" else "#141413")
+        val fgColor = Color.parseColor(if (isLight) "#181816" else "#F2F1EC")
+        val mutedColor = Color.parseColor(if (isLight) "#76746D" else "#8C8A82")
+        val borderColor = Color.parseColor(if (isLight) "#E4E1DA" else "#262624")
+        val primaryBg = Color.parseColor(if (isLight) "#181816" else "#F2F1EC")
+        val primaryFg = Color.parseColor(if (isLight) "#F5F4F0" else "#0B0B0B")
+        val btnHeight = dp(48)
+        val btnRadius = dp(14).toFloat()
+
+        val outer = FrameLayout(this).apply {
+            setBackgroundColor(bgColor)
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(24), dp(30), dp(24), dp(24))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(22).toFloat()
+                setColor(surfaceColor)
+                setStroke(dp(1), borderColor)
+            }
+        }
+
+        val iconView = createBrowserVectorIcon(fgColor, bgColor, borderColor)
 
         val title = TextView(this).apply {
             text = "WebView unavailable"
-            textSize = 22f
+            textSize = 20f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(fgColor)
             gravity = Gravity.CENTER
+            letterSpacing = -0.02f
         }
 
         val body = TextView(this).apply {
-            text = "Android System WebView is missing or disabled on this device. Starting Kyoko engine so you can open it in your browser."
+            text = "Android System WebView is missing or disabled on this device. Preparing the local engine so you can open Kyoko in your browser."
             textSize = 14f
             setTextColor(mutedColor)
             gravity = Gravity.CENTER
@@ -459,29 +534,32 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(10)
+                topMargin = dp(8)
                 bottomMargin = dp(24)
             }
         }
         fallbackStatusView = body
 
         val openBtn = Button(this).apply {
-            text = if (KyokoService.isReady) "Open in Browser" else "Starting Kyoko…"
+            text = if (KyokoService.isReady) "Open in Browser" else "Preparing engine…"
             isEnabled = KyokoService.isReady
             isAllCaps = false
-            textSize = 15f
+            textSize = 14.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(primaryFg)
-            alpha = if (KyokoService.isReady) 1f else 0.6f
+            stateListAnimator = null
+            elevation = 0f
+            alpha = if (KyokoService.isReady) 1f else 0.55f
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(999).toFloat()
+                cornerRadius = btnRadius
                 setColor(primaryBg)
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(50)
+                btnHeight
             ).apply {
-                bottomMargin = dp(12)
+                bottomMargin = dp(10)
             }
             setOnClickListener { openInExternalBrowser() }
         }
@@ -490,26 +568,40 @@ class MainActivity : AppCompatActivity() {
         val installBtn = Button(this).apply {
             text = "Install / Enable WebView"
             isAllCaps = false
-            textSize = 14f
+            textSize = 14.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(fgColor)
+            stateListAnimator = null
+            elevation = 0f
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(999).toFloat()
-                setColor(Color.TRANSPARENT)
-                setStroke(dp(1), strokeColor)
+                cornerRadius = btnRadius
+                setColor(bgColor)
+                setStroke(dp(1), borderColor)
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(48)
+                btnHeight
             )
             setOnClickListener { openWebViewStorePage() }
         }
 
-        container.addView(title)
-        container.addView(body)
-        container.addView(openBtn)
-        container.addView(installBtn)
-        return container
+        card.addView(iconView)
+        card.addView(title)
+        card.addView(body)
+        card.addView(openBtn)
+        card.addView(installBtn)
+
+        val maxCardWidth = minOf(resources.displayMetrics.widthPixels - dp(40), dp(360))
+        outer.addView(
+            card,
+            FrameLayout.LayoutParams(
+                maxCardWidth,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        )
+        return outer
     }
 
     private fun openInExternalBrowser() {
@@ -695,7 +787,7 @@ class MainActivity : AppCompatActivity() {
         if (usingWebViewFallback && !::webView.isInitialized) {
             fallbackStatusView?.text = "Restarting Kyoko engine…"
             fallbackOpenButton?.apply {
-                text = "Starting Kyoko…"
+                text = "Preparing engine…"
                 isEnabled = false
                 alpha = 0.6f
             }

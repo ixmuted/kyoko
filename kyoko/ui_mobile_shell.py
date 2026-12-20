@@ -47,8 +47,8 @@ def render_mobile_shell(settings=None):
 <title>Kyoko</title>
 <script>{init_theme}</script>
 <style>
-*::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
-* { scrollbar-width: none !important; -ms-overflow-style: none !important; }
+*::-webkit-scrollbar {{ display: none !important; width: 0 !important; height: 0 !important; }}
+* {{ scrollbar-width: none !important; -ms-overflow-style: none !important; }}
 :root {{
   --bg-canvas: #0B0B0B;
   --bg-sheet: #141413;
