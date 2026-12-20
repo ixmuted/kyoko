@@ -368,7 +368,7 @@ html[data-theme="light"] .progress > span, html.light .progress > span { backgro
   .modal-card { animation: kSheetUp 280ms cubic-bezier(0.22, 1, 0.36, 1); }
   .btn:active:not(:disabled), .icon-btn:active:not(:disabled), .nav-item:active, .utab:active, .insp-tab:active { transform: scale(0.97); }
   .job { transition: background-color 140ms, transform 140ms cubic-bezier(0.22, 1, 0.36, 1); }
-  .job:active { transform: scale(0.992); }
+  .job:active:not(:has(.job-actions:active, button:active, a:active, input:active, label:active)) { transform: scale(0.992); }
 }
 @keyframes kSheetUp { from { opacity: 0; transform: translateY(22px) scale(0.98); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {

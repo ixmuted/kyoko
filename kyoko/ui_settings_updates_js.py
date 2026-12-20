@@ -108,7 +108,7 @@ SETTINGS_UPDATES_JS = r"""
       }
     } else {
       setBadge('Up to date', '');
-      desc.textContent = isCm ? ('Up to date with latest commit' + (res.latest_commit ? ' (' + res.latest_commit + ')' : '') + '.') : ('You are running the latest release (v' + (res.current || '1.0.0') + ').');
+      desc.textContent = isCm ? ('Up to date with latest commit' + (res.latest_commit ? ' (' + res.latest_commit + ')' : '') + '.') : ('You are running the latest release (v' + (res.current || '1.2.0') + ').');
       btnInstall.classList.add('hidden');
       notesRow.classList.add('hidden');
       if (manual && window.toast) window.toast('KYOKO is up to date', 'success');

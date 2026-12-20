@@ -226,6 +226,7 @@ UI_CSS_MOBILE_POLISH = r"""
     -webkit-touch-callout: none;
     transition: background-color 140ms ease, border-color 140ms ease;
   }
+  .app-shell .job:active,
   .app-shell .selecting .job:active { transform: none; }
   .app-shell .job:last-child {
     border-bottom: 1px solid var(--m-border);

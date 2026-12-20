@@ -75,16 +75,28 @@ MOBILE_GESTURES_JS = r"""
       }
     }, { passive: true });
 
-    document.addEventListener('pointerup', clearHold, { passive: true });
-    document.addEventListener('pointercancel', clearHold, { passive: true });
+    function endHold() {
+      var wasTriggered = triggered;
+      clearHold();
+      if (wasTriggered) {
+        suppressClickUntil = Date.now() + 220;
+        setTimeout(function () { triggered = false; }, 240);
+      }
+    }
+
+    document.addEventListener('pointerup', endHold, { passive: true });
+    document.addEventListener('pointercancel', endHold, { passive: true });
 
     /* Suppress synthetic click immediately following a long-press activation */
     document.addEventListener('click', function (e) {
-      if (triggered || Date.now() < suppressClickUntil) {
+      if (triggered && Date.now() < suppressClickUntil) {
         triggered = false;
+        suppressClickUntil = 0;
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
+      } else {
+        triggered = false;
       }
     }, true);
 
