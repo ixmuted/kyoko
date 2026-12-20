@@ -175,6 +175,7 @@ SECTIONS = [
             ("notify_on_upload", "switch", "On torrent published", "Notify when a created torrent starts seeding.", {}),
             ("notify_toasts", "switch", "In-page toast notices", "Quiet status cards in the bottom-right corner.", {}),
             ("notify_browser_desktop", "switch", "System notifications", "Native OS alerts on desktop, Android, or browser.", {}),
+            ("notify_badge", "switch", "App icon badge", "Show the +1/+2 notification badge on the Android app icon.", {}),
             ("notify_sound", "switch", "Notification sound", "Play a subtle chime or custom audio clip.", {}),
         ],
         "widgets": ["sound"],

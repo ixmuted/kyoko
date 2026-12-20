@@ -311,7 +311,7 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
         "timeFormat": s.get("time_format", "12h"),
         "settings": {k: s.get(k) for k in (
             "notify_on_complete", "notify_on_error", "notify_on_upload", "notify_toasts", "notify_sound",
-            "notify_custom_sound_name", "notify_custom_sound_b64", "notify_browser_desktop",
+            "notify_custom_sound_name", "notify_custom_sound_b64", "notify_browser_desktop", "notify_badge",
             "show_saved_path_on_cards", "card_detail_level", "start_paused", "sequential",
             "min_seeders_default", "show_save_to_device_btn", "categories", "custom_search_urls",
             "webtorrent_enabled", "webtorrent_fallback", "torrent_engine_mode", "search_source_default",

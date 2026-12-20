@@ -308,7 +308,7 @@ CORE_JS_PART2 = r"""
     var wantNative = rt === 'android' ? true : (force ? (s.notify_browser_desktop !== false || rt !== 'web') : !!s.notify_browser_desktop);
     if (!wantNative) return;
     if (rt === 'android') {
-      try { window.KyokoNative.notify(String(title || 'Kyoko'), String(body || ''), k); } catch (e1) {}
+      try { if (window.KyokoNative.setNotifBadge) window.KyokoNative.setNotifBadge(s.notify_badge === true); window.KyokoNative.notify(String(title || 'Kyoko'), String(body || ''), k); } catch (e1) {}
     } else if (rt === 'desktop') {
       try { window.pywebview.api.notify(String(title || 'Kyoko'), String(body || ''), k); } catch (e2) {}
     } else if (rt === 'web' && Notification.permission === 'granted') {

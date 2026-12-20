@@ -248,7 +248,7 @@ SETTINGS_JS = r"""
       var ok = await dialog({ title: 'Confirm change', text: DANGEROUS[key].msg, danger: true, confirm: c.checked ? 'Enable' : 'Disable' });
       if (!ok) { c.checked = !c.checked; return; }
     }
-    var p = {}; p[key] = readCtl(c); var okF = await savePatch(p, !!c.dataset.restart); if (key === 'ui_font' && okF) { var isNative = !!(window.KyokoNative || (window.pywebview && window.pywebview.api)); if (isNative) toast('Font saved — restart Kyoko to apply', 'info'); else { if (window.applyFont) applyFont(c.value); location.reload(); } }
+    var p = {}; p[key] = readCtl(c); var okF = await savePatch(p, !!c.dataset.restart); if (key === 'notify_badge' && okF && window.KyokoNative && window.KyokoNative.setNotifBadge) { try { window.KyokoNative.setNotifBadge(!!p[key]); } catch (e) {} } if (key === 'ui_font' && okF) { var isNative = !!(window.KyokoNative || (window.pywebview && window.pywebview.api)); if (isNative) toast('Font saved — restart Kyoko to apply', 'info'); else { if (window.applyFont) applyFont(c.value); location.reload(); } }
   });
   function commitTextCtl(c) {
     if (!c || !c.dataset || !c.dataset.key || c.disabled) return;

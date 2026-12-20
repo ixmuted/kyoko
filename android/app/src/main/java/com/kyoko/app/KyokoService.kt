@@ -119,6 +119,8 @@ class KyokoService : Service() {
     companion object {
         const val CHANNEL_ID = "kyoko_engine_channel"
         const val TRANSFERS_CHANNEL_ID = "kyoko_transfers_channel"
+        const val TRANSFERS_CHANNEL_NO_BADGE_ID = "kyoko_transfers_nobadge_channel"
+        const val TRANSFERS_CHANNEL_BADGE_ID = "kyoko_transfers_badge_channel"
         const val NOTIFICATION_ID = 6888
         const val ACTION_STOP = "com.kyoko.app.ACTION_STOP"
         const val ACTION_CANCEL_DOWNLOADS = "com.kyoko.app.ACTION_CANCEL_DOWNLOADS"
@@ -547,16 +549,28 @@ class KyokoService : Service() {
                     description = "Shows download progress only while files are actively downloading."
                     setShowBadge(false)
                 }
-                val transferChannel = NotificationChannel(
-                    TRANSFERS_CHANNEL_ID,
+                try { mgr.deleteNotificationChannel(TRANSFERS_CHANNEL_ID) } catch (_: Throwable) {}
+                val transferNoBadgeChannel = NotificationChannel(
+                    TRANSFERS_CHANNEL_NO_BADGE_ID,
                     "Transfer Alerts",
                     NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
                     description = "Alerts when downloads complete, torrents publish, or errors occur."
                     enableVibration(false)
+                    setShowBadge(false)
+                }
+                val transferBadgeChannel = NotificationChannel(
+                    TRANSFERS_CHANNEL_BADGE_ID,
+                    "Transfer Alerts (Badge)",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "Transfer alerts with the app icon notification badge enabled."
+                    enableVibration(false)
+                    setShowBadge(true)
                 }
                 mgr.createNotificationChannel(engineChannel)
-                mgr.createNotificationChannel(transferChannel)
+                mgr.createNotificationChannel(transferNoBadgeChannel)
+                mgr.createNotificationChannel(transferBadgeChannel)
             }
         }
 
@@ -585,6 +599,8 @@ class KyokoService : Service() {
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
                 .setShowWhen(false)
+                .setBadgeIconType(NotificationCompat.BADGE_ICON_NONE)
+                .setNumber(0)
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .setContentIntent(openPending)

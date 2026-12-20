@@ -224,12 +224,17 @@ class MainActivity : AppCompatActivity() {
             "upload" -> 0xFFC6613F.toInt()
             else -> 0xFF3FA878.toInt()
         }
-        val builder = NotificationCompat.Builder(this, KyokoService.TRANSFERS_CHANNEL_ID)
+        val showBadge = getSharedPreferences("kyoko_ui", Context.MODE_PRIVATE)
+            .getBoolean("notify_badge", false)
+        val chanId = if (showBadge) KyokoService.TRANSFERS_CHANNEL_BADGE_ID else KyokoService.TRANSFERS_CHANNEL_NO_BADGE_ID
+        val builder = NotificationCompat.Builder(this, chanId)
             .setSmallIcon(R.drawable.ic_stat_kyoko)
             .setColor(accent)
             .setContentTitle(title.ifBlank { "KYOKO" })
             .setContentText(body)
             .setAutoCancel(true)
+            .setBadgeIconType(if (showBadge) NotificationCompat.BADGE_ICON_LARGE else NotificationCompat.BADGE_ICON_NONE)
+            .setNumber(if (showBadge) 1 else 0)
             .setContentIntent(openIntent)
             .setCategory(if (isErr) NotificationCompat.CATEGORY_ERROR else NotificationCompat.CATEGORY_STATUS)
             .setPriority(if (isErr) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
@@ -276,6 +281,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+        }
+
+        @JavascriptInterface
+        fun setNotifBadge(enabled: Boolean) {
+            getSharedPreferences("kyoko_ui", Context.MODE_PRIVATE).edit()
+                .putBoolean("notify_badge", enabled).apply()
         }
 
         @JavascriptInterface

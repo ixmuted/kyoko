@@ -84,6 +84,7 @@ DEFAULT_SETTINGS = {
     "notify_custom_sound_b64": "",
     "notify_browser_desktop": False,
     "notify_toasts": True,
+    "notify_badge": False,
     "auto_update_check": True,
     "auto_update_install": False,
     "developer_mode": False,
