@@ -100,7 +100,7 @@ HISTORY_JS = r"""
     var msd = el('mbSelDel'), mst = el('mbSelToggleLbl');
     if (msd) msd.disabled = sel.size === 0;
     if (mst) mst.textContent = (items.length > 0 && sel.size >= items.length) ? 'Deselect all' : 'Select all';
-    ['hBulkReadd', 'hBulkCopy', 'hBulkDelete'].forEach(function (id) { el(id).disabled = sel.size === 0; });
+    var hbd = el('hBulkDelete'); if (hbd) hbd.disabled = sel.size === 0;
     var smDis = !items.length && !selecting; el('hSelectMode').disabled = smDis; el('hSelectMode').classList.toggle('is-disabled', smDis); el('hSelectMode').setAttribute('aria-disabled', smDis ? 'true' : 'false');
     ['hClear', 'hClearInline'].forEach(function (id) {
       var b = el(id); if (b) { b.disabled = emptyAll; b.classList.toggle('is-disabled', emptyAll); b.setAttribute('aria-disabled', emptyAll ? 'true' : 'false'); }
@@ -318,17 +318,6 @@ HISTORY_JS = r"""
   el('hSelDone').addEventListener('click', function () { setSelecting(false); });
   el('hSelAll').addEventListener('click', function () { items.forEach(function (h) { sel.add(h.id); }); syncToolbar(); renderList(); });
   el('hSelNone').addEventListener('click', function () { sel.clear(); syncToolbar(); renderList(); });
-  el('hBulkReadd').addEventListener('click', async function () {
-    var lines = selectedItems().map(source).filter(Boolean);
-    if (!lines.length) { toast('None of the selected entries have a saved link', 'error'); return; }
-    var r = await api('add', { text: lines.join('\n'), category: 'Default' });
-    toast(r.ok ? 'Restored ' + (r.added || lines.length) + ' to Workstation' : (r.error || 'Could not restore'), r.ok ? 'success' : 'error');
-  });
-  el('hBulkCopy').addEventListener('click', function () {
-    var lines = selectedItems().map(source).filter(Boolean);
-    if (!lines.length) { toast('None of the selected entries have a saved link', 'error'); return; }
-    copyText(lines.join('\n')).then(function (ok) { copied(ok, lines.length + ' link' + (lines.length === 1 ? '' : 's')); });
-  });
   el('hBulkDelete').addEventListener('click', async function () {
     var ids = Array.from(sel), n = ids.length;
     if (!n) return;
@@ -463,8 +452,6 @@ def render_history_page(manager, port, token, search_box_fn=None, pager_fn=None)
       <button class="btn sm ghost" id="hSelNone" type="button">Clear</button>
     </div>
     <div class="tb-group" data-when="select">
-      <button class="btn sm" id="hBulkReadd" type="button">{icon("refresh-cw", 14)}<span>Restore</span></button>
-      <button class="btn sm" id="hBulkCopy" type="button">{icon("torrent", 14)}<span>Copy links</span></button>
       <button class="btn sm danger" id="hBulkDelete" type="button">{icon("trash-2", 14)}<span>Delete</span></button>
       <button class="btn sm primary" id="hSelDone" type="button">Done</button>
     </div>

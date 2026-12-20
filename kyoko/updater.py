@@ -353,9 +353,10 @@ def _apply_git_update(on_before_exit=None):
 def _apply_source_zip_update(on_before_exit=None):
     root = _repo_root()
     skip = {".git", ".kyoko", "__pycache__", "venv", ".venv", "node_modules", ".env"}
+    slim_web = detect_platform() == "web" and not getattr(sys, "frozen", False) and not _is_git_checkout()
+    if slim_web: skip.update({"android", "windows", "linux"})
     status = check_update(force=True)
-    is_commit = status.get("update_channel") == "commit"
-    ref = "main" if is_commit else (str(status.get("tag") or "").strip() or "main")
+    ref = "main" if status.get("update_channel") == "commit" else (str(status.get("tag") or "").strip() or "main")
     label = status.get("latest_commit") or ref
     zip_url = f"https://api.github.com/repos/{GITHUB_REPO}/zipball/{ref}"
     try:
@@ -364,8 +365,7 @@ def _apply_source_zip_update(on_before_exit=None):
         _download_file(zip_url, zip_path)
         extract_dir = os.path.join(tmp_dir, "extracted")
         os.makedirs(extract_dir, exist_ok=True)
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            _safe_extract_zip(zf, extract_dir)
+        with zipfile.ZipFile(zip_path, "r") as zf: _safe_extract_zip(zf, extract_dir)
         entries = [os.path.join(extract_dir, d) for d in os.listdir(extract_dir) if os.path.isdir(os.path.join(extract_dir, d))]
         src_root = entries[0] if len(entries) == 1 else extract_dir
         for dirpath, dirnames, filenames in os.walk(src_root):
@@ -374,21 +374,18 @@ def _apply_source_zip_update(on_before_exit=None):
             dest_dir = root if rel == "." else os.path.join(root, rel)
             os.makedirs(dest_dir, exist_ok=True)
             for fname in filenames:
-                if fname in skip:
-                    continue
-                shutil.copy2(os.path.join(dirpath, fname), os.path.join(dest_dir, fname))
+                if fname not in skip: shutil.copy2(os.path.join(dirpath, fname), os.path.join(dest_dir, fname))
+        if slim_web:
+            for unused in ("android", "windows", "linux"):
+                p = os.path.join(root, unused)
+                if os.path.isdir(p): shutil.rmtree(p, ignore_errors=True)
         shutil.rmtree(tmp_dir, ignore_errors=True)
-        if status.get("latest_commit_full"):
-            _save_local_commit(status["latest_commit_full"])
+        if status.get("latest_commit_full"): _save_local_commit(status["latest_commit_full"])
         _set_prog("restarting", 1, 1, "Restarting KYOKO…")
-
         def _reexec():
             _safe_before_exit(on_before_exit)
-            try:
-                os.execv(sys.executable, [sys.executable] + sys.argv)
-            except Exception:
-                os._exit(0)
-
+            try: os.execv(sys.executable, [sys.executable] + sys.argv)
+            except Exception: os._exit(0)
         threading.Timer(0.8, _reexec).start()
         return {"ok": True, "restarting": True, "msg": f"Updated to {label}. Restarting KYOKO…"}
     except Exception as exc:

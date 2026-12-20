@@ -129,7 +129,6 @@ def render_upload_body(trackers, search_box_fn, pager_fn):
         <button class="btn sm ghost" id="upSelNone" type="button">Clear</button>
       </div>
       <div class="tb-group" data-when="select">
-        <button class="btn sm" id="upBulkCopy" type="button">{icon("torrent", 14)}<span>Copy links</span></button>
         <button class="btn sm danger" id="upBulkStop" type="button">{icon("trash-2", 14)}<span>Delete</span></button>
         <button class="btn sm primary" id="upSelDone" type="button">Done</button>
       </div>

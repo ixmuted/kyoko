@@ -272,7 +272,7 @@ UPLOAD_JS = r"""
   function syncUpToolbar() {
     el('upToolbar').classList.toggle('is-select', upSelecting);
     el('upSelN').textContent = upSel.size + ' selected';
-    ['upBulkCopy', 'upBulkStop'].forEach(function (id) { el(id).disabled = upSel.size === 0; });
+    var ubs = el('upBulkStop'); if (ubs) ubs.disabled = upSel.size === 0;
     el('upSelectMode').classList.toggle('hidden', !(window.__ups || []).length && !upSelecting);
   }
   function syncUpSelDom() {
@@ -361,11 +361,6 @@ UPLOAD_JS = r"""
   el('upSelDone').addEventListener('click', function () { setUpSelecting(false); });
   el('upSelAll').addEventListener('click', function () { (window.__ups || []).forEach(function (u) { upSel.add(u.id); }); syncUpToolbar(); syncUpSelDom(); });
   el('upSelNone').addEventListener('click', function () { upSel.clear(); syncUpToolbar(); syncUpSelDom(); });
-  el('upBulkCopy').addEventListener('click', function () {
-    var lines = upSelected().map(function (u) { return u.magnet; }).filter(Boolean);
-    if (!lines.length) { toast('No magnet links on the selected torrents', 'error'); return; }
-    copyText(lines.join('\n')).then(function (ok) { toast(ok ? 'Copied ' + lines.length + ' link' + (lines.length === 1 ? '' : 's') : 'Copy failed', ok ? 'success' : 'error'); });
-  });
   el('upBulkStop').addEventListener('click', async function () {
     var ids = Array.from(upSel), n = ids.length;
     if (!n) return;
