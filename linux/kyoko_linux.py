@@ -313,7 +313,7 @@ def start_backend(work_dir, state_dir, aria2_bin="", port=DEFAULT_PORT):
         load_settings,
         save_settings,
     )
-    from kyoko.engine import Aria2Engine, ParallelTorrentManager, dispatch_api
+    from kyoko.engine import create_engine, ParallelTorrentManager, dispatch_api
     from kyoko.server import KyokoHttpServer
 
     configure_paths(work_dir, state_dir)
@@ -323,7 +323,7 @@ def start_backend(work_dir, state_dir, aria2_bin="", port=DEFAULT_PORT):
     settings["auto_drive"] = False
     save_settings(settings)
 
-    engine = Aria2Engine()
+    engine = create_engine(settings)
     try:
         engine.start(settings=settings)
     except Exception as exc:
