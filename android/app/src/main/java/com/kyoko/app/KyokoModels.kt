@@ -63,7 +63,25 @@ data class HistoryItem(
     val category: String,
     val source: String,
     val infoHash: String,
-    val timestamp: Long
+    val timestamp: Long,
+    val savePath: String = ""
+)
+
+data class HistoryDetails(
+    val id: String,
+    val name: String,
+    val status: String,
+    val size: Long,
+    val category: String,
+    val infoHash: String,
+    val magnet: String,
+    val savePath: String,
+    val pieceLength: Long,
+    val comment: String,
+    val filesExist: Boolean,
+    val canRestore: Boolean,
+    val files: List<JobFile>,
+    val trackers: List<String>
 )
 
 data class SearchResult(
@@ -82,7 +100,38 @@ data class UploadItem(
     val infoHash: String,
     val magnet: String,
     val seeding: Boolean,
-    val status: String
+    val status: String,
+    val isPrivate: Boolean = false
+)
+
+data class UploadDetails(
+    val id: String,
+    val name: String,
+    val seeding: Boolean,
+    val isPrivate: Boolean,
+    val size: Long,
+    val infoHash: String,
+    val magnet: String,
+    val sourcePath: String,
+    val torrentPath: String,
+    val pieceLength: Long,
+    val comment: String,
+    val liveUlSpeed: Long,
+    val livePeers: Int,
+    val liveRatio: Double,
+    val files: List<JobFile>,
+    val trackers: List<String>
+)
+
+data class UpdateStatus(
+    val current: String,
+    val latest: String,
+    val hasUpdate: Boolean,
+    val notes: String,
+    val assetName: String,
+    val assetUrl: String,
+    val assetSize: Long,
+    val htmlUrl: String
 )
 
 fun fmtBytes(bytes: Long): String {

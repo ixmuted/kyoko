@@ -158,9 +158,16 @@ SETTINGS_UPDATES_JS = r"""
 
   function runInstall() {
     if (!latestData || busy) return;
+    if (latestData.platform === 'colab') {
+      if (window.toast) window.toast('In-app updates are disabled in Google Colab.', 'info');
+      return;
+    }
     if (latestData.platform === 'android' || !latestData.can_self_update) {
       var target = latestData.asset_url || latestData.html_url || latestData.releases_url;
-      if (target) window.open(target, '_blank', 'noopener');
+      if (target) {
+        if (window.KyokoNative && window.KyokoNative.openExternal) window.KyokoNative.openExternal(target);
+        else window.open(target, '_blank', 'noopener');
+      }
       if (window.toast) window.toast(latestData.platform === 'android' ? 'Downloading latest APK…' : 'Opening GitHub release…', 'info');
       return;
     }
@@ -282,7 +289,14 @@ SETTINGS_UPDATES_JS = r"""
   btnInstall.addEventListener('click', runInstall);
 
   var initCheck = function () {
-    if (platBadge && platBadge.textContent.trim().toLowerCase() === 'colab') return;
+    if ((window.KYOKO && window.KYOKO.inColab) || (platBadge && platBadge.textContent.trim().toLowerCase() === 'colab')) {
+      btnCheck.disabled = true;
+      btnCheck.title = 'In-app updates are disabled in Google Colab';
+      if (btnMCheck) btnMCheck.disabled = true;
+      setBadge('Colab', '');
+      desc.textContent = 'In-app updates are disabled in Google Colab.';
+      return;
+    }
     var s = (window.KYOKO && window.KYOKO.settings) || {};
     if (s.auto_update_check !== false) runCheck(false, false);
   };
@@ -290,3 +304,47 @@ SETTINGS_UPDATES_JS = r"""
   else setTimeout(initCheck, 250);
 })();
 """
+
+
+def render_updates_widget(plat_label):
+    import html as _hl
+    from kyoko.ui_icons import icon as _ic
+    from kyoko.updater import APP_VERSION, RELEASES_URL
+    E = _hl.escape
+    return (
+        f'<button type="button" class="upd-mobile-trigger-card" id="btnOpenUpdModal" aria-haspopup="dialog">'
+        f'<div class="row-main"><div class="row-title">Version &amp; Status</div>'
+        f'<div class="upd-meta-lines"><div class="upd-meta-line"><span>Version</span><span class="mono">v{E(APP_VERSION)}</span></div>'
+        f'<div class="upd-meta-line"><span>Platform</span><span>{E(plat_label)}</span></div><div class="upd-meta-line"><span>Status</span><span id="updMobileSummary">Up to date</span></div></div></div>'
+        f'<span class="set-nav-chev" aria-hidden="true">{_ic("chevron-right", 18)}</span></button>'
+        '<div class="upd-inline-desktop">'
+        '<div class="row" data-setting-row="version_status" data-cat="updates" data-label="Version and updates" data-hay="version update github release auto check download install">'
+        '<div class="row-main">'
+        f'<div class="row-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
+        f'<span>KYOKO v<span id="updCurVer">{E(APP_VERSION)}</span></span>'
+        f'<span class="badge" id="updPlatBadge">{E(plat_label)}</span>'
+        f'<span class="badge" id="updStatusBadge">Not checked</span></div>'
+        '<div class="row-desc" id="updDesc">Check GitHub Releases for newer builds.</div></div>'
+        '<div class="row-ctl" style="display:flex;gap:8px;flex-wrap:wrap">'
+        f'<button class="btn sm" type="button" id="btnCheckUpd">{_ic("refresh-cw", 14)}<span>Check for updates</span></button>'
+        f'<button class="btn sm primary hidden" type="button" id="btnInstallUpd">{_ic("download", 14)}<span id="btnInstallUpdLbl">Download &amp; install</span></button>'
+        f'<a class="btn btn-ghost sm" id="updRelLink" href="{E(RELEASES_URL)}" target="_blank" rel="noopener">{_ic("external-link", 14)}<span>Releases</span></a>'
+        '</div></div>'
+        '<div class="row hidden" id="updProgRow" data-setting-row="version_progress" data-cat="updates" data-label="Update progress" data-hay="update progress download">'
+        '<div class="row-main" style="width:100%">'
+        '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-muted);margin-bottom:6px">'
+        '<span id="updProgLbl">Downloading update…</span><span id="updProgPct" class="mono">0%</span></div>'
+        '<div style="height:4px;border-radius:999px;background:var(--bg-hover);overflow:hidden">'
+        '<div id="updProgBar" style="height:100%;width:0%;background:var(--accent);border-radius:999px;transition:width .22s ease"></div></div></div></div>'
+        '<div class="row hidden" id="updNotesRow" data-setting-row="version_notes" data-cat="updates" data-label="Release notes" data-hay="release notes changelog">'
+        '<div class="row-main" style="width:100%">'
+        '<div class="row-title" id="updNotesTitle">Release notes</div>'
+        '<pre id="updNotesBody" class="hash" style="margin:8px 0 0;padding:12px;max-height:220px;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.5;border-radius:10px"></pre>'
+        '</div></div></div>'
+        '<div class="upd-modal-scrim" id="updModalScrim" role="dialog" aria-modal="true" aria-label="Updates and Version"><div class="upd-modal-card">'
+        f'<div class="upd-modal-head"><div class="upd-modal-title-wrap">{_ic("refresh-cw", 20)}<span>Updates</span></div><button type="button" class="upd-modal-close" id="btnCloseUpdModal" aria-label="Close">{_ic("x", 18)}</button></div>'
+        '<p class="upd-modal-desc" id="updModalDesc">Check GitHub Releases for newer builds.</p>'
+        '<div class="hidden" id="updModalProgWrap"><div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-muted);margin-bottom:6px"><span id="updModalProgLbl">Downloading update…</span><span id="updModalProgPct" class="mono">0%</span></div><div style="height:4px;border-radius:999px;background:var(--bg-surface-2);overflow:hidden"><div id="updModalProgBar" style="height:100%;width:0%;background:var(--m-accent);border-radius:999px;transition:width .22s ease"></div></div></div>'
+        '<div class="upd-modal-notes hidden" id="updModalNotes"></div>'
+        f'<div class="upd-modal-actions"><button class="btn" type="button" id="btnModalCheckUpd">{_ic("refresh-cw", 18)}<span>Check for updates</span></button><button class="btn primary hidden" type="button" id="btnModalInstallUpd">{_ic("download", 18)}<span id="btnModalInstallLbl">Download &amp; install</span></button><a class="btn btn-ghost" id="updModalRelLink" href="{E(RELEASES_URL)}" target="_blank" rel="noopener">{_ic("external-link", 18)}<span>View Releases</span></a></div></div></div>'
+    )

@@ -171,59 +171,8 @@ SETTINGS_JS = r"""
     var val = b.dataset.themeVal, inp = document.querySelector('[data-key="theme"]');
     if (inp) inp.value = val; syncThemeCards(val); applyTheme(val); savePatch({ theme: val });
   });
-  function updateNotifBadge() {
-    var badge = el('notifPermBadge');
-    var sw = document.querySelector('[data-key="notify_browser_desktop"]');
-    var swRow = sw && sw.closest ? sw.closest('.row') : null;
-    var rt = window.kyokoHasNativeNotify ? kyokoHasNativeNotify() : ('Notification' in window ? 'web' : '');
-    function setSwState(disabled, tip) {
-      if (!sw) return;
-      sw.disabled = !!disabled;
-      if (swRow) { swRow.style.opacity = disabled ? '0.6' : ''; swRow.title = tip || ''; }
-    }
-    if (rt === 'desktop') {
-      if (badge) { badge.textContent = 'Native OS'; badge.className = 'badge success'; }
-      setSwState(false, '');
-      return;
-    }
-    if (rt === 'android') {
-      var ok = !(window.KyokoNative && window.KyokoNative.hasNotifyPermission) || !!window.KyokoNative.hasNotifyPermission();
-      if (badge) {
-        badge.textContent = ok ? 'Allowed' : 'Permission needed';
-        badge.className = 'badge ' + (ok ? 'success' : 'warn');
-      }
-      setSwState(false, ok ? '' : 'Enable to request Android notification permission');
-      return;
-    }
-    if (!('Notification' in window)) {
-      if (badge) { badge.textContent = 'Unsupported'; badge.className = 'badge'; }
-      if (sw && sw.checked) sw.checked = false;
-      setSwState(true, 'System notifications are not supported in this browser');
-      return;
-    }
-    var p = Notification.permission;
-    if (badge) {
-      badge.textContent = p === 'granted' ? 'Allowed' : (p === 'denied' ? 'Blocked' : 'Permission needed');
-      badge.className = 'badge ' + (p === 'granted' ? 'success' : (p === 'denied' ? 'bad' : 'warn'));
-    }
-    if (p === 'denied') {
-      if (sw && sw.checked) sw.checked = false;
-      setSwState(true, 'Blocked in browser site settings — allow notifications to enable');
-    } else {
-      setSwState(false, '');
-    }
-  }
-  window.__onNotifPermResult = function (granted) {
-    updateNotifBadge();
-    var sw = document.querySelector('[data-key="notify_browser_desktop"]');
-    if (!granted) {
-      if (sw) sw.checked = false;
-      toast('Notification permission not granted', 'error');
-      savePatch({ notify_browser_desktop: false });
-    } else if (sw && sw.checked) {
-      toast('Notifications allowed', 'success');
-    }
-  };
+  function updateNotifBadge() { if (window.kyUpdateNotifBadge) window.kyUpdateNotifBadge(); }
+  function applyPlatformCapabilityGuards() { if (window.kyApplyPlatformCapabilityGuards) window.kyApplyPlatformCapabilityGuards(); }
   document.addEventListener('change', async function (e) {
     var c = e.target; if (!c.dataset || !c.dataset.key || c.disabled) return;
     var key = c.dataset.key, kind = c.dataset.kind;
@@ -484,16 +433,16 @@ SETTINGS_JS = r"""
     $$('[data-key]').forEach(function (c) { if (!c.disabled && s[c.dataset.key] !== undefined) writeCtl(c, s[c.dataset.key]); });
     cats = (s.categories || ['Default']).slice();
     rules = (s.auto_cat_rules || []).map(function (x) { return { ext: x.ext || '', category: x.category || 'Default' }; });
-    renderCats(); renderRules(); renderSources(); renderRss(); fillRssCats(); syncSoundUi(); updateNotifBadge();
-    driveState(); if (!isPhone()) loadTok(); loadShortcutsPanel();
+    renderCats(); renderRules(); renderSources(); renderRss(); fillRssCats(); syncSoundUi(); updateNotifBadge(); applyPlatformCapabilityGuards();
+    driveState(); if (!isPhone()) loadTok(); loadShortcutsPanel().then(applyPlatformCapabilityGuards);
     if (isPhone()) {
       if (el('srcName')) { el('srcName').value = ''; el('srcName').placeholder = 'Name'; }
       if (el('srcUrl')) { el('srcUrl').value = ''; el('srcUrl').placeholder = 'URL'; }
       if (el('catNew')) { el('catNew').value = ''; }
     }
   }
-  function initShortcutRow() { var r = el('desktopShortcutRow'), b = el('btnAddShortcut'), api = window.pywebview && window.pywebview.api; if (!r || !b || !api || !api.create_shortcut) return; r.classList.remove('hidden'); b.onclick = async function () { b.disabled = true; try { var res = await api.create_shortcut(); toast(res && res.ok ? (res.msg || 'Shortcut created') : ((res && res.error) || 'Failed to create shortcut'), res && res.ok ? 'success' : 'error'); } catch (e) { toast('Failed to create shortcut', 'error'); } b.disabled = false; }; }
+  function initShortcutRow() { var r = el('desktopShortcutRow'), b = el('btnAddShortcut'), api = window.pywebview && window.pywebview.api; applyPlatformCapabilityGuards(); if (!r || !b || !api || !api.create_shortcut) return; r.classList.remove('hidden'); b.onclick = async function () { b.disabled = true; try { var res = await api.create_shortcut(); toast(res && res.ok ? (res.msg || 'Shortcut created') : ((res && res.error) || 'Failed to create shortcut'), res && res.ok ? 'success' : 'error'); } catch (e) { toast('Failed to create shortcut', 'error'); } b.disabled = false; }; }
   window.addEventListener('pywebviewready', initShortcutRow);
-  buildSearchIndex(); setMode(mode); syncHash(); load(); initShortcutRow();
+  buildSearchIndex(); setMode(mode); syncHash(); load(); initShortcutRow(); applyPlatformCapabilityGuards();
 })();
 """

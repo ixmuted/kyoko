@@ -96,17 +96,19 @@ def find_free_port(preferred=None):
         return s.getsockname()[1]
 
 
-def fetch_live_trackers():
-    """Fetch fresh public BitTorrent trackers with deduplicated built-in fallback."""
+def fetch_live_trackers(max_trackers=28):
+    """Fetch fresh public BitTorrent trackers with deduplicated built-in fallback (capped for speed & battery)."""
     trackers = []
     for url in CONFIG["TRACKER_SOURCES"]:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "KYOKO-Engine"})
-            with urllib.request.urlopen(req, timeout=4) as resp:
+            with urllib.request.urlopen(req, timeout=3) as resp:
                 for line in resp.read().decode("utf-8", errors="ignore").splitlines():
                     t = line.strip()
                     if t.startswith(("udp://", "http://", "https://", "wss://")):
                         trackers.append(t)
+                        if len(trackers) >= max_trackers:
+                            break
             if len(trackers) >= 15:
                 break
         except Exception:
@@ -118,7 +120,23 @@ def fetch_live_trackers():
         if t not in seen:
             seen.add(t)
             merged.append(t)
+            if len(merged) >= max_trackers:
+                break
     return merged
+
+
+def normalize_btih_hex(raw_hash):
+    """Normalize 40-char hex or 32-char Base32 BTIH infohash into 40-char lowercase hex."""
+    s = (raw_hash or "").strip()
+    if re.fullmatch(r"[0-9a-fA-F]{40}", s):
+        return s.lower()
+    if re.fullmatch(r"[A-Za-z2-7]{32}", s):
+        try:
+            import base64 as _b64
+            return _b64.b32decode(s.upper()).hex().lower()
+        except Exception:
+            return s.lower()
+    return s.lower()
 
 
 def canonical_uri_key(uri):
@@ -128,11 +146,39 @@ def canonical_uri_key(uri):
     if low.startswith("magnet:?"):
         m = re.search(r"xt=urn:btih:([a-z0-9]{32,40})", low)
         if m:
-            return f"btih:{m.group(1)}"
+            return f"btih:{normalize_btih_hex(m.group(1))}"
         m2 = re.search(r"xt=urn:btmh:1220([a-f0-9]{64})", low)
         if m2:
             return f"btmh:{m2.group(1)}"
     return f"uri:{hashlib.sha256(s.encode('utf-8', errors='ignore')).hexdigest()}"
+
+
+def has_real_payload_files(path):
+    """Return True only if path points to at least one real non-empty downloaded payload file."""
+    if not path or not os.path.exists(path):
+        return False
+    ignore_ext = (".aria2", ".part", ".tmp")
+    ignore_names = {"dht.dat", "dht6.dat", "aria2.log", "aria2.session"}
+    try:
+        if os.path.isfile(path):
+            bn = os.path.basename(path).lower()
+            return bn not in ignore_names and not bn.endswith(ignore_ext) and os.path.getsize(path) > 0
+        if os.path.isdir(path):
+            for _root, _dirs, files in os.walk(path):
+                for fn in files:
+                    low = fn.lower()
+                    if low in ignore_names or low.endswith(ignore_ext):
+                        continue
+                    fp = os.path.join(_root, fn)
+                    try:
+                        if os.path.isfile(fp) and os.path.getsize(fp) > 0:
+                            return True
+                    except OSError:
+                        continue
+            return False
+    except OSError:
+        return False
+    return False
 
 
 def parse_batch_text_inputs(raw_text):
@@ -173,8 +219,9 @@ def parse_batch_text_inputs(raw_text):
             uri = f"magnet:?xt=urn:btih:{tok.upper()}"
             entry = ("uri", uri, f"InfoHash {tok[:10].upper()}...", f"btih:{tok.lower()}")
         elif re.fullmatch(r"[A-Za-z2-7]{32}", tok):
-            uri = f"magnet:?xt=urn:btih:{tok.upper()}"
-            entry = ("uri", uri, f"Base32 {tok[:10].upper()}...", f"btih:{tok.lower()}")
+            hex_ih = normalize_btih_hex(tok)
+            uri = f"magnet:?xt=urn:btih:{hex_ih.upper()}"
+            entry = ("uri", uri, f"Base32 {tok[:10].upper()}...", f"btih:{hex_ih}")
         elif re.fullmatch(r"[A-Fa-f0-9]{64}", tok):
             uri = f"magnet:?xt=urn:btmh:1220{tok.lower()}"
             entry = ("uri", uri, f"BTv2 {tok[:10].lower()}...", f"btmh:{tok.lower()}")

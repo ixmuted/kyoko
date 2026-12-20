@@ -78,10 +78,12 @@ UI_CSS_COMPONENTS = r"""
 .link-btn { padding: 0; border: 0; background: none; font: inherit; color: var(--ink-secondary); cursor: pointer; }
 .link-btn:hover { color: var(--ink-primary); text-decoration: underline; }
 
-@keyframes kPageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.page, .home > section { animation: kPageIn 220ms var(--ease) both; }
-.btn, .icon-btn, .sb-item, .set-nav-btn, .seg-btn, .insp-tab { transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease), transform 120ms var(--ease), box-shadow 150ms var(--ease); }
-.btn:active:not(:disabled), .icon-btn:active:not(:disabled) { transform: scale(0.98); }
+@keyframes kPageIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes kyPageSwap { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.page, .home > section { animation: kPageIn 240ms var(--ease) both; }
+.ky-page-swap { animation: kyPageSwap 200ms var(--ease) both; }
+.btn, .icon-btn, .sb-item, .set-nav-btn, .seg-btn, .insp-tab { transition: background-color 180ms var(--ease), border-color 180ms var(--ease), color 180ms var(--ease), opacity 180ms var(--ease), box-shadow 180ms var(--ease); }
+.btn:active:not(:disabled), .icon-btn:active:not(:disabled) { opacity: 0.88; }
 html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no-anim="1"] .page { transition: none !important; animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .page, .home > section, .modal-card, .drawer { animation: none !important; transition: none !important; } }
 @media (min-width: 900px) {
@@ -120,10 +122,10 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 /* ============================ Popover menus ============================ */
 .popover-surface, .menu-pop {
   position: fixed; z-index: 400; min-width: 200px; max-width: 320px; padding: 6px; border-radius: var(--rad-lg); background: var(--bg-surface); box-shadow: var(--shadow-popover);
-  opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-4px) scale(0.98); transform-origin: top right; transition: opacity 120ms var(--ease), transform 120ms var(--ease), visibility 120ms;
+  opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-4px); transform-origin: top right; transition: opacity 180ms var(--ease), transform 180ms var(--ease), visibility 0s linear 180ms;
 }
-.menu-pop.active, .popover-surface[data-open="true"] { opacity: 1; visibility: visible; pointer-events: auto; transform: none; }
-.menu-item { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: var(--rad-sm); background: transparent; color: var(--ink-secondary); font-size: 13.5px; text-align: left; cursor: pointer; }
+.menu-pop.active, .popover-surface[data-open="true"] { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity 180ms var(--ease), transform 180ms var(--ease), visibility 0s linear 0s; }
+.menu-item { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: var(--rad-sm); background: transparent; color: var(--ink-secondary); font-size: 13.5px; text-align: left; cursor: pointer; transition: background-color 140ms var(--ease), color 140ms var(--ease); }
 .menu-item:hover, .menu-item:focus-visible { background: var(--hover); color: var(--ink-primary); outline: 0; }
 .menu-item.danger { color: var(--status-danger); }
 .menu-item.danger:hover { background: var(--status-danger-soft); }
@@ -136,7 +138,7 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .kdd-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .kdd-trigger {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 38px; padding: 0 10px 0 12px; border: 1px solid var(--border-medium); border-radius: var(--rad-md);
-  background: var(--bg-surface-1); color: var(--ink-primary); font-size: 13.5px; text-align: left; cursor: pointer; transition: border-color 130ms, background-color 130ms;
+  background: var(--bg-surface-1); color: var(--ink-primary); font-size: 13.5px; text-align: left; cursor: pointer; transition: border-color 160ms var(--ease), background-color 160ms var(--ease), box-shadow 160ms var(--ease);
 }
 .kdd-trigger:hover { border-color: var(--border-strong); }
 .kdd.open .kdd-trigger { border-color: var(--accent-focus); box-shadow: 0 0 0 3px var(--accent-focus-ring); }
@@ -144,11 +146,11 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .kdd-trigger:disabled { opacity: 0.5; cursor: not-allowed; }
 .kdd-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kdd-label.ph { color: var(--ink-muted); }
-.kdd-chev { display: inline-flex; color: var(--ink-muted); transition: transform 160ms var(--ease); }
+.kdd-chev { display: inline-flex; color: var(--ink-muted); transition: transform 200ms var(--ease); }
 .kdd.open .kdd-chev { transform: rotate(180deg); }
-.kdd-pop { position: fixed; z-index: 480; max-height: 300px; overflow: auto; padding: 6px; border-radius: var(--rad-lg); background: var(--bg-surface); box-shadow: var(--shadow-popover); opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-4px); transition: opacity 120ms, transform 120ms, visibility 120ms; }
-.kdd-pop.active { opacity: 1; visibility: visible; pointer-events: auto; transform: none; }
-.kdd-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: var(--rad-sm); color: var(--ink-secondary); font-size: 13.5px; cursor: pointer; }
+.kdd-pop { position: fixed; z-index: 480; max-height: 300px; overflow: auto; padding: 6px; border-radius: var(--rad-lg); background: var(--bg-surface); box-shadow: var(--shadow-popover); opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-4px); transition: opacity 180ms var(--ease), transform 180ms var(--ease), visibility 0s linear 180ms; }
+.kdd-pop.active { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity 180ms var(--ease), transform 180ms var(--ease), visibility 0s linear 0s; }
+.kdd-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: var(--rad-sm); color: var(--ink-secondary); font-size: 13.5px; cursor: pointer; transition: background-color 140ms var(--ease), color 140ms var(--ease); }
 .kdd-opt:hover, .kdd-opt.kb { background: var(--hover); color: var(--ink-primary); }
 .kdd-opt.selected { color: var(--ink-primary); font-weight: 500; }
 .kdd-opt .ck { display: inline-flex; opacity: 0; color: var(--accent-brand-ink); }
@@ -156,8 +158,8 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .kdd-opt[aria-disabled="true"] { opacity: 0.4; pointer-events: none; }
 
 /* ============================ Dialogs ============================ */
-.modal-backdrop { position: fixed; inset: 0; z-index: 450; display: grid; place-items: center; padding: 20px; background: var(--bg-scrim); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); animation: kFade 160ms var(--ease); }
-.modal-card { width: min(460px, 100%); max-height: calc(100vh - 40px); overflow: auto; padding: 24px; border-radius: var(--rad-xl); background: var(--bg-surface); box-shadow: var(--shadow-modal); animation: kPop 200ms var(--ease); }
+.modal-backdrop { position: fixed; inset: 0; z-index: 450; display: grid; place-items: center; padding: 20px; background: var(--bg-scrim); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); animation: kFade 200ms var(--ease); }
+.modal-card { width: min(460px, 100%); max-height: calc(100vh - 40px); overflow: auto; padding: 24px; border-radius: var(--rad-xl); background: var(--bg-surface); box-shadow: var(--shadow-modal); animation: kPop 240ms var(--ease); }
 .modal-card.lg { width: min(640px, 100%); }
 .modal-card.flush-head { padding: 0; }
 .modal-head-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 14px 14px 22px; border-bottom: 1px solid var(--border-hairline); }
@@ -170,7 +172,7 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 
 /* ============================ Toasts ============================ */
 .toast-container { position: fixed; right: 20px; bottom: 20px; z-index: 600; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
-.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; min-width: 240px; max-width: 400px; padding: 10px 8px 10px 14px; border-radius: var(--rad-lg); background: var(--ink-primary); color: var(--bg-canvas); box-shadow: var(--shadow-md); font-size: 13.5px; animation: kToast 200ms var(--ease); transition: opacity 180ms, transform 180ms; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; min-width: 240px; max-width: 400px; padding: 10px 8px 10px 14px; border-radius: var(--rad-lg); background: var(--ink-primary); color: var(--bg-canvas); box-shadow: var(--shadow-md); font-size: 13.5px; animation: kToast 220ms var(--ease); transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
 .toast.leaving { opacity: 0; transform: translateY(6px); }
 .toast-icon { display: inline-flex; flex: none; }
 .toast.success .toast-icon { color: #3FA878; }
@@ -181,10 +183,10 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 @media (max-width: 640px) { .toast-container { left: 12px; right: 12px; bottom: 12px; align-items: stretch; } .toast { max-width: none; } }
 
 /* ============================ Drawers ============================ */
-.drawer-bg { position: fixed; inset: 0; z-index: 300; background: var(--bg-scrim); opacity: 0; visibility: hidden; transition: opacity 220ms var(--ease), visibility 220ms; }
-.drawer-bg.open, .drawer-bg[data-open="true"] { opacity: 1; visibility: visible; }
-.drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 310; display: flex; flex-direction: column; width: min(480px, 100vw); background: var(--bg-canvas); border-left: 1px solid var(--border-subtle); box-shadow: var(--shadow-drawer); transform: translateX(102%); visibility: hidden; transition: transform 260ms var(--ease), visibility 260ms; }
-.drawer.open, .drawer[data-open="true"] { transform: none; visibility: visible; }
+.drawer-bg { position: fixed; inset: 0; z-index: 300; background: var(--bg-scrim); opacity: 0; visibility: hidden; transition: opacity 240ms var(--ease), visibility 0s linear 240ms; }
+.drawer-bg.open, .drawer-bg[data-open="true"] { opacity: 1; visibility: visible; transition: opacity 240ms var(--ease), visibility 0s linear 0s; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 310; display: flex; flex-direction: column; width: min(480px, 100vw); background: var(--bg-canvas); border-left: 1px solid var(--border-subtle); box-shadow: var(--shadow-drawer); transform: translateX(102%); visibility: hidden; transition: transform 280ms var(--ease), visibility 0s linear 280ms; }
+.drawer.open, .drawer[data-open="true"] { transform: none; visibility: visible; transition: transform 280ms var(--ease), visibility 0s linear 0s; }
 .drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 14px 14px 20px; border-bottom: 1px solid var(--border-hairline); }
 .drawer-title { min-width: 0; font-family: var(--font-display); font-size: 22px; font-weight: 500; letter-spacing: -0.01em; }
 .drawer-title span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -362,15 +364,14 @@ html[data-theme="light"] .progress > span, html.light .progress > span { backgro
   .insp-file { min-height: 44px; font-size: 14px; }
   .insp-file .sz, .insp-val-trunc { font-size: 13px; }
   .sr-title { font-size: 15px; }
-  .sidebar { transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), visibility 300ms; }
-  .drawer { transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), visibility 320ms; }
-  .drawer-bg { transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1), visibility 260ms; }
-  .modal-card { animation: kSheetUp 280ms cubic-bezier(0.22, 1, 0.36, 1); }
-  .btn:active:not(:disabled), .icon-btn:active:not(:disabled), .nav-item:active, .utab:active, .insp-tab:active { transform: scale(0.97); }
-  .job { transition: background-color 140ms, transform 140ms cubic-bezier(0.22, 1, 0.36, 1); }
-  .job:active:not(:has(.job-actions:active, button:active, a:active, input:active, label:active)) { transform: scale(0.992); }
+  .sidebar { transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 300ms; }
+  .drawer { transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 300ms; }
+  .drawer-bg { transition: opacity 240ms cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 240ms; }
+  .modal-card { animation: kSheetUp 280ms cubic-bezier(0.16, 1, 0.3, 1); }
+  .btn:active:not(:disabled), .icon-btn:active:not(:disabled), .nav-item:active, .utab:active, .insp-tab:active { opacity: 0.86; }
+  .job { transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1); }
 }
-@keyframes kSheetUp { from { opacity: 0; transform: translateY(22px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes kSheetUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .insp-pane, .sr-custom-card, .modal-card { animation: none !important; }
   .sidebar, .drawer, .drawer-bg, .job { transition: none !important; }

@@ -95,7 +95,16 @@ def start_server(work_dir, state_dir, aria2_bin="", port=6888, token=None):
         configure_paths(work_dir, state_dir)
 
         settings = load_settings()
-        settings["download_dir"] = CONFIG["WORK_DIR"]
+        custom_dir = str(settings.get("download_dir") or "").strip()
+        keep_custom = False
+        if custom_dir and os.path.abspath(custom_dir) != os.path.abspath(CONFIG["WORK_DIR"]):
+            try:
+                os.makedirs(custom_dir, exist_ok=True)
+                keep_custom = os.path.isdir(custom_dir) and os.access(custom_dir, os.W_OK)
+            except OSError:
+                keep_custom = False
+        if not keep_custom:
+            settings["download_dir"] = CONFIG["WORK_DIR"]
         settings["auto_drive"] = False
         save_settings(settings)
 
@@ -359,17 +368,22 @@ def apply_android_power_profile(power_save=False, metered=False):
     try:
         opts = {}
         if power_save:
-            opts["max-concurrent-downloads"] = "2"
-            opts["bt-max-peers"] = "35"
+            opts["max-concurrent-downloads"] = "1"
+            opts["bt-max-peers"] = "40"
+            opts["bt-request-peer-speed-limit"] = "500K"
         elif metered:
-            opts["bt-max-peers"] = "50"
+            opts["max-concurrent-downloads"] = "2"
+            opts["bt-max-peers"] = "55"
+            opts["bt-request-peer-speed-limit"] = "750K"
         else:
             mgr = _STATE.get("manager")
             cfg = getattr(mgr, "settings", {}) if mgr else {}
-            opts["max-concurrent-downloads"] = str(max(1, min(16, int(cfg.get("max_parallel", 4) or 4))))
+            opts["max-concurrent-downloads"] = str(max(1, min(6, int(cfg.get("max_parallel", 3) or 3))))
             raw_mp = str(cfg.get("max_peers", "auto") or "auto").strip().lower()
-            mp = 250 if raw_mp == "auto" else max(10, min(350, int(raw_mp)))
+            mp = 90 if raw_mp == "auto" else max(10, min(140, int(raw_mp)))
             opts["bt-max-peers"] = str(mp)
+            psl = str(cfg.get("bt_request_peer_speed_limit", "auto") or "auto").strip()
+            opts["bt-request-peer-speed-limit"] = "1M" if psl.lower() == "auto" else psl.upper()
         eng.rpc("aria2.changeGlobalOption", [opts])
         return True
     except Exception:

@@ -148,7 +148,7 @@ html.light,
   --radius-xl: var(--rad-xl);
   --radius-full: var(--rad-pill);
 
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --sb-w: 264px;
   --sb-w-collapsed: 64px;
 }
@@ -159,13 +159,13 @@ html.light,
   --accent-toggle-off: #3F3F42;
   --danger: var(--status-danger);
   --success: var(--status-ok);
-  --ease-sheet-in: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-sheet-in: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-sheet-out: cubic-bezier(0.4, 0, 1, 1);
-  --ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
-  --ease-out: cubic-bezier(0.2, 0, 0, 1);
-  --dur-fast: 150ms;
-  --dur-med: 260ms;
-  --dur-sheet: 320ms;
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 160ms;
+  --dur-med: 240ms;
+  --dur-sheet: 300ms;
 
   --font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-ui: var(--font-serif);

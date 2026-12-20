@@ -165,3 +165,104 @@ def toggle_upload_seed(mgr, upload_id, enable=None, hours=6):
     rec["seed_until"] = until
     save_uploads(ups)
     return {"ok": True, "seeding": True, "seed_until": until, "hours": hrs}
+
+
+def compute_auto_peer_opts(settings, speed_history, last_tier=None):
+    """Compute (tier, rpc_opts) for adaptive peer scaling, or (None, None) if unchanged."""
+    import os
+    auto_mp = str(settings.get("max_peers", "auto") or "auto").strip().lower() == "auto"
+    auto_psl = str(settings.get("bt_request_peer_speed_limit", "auto") or "auto").strip().lower() == "auto"
+    if not (auto_mp or auto_psl):
+        return None, None
+    recent = list(speed_history)[-8:]
+    if len(recent) < 4:
+        return None, None
+    avg_mb = (sum(recent) / len(recent)) / 1048576.0
+    peak_mb = max(recent) / 1048576.0
+    eff_mb = max(avg_mb, peak_mb * 0.75)
+    is_android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA") or os.environ.get("KYOKO_ARIA2_BIN"))
+    if is_android:
+        if eff_mb >= 16.0: tier, peers, thresh = "ultra", 140, "4M"
+        elif eff_mb >= 6.0: tier, peers, thresh = "fast", 120, "2M"
+        elif eff_mb >= 2.0: tier, peers, thresh = "med", 100, "1M"
+        elif eff_mb >= 0.5: tier, peers, thresh = "mod", 80, "750K"
+        else:
+            if len(recent) < 12 or peak_mb >= 0.5:
+                return None, None
+            tier, peers, thresh = "low", 60, "500K"
+    else:
+        if eff_mb >= 20.0: tier, peers, thresh = "ultra", 240, "8M"
+        elif eff_mb >= 8.0: tier, peers, thresh = "fast", 200, "4M"
+        elif eff_mb >= 2.0: tier, peers, thresh = "med", 160, "2M"
+        elif eff_mb >= 0.5: tier, peers, thresh = "mod", 130, "1500K"
+        else:
+            if len(recent) < 12 or peak_mb >= 0.5:
+                return None, None
+            tier, peers, thresh = "low", 100, "1M"
+    if tier == last_tier:
+        return None, None
+    opts = {}
+    if auto_mp:
+        opts["bt-max-peers"] = str(peers)
+    if auto_psl:
+        opts["bt-request-peer-speed-limit"] = thresh
+    return tier, opts
+
+
+def scan_directory_size(root, has_jobs):
+    """Fast recursive byte total under root via os.scandir."""
+    import os
+    if not os.path.isdir(root):
+        return 0
+    if not has_jobs:
+        try:
+            with os.scandir(root) as it:
+                if next(it, None) is None:
+                    return 0
+        except OSError:
+            pass
+
+    def _scan(p):
+        acc = 0
+        try:
+            with os.scandir(p) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            acc += _scan(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            acc += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+        return acc
+
+    return _scan(root)
+
+
+def extract_job_info_hash(j):
+    from kyoko.config import normalize_btih_hex
+    ih = str(j.get("info_hash") or "").strip()
+    if ih:
+        return normalize_btih_hex(ih) or ih.lower()
+    src = str(j.get("source_uri") or "")
+    m = re.search(r"urn:btih:([a-fA-F0-9]{40}|[A-Za-z2-7]{32})", src, re.IGNORECASE)
+    if m:
+        return normalize_btih_hex(m.group(1)) or m.group(1).lower()
+    m2 = re.search(r"urn:btmh:1220([a-fA-F0-9]{64})", src, re.IGNORECASE)
+    if m2:
+        return m2.group(1).lower()
+    return ""
+
+
+def canonical_job_magnet(j):
+    import urllib.parse
+    src = str(j.get("source_uri") or "").strip()
+    if src.lower().startswith("magnet:?"):
+        return src
+    ih = extract_job_info_hash(j)
+    if ih:
+        dn = urllib.parse.quote(str(j.get("name") or "Torrent"))
+        return f"magnet:?xt=urn:btih:{ih}&dn={dn}"
+    return src

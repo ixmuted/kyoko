@@ -103,7 +103,6 @@ def _render_sidebar(active):
     <a class="sb-item" href="/terms">{icon("file-text", 18)}<span class="sb-label">Terms</span></a>
   </div>
   <div class="sb-foot">
-    <a href="/settings" class="icon-btn sb-mobile-settings-btn" aria-label="Settings" data-tip="Settings">{icon("settings", 18)}</a>
     <a href="/settings#sec-engine" class="sb-status-pill" id="sbStatusLink" data-tip="Local engine settings">
       <span class="status-dot" id="sbConnDot" data-state="ok"></span>
       <span class="sb-status-text"><span id="sbStatusText">Local</span><small id="sbSpeed">Idle</small></span>

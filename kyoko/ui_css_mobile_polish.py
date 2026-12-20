@@ -191,7 +191,7 @@ UI_CSS_MOBILE_POLISH = r"""
     font-size: 14.5px;
     font-weight: 500;
     animation: kyCardIn var(--m-short-4) var(--m-ease-std-dec);
-    transition: background-color var(--m-short-2) var(--m-ease-std), transform var(--m-short-2) var(--m-ease-std-acc);
+    transition: background-color 180ms var(--m-ease-std), border-color 180ms var(--m-ease-std);
   }
   body[data-page="settings"] .categories-card #catChips .chip-lbl {
     display: inline-flex;
@@ -208,7 +208,6 @@ UI_CSS_MOBILE_POLISH = r"""
   }
   body[data-page="settings"] .categories-card #catChips .chip:active {
     background: var(--bg-surface-3);
-    transform: scale(0.99);
   }
   body[data-page="settings"] .categories-card #catAdd {
     border-radius: 12px;
@@ -329,10 +328,10 @@ UI_CSS_MOBILE_POLISH = r"""
   /* ---------- 5. Settings Sub-Pages Micro-Craft ---------- */
   /* Zero-reflow top bar & silky dropdown-curve Settings transitions */
   body[data-page="settings"].mobile-set-detail .set-pane {
-    animation: kySlideInRight 180ms var(--m-ease-std) both;
+    animation: kySlideInRight 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   body[data-page="settings"].mobile-set-list.is-back-nav .set-rail {
-    animation: kySlideInLeft 180ms var(--m-ease-std) both;
+    animation: kySlideInLeft 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
   /* Engine loopback table: never clip off-screen on 360dp phones */
@@ -395,12 +394,12 @@ UI_CSS_MOBILE_POLISH = r"""
     font-size: 12.5px;
     font-weight: 500;
     color: var(--ink-secondary);
-    transition: border-color var(--m-short-3) var(--m-ease-std),
-                box-shadow var(--m-short-3) var(--m-ease-std),
-                transform var(--m-short-2) var(--m-ease-std-acc);
+    transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+                box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+                background-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }
   body[data-page="settings"] .theme-opt:active {
-    transform: scale(0.96);
+    background: var(--bg-surface-3);
   }
   body[data-page="settings"] .theme-opt.active {
     border-color: var(--m-accent);

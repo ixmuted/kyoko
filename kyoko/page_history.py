@@ -4,6 +4,7 @@
 
 import json
 
+from kyoko.ui_details_modal_js import DETAILS_MODAL_JS
 from kyoko.ui_icons import icon, illustration
 from kyoko.ui_tokens import page_shell
 
@@ -161,6 +162,7 @@ HISTORY_JS = r"""
       '<div class="job-actions">' +
         (src && !(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone()) ? '<button class="icon-btn sm" type="button" data-readd="' + esc(h.id) + '" title="Restore" aria-label="Restore">' + I('refresh-cw', 16) + '</button>' : '') +
         (h.save_path && !K.inColab && !/KyokoAndroid/i.test(navigator.userAgent || '') && !(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) ? '<button class="icon-btn sm" type="button" data-open-dir="' + esc(h.id) + '" data-tip="Open folder" aria-label="Open folder">' + I('folder-open', 16) + '</button>' : '') +
+        '<button class="icon-btn sm" type="button" data-hdet="' + esc(h.id) + '" data-tip="Transfer details" aria-label="Transfer details">' + I('info', 16) + '</button>' +
         '<button class="icon-btn sm" type="button" data-hk="' + esc(h.id) + '" title="More actions" aria-label="More actions">' + KEBAB_ICO + '</button>' +
       '</div></div>';
   }
@@ -213,6 +215,10 @@ HISTORY_JS = r"""
     } else pager.classList.add('hidden');
   }
 
+  function openLibraryDetails(h) {
+    window.__kyOpenLibraryDetails(h, { source: source, hash: itemHash, ts: itemTs, fmtDate: fmtFullDateTime, states: LIB_ST });
+  }
+
   /* ---------- Events ---------- */
   document.addEventListener('change', function (e) {
     var c = e.target.getAttribute && e.target.getAttribute('data-hsel');
@@ -259,8 +265,14 @@ HISTORY_JS = r"""
     }
     var re = e.target.closest('[data-readd], [data-lib-det-readd]');
     if (re) { var h1 = find(re.dataset.readd || re.dataset.libDetReadd); if (h1) { var dm = document.querySelector('.modal-scrim.open .modal-close'); if (dm) dm.click(); readd(h1); } return; }
+    var cpL = e.target.closest('[data-lib-det-copy]');
+    if (cpL) { var hc = find(cpL.dataset.libDetCopy); if (hc) copyText(source(hc)).then(function (ok) { copied(ok, 'Magnet'); }); return; }
+    var odL = e.target.closest('[data-lib-det-open]');
+    if (odL) { var ho = find(odL.dataset.libDetOpen); if (ho) openFolder(ho); return; }
     var qrB = e.target.closest('[data-lib-det-qr]');
-    if (qrB) { var hq = find(qrB.dataset.libDetQr); if (hq) { var dm2 = document.querySelector('.modal-scrim.open .modal-close'); if (dm2) dm2.click(); setTimeout(function () { openQrModal(hq.name, source(hq), itemHash(hq)); }, 140); } return; }
+    if (qrB) { var hq = find(qrB.dataset.libDetQr); if (hq) { var dm2 = document.querySelector('.modal-scrim.open .modal-close'); if (dm2) dm2.click(); setTimeout(function () { openQrModal(hq.name, source(hq), itemHash(hq)); }, 180); } return; }
+    var detBtn = e.target.closest('[data-hdet]');
+    if (detBtn) { var hd = find(detBtn.dataset.hdet); if (hd) openLibraryDetails(hd); return; }
     var od = e.target.closest('[data-open-dir]');
     if (od) { var h2 = find(od.dataset.openDir); if (h2) openFolder(h2); return; }
     var k = e.target.closest('[data-hk]');
@@ -269,6 +281,8 @@ HISTORY_JS = r"""
       if (!h) return;
       var src = source(h), ih = itemHash(h);
       KMenu.open(k, [
+        { label: 'Transfer details', icon: 'info', onClick: function () { openLibraryDetails(h); } },
+        { sep: true },
         { label: 'Restore', icon: 'refresh-cw', hidden: !src, onClick: function () { readd(h); } },
         { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename entry', label: 'Name', value: h.name, maxlength: 180 }); if (n && n.trim()) { var res = await act('rename_history', { entry_id: h.id, name: n.trim() }); toast(res.ok ? 'Renamed' : (res.error || 'Rename failed'), res.ok ? 'success' : 'error'); if (res.ok) load(hp); } } },
         { label: 'Open folder', icon: 'folder-open', hidden: !h.save_path || !!K.inColab || /KyokoAndroid/i.test(navigator.userAgent || '') || !!(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches), onClick: function () { openFolder(h); } },
@@ -296,22 +310,7 @@ HISTORY_JS = r"""
       if (selecting) { toggleSel(row.dataset.hid); return; }
       if (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) {
         var item = find(row.dataset.hid);
-        if (item) {
-          row.classList.add('is-card-tap');
-          setTimeout(function () { row.classList.remove('is-card-tap'); }, 150);
-          var srcL = source(item), ihL = itemHash(item), dL = itemTs(item);
-          var stL = LIB_ST[item.status] || [item.status || 'Unknown', 'plain', 'file'];
-          var detHtml = '<div class="lib-det-sheet">' +
-            '<div class="insp-row"><span>Status</span><span class="badge">' + esc(stL[0]) + '</span></div>' +
-            '<div class="insp-row"><span>Size</span><span class="mono">' + esc(item.size ? fmtBytes(item.size) : '--') + '</span></div>' +
-            (item.category ? '<div class="insp-row"><span>Category</span><span>' + esc(item.category) + '</span></div>' : '') +
-            (dL ? '<div class="insp-row"><span>Date</span><span class="mono">' + esc(fmtFullDateTime(dL)) + '</span></div>' : '') +
-            '<div class="lib-det-acts">' +
-              (srcL ? '<button type="button" class="btn primary" data-lib-det-readd="' + esc(item.id) + '">' + I('refresh-cw', 15) + '<span>Restore</span></button>' : '') +
-              (srcL || ihL ? '<button type="button" class="btn" data-lib-det-qr="' + esc(item.id) + '">' + I('qr-code', 15) + '<span>Share QR</span></button>' : '') +
-            '</div></div>';
-          dialog({ title: item.name || 'Transfer details', flushHead: true, hideActions: true, html: detHtml });
-        }
+        if (item) openLibraryDetails(item);
       }
     }
   });
@@ -480,4 +479,4 @@ def render_history_page(manager, port, token, search_box_fn=None, pager_fn=None)
 
   {pager_html}
 </div>"""
-    return page_shell("Library", "history", body, HISTORY_JS, settings=s, token=token)
+    return page_shell("Library", "history", body, DETAILS_MODAL_JS + "\n" + HISTORY_JS, settings=s, token=token)

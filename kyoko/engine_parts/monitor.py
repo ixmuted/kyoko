@@ -29,7 +29,7 @@ from kyoko.config import (
     load_search_history, save_search_history, load_uploads, save_uploads,
     IN_COLAB, CONFIG, colab_drive, fmt_bytes, sanitize_filename,
     get_free_space, is_drive_mounted, find_free_port,
-    parse_batch_text_inputs, canonical_uri_key, list_job_files,
+    parse_batch_text_inputs, canonical_uri_key, normalize_btih_hex, list_job_files,
     ensure_aria2_installed, load_settings, save_settings,
     list_network_interfaces, load_history, save_history,
     reset_settings_to_defaults,
@@ -41,17 +41,41 @@ from kyoko.engine_parts.helpers import (
 
 class MonitorMixin:
     def _monitor_loop(self):
+        wake_ev = getattr(self, "_wake_event", None)
+        if wake_ev is None:
+            wake_ev = threading.Event()
+            self._wake_event = wake_ev
+        is_android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA") or os.environ.get("KYOKO_ARIA2_BIN"))
+        active_interval = 1.25 if is_android else CONFIG["MONITOR_INTERVAL_SEC"]
+
         while not self.stop_event.is_set():
+            wake_ev.clear()
             agg_dl = 0
             agg_ul = 0
             with self.lock:
                 tracked = [
                     (jid, j["gid"])
-                    for jid, j in self.jobs.items()
+                    for j, jid in ((self.jobs[k], k) for k in self.jobs)
                     if j.get("gid") and j["status"] in ("resolving", "downloading", "queued", "paused")
                 ]
+                has_active_work = any(
+                    j["status"] in ("resolving", "downloading", "queued")
+                    for j in self.jobs.values()
+                )
 
-            self._check_bandwidth_schedule()
+            if self.settings.get("alt_schedule_enabled"):
+                self._check_bandwidth_schedule()
+
+            if not tracked:
+                # Zero active/paused transfers: check RSS occasionally and sleep efficiently (zero RPC wakeups!)
+                if self.settings.get("rss_feeds"):
+                    poll_sec = max(60, int(self.settings.get("rss_poll_minutes", 15)) * 60)
+                    if (time.time() - self._last_rss_poll) >= poll_sec:
+                        self._last_rss_poll = time.time()
+                        self.io_pool.submit(self.poll_rss_feeds)
+                wake_ev.wait(timeout=15.0)
+                continue
+
             batch_statuses = {}
             if len(tracked) > 1 and hasattr(self.engine, "multicall"):
                 try:
@@ -79,8 +103,14 @@ class MonitorMixin:
                     except Exception:
                         pass
                     try:
-                        if getattr(self, "trackers_csv", ""):
-                            self.engine.rpc("aria2.changeOption", [new_gid, {"bt-tracker": self.trackers_csv}])
+                        with self.lock:
+                            src_uri = (self.jobs.get(jid) or {}).get("source_uri") or ""
+                        from kyoko.engine_parts.torrent_meta import extract_magnet_trackers
+                        extra_tr = extract_magnet_trackers(src_uri)
+                        base_tr = [t.strip() for t in (getattr(self, "trackers_csv", "") or "").split(",") if t.strip()]
+                        merged_tr = ",".join(list(dict.fromkeys(extra_tr + base_tr))[:32])
+                        if merged_tr:
+                            self.engine.rpc("aria2.changeOption", [new_gid, {"bt-tracker": merged_tr}])
                     except Exception:
                         pass
                     with self.lock:
@@ -234,7 +264,7 @@ class MonitorMixin:
                 self.io_pool.submit(self.poll_rss_feeds)
 
             self._persist_queue(force=False)
-            time.sleep(CONFIG["MONITOR_INTERVAL_SEC"])
+            wake_ev.wait(timeout=active_interval if has_active_work else 5.0)
 
     def _auto_tune_peers(self):
         """Dynamically scale bt-max-peers and bt-request-peer-speed-limit when set to 'auto'."""
@@ -242,35 +272,8 @@ class MonitorMixin:
         if now - getattr(self, "_last_peer_tune_at", 0.0) < 8.0:
             return
         self._last_peer_tune_at = now
-        auto_mp = str(self.settings.get("max_peers", "auto") or "auto").strip().lower() == "auto"
-        auto_psl = str(self.settings.get("bt_request_peer_speed_limit", "auto") or "auto").strip().lower() == "auto"
-        if not (auto_mp or auto_psl):
-            return
-        recent = list(self.speed_history)[-8:]
-        if len(recent) < 4:
-            return
-        avg_mb = (sum(recent) / len(recent)) / 1048576.0
-        peak_mb = max(recent) / 1048576.0
-        eff_mb = max(avg_mb, peak_mb * 0.75)
-        if eff_mb >= 20.0:
-            tier, peers, thresh = "ultra", 350, "50M"
-        elif eff_mb >= 8.0:
-            tier, peers, thresh = "fast", 280, "35M"
-        elif eff_mb >= 2.0:
-            tier, peers, thresh = "med", 200, "15M"
-        elif eff_mb >= 0.5:
-            tier, peers, thresh = "mod", 180, "12M"
-        else:
-            if len(recent) < 12 or peak_mb >= 0.5:
-                return
-            tier, peers, thresh = "low", 150, "10M"
-        if tier == getattr(self, "_auto_peer_tier", None):
-            return
-        opts = {}
-        if auto_mp:
-            opts["bt-max-peers"] = str(peers)
-        if auto_psl:
-            opts["bt-request-peer-speed-limit"] = thresh
+        from kyoko.engine_parts.helpers import compute_auto_peer_opts
+        tier, opts = compute_auto_peer_opts(self.settings, self.speed_history, getattr(self, "_auto_peer_tier", None))
         if opts:
             try:
                 self.engine.rpc("aria2.changeGlobalOption", [opts])
@@ -436,21 +439,13 @@ class MonitorMixin:
 
     def _compute_storage_used(self):
         now = time.time()
-        if (now - self._last_storage_scan) < 12.0:
+        if (now - self._last_storage_scan) < 60.0:
             return self._storage_used
         self._last_storage_scan = now
-        total = 0
-        try:
-            root = CONFIG["WORK_DIR"]
-            if os.path.isdir(root):
-                for dp, _, fns in os.walk(root):
-                    for fn in fns:
-                        try:
-                            total += os.path.getsize(os.path.join(dp, fn))
-                        except Exception:
-                            pass
-        except Exception:
-            pass
+        from kyoko.engine_parts.helpers import scan_directory_size
+        with self.lock:
+            has_jobs = bool(self.jobs)
+        total = scan_directory_size(CONFIG["WORK_DIR"], has_jobs)
         self._storage_used = total
         return total
 
@@ -470,24 +465,9 @@ class MonitorMixin:
 
     @staticmethod
     def _extract_info_hash(j):
-        ih = str(j.get("info_hash") or "").strip().lower()
-        if ih:
-            return ih
-        src = str(j.get("source_uri") or "")
-        m = re.search(r"urn:btih:([a-fA-F0-9]{40}|[A-Za-z2-7]{32})", src, re.IGNORECASE)
-        if m:
-            return m.group(1).lower()
-        m2 = re.search(r"urn:btmh:1220([a-fA-F0-9]{64})", src, re.IGNORECASE)
-        if m2:
-            return m2.group(1).lower()
-        return ""
+        from kyoko.engine_parts.helpers import extract_job_info_hash
+        return extract_job_info_hash(j)
 
     def _canonical_magnet(self, j):
-        src = str(j.get("source_uri") or "").strip()
-        if src.lower().startswith("magnet:?"):
-            return src
-        ih = self._extract_info_hash(j)
-        if ih:
-            dn = urllib.parse.quote(str(j.get("name") or "Torrent"))
-            return f"magnet:?xt=urn:btih:{ih}&dn={dn}"
-        return src
+        from kyoko.engine_parts.helpers import canonical_job_magnet
+        return canonical_job_magnet(j)

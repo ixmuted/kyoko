@@ -72,9 +72,9 @@ class Aria2Engine:
         bt_port = int(cfg.get("bt_port", 6881) or 6881)
         is_android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA") or os.environ.get("KYOKO_ARIA2_BIN"))
         raw_mp = str(cfg.get("max_peers", "auto") or "auto").strip().lower()
-        max_peers = (250 if is_android else 300) if raw_mp == "auto" else max(10, min(500, int(raw_mp)))
+        max_peers = (90 if is_android else 160) if raw_mp == "auto" else max(10, min(500, int(raw_mp)))
         raw_psl = str(cfg.get("bt_request_peer_speed_limit", "auto") or "auto").strip().lower()
-        peer_speed_limit = "50M" if (not raw_psl or raw_psl == "auto") else raw_psl.upper()
+        peer_speed_limit = ("1M" if is_android else "2M") if (not raw_psl or raw_psl == "auto") else raw_psl.upper()
 
         file_alloc = "none" if is_android else (cfg.get("file_allocation") if cfg.get("file_allocation") in ("none", "prealloc", "trunc", "falloc") else "trunc")
         dht_path = os.path.join(CONFIG["STATE_DIR"], "dht.dat")
@@ -82,16 +82,29 @@ class Aria2Engine:
         log_path = os.path.join(CONFIG["STATE_DIR"], "aria2.log")
         aria2_bin = resolve_aria2_binary() or "aria2c"
 
-        effective_peers = min(350, max_peers) if is_android else max_peers
-        effective_open_files = min(160, max(100, int(cfg.get("bt_max_open_files", 128) or 128))) if is_android else max(16, min(2048, int(cfg.get("bt_max_open_files", 256) or 256)))
-        effective_cache_mb = min(32, max(24, int(cfg.get("disk_cache_mb", 32) or 32))) if is_android else max(16, min(256, int(cfg.get("disk_cache_mb", 64) or 64)))
-        listen_port_arg = f"{bt_port}-{min(65535, bt_port + 118)}" if is_android else str(bt_port)
+        effective_peers = min(140, max_peers) if is_android else max_peers
+        effective_open_files = min(64, max(32, int(cfg.get("bt_max_open_files", 64) or 64))) if is_android else max(16, min(2048, int(cfg.get("bt_max_open_files", 256) or 256)))
+        effective_cache_mb = min(24, max(16, int(cfg.get("disk_cache_mb", 16) or 16))) if is_android else max(16, min(256, int(cfg.get("disk_cache_mb", 64) or 64)))
+        listen_port_arg = f"{bt_port}-{min(65535, bt_port + 64)}" if is_android else str(bt_port)
         enable_dht = bool(cfg.get("enable_dht", True))
-        enable_dht6 = enable_dht and bool(cfg.get("enable_dht6", True))
+
+        def _has_ipv6():
+            import socket as _sock
+            try:
+                with _sock.socket(_sock.AF_INET6, _sock.SOCK_DGRAM) as s6:
+                    s6.settimeout(0.2)
+                    s6.connect(("2001:4860:4860::8888", 53))
+                    return True
+            except Exception:
+                return False
+
+        enable_dht6 = enable_dht and bool(cfg.get("enable_dht6", True)) and _has_ipv6()
         enable_lpd = bool(cfg.get("enable_lpd", True))
         tr_to = max(3, min(120, int(cfg.get("tracker_timeout", 15) or 15)))
         tr_conn_to = min(10, tr_to) if is_android else tr_to
         tr_read_to = min(12, tr_to) if is_android else tr_to
+        mc_srv = min(8, max(1, int(cfg.get("max_connections_per_server", 8) or 8))) if is_android else max(1, min(16, int(cfg.get("max_connections_per_server", 16) or 16)))
+        split_cnt = min(8, max(1, int(cfg.get("split_count", 8) or 8))) if is_android else max(1, min(64, int(cfg.get("split_count", 16) or 16)))
 
         cmd = [
             aria2_bin,
@@ -103,19 +116,20 @@ class Aria2Engine:
             f"--max-concurrent-downloads={max(1, min(16, int(cfg.get('max_parallel', 4))))}",
             f"--max-overall-download-limit={active_dl or '0'}",
             f"--max-overall-upload-limit={active_ul or '0'}",
-            f"--max-connection-per-server={max(1, min(16, int(cfg.get('max_connections_per_server', 16) or 16)))}",
-            f"--split={max(1, min(64, int(cfg.get('split_count', 16) or 16)))}",
+            f"--max-connection-per-server={mc_srv}",
+            f"--split={split_cnt}",
             f"--min-split-size={cfg.get('min_split_size') or '1M'}",
             f"--listen-port={listen_port_arg}",
             f"--bt-max-peers={effective_peers}",
             f"--bt-max-open-files={effective_open_files}",
             f"--disk-cache={effective_cache_mb}M",
             f"--optimize-concurrent-downloads={'true' if cfg.get('optimize_concurrent_downloads', True) else 'false'}",
-            "--async-dns=true",
+            f"--async-dns={'false' if is_android else 'true'}",
             "--enable-mmap=false",
             f"--bt-request-peer-speed-limit={peer_speed_limit}",
             f"--bt-tracker-connect-timeout={tr_conn_to}",
             f"--bt-tracker-timeout={tr_read_to}",
+            "--bt-tracker-interval=0",
             "--bt-min-crypto-level=arc4",
             f"--bt-require-crypto={'true' if cfg.get('require_crypto') else 'false'}",
             f"--enable-dht={'true' if enable_dht else 'false'}",
@@ -136,22 +150,19 @@ class Aria2Engine:
             f"--allow-overwrite={'true' if cfg.get('allow_overwrite', True) else 'false'}",
             "--auto-file-renaming=false",
             f"--bt-stop-timeout={CONFIG['STALL_TIMEOUT_SEC']}",
-            "--console-log-level=warn",
+            "--console-log-level=error" if is_android else "--console-log-level=warn",
             "--summary-interval=0",
         ]
         if enable_dht6:
             cmd.extend([f"--dht-file-path6={dht6_path}", "--dht-entry-point6=dht.transmissionbt.com:6881"])
         if is_android:
             cmd.extend([
-                "--async-dns-server=1.1.1.1,8.8.8.8,9.9.9.9,2606:4700:4700::1111,2001:4860:4860::8888",
                 f"--dht-listen-port={listen_port_arg}",
-                "--bt-tracker-interval=20",
                 "--bt-hash-check-seed=false",
                 "--lowest-speed-limit=0",
                 "--check-certificate=false",
-                "--console-log-level=error",
-                "--max-download-result=200",
-                "--auto-save-interval=60",
+                "--max-download-result=50",
+                "--auto-save-interval=120",
                 "--bt-enable-hook-after-hash-check=false",
             ])
         cmd.append(f"--max-tries={max(0, min(30, int(cfg.get('max_tries', 8) or 0)))}")
@@ -208,8 +219,8 @@ class Aria2Engine:
             f"--bt-max-peers={effective_peers}",
             f"--bt-request-peer-speed-limit={peer_speed_limit}",
             f"--disk-cache={effective_cache_mb}M",
-            "--max-connection-per-server=16",
-            "--split=16",
+            f"--max-connection-per-server={mc_srv}",
+            f"--split={split_cnt}",
             f"--file-allocation={file_alloc}",
             "--enable-dht=true",
             f"--dht-file-path={dht_path}",
@@ -219,10 +230,10 @@ class Aria2Engine:
             "--allow-overwrite=true",
             "--auto-file-renaming=false",
             "--check-certificate=false",
-            "--async-dns=true",
-            "--async-dns-server=1.1.1.1,8.8.8.8,9.9.9.9",
+            f"--async-dns={'false' if is_android else 'true'}",
             "--dht-entry-point=router.bittorrent.com:6881",
             "--enable-mmap=false",
+            "--bt-tracker-interval=0",
             "--summary-interval=0",
         ]
         if _spawn_and_wait(fallback_cmd):

@@ -309,13 +309,23 @@ class SettingsQueueMixin:
             save_settings(s)
 
         # Apply live aria2 global options
+        is_android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA") or os.environ.get("KYOKO_ARIA2_BIN"))
+        default_mp = "90" if is_android else "160"
+        default_psl = "1M" if is_android else "2M"
         mp_val = self.settings.get("max_peers", "auto")
         psl_val = str(self.settings.get("bt_request_peer_speed_limit", "auto") or "auto").strip()
         self._auto_peer_tier = None
+        if str(mp_val).lower() == "auto":
+            mp_str = default_mp
+        else:
+            try:
+                mp_str = str(max(10, min(140 if is_android else 350, int(mp_val))))
+            except (TypeError, ValueError):
+                mp_str = default_mp
         global_opts = {
             "max-concurrent-downloads": str(self.max_parallel),
-            "bt-max-peers": "250" if str(mp_val).lower() == "auto" else str(mp_val),
-            "bt-request-peer-speed-limit": "50M" if psl_val.lower() == "auto" else psl_val.upper(),
+            "bt-max-peers": mp_str,
+            "bt-request-peer-speed-limit": default_psl if psl_val.lower() == "auto" else psl_val.upper(),
             "all-proxy": self.settings.get("proxy_url", ""),
         }
         try:

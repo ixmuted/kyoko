@@ -13,6 +13,7 @@ COLAB_ONLY = frozenset({"auto_drive"})
 COLAB_UNSUPPORTED = frozenset({
     "lan_enabled", "lan_allowed_ips", "lan_port", "bt_port",
     "enable_lpd", "enable_dht6", "net_interface", "notify_browser_desktop",
+    "keep_running_in_background", "notify_badge",
 })
 
 NAV_GROUPS = [
@@ -234,9 +235,17 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
         if detect_platform() not in ("windows", "linux"):
             return ""
     adv = " adv-only" if ex.get("adv") else ""
-    colab_off = bool(IN_COLAB and key in COLAB_UNSUPPORTED)
-    colab_only_off = bool((not IN_COLAB) and key in COLAB_ONLY)
-    row_disabled = colab_off or colab_only_off
+    from kyoko.updater import detect_platform
+    _plat = detect_platform()
+    plat_off_badge = ""
+    plat_off_tip = ""
+    if IN_COLAB and key in COLAB_UNSUPPORTED:
+        plat_off_badge, plat_off_tip = "Colab unavailable", "Disabled in Google Colab"
+    elif (not IN_COLAB) and key in COLAB_ONLY:
+        plat_off_badge, plat_off_tip = "Colab only", "Only available in Google Colab"
+    elif key == "notify_badge" and _plat != "android":
+        plat_off_badge, plat_off_tip = "Android only", "Only available in the KYOKO Android app"
+    row_disabled = bool(plat_off_badge)
     dis = " disabled" if row_disabled else ""
     row_cls = f"row{adv}{' colab-disabled' if row_disabled else ''}"
     id_attr = f' id="{E(ex["id"])}"' if ex.get("id") else ""
@@ -279,13 +288,13 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
         ctl = f'<input class="input mono" type="text" style="width:220px" {data}{restart}{dis} value="{E(str(val if val is not None else ""))}" placeholder="{E(ex.get("ph", ""))}" aria-label="{E(title)}" autocomplete="off">'
 
     fill = " fill" if kind == "path" else ""
-    rest = ' <span class="badge warn" title="Applies after restarting Kyoko">restart</span>' if ex.get("restart") and not colab_off else ""
-    colab_badge = (' <span class="badge" title="Disabled in Google Colab">Colab unavailable</span>' if colab_off else (' <span class="badge" title="Only available in Google Colab">Colab only</span>' if colab_only_off else ''))
-    extra = ' <span class="badge" id="notifPermBadge"></span>' if (key == "notify_browser_desktop" and not colab_off) else ""
+    rest = ' <span class="badge warn" title="Applies after restarting Kyoko">restart</span>' if ex.get("restart") and not row_disabled else ""
+    plat_badge_html = f' <span class="badge" title="{E(plat_off_tip)}">{E(plat_off_badge)}</span>' if plat_off_badge else ""
+    extra = ' <span class="badge" id="notifPermBadge"></span>' if (key == "notify_browser_desktop" and not row_disabled) else ""
     err_slot = '<div class="row-desc" data-err style="color:var(--status-danger)" hidden></div>'
     return (
         f'<div class="{row_cls}" data-setting-row="{E(key)}" data-cat="{E(sec_id)}" data-label="{E(title)}" data-hay="{hay}">'
-        f'<div class="row-main"><div class="row-title">{E(title)}{rest}{colab_badge}{extra}</div>'
+        f'<div class="row-main"><div class="row-title">{E(title)}{rest}{plat_badge_html}{extra}</div>'
         + (f'<div class="row-desc">{E(desc)}</div>' if desc else "")
         + err_slot
         + f'</div><div class="row-ctl{fill}">{ctl}</div></div>'
@@ -440,48 +449,10 @@ def render_widget(kind, s, port=6888):
             for rid, t, d, lbl, fn in rows
         )
     if kind == "updates":
-        from kyoko.updater import APP_VERSION, RELEASES_URL, detect_platform
+        from kyoko.updater import detect_platform
+        from kyoko.ui_settings_updates_js import render_updates_widget
         plat_label = {"windows": "Windows", "linux": "Linux", "android": "Android", "colab": "Colab"}.get(detect_platform(), "Web")
-        return (
-            f'<button type="button" class="upd-mobile-trigger-card" id="btnOpenUpdModal" aria-haspopup="dialog">'
-            f'<div class="row-main"><div class="row-title">Version &amp; Status</div>'
-            f'<div class="upd-meta-lines"><div class="upd-meta-line"><span>Version</span><span class="mono">v{E(APP_VERSION)}</span></div>'
-            f'<div class="upd-meta-line"><span>Platform</span><span>{E(plat_label)}</span></div><div class="upd-meta-line"><span>Status</span><span id="updMobileSummary">Up to date</span></div></div></div>'
-            f'<span class="set-nav-chev" aria-hidden="true">{icon("chevron-right", 18)}</span></button>'
-            '<div class="upd-inline-desktop">'
-            '<div class="row" data-setting-row="version_status" data-cat="updates" data-label="Version and updates" data-hay="version update github release auto check download install">'
-            '<div class="row-main">'
-            f'<div class="row-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
-            f'<span>KYOKO v<span id="updCurVer">{E(APP_VERSION)}</span></span>'
-            f'<span class="badge" id="updPlatBadge">{E(plat_label)}</span>'
-            f'<span class="badge" id="updStatusBadge">Not checked</span></div>'
-            '<div class="row-desc" id="updDesc">Check GitHub Releases for newer builds.</div></div>'
-            '<div class="row-ctl" style="display:flex;gap:8px;flex-wrap:wrap">'
-            f'<button class="btn sm" type="button" id="btnCheckUpd">{icon("refresh-cw", 14)}<span>Check for updates</span></button>'
-            f'<button class="btn sm primary hidden" type="button" id="btnInstallUpd">{icon("download", 14)}<span id="btnInstallUpdLbl">Download &amp; install</span></button>'
-            f'<a class="btn btn-ghost sm" id="updRelLink" href="{E(RELEASES_URL)}" target="_blank" rel="noopener">{icon("external-link", 14)}<span>Releases</span></a>'
-            '</div></div>'
-            '<div class="row hidden" id="updProgRow" data-setting-row="version_progress" data-cat="updates" data-label="Update progress" data-hay="update progress download">'
-            '<div class="row-main" style="width:100%">'
-            '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-muted);margin-bottom:6px">'
-            '<span id="updProgLbl">Downloading update…</span>'
-            '<span id="updProgPct" class="mono">0%</span></div>'
-            '<div style="height:4px;border-radius:999px;background:var(--bg-hover);overflow:hidden">'
-            '<div id="updProgBar" style="height:100%;width:0%;background:var(--accent);border-radius:999px;transition:width .22s ease"></div>'
-            '</div></div></div>'
-            '<div class="row hidden" id="updNotesRow" data-setting-row="version_notes" data-cat="updates" data-label="Release notes" data-hay="release notes changelog">'
-            '<div class="row-main" style="width:100%">'
-            '<div class="row-title" id="updNotesTitle">Release notes</div>'
-            '<pre id="updNotesBody" class="hash" style="margin:8px 0 0;padding:12px;max-height:220px;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.5;border-radius:10px"></pre>'
-            '</div></div>'
-            '</div>'
-            '<div class="upd-modal-scrim" id="updModalScrim" role="dialog" aria-modal="true" aria-label="Updates and Version"><div class="upd-modal-card">'
-            f'<div class="upd-modal-head"><div class="upd-modal-title-wrap">{icon("refresh-cw", 20)}<span>Updates</span></div><button type="button" class="upd-modal-close" id="btnCloseUpdModal" aria-label="Close">{icon("x", 18)}</button></div>'
-            '<p class="upd-modal-desc" id="updModalDesc">Check GitHub Releases for newer builds.</p>'
-            '<div class="hidden" id="updModalProgWrap"><div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-muted);margin-bottom:6px"><span id="updModalProgLbl">Downloading update…</span><span id="updModalProgPct" class="mono">0%</span></div><div style="height:4px;border-radius:999px;background:var(--bg-surface-2);overflow:hidden"><div id="updModalProgBar" style="height:100%;width:0%;background:var(--m-accent);border-radius:999px;transition:width .22s ease"></div></div></div>'
-            '<div class="upd-modal-notes hidden" id="updModalNotes"></div>'
-            f'<div class="upd-modal-actions"><button class="btn" type="button" id="btnModalCheckUpd">{icon("refresh-cw", 18)}<span>Check for updates</span></button><button class="btn primary hidden" type="button" id="btnModalInstallUpd">{icon("download", 18)}<span id="btnModalInstallLbl">Download &amp; install</span></button><a class="btn btn-ghost" id="updModalRelLink" href="{E(RELEASES_URL)}" target="_blank" rel="noopener">{icon("external-link", 18)}<span>View Releases</span></a></div></div></div>'
-        )
+        return render_updates_widget(plat_label)
     if kind == "danger":
         mode_row = ('<div class="row" data-setting-row="settings_mode" data-cat="danger" data-label="Advanced settings mode" data-hay="advanced standard normal settings mode expert"><div class="row-main"><div class="row-title">Settings mode</div><div class="row-desc">Show or hide advanced engine, network, and security controls.</div></div>' + f'<div class="row-ctl"><button type="button" class="btn sm" id="modeBtn" aria-label="Switch settings mode">{icon("sliders-horizontal", 15)}<span>Switch to Advanced settings</span></button></div></div>')
         rows = [

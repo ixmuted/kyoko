@@ -46,10 +46,10 @@ object KyokoApi {
                 val settingsObj = json.optJSONObject("settings") ?: JSONObject()
                 KyokoState(
                     jobs = jobs,
-                    dlSpeed = json.optLong("dl_speed", 0L),
-                    ulSpeed = json.optLong("ul_speed", 0L),
-                    freeBytes = json.optLong("free_bytes", 0L),
-                    altSpeed = json.optBoolean("alt_speed", false),
+                    dlSpeed = json.optLong("agg_dl", json.optLong("dl_speed", 0L)),
+                    ulSpeed = json.optLong("agg_ul", json.optLong("ul_speed", 0L)),
+                    freeBytes = json.optLong("vm_free", json.optLong("free_bytes", 0L)),
+                    altSpeed = json.optBoolean("alt_speed_enabled", json.optBoolean("alt_speed", false)),
                     maxParallel = json.optInt("max_parallel", 4),
                     settings = settingsObj.toSettingsMap()
                 )
@@ -112,6 +112,49 @@ object KyokoApi {
                 val textResp = (if (code in 200..299) conn.inputStream else conn.errorStream)
                     ?.bufferedReader()?.readText() ?: "{}"
                 runCatching { JSONObject(textResp) }.getOrElse { JSONObject().put("ok", false).put("error", textResp) }
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
+
+    suspend fun downloadBinaryToFile(
+        remoteUrl: String,
+        destFile: java.io.File,
+        onProgress: (Long, Long) -> Unit
+    ): Result<java.io.File> = withContext(Dispatchers.IO) {
+        runCatching {
+            destFile.parentFile?.mkdirs()
+            val conn = (URL(remoteUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 15000
+                readTimeout = 30000
+                setRequestProperty("User-Agent", "KYOKO/1.2.0")
+            }
+            try {
+                val code = conn.responseCode
+                if (code !in 200..299) error("HTTP $code")
+                val total = conn.contentLengthLong
+                var done = 0L
+                val buf = ByteArray(16384)
+                val tmp = java.io.File(destFile.parentFile, destFile.name + ".part")
+                conn.inputStream.use { inp ->
+                    tmp.outputStream().use { out ->
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n <= 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            onProgress(done, total)
+                        }
+                    }
+                }
+                if (destFile.exists()) destFile.delete()
+                if (!tmp.renameTo(destFile)) {
+                    tmp.copyTo(destFile, overwrite = true)
+                    tmp.delete()
+                }
+                destFile
             } finally {
                 conn.disconnect()
             }

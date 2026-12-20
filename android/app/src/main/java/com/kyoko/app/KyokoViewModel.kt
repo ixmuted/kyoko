@@ -1,9 +1,12 @@
 package com.kyoko.app
 
+import android.app.Application
+import android.content.Context
+import android.webkit.MimeTypeMap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -11,6 +14,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.util.Locale
 
 enum class KyokoTab(val label: String) {
     Workstation("Queue"),
@@ -19,7 +24,10 @@ enum class KyokoTab(val label: String) {
     Settings("Settings")
 }
 
-class KyokoViewModel : ViewModel() {
+class KyokoViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val appCtx: Context
+        get() = getApplication<Application>().applicationContext
 
     var engineReady by mutableStateOf(KyokoService.isReady)
         private set
@@ -61,10 +69,32 @@ class KyokoViewModel : ViewModel() {
     var searchError by mutableStateOf("")
         private set
 
-    // Inspector
+    // Inspectors & Details sheets
     var inspectedJob by mutableStateOf<JobDetails?>(null)
         private set
     var inspectorLoading by mutableStateOf(false)
+        private set
+
+    var inspectedHistory by mutableStateOf<HistoryDetails?>(null)
+        private set
+    var historyDetailLoading by mutableStateOf(false)
+        private set
+
+    var inspectedUpload by mutableStateOf<UploadDetails?>(null)
+        private set
+    var uploadDetailLoading by mutableStateOf(false)
+        private set
+
+    // In-app APK updater
+    var updateStatus by mutableStateOf<UpdateStatus?>(null)
+        private set
+    var checkingUpdate by mutableStateOf(false)
+        private set
+    var downloadingUpdate by mutableStateOf(false)
+        private set
+    var updateProgressPct by mutableStateOf(0)
+        private set
+    var downloadedApkFile by mutableStateOf<File?>(null)
         private set
 
     // Toast / snackbar message
@@ -104,6 +134,12 @@ class KyokoViewModel : ViewModel() {
                         if (selectedJobIds.any { it !in validIds }) {
                             selectedJobIds = selectedJobIds.intersect(validIds)
                         }
+                        val activeWork = st.jobs.any {
+                            it.status in listOf("resolving", "downloading", "syncing_drive", "packaging", "seeding")
+                        }
+                        if (activeWork) {
+                            KyokoService.wakeWatcher(appCtx)
+                        }
                     }
                 } else {
                     engineError = KyokoService.lastError
@@ -134,7 +170,14 @@ class KyokoViewModel : ViewModel() {
             val res = KyokoApi.addTransfer(text = trimmed, startPaused = startPaused)
             res.onSuccess { json ->
                 if (json.optBoolean("ok", true)) {
-                    showMessage("Added to queue")
+                    KyokoService.wakeWatcher(appCtx)
+                    val skipped = json.optInt("skipped", 0)
+                    val added = json.optInt("added", 0)
+                    when {
+                        added > 0 && skipped > 0 -> showMessage("Added $added, skipped $skipped duplicate(s)")
+                        skipped > 0 && added == 0 -> showMessage("Already in queue with existing files")
+                        else -> showMessage("Added to queue")
+                    }
                     refreshState()
                 } else {
                     showMessage(json.optString("error", "Could not add transfer"))
@@ -150,6 +193,7 @@ class KyokoViewModel : ViewModel() {
             val res = KyokoApi.addTransfer(files = listOf(name to base64Content))
             res.onSuccess { json ->
                 if (json.optBoolean("ok", true)) {
+                    KyokoService.wakeWatcher(appCtx)
                     showMessage("Added $name")
                     refreshState()
                 } else {
@@ -167,6 +211,9 @@ class KyokoViewModel : ViewModel() {
             if (jobId != null) payload.put("job_id", jobId)
             KyokoApi.action(action, payload).onSuccess { json ->
                 if (json.optBoolean("ok", true)) {
+                    if (action in listOf("resume", "resume_all", "force_start", "recheck")) {
+                        KyokoService.wakeWatcher(appCtx)
+                    }
                     if (toastOk != null) showMessage(toastOk)
                     refreshState()
                 } else {
@@ -213,6 +260,7 @@ class KyokoViewModel : ViewModel() {
             }
             KyokoApi.action("bulk_action", payload).onSuccess { json ->
                 if (json.optBoolean("ok", true)) {
+                    if (subAction == "resume") KyokoService.wakeWatcher(appCtx)
                     exitJobSelect()
                     refreshState()
                     showMessage("${subAction.replaceFirstChar { it.uppercase() }}d ${ids.size} transfer(s)")
@@ -223,6 +271,24 @@ class KyokoViewModel : ViewModel() {
         }
     }
 
+    private fun parseFilesList(filesArr: JSONArray?): List<JobFile> {
+        val arr = filesArr ?: return emptyList()
+        val files = ArrayList<JobFile>(arr.length())
+        for (i in 0 until arr.length()) {
+            val f = arr.optJSONObject(i) ?: continue
+            files.add(
+                JobFile(
+                    index = f.optInt("index", i + 1),
+                    name = f.optString("rel", f.optString("path", f.optString("name", "File ${i + 1}"))),
+                    size = f.optLong("size", f.optLong("length", 0L)),
+                    done = f.optLong("done", f.optLong("completedLength", f.optLong("size", 0L))),
+                    selected = f.optBoolean("selected", true)
+                )
+            )
+        }
+        return files
+    }
+
     fun openInspector(jobId: String) {
         inspectorLoading = true
         inspectedJob = null
@@ -230,28 +296,17 @@ class KyokoViewModel : ViewModel() {
             val res = KyokoApi.action("get_details", JSONObject().put("job_id", jobId))
             inspectorLoading = false
             res.onSuccess { json ->
-                val filesArr = json.optJSONArray("files") ?: JSONArray()
-                val files = ArrayList<JobFile>(filesArr.length())
-                for (i in 0 until filesArr.length()) {
-                    val f = filesArr.optJSONObject(i) ?: continue
-                    files.add(
-                        JobFile(
-                            index = f.optInt("index", i + 1),
-                            name = f.optString("path", f.optString("name", "File ${i + 1}")),
-                            size = f.optLong("length", f.optLong("size", 0L)),
-                            done = f.optLong("completedLength", f.optLong("done", 0L)),
-                            selected = f.optBoolean("selected", true)
-                        )
-                    )
-                }
+                val j = json.optJSONObject("job") ?: json
+                val files = parseFilesList(json.optJSONArray("files"))
                 val trackersArr = json.optJSONArray("trackers") ?: JSONArray()
+                val rawMag = j.optString("magnet", j.optString("source_uri", ""))
                 inspectedJob = JobDetails(
                     id = jobId,
-                    name = json.optString("name", "Transfer"),
-                    status = json.optString("status", ""),
-                    infoHash = json.optString("info_hash", ""),
-                    magnet = json.optString("magnet", ""),
-                    savePath = json.optString("save_path", json.optString("job_dir", "")),
+                    name = j.optString("name", json.optString("name", "Transfer")),
+                    status = j.optString("status", json.optString("status", "")),
+                    infoHash = j.optString("info_hash", ""),
+                    magnet = rawMag,
+                    savePath = j.optString("save_path", j.optString("job_dir", "")),
                     files = files,
                     trackers = trackersArr.toStringList()
                 )
@@ -263,6 +318,129 @@ class KyokoViewModel : ViewModel() {
 
     fun closeInspector() {
         inspectedJob = null
+    }
+
+    fun openHistoryDetails(entryId: String) {
+        historyDetailLoading = true
+        inspectedHistory = null
+        viewModelScope.launch {
+            val res = KyokoApi.action("get_history_details", JSONObject().put("entry_id", entryId))
+            historyDetailLoading = false
+            res.onSuccess { json ->
+                if (!json.optBoolean("ok", true)) {
+                    showMessage(json.optString("error", "Could not load details"))
+                    return@onSuccess
+                }
+                val entry = json.optJSONObject("entry") ?: JSONObject()
+                val trackersArr = json.optJSONArray("trackers") ?: JSONArray()
+                inspectedHistory = HistoryDetails(
+                    id = entry.optString("id", entryId),
+                    name = entry.optString("name", "Transfer"),
+                    status = entry.optString("status", "complete"),
+                    size = entry.optLong("size", 0L),
+                    category = entry.optString("category", "Default"),
+                    infoHash = entry.optString("info_hash", ""),
+                    magnet = entry.optString("magnet", entry.optString("source_uri", "")),
+                    savePath = entry.optString("save_path", ""),
+                    pieceLength = json.optLong("piece_length", 0L),
+                    comment = json.optString("comment", ""),
+                    filesExist = json.optBoolean("files_exist", false),
+                    canRestore = json.optBoolean("can_restore", false),
+                    files = parseFilesList(json.optJSONArray("files")),
+                    trackers = trackersArr.toStringList()
+                )
+            }.onFailure {
+                showMessage("Could not load transfer details")
+            }
+        }
+    }
+
+    fun closeHistoryDetails() {
+        inspectedHistory = null
+    }
+
+    fun openUploadDetails(uploadId: String) {
+        uploadDetailLoading = true
+        inspectedUpload = null
+        viewModelScope.launch {
+            val res = KyokoApi.action("get_upload_details", JSONObject().put("upload_id", uploadId))
+            uploadDetailLoading = false
+            res.onSuccess { json ->
+                if (!json.optBoolean("ok", true)) {
+                    showMessage(json.optString("error", "Could not load details"))
+                    return@onSuccess
+                }
+                val u = json.optJSONObject("upload") ?: JSONObject()
+                val live = json.optJSONObject("live")
+                val trackersArr = json.optJSONArray("trackers") ?: JSONArray()
+                inspectedUpload = UploadDetails(
+                    id = u.optString("id", uploadId),
+                    name = u.optString("name", "Published torrent"),
+                    seeding = u.optBoolean("seeding", false),
+                    isPrivate = u.optBoolean("private", false),
+                    size = u.optLong("size", 0L),
+                    infoHash = u.optString("info_hash", ""),
+                    magnet = u.optString("magnet", ""),
+                    sourcePath = u.optString("source_path", ""),
+                    torrentPath = u.optString("torrent_path", ""),
+                    pieceLength = json.optLong("piece_length", 0L),
+                    comment = json.optString("comment", ""),
+                    liveUlSpeed = live?.optLong("ul_speed", 0L) ?: 0L,
+                    livePeers = live?.optInt("peers", 0) ?: 0,
+                    liveRatio = live?.optDouble("seed_ratio", 0.0) ?: 0.0,
+                    files = parseFilesList(json.optJSONArray("files")),
+                    trackers = trackersArr.toStringList()
+                )
+            }.onFailure {
+                showMessage("Could not load transfer details")
+            }
+        }
+    }
+
+    fun closeUploadDetails() {
+        inspectedUpload = null
+    }
+
+    fun saveToDownloads(
+        jobId: String? = null,
+        historyId: String? = null,
+        paths: List<String>? = null,
+        fallbackName: String = "kyoko_transfer",
+        onSaveToDevice: (url: String, fileName: String, mimeType: String) -> Unit
+    ) {
+        viewModelScope.launch {
+            showMessage("Preparing download…")
+            val payload = JSONObject().apply {
+                if (!jobId.isNullOrBlank()) put("job_ids", JSONArray(listOf(jobId)))
+                if (!historyId.isNullOrBlank()) put("history_ids", JSONArray(listOf(historyId)))
+                if (!paths.isNullOrEmpty()) put("paths", JSONArray(paths))
+                put("archive_name", "${fallbackName.take(64)}.zip")
+                put("force_zip", false)
+            }
+            val res = KyokoApi.action("zip_items", payload)
+            res.onSuccess { json ->
+                if (!json.optBoolean("ok", false)) {
+                    if (json.optBoolean("open_inspector", false) && !jobId.isNullOrBlank()) {
+                        openInspector(jobId)
+                    }
+                    showMessage(json.optString("error", "Files not available on disk"))
+                    return@onSuccess
+                }
+                val relUrl = json.optString("url", "")
+                if (relUrl.isBlank()) {
+                    showMessage("Download URL missing")
+                    return@onSuccess
+                }
+                val fname = json.optString("filename", fallbackName).ifBlank { fallbackName }
+                val ext = fname.substringAfterLast('.', "").lowercase(Locale.US)
+                val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                    ?: if (json.optBoolean("zipped", false)) "application/zip" else "application/octet-stream"
+                val fullUrl = "http://127.0.0.1:${KyokoService.activePort}$relUrl"
+                onSaveToDevice(fullUrl, fname, mime)
+            }.onFailure {
+                showMessage("Failed to prepare download: ${it.message ?: "error"}")
+            }
+        }
     }
 
     fun updateSelectedFiles(jobId: String, indices: List<Int>) {
@@ -344,7 +522,8 @@ class KyokoViewModel : ViewModel() {
                             category = h.optString("category", "Default"),
                             source = h.optString("source_uri", h.optString("magnet", "")),
                             infoHash = h.optString("info_hash", ""),
-                            timestamp = h.optLong("completed_at", h.optLong("ts", 0L))
+                            timestamp = h.optLong("finished_at", h.optLong("completed_at", h.optLong("ts", 0L))),
+                            savePath = h.optString("save_path", "")
                         )
                     )
                 }
@@ -414,7 +593,8 @@ class KyokoViewModel : ViewModel() {
                             infoHash = u.optString("info_hash", ""),
                             magnet = u.optString("magnet", ""),
                             seeding = u.optBoolean("seeding", false),
-                            status = u.optString("status", "")
+                            status = u.optString("status", ""),
+                            isPrivate = u.optBoolean("private", false)
                         )
                     )
                 }
@@ -426,6 +606,7 @@ class KyokoViewModel : ViewModel() {
     fun toggleUploadSeed(id: String) {
         viewModelScope.launch {
             KyokoApi.action("toggle_upload_seed", JSONObject().put("upload_id", id)).onSuccess {
+                KyokoService.wakeWatcher(appCtx)
                 loadUploads()
             }
         }
@@ -449,6 +630,7 @@ class KyokoViewModel : ViewModel() {
             }
             KyokoApi.action("create_torrent", payload).onSuccess { json ->
                 if (json.optBoolean("ok", false)) {
+                    KyokoService.wakeWatcher(appCtx)
                     showMessage("Torrent created")
                     loadUploads()
                 } else {
@@ -471,19 +653,78 @@ class KyokoViewModel : ViewModel() {
         }
     }
 
-    fun checkUpdates() {
+    fun checkUpdates(silent: Boolean = false) {
+        if (checkingUpdate) return
+        checkingUpdate = true
         viewModelScope.launch {
-            KyokoApi.action("check_update", JSONObject().put("force", true)).onSuccess { json ->
-                val hasUpdate = json.optBoolean("has_update", false)
-                val latest = json.optString("latest", "1.2.0")
-                val current = json.optString("current", "1.2.0")
-                if (hasUpdate) {
-                    showMessage("Update available: v$latest (current v$current)")
-                } else {
-                    showMessage("Up to date (v$current)")
+            val res = KyokoApi.action("check_update", JSONObject().put("force", !silent))
+            checkingUpdate = false
+            res.onSuccess { json ->
+                if (!json.optBoolean("ok", true)) {
+                    if (!silent) showMessage(json.optString("error", "Could not check updates"))
+                    return@onSuccess
+                }
+                val st = UpdateStatus(
+                    current = json.optString("current", "1.2.0"),
+                    latest = json.optString("latest", "1.2.0"),
+                    hasUpdate = json.optBoolean("has_update", false),
+                    notes = json.optString("notes", ""),
+                    assetName = json.optString("asset_name", ""),
+                    assetUrl = json.optString("asset_url", ""),
+                    assetSize = json.optLong("asset_size", 0L),
+                    htmlUrl = json.optString("html_url", "https://github.com/ixmuted/kyoko/releases")
+                )
+                updateStatus = st
+                if (!silent) {
+                    if (st.hasUpdate) {
+                        showMessage("Update v${st.latest} available")
+                    } else {
+                        showMessage("Up to date (v${st.current})")
+                    }
                 }
             }.onFailure {
-                showMessage("Could not check updates")
+                if (!silent) showMessage("Could not check updates")
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate(
+        onInstallApk: (File) -> Unit,
+        onOpenExternalUrl: (String) -> Unit
+    ) {
+        val st = updateStatus ?: return
+        val existing = downloadedApkFile
+        if (existing != null && existing.isFile) {
+            onInstallApk(existing)
+            return
+        }
+        val url = st.assetUrl
+        if (!url.endsWith(".apk", ignoreCase = true)) {
+            onOpenExternalUrl(url.ifBlank { st.htmlUrl })
+            return
+        }
+        if (downloadingUpdate) return
+        downloadingUpdate = true
+        updateProgressPct = 0
+        val safeName = st.assetName.replace(Regex("""[^A-Za-z0-9._-]"""), "_").ifBlank { "Kyoko-${st.latest}.apk" }
+        val targetFile = File(File(appCtx.cacheDir, "updates"), safeName)
+        viewModelScope.launch {
+            var lastPct = -1
+            val res = KyokoApi.downloadBinaryToFile(url, targetFile) { done, total ->
+                val pct = if (total > 0L) ((done * 100L) / total).toInt().coerceIn(0, 100) else 0
+                if (pct != lastPct) {
+                    lastPct = pct
+                    updateProgressPct = pct
+                }
+            }
+            downloadingUpdate = false
+            res.onSuccess { file ->
+                downloadedApkFile = file
+                updateProgressPct = 100
+                showMessage("APK downloaded — launching installer")
+                onInstallApk(file)
+            }.onFailure { err ->
+                showMessage("APK download failed: ${err.message ?: "error"}")
             }
         }
     }

@@ -1,63 +1,45 @@
 # kyoko/engine_parts/jobs_batch.py — JobsBatchMixin for ParallelTorrentManager.
 
 import os
-import re
-import json
 import time
 import uuid
 import shutil
 import base64
 import hashlib
-import zipfile
 import threading
-import subprocess
-import urllib.parse
-import urllib.request
-import http.client
-import urllib.error
-import xml.etree.ElementTree as ET
-from collections import deque, OrderedDict
-from concurrent.futures import ThreadPoolExecutor
 
-from kyoko.security import (
-    scan_path_security, create_safe_zip, get_crypto,
-    encrypt_e2ee_vault, decrypt_e2ee_vault,
-    validate_safe_external_url, panic_wipe_traces,
-)
 from kyoko.config import (
-    DEFAULT_SETTINGS, DEFAULT_SHORTCUTS, load_shortcuts, save_shortcuts,
-    load_search_history, save_search_history, load_uploads, save_uploads,
-    IN_COLAB, CONFIG, colab_drive, fmt_bytes, sanitize_filename,
-    get_free_space, is_drive_mounted, find_free_port,
-    parse_batch_text_inputs, canonical_uri_key, list_job_files,
-    ensure_aria2_installed, load_settings, save_settings,
-    list_network_interfaces, load_history, save_history,
-    reset_settings_to_defaults,
+    CONFIG,
+    parse_batch_text_inputs,
+    has_real_payload_files,
+    load_history,
 )
-from kyoko.engine_parts.helpers import (
-    ENGINE_RESTART_KEYS, SERVER_RESTART_KEYS, _regex_or_words, _plain_query,
+from kyoko.engine_parts.torrent_meta import extract_magnet_trackers
+from kyoko.engine_parts.batch_helpers import (
+    check_proxy_kill_switch,
+    collect_history_dedupe_map,
+    curated_trackers_csv,
+    upgrade_magnet_metadata_async,
 )
-from kyoko.engine_parts.torrent_meta import extract_magnet_trackers, resolve_magnet_torrent_bytes
 
 
 class JobsBatchMixin:
+    def _wake_monitor(self):
+        ev = getattr(self, "_wake_event", None)
+        if ev is not None:
+            ev.set()
+
+    def _curated_trackers(self, extra=None, limit=32):
+        return curated_trackers_csv(self.trackers_csv, extra=extra, limit=limit)
+
+    def _upgrade_magnet_metadata_async(self, job_id, uri, opts):
+        return upgrade_magnet_metadata_async(self, job_id, uri, opts)
+
     def add_batch(self, raw_text="", uploaded_files=None, auto_drive=None, category="Default", tags=None, start_paused=False):
-        if self.settings.get("privacy_mask_ip") and self.settings.get("privacy_kill_switch"):
-            proxy_val = str(self.settings.get("tor_socks5_proxy") or "").strip()
-            if not proxy_val:
-                return {"ok": False, "added": 0, "error": "Proxy Kill-Switch active: configure a VPN/Tor SOCKS5 proxy URL in Settings before starting transfers."}
-            try:
-                import socket as _sock
-                p_parsed = urllib.parse.urlparse(proxy_val if "://" in proxy_val else "socks5://" + proxy_val)
-                p_host = p_parsed.hostname or ""
-                p_port = p_parsed.port or 9050
-                if not p_host:
-                    return {"ok": False, "added": 0, "error": "Proxy Kill-Switch active: invalid proxy hostname."}
-                with _sock.create_connection((p_host, p_port), timeout=1.5):
-                    pass
-            except Exception:
-                return {"ok": False, "added": 0, "error": f"Proxy Kill-Switch blocked transfer: proxy {proxy_val} is unreachable."}
-        """Queue magnets, info hashes, URLs, or .torrent files with deduplication."""
+        """Queue magnets, info hashes, URLs, or .torrent files with smart deduplication."""
+        ks_err = check_proxy_kill_switch(self.settings)
+        if ks_err:
+            return ks_err
         uploaded_files = uploaded_files or []
         parsed_text, invalid_tokens = parse_batch_text_inputs(raw_text)
 
@@ -89,41 +71,42 @@ class JobsBatchMixin:
         clean_cat = str(category or "Default").strip() or "Default"
         clean_tags = [str(t).strip() for t in (tags or []) if str(t).strip()]
 
+        dedupe_on = bool(self.settings.get("dedupe_downloads", True))
         with self.lock:
-            existing_keys = {
-                j.get("dedupe_key")
-                for j in self.jobs.values()
-                if j.get("dedupe_key") and j["status"] != "error"
-            }
+            existing_keys = {}
+            stale_completed = []
+            for jid_ex, j in self.jobs.items():
+                dk = j.get("dedupe_key")
+                if not dk or j["status"] == "error":
+                    continue
+                if j["status"] in ("complete", "seeding") and not has_real_payload_files(j.get("job_dir")):
+                    stale_completed.append(jid_ex)
+                    continue
+                existing_keys[dk] = j.get("name") or dk
+            for sj in stale_completed:
+                self.jobs.pop(sj, None)
             seq_mode = self.sequential or bool(self.settings.get("first_last_piece"))
 
-        hist_dedupe_map = {}
-        if self.settings.get("dedupe_downloads", True):
-            for _he in (load_history() or []):
-                _hmag = _he.get("magnet") or ""
-                _hkey = canonical_uri_key(_hmag) if _hmag else ""
-                _hpath = _he.get("save_path") or ""
-                if _hkey and _hpath and os.path.exists(_hpath):
-                    hist_dedupe_map[_hkey] = (_he.get("name") or os.path.basename(_hpath), _hpath)
+        hist_dedupe_map = collect_history_dedupe_map(load_history() or []) if dedupe_on else {}
 
         added = 0
         duplicates = []
         errors = []
 
         for kind, payload, label, dkey in items:
-            if dkey in hist_dedupe_map and self.settings.get("dedupe_downloads", True):
+            if dedupe_on and dkey in hist_dedupe_map:
                 ex_name, ex_path = hist_dedupe_map[dkey]
-                duplicates.append(f"{ex_name} (already on disk: {ex_path})")
+                duplicates.append(f"{ex_name} (already on disk)")
                 continue
             if dkey in existing_keys:
-                duplicates.append(label)
+                duplicates.append(f"{label} (already in queue)")
                 continue
 
             job_id = uuid.uuid4().hex[:8]
             job_dir = os.path.join(CONFIG["WORK_DIR"], f"job_{job_id}")
             os.makedirs(job_dir, exist_ok=True)
-            bt_csv = self.trackers_csv or ",".join(CONFIG.get("FALLBACK_TRACKERS") or [])
-            opts = {"dir": job_dir, "bt-tracker": bt_csv}
+            extra_tr = extract_magnet_trackers(payload) if (kind == "uri" and payload.lower().startswith("magnet:?")) else []
+            opts = {"dir": job_dir, "bt-tracker": self._curated_trackers(extra=extra_tr)}
             if seq_mode:
                 opts["bt-prioritize-piece"] = "head=5M,tail=5M"
             if start_paused:
@@ -132,15 +115,7 @@ class JobsBatchMixin:
             try:
                 if kind == "uri":
                     src_uri = payload
-                    meta_bytes = resolve_magnet_torrent_bytes(payload) if payload.lower().startswith("magnet:?") else None
-                    if meta_bytes:
-                        extra_tr = extract_magnet_trackers(payload)
-                        if extra_tr:
-                            merged_tr = list(dict.fromkeys(extra_tr + [x for x in bt_csv.split(",") if x]))
-                            opts["bt-tracker"] = ",".join(merged_tr)
-                        gid = self.engine.rpc("aria2.addTorrent", [base64.b64encode(meta_bytes).decode("ascii"), [], opts])
-                    else:
-                        gid = self.engine.rpc("aria2.addUri", [[payload], opts])
+                    gid = self.engine.rpc("aria2.addUri", [[payload], opts])
                 else:
                     b64 = base64.b64encode(payload).decode("ascii")
                     gid = self.engine.rpc("aria2.addTorrent", [b64, [], opts])
@@ -185,12 +160,20 @@ class JobsBatchMixin:
             }
             with self.lock:
                 self.jobs[job_id] = job
-                existing_keys.add(dkey)
+                existing_keys[dkey] = label
             self._record_history(job, "added")
+            if kind == "uri" and not start_paused and payload.lower().startswith("magnet:?"):
+                pool = getattr(self, "io_pool", None)
+                if pool is not None:
+                    try:
+                        pool.submit(self._upgrade_magnet_metadata_async, job_id, payload, dict(opts))
+                    except Exception:
+                        pass
             added += 1
 
         if added:
             self._persist_queue(force=True)
+            self._wake_monitor()
 
         warn_parts = []
         if duplicates:
@@ -429,6 +412,7 @@ class JobsBatchMixin:
             else:
                 return {"ok": False, "error": "No source URI available to resume."}
             self._persist_queue(force=True)
+            self._wake_monitor()
             return {"ok": True}
         except Exception as e:
             return {"ok": False, "error": str(e)}
@@ -441,6 +425,7 @@ class JobsBatchMixin:
                     if j.get("status") in ("resolving", "downloading", "queued", "seeding"):
                         j.update(status="paused", dl_speed=0, ul_speed=0, indeterminate=False)
             self._persist_queue(force=True)
+            self._wake_monitor()
             return {"ok": True}
         except Exception as e:
             return {"ok": False, "error": str(e)}
@@ -452,6 +437,7 @@ class JobsBatchMixin:
                 for j in self.jobs.values():
                     if j.get("status") == "paused": j["status"] = "downloading"
             self._persist_queue(force=True)
+            self._wake_monitor()
             return {"ok": True}
         except Exception as e:
             return {"ok": False, "error": str(e)}
@@ -479,10 +465,12 @@ class JobsBatchMixin:
                     pass
             if job.get("job_dir"):
                 shutil.rmtree(job["job_dir"], ignore_errors=True)
+            self._last_storage_scan = 0.0
         prev_st = job.get("status")
         if prev_st not in ("complete", "error"):
             self._record_history(job, "removed")
         self._persist_queue(force=True)
+        self._wake_monitor()
         return {"ok": True}
 
     def clear_finished(self):

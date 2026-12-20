@@ -278,6 +278,12 @@ class KyokoService : Service() {
             startTransferWatcher(appCtx)
         }
 
+        fun wakeWatcher(context: Context) {
+            val appCtx = context.applicationContext
+            idleTickSkip = 0
+            startTransferWatcher(appCtx)
+        }
+
         fun setAppInForeground(inForeground: Boolean, context: Context) {
             appInForeground = inForeground
             val appCtx = context.applicationContext
@@ -302,9 +308,10 @@ class KyokoService : Service() {
         private fun startTransferWatcher(appCtx: Context) {
             synchronized(watcherLock) {
                 if (watcherFuture != null && watcherFuture?.isCancelled == false) return
+                var consecutiveIdlePolls = 0
                 watcherFuture = watcherExecutor.scheduleWithFixedDelay({
                     if (!isReady) return@scheduleWithFixedDelay
-                    // Adaptive throttle: when idle in foreground, only poll Python every ~4.5s
+                    // Adaptive throttle: when idle in foreground, skip intermediate ticks
                     if (!isForegroundActive && idleTickSkip > 0) {
                         idleTickSkip--
                         return@scheduleWithFixedDelay
@@ -319,6 +326,7 @@ class KyokoService : Service() {
                         val seedCnt = status[PyObject.fromJava("seeding_cnt")]?.toInt() ?: 0
                         keepRunningInBackground = status[PyObject.fromJava("keep_bg")]?.toBoolean() ?: true
                         if (active && count > 0) {
+                            consecutiveIdlePolls = 0
                             syncPowerProfile(appCtx)
                             publishCompletedMedia(appCtx, py)
                             val pm = appCtx.getSystemService(PowerManager::class.java)
@@ -369,7 +377,8 @@ class KyokoService : Service() {
                                 updateForegroundNotification(appCtx, info)
                             }
                         } else {
-                            idleTickSkip = 4 // ~7.5s cadence while idle in foreground
+                            consecutiveIdlePolls++
+                            idleTickSkip = 5
                             publishCompletedMedia(appCtx, py)
                             activeServiceRef?.get()?.releaseDownloadWakeLock()
                             if (isForegroundActive) {
@@ -393,7 +402,7 @@ class KyokoService : Service() {
                                 appCtx.getSystemService(NotificationManager::class.java)
                                     ?.cancel(NOTIFICATION_ID)
                             }
-                            if (!appInForeground) {
+                            if (!appInForeground || consecutiveIdlePolls >= 2) {
                                 synchronized(watcherLock) {
                                     watcherFuture?.cancel(false)
                                     watcherFuture = null

@@ -141,7 +141,7 @@ class TestUpdaterAndMobileFixes(unittest.TestCase):
         mgr = _DummyManager()
         dash_html = build_ui_html(6888, "tok", settings=mgr.settings)
         self.assertIn('id="mobileDock"', dash_html)
-        self.assertIn('class="icon-btn sb-mobile-settings-btn"', dash_html)
+        self.assertNotIn('sb-mobile-settings-btn', dash_html)
         self.assertIn("readClipboardText", CORE_JS)
         self.assertIn("safeFocus", CORE_JS)
         self.assertIn("KyokoNative.pickFolder", CORE_JS)

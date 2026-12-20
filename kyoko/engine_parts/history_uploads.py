@@ -30,7 +30,8 @@ from kyoko.config import (
     load_search_history, save_search_history, load_uploads, save_uploads,
     IN_COLAB, CONFIG, colab_drive, fmt_bytes, sanitize_filename,
     get_free_space, is_drive_mounted, find_free_port,
-    parse_batch_text_inputs, canonical_uri_key, list_job_files,
+    parse_batch_text_inputs, canonical_uri_key, normalize_btih_hex,
+    has_real_payload_files, list_job_files,
     ensure_aria2_installed, load_settings, save_settings,
     list_network_interfaces, load_history, save_history,
     reset_settings_to_defaults,
@@ -56,11 +57,16 @@ class HistoryUploadsMixin:
             jid = job.get("id") or uuid.uuid4().hex[:8]
             src_uri = str(job.get("source_uri") or "")
             magnet = str(job.get("magnet") or (src_uri if src_uri.lower().startswith("magnet:") else ""))
-            ih = str(job.get("info_hash") or "").strip().lower()
+            ih = str(job.get("info_hash") or "").strip()
+            if ih:
+                ih = normalize_btih_hex(ih) or ih.lower()
             if not ih and magnet:
-                m = re.search(r"btih:([a-fA-F0-9]{40}|[A-Z2-7]{32})", magnet, re.I)
+                m = re.search(r"btih:([a-fA-F0-9]{40}|[A-Za-z2-7]{32})", magnet, re.I)
                 if m:
-                    ih = m.group(1).lower()
+                    ih = normalize_btih_hex(m.group(1)) or m.group(1).lower()
+            if ih and not magnet:
+                dn = urllib.parse.quote(str(job.get("name") or "Torrent"))
+                magnet = f"magnet:?xt=urn:btih:{ih}&dn={dn}"
             size_b = int(job.get("total_bytes") or job.get("done_bytes") or 0)
             now = time.time()
             with self.lock:
@@ -196,40 +202,8 @@ class HistoryUploadsMixin:
         return {"ok": True, "removed": removed}
 
     def open_in_folder(self, path=None, job_id=None):
-        """Safely reveal a downloaded file/folder in the OS file manager and return verified path info."""
-        target = str(path or "").strip()
-        if not target and job_id:
-            with self.lock:
-                j = self.jobs.get(job_id)
-                if j:
-                    target = j.get("save_path") or j.get("save_dir") or ""
-        if not target:
-            target = CONFIG["WORK_DIR"]
-        real_t = os.path.realpath(os.path.expanduser(target))
-        work_root = os.path.realpath(CONFIG["WORK_DIR"])
-        home_root = os.path.realpath(os.path.expanduser("~"))
-        if not (real_t.startswith(work_root) or real_t.startswith(home_root)):
-            return {"ok": False, "error": "Path outside permitted directories."}
-        folder = real_t if os.path.isdir(real_t) else os.path.dirname(real_t)
-        opened = False
-        if os.path.isdir(folder):
-            try:
-                if sys.platform.startswith("linux") and shutil.which("xdg-open"):
-                    subprocess.Popen(["xdg-open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    opened = True
-                elif sys.platform == "darwin":
-                    subprocess.Popen(["open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    opened = True
-                elif os.name == "nt":
-                    os.startfile(folder)  # type: ignore
-                    opened = True
-            except Exception:
-                opened = False
-        dl_url = ""
-        if os.path.isfile(real_t):
-            b64p = base64.urlsafe_b64encode(real_t.encode("utf-8")).decode("ascii").rstrip("=")
-            dl_url = f"/download?p={b64p}"
-        return {"ok": True, "path": real_t, "folder": folder, "exists": os.path.exists(real_t), "opened": opened, "download_url": dl_url}
+        from kyoko.engine_parts.details_helpers import open_folder_target
+        return open_folder_target(self, path=path, job_id=job_id)
 
     def create_torrent(self, target_path="", uploaded_files=None, upload_batch="", name="", trackers="", comment="", piece_length=0, private=False, web_seeds="", auto_seed=True):
         """Create a real .torrent file and Magnet URI from a local path, streamed batch, or uploaded files."""
@@ -498,3 +472,11 @@ class HistoryUploadsMixin:
             if self.delete_upload(uid, delete_file=delete_files).get("ok"):
                 removed += 1
         return {"ok": True, "removed": removed}
+
+    def get_history_details(self, entry_id):
+        from kyoko.engine_parts.details_helpers import fetch_history_details
+        return fetch_history_details(self, entry_id)
+
+    def get_upload_details(self, upload_id):
+        from kyoko.engine_parts.details_helpers import fetch_upload_details
+        return fetch_upload_details(self, upload_id)

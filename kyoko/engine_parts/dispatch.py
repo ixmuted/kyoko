@@ -220,6 +220,8 @@ def dispatch_api(manager, endpoint, payload):
                 res = manager.clear_search_history(payload.get("scope", "all"))
             elif act == "bulk_delete_history":
                 res = manager.bulk_delete_history(payload.get("entry_ids") or [])
+            elif act == "get_history_details":
+                res = manager.get_history_details(payload.get("entry_id", ""))
             elif act == "zip_items":
                 res = manager.zip_items(
                     paths=payload.get("paths"),
@@ -245,6 +247,8 @@ def dispatch_api(manager, endpoint, payload):
                     page_size=payload.get("page_size", 12),
                     use_regex=bool(payload.get("regex", False)),
                 )
+            elif act == "get_upload_details":
+                res = manager.get_upload_details(payload.get("upload_id", ""))
             elif act == "toggle_upload_seed":
                 from kyoko.engine_parts.helpers import toggle_upload_seed
                 res = toggle_upload_seed(manager, payload.get("upload_id", ""), enable=payload.get("enable"), hours=payload.get("hours", 6))
@@ -274,7 +278,17 @@ def dispatch_api(manager, endpoint, payload):
                 res = check_update(force=bool(payload.get("force", True)))
             elif act == "apply_update":
                 from kyoko.updater import apply_update
-                res = apply_update(payload.get("asset_url", ""), payload.get("asset_name", ""), on_before_exit=getattr(manager, "stop", None))
+                def _stop_before_update():
+                    try:
+                        manager.shutdown()
+                    except Exception:
+                        pass
+                    try:
+                        if getattr(manager, "engine", None):
+                            manager.engine.stop()
+                    except Exception:
+                        pass
+                res = apply_update(payload.get("asset_url", ""), payload.get("asset_name", ""), on_before_exit=_stop_before_update)
             elif act == "update_progress":
                 from kyoko.updater import get_update_progress
                 res = get_update_progress()

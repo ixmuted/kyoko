@@ -3,6 +3,10 @@ package com.kyoko.app
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -17,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -26,7 +31,8 @@ import org.json.JSONObject
 @Composable
 fun WorkstationScreen(
     vm: KyokoViewModel,
-    onPickTorrentFile: () -> Unit
+    onPickTorrentFile: () -> Unit,
+    onSaveToDownloads: (String, String, String) -> Unit
 ) {
     val ctx = LocalContext.current
     val st = vm.state
@@ -245,6 +251,9 @@ fun WorkstationScreen(
                             vm.jobAction(act, job.id)
                         },
                         onInspect = { vm.openInspector(job.id) },
+                        onSaveToDevice = {
+                            vm.saveToDownloads(jobId = job.id, fallbackName = job.name, onSaveToDevice = onSaveToDownloads)
+                        },
                         onCopyMagnet = {
                             val mag = job.magnet.ifBlank { job.source }
                             if (mag.isNotBlank()) {
@@ -295,7 +304,15 @@ fun WorkstationScreen(
             loading = vm.inspectorLoading,
             details = vm.inspectedJob,
             onDismiss = { vm.closeInspector() },
-            onSaveFiles = { id, indices -> vm.updateSelectedFiles(id, indices) }
+            onSaveFiles = { id, indices -> vm.updateSelectedFiles(id, indices) },
+            onSaveToDownloads = { det ->
+                vm.saveToDownloads(jobId = det.id, fallbackName = det.name, onSaveToDevice = onSaveToDownloads)
+            },
+            onCopyMagnet = { mag ->
+                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("magnet", mag))
+                vm.showMessage("Magnet copied")
+            }
         )
     }
 
@@ -395,6 +412,7 @@ private fun JobCard(
     onLongPress: () -> Unit,
     onTogglePause: () -> Unit,
     onInspect: () -> Unit,
+    onSaveToDevice: () -> Unit,
     onCopyMagnet: () -> Unit,
     onRename: () -> Unit,
     onToggleSequential: () -> Unit,
@@ -403,6 +421,11 @@ private fun JobCard(
     var menuExpanded by remember { mutableStateOf(false) }
     val paused = job.status in listOf("paused", "error")
     val isDone = job.status in listOf("complete", "seeding")
+    val animProgress by animateFloatAsState(
+        targetValue = (job.pct / 100f).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "job_progress"
+    )
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -415,8 +438,9 @@ private fun JobCard(
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize(tween(200, easing = FastOutSlowInEasing))
             .combinedClickable(
-                onClick = { if (selecting) onToggleSelect() },
+                onClick = { if (selecting) onToggleSelect() else onInspect() },
                 onLongClick = { if (!selecting) onLongPress() }
             )
     ) {
@@ -463,6 +487,10 @@ private fun JobCard(
                                     contentDescription = if (paused) "Resume" else "Pause"
                                 )
                             }
+                        } else {
+                            IconButton(onClick = onSaveToDevice) {
+                                Icon(Icons.Default.Download, contentDescription = "Save to Downloads")
+                            }
                         }
                         Box {
                             IconButton(onClick = { menuExpanded = true }) {
@@ -470,10 +498,17 @@ private fun JobCard(
                             }
                             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                                 DropdownMenuItem(
-                                    text = { Text("Inspect & files") },
-                                    leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null) },
+                                    text = { Text("Transfer details") },
+                                    leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
                                     onClick = { menuExpanded = false; onInspect() }
                                 )
+                                if (isDone) {
+                                    DropdownMenuItem(
+                                        text = { Text("Save to Downloads") },
+                                        leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
+                                        onClick = { menuExpanded = false; onSaveToDevice() }
+                                    )
+                                }
                                 if (job.magnet.isNotBlank() || job.source.isNotBlank()) {
                                     DropdownMenuItem(
                                         text = { Text("Copy magnet") },
@@ -507,7 +542,7 @@ private fun JobCard(
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(4.dp))
                 } else {
                     LinearProgressIndicator(
-                        progress = { (job.pct / 100f).coerceIn(0f, 1f) },
+                        progress = { animProgress },
                         modifier = Modifier.fillMaxWidth().height(4.dp)
                     )
                 }
@@ -670,13 +705,15 @@ private fun InspectorSheet(
     loading: Boolean,
     details: JobDetails?,
     onDismiss: () -> Unit,
-    onSaveFiles: (String, List<Int>) -> Unit
+    onSaveFiles: (String, List<Int>) -> Unit,
+    onSaveToDownloads: (JobDetails) -> Unit,
+    onCopyMagnet: (String) -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.8f)
+                .fillMaxHeight(0.82f)
                 .padding(horizontal = 16.dp)
         ) {
             Text(
@@ -695,11 +732,30 @@ private fun InspectorSheet(
                 var selectedIndices by remember(details.id, details.files) {
                     mutableStateOf(details.files.filter { it.selected }.map { it.index }.toSet())
                 }
+                if (details.status.isNotBlank()) {
+                    Text(
+                        "Status: ${details.status.replaceFirstChar { it.uppercase() }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (details.infoHash.isNotBlank()) {
+                    Text(
+                        "Hash: ${details.infoHash}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if (details.savePath.isNotBlank()) {
                     Text(
                         "Saved in: ${details.savePath}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(8.dp))
                 }
@@ -738,15 +794,64 @@ private fun InspectorSheet(
                             }
                         }
                     }
+                    if (details.trackers.isNotEmpty()) {
+                        item {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Trackers (${details.trackers.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        items(details.trackers.take(15)) { tr ->
+                            Text(
+                                tr,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
-                if (details.files.size > 1) {
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = { onSaveFiles(details.id, selectedIndices.toList()) },
-                        enabled = selectedIndices.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Apply file selection")
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (details.status in listOf("complete", "seeding") || details.files.any { it.size > 0 && it.done >= it.size }) {
+                        Button(
+                            onClick = { onSaveToDownloads(details) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Save")
+                        }
+                    }
+                    if (details.files.size > 1 && details.status !in listOf("complete", "seeding")) {
+                        Button(
+                            onClick = { onSaveFiles(details.id, selectedIndices.toList()) },
+                            enabled = selectedIndices.isNotEmpty(),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Apply selection")
+                        }
+                    }
+                    val mag = details.magnet.ifBlank {
+                        if (details.infoHash.isNotBlank()) "magnet:?xt=urn:btih:${details.infoHash}" else ""
+                    }
+                    if (mag.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { onCopyMagnet(mag) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copy magnet")
+                        }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
