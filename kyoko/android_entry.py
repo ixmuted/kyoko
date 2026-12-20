@@ -366,8 +366,10 @@ def apply_android_power_profile(power_save=False, metered=False):
         else:
             mgr = _STATE.get("manager")
             cfg = getattr(mgr, "settings", {}) if mgr else {}
-            opts["max-concurrent-downloads"] = str(max(1, min(8, int(cfg.get("max_parallel", 4) or 4))))
-            opts["bt-max-peers"] = str(min(80, max(10, int(cfg.get("max_peers", 80) or 80))))
+            opts["max-concurrent-downloads"] = str(max(1, min(16, int(cfg.get("max_parallel", 4) or 4))))
+            raw_mp = str(cfg.get("max_peers", "auto") or "auto").strip().lower()
+            mp = 250 if raw_mp == "auto" else max(10, min(350, int(raw_mp)))
+            opts["bt-max-peers"] = str(mp)
         eng.rpc("aria2.changeGlobalOption", [opts])
         return True
     except Exception:

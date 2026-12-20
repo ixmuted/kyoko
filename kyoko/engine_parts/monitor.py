@@ -259,11 +259,11 @@ class MonitorMixin:
         elif eff_mb >= 2.0:
             tier, peers, thresh = "med", 200, "15M"
         elif eff_mb >= 0.5:
-            tier, peers, thresh = "mod", 140, "6M"
+            tier, peers, thresh = "mod", 180, "12M"
         else:
-            if len(recent) < 8 or peak_mb >= 0.5:
+            if len(recent) < 12 or peak_mb >= 0.5:
                 return
-            tier, peers, thresh = "low", 100, "3M"
+            tier, peers, thresh = "low", 150, "10M"
         if tier == getattr(self, "_auto_peer_tier", None):
             return
         opts = {}

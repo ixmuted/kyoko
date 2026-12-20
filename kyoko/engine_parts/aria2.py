@@ -90,8 +90,8 @@ class Aria2Engine:
         enable_dht6 = enable_dht and bool(cfg.get("enable_dht6", True))
         enable_lpd = bool(cfg.get("enable_lpd", True))
         tr_to = max(3, min(120, int(cfg.get("tracker_timeout", 15) or 15)))
-        tr_conn_to = min(5, tr_to) if is_android else tr_to
-        tr_read_to = min(6, tr_to) if is_android else tr_to
+        tr_conn_to = min(10, tr_to) if is_android else tr_to
+        tr_read_to = min(12, tr_to) if is_android else tr_to
 
         cmd = [
             aria2_bin,
