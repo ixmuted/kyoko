@@ -219,21 +219,8 @@ UPLOAD_JS = r"""
     notifyEvent('Torrent published', pubName + (r.seeding_queued ? ' is now seeding.' : ' is ready.'), 'upload');
     picked = [];
     renderPicked();
-    if (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) { el('result').classList.add('hidden'); if (window.KYOKO_MOBILE && KYOKO_MOBILE.closeCreate) KYOKO_MOBILE.closeCreate(); toast(pubName + ' created (seeding off)', 'success'); loadUploads(1); return; }
-    el('result').classList.remove('hidden');
-    el('resultBody').innerHTML =
-      '<div class="insp-row"><span>Name</span><span>' + esc(r.name) + '</span></div>' +
-      '<div class="insp-row"><span>Size</span><span class="mono">' + esc(r.total_size_h || fmtBytes(r.total_size)) + ' · ' + (r.file_count || 1) + ' file(s) · ' + (r.piece_count || 0) + ' pieces</span></div>' +
-      '<div class="field"><label>Infohash</label><div class="hash" id="resHash">' + esc(r.info_hash) + '</div></div>' +
-      '<div class="field"><label>Magnet URI</label><div class="hash" id="resMag">' + esc(r.magnet) + '</div></div>' +
-      '<div class="up-res-grid">' +
-        '<button class="btn primary" type="button" data-copy-target="resMag">' + I('torrent', 15) + '<span>Copy magnet</span></button>' +
-        '<button class="btn" type="button" data-copy-target="resHash">' + I('hash', 15) + '<span>Copy hash</span></button>' +
-        '<button class="btn" id="resQr" type="button">' + I('qr-code', 15) + '<span>Share QR</span></button>' +
-        '<button class="btn" id="resDl" type="button">' + I('download', 15) + '<span>Download .torrent</span></button>' +
-      '</div>';
-    el('resDl').addEventListener('click', function () { dl(r.download_url); });
-    el('resQr').addEventListener('click', function () { openQrModal(r.name, r.magnet, r.info_hash); });
+    if (window.KYOKO_MOBILE && KYOKO_MOBILE.closeCreate) KYOKO_MOBILE.closeCreate();
+    toast(pubName + ' created (seeding off)', 'success');
     loadUploads(1);
   });
 
@@ -459,10 +446,6 @@ def render_upload_page(manager, port, token, search_box_fn, pager_fn):
       </div></div>
     </div>
 
-    <div class="panel hidden" id="result">
-      <div class="panel-head"><h2 class="panel-title">Torrent ready</h2></div>
-      <div id="resultBody" class="stack" style="gap:12px"></div>
-    </div>
     </div>
     <div class="ky-sheet-foot form-foot">
       <span class="form-hint">Saved to <span class="mono" id="storage">~/.kyoko/created</span></span>
