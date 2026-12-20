@@ -111,6 +111,10 @@ SECTIONS = [
         "id": "engine", "icon": "cpu", "title": "Engine",
         "sub": "BitTorrent and WebRTC routing, local hub status, and aria2 tuning.",
         "rows": [
+            ("engine_backend", "select", "Torrent engine", "libtorrent is faster with UPnP, uTP, and fastresume; aria2c is classic fallback.", {
+                "options": [("libtorrent", "libtorrent (Fast)"), ("aria2", "aria2c (Classic)"), ("auto", "Auto")],
+                "restart": True,
+            }),
             ("torrent_engine_mode", "select", "Engine mode", "Auto uses Normal online and switches to WebRTC offline.", {
                 "options": [
                     ("auto", "Auto"),
