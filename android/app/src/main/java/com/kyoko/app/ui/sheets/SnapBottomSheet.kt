@@ -41,7 +41,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class SheetSnapDetent(val fraction: Float) {
-    HALF(0.50f),
+    HALF(0.57f),
     LARGE(0.76f),
     FULL(0.95f),
 }

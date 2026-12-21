@@ -113,9 +113,9 @@ fun InspectorSheet(
 
     KyokoSnapBottomSheet(
         visible = visible && job != null,
-        initialDetent = SheetSnapDetent.LARGE,
+        initialDetent = SheetSnapDetent.HALF,
         onDismiss = onDismiss,
-    ) { _, _ ->
+    ) { _, setDetent ->
         val j = job ?: return@KyokoSnapBottomSheet
         val det = details
         val isPaused = j.status.lowercase() == "paused"
@@ -135,7 +135,10 @@ fun InspectorSheet(
                             .size(40.dp)
                             .clip(KyokoShapes.Pill)
                             .background(palette.circleButton)
-                            .clickable { currentPage = InspectorPage.MENU },
+                            .clickable {
+                                currentPage = InspectorPage.MENU
+                                setDetent(SheetSnapDetent.HALF)
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         KyokoIcon(KyokoIconName.ArrowLeft, size = 18.dp, tint = palette.inkPrimary)
@@ -180,7 +183,7 @@ fun InspectorSheet(
                     InspectorPage.MENU -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             item {
@@ -191,7 +194,10 @@ fun InspectorSheet(
                                         icon = KyokoIconName.Info,
                                         index = 0,
                                         count = 4,
-                                        onClick = { currentPage = InspectorPage.OVERVIEW },
+                                        onClick = {
+                                            currentPage = InspectorPage.OVERVIEW
+                                            setDetent(SheetSnapDetent.LARGE)
+                                        },
                                     )
                                     M3EActionTile(
                                         title = "Files",
@@ -199,7 +205,10 @@ fun InspectorSheet(
                                         icon = KyokoIconName.Files,
                                         index = 1,
                                         count = 4,
-                                        onClick = { currentPage = InspectorPage.FILES },
+                                        onClick = {
+                                            currentPage = InspectorPage.FILES
+                                            setDetent(SheetSnapDetent.LARGE)
+                                        },
                                     )
                                     M3EActionTile(
                                         title = "Peers & Trackers",
@@ -207,7 +216,10 @@ fun InspectorSheet(
                                         icon = KyokoIconName.Network,
                                         index = 2,
                                         count = 4,
-                                        onClick = { currentPage = InspectorPage.PEERS },
+                                        onClick = {
+                                            currentPage = InspectorPage.PEERS
+                                            setDetent(SheetSnapDetent.LARGE)
+                                        },
                                     )
                                     M3EActionTile(
                                         title = "Actions & Safety",
@@ -215,7 +227,10 @@ fun InspectorSheet(
                                         icon = KyokoIconName.ShieldCheck,
                                         index = 3,
                                         count = 4,
-                                        onClick = { currentPage = InspectorPage.ACTIONS },
+                                        onClick = {
+                                            currentPage = InspectorPage.ACTIONS
+                                            setDetent(SheetSnapDetent.LARGE)
+                                        },
                                     )
                                 }
                             }
