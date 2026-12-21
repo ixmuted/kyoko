@@ -107,9 +107,16 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         category: String,
         startPaused: Boolean,
     ): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.addBatch(rawText, torrentBytesList, category, startPaused)
-        _snapshot.value = core.snapshot().toUi()
-        res.toUi()
+        runCatching {
+            val res = core.addBatch(rawText, torrentBytesList, category, startPaused)
+            _snapshot.value = core.snapshot().toUi()
+            res.toUi()
+        }.getOrElse { err ->
+            ActionOutcome(
+                ok = false,
+                error = err.message?.ifBlank { "Unable to add transfer." } ?: "Unable to add transfer.",
+            )
+        }
     }
 
     override suspend fun pauseJob(jobId: String): ActionOutcome = withContext(Dispatchers.IO) {
@@ -210,14 +217,26 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         page: Int,
         pageSize: Int,
     ): SearchResponseUi = withContext(Dispatchers.IO) {
-        core.searchTorrents(
-            query = query,
-            source = source,
-            sortBy = sortBy,
-            minSeeders = minSeeders,
-            page = page.coerceAtLeast(1).toUInt(),
-            pageSize = pageSize.coerceAtLeast(1).toUInt(),
-        ).toUi()
+        runCatching {
+            core.searchTorrents(
+                query = query,
+                source = source,
+                sortBy = sortBy,
+                minSeeders = minSeeders,
+                page = page.coerceAtLeast(1).toUInt(),
+                pageSize = pageSize.coerceAtLeast(1).toUInt(),
+            ).toUi()
+        }.getOrElse { err ->
+            SearchResponseUi(
+                ok = false,
+                error = err.message?.ifBlank { "Search failed." } ?: "Search failed.",
+                results = emptyList(),
+                total = 0,
+                page = 1,
+                totalPages = 1,
+                moreAvailable = false,
+            )
+        }
     }
 
     override suspend fun searchCustomUrl(
@@ -226,9 +245,21 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         name: String,
         saveSource: Boolean,
     ): SearchResponseUi = withContext(Dispatchers.IO) {
-        val resp = core.searchCustomUrl(url, query, name, saveSource).toUi()
-        if (saveSource) _snapshot.value = core.snapshot().toUi()
-        resp
+        runCatching {
+            val resp = core.searchCustomUrl(url, query, name, saveSource).toUi()
+            if (saveSource) _snapshot.value = core.snapshot().toUi()
+            resp
+        }.getOrElse { err ->
+            SearchResponseUi(
+                ok = false,
+                error = err.message?.ifBlank { "Unable to fetch feed." } ?: "Unable to fetch feed.",
+                results = emptyList(),
+                total = 0,
+                page = 1,
+                totalPages = 1,
+                moreAvailable = false,
+            )
+        }
     }
 
     override suspend fun getSearchHistory(): List<SearchHistoryUi> = withContext(Dispatchers.IO) {

@@ -67,11 +67,11 @@ fun SettingsSecurityPage(
     var showPanicWipeConfirm by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        M3ESectionLabel("Privacy & Threat Defense")
+        M3ESectionLabel("Privacy & Safety")
         M3ECardGroup {
             M3EToggleRow(
-                title = "Ephemeral session mode",
-                subtitle = "Disables search history persistence",
+                title = "Ephemeral mode",
+                subtitle = "Don't save search history",
                 checked = settings.ephemeralMode,
                 onCheckedChange = { onUpdate(settings.copy(ephemeralMode = it), false) },
                 icon = KyokoIconName.Lock,
@@ -79,8 +79,8 @@ fun SettingsSecurityPage(
                 count = 4,
             )
             M3EToggleRow(
-                title = "Deduplicate downloads",
-                subtitle = "Skips magnets or hashes already active in workstation",
+                title = "Skip duplicates",
+                subtitle = "Ignore magnets already in queue",
                 checked = settings.dedupeDownloads,
                 onCheckedChange = { onUpdate(settings.copy(dedupeDownloads = it), false) },
                 icon = KyokoIconName.Filter,
@@ -88,8 +88,8 @@ fun SettingsSecurityPage(
                 count = 4,
             )
             M3EToggleRow(
-                title = "Malware extension guard",
-                subtitle = "Flags risky executables and double extensions",
+                title = "Malware guard",
+                subtitle = "Flag risky executables and scripts",
                 checked = settings.malwareGuard,
                 onCheckedChange = { onUpdate(settings.copy(malwareGuard = it), false) },
                 icon = KyokoIconName.Shield,
@@ -97,8 +97,8 @@ fun SettingsSecurityPage(
                 count = 4,
             )
             M3EToggleRow(
-                title = "Binary magic-byte scanner",
-                subtitle = "Inspects MZ/ELF/Mach-O headers inside payload inspector",
+                title = "Deep file check",
+                subtitle = "Inspect file headers for hidden executables",
                 checked = settings.malwareMagicScan,
                 onCheckedChange = { onUpdate(settings.copy(malwareMagicScan = it), false) },
                 icon = KyokoIconName.ShieldCheck,
@@ -107,27 +107,27 @@ fun SettingsSecurityPage(
             )
         }
 
-        M3ESectionLabel("Encrypted Backups & Diagnostics")
+        M3ESectionLabel("Backups & Logs")
         M3ECardGroup {
             M3EActionTile(
-                title = "Export encrypted vault (AES-256-GCM)",
-                subtitle = "PBKDF2-SHA512 passphrase-protected settings backup",
+                title = "Export encrypted backup",
+                subtitle = "AES-256-GCM passphrase vault",
                 icon = KyokoIconName.KeyRound,
                 index = 0,
                 count = 4,
                 onClick = { showE2eeExport = true },
             )
             M3EActionTile(
-                title = "Restore encrypted vault",
-                subtitle = "Decrypt a saved Kyoko E2EE vault backup",
+                title = "Restore encrypted backup",
+                subtitle = "Import a saved vault",
                 icon = KyokoIconName.UploadDrop,
                 index = 1,
                 count = 4,
                 onClick = { showE2eeImport = true },
             )
             M3EActionTile(
-                title = "Copy JSON settings backup",
-                subtitle = "Copies portable settings config to clipboard",
+                title = "Copy settings JSON",
+                subtitle = "Unencrypted portable backup",
                 icon = KyokoIconName.Copy,
                 index = 2,
                 count = 4,
@@ -135,13 +135,13 @@ fun SettingsSecurityPage(
                     scope.launch {
                         val raw = onExportPlainJson()
                         clipboard.setText(AnnotatedString(raw))
-                        onNotifyToast("Settings JSON copied to clipboard", false)
+                        onNotifyToast("Settings copied", false)
                     }
                 },
             )
             M3EActionTile(
-                title = "View engine logs",
-                subtitle = "Live ring-buffer diagnostics",
+                title = "View logs",
+                subtitle = "Recent diagnostic messages",
                 icon = KyokoIconName.FileText,
                 index = 3,
                 count = 4,
@@ -157,16 +157,16 @@ fun SettingsSecurityPage(
         M3ESectionLabel("Danger Zone")
         M3ECardGroup {
             M3EActionTile(
-                title = "Reset settings to defaults",
-                subtitle = "Restores theme, typography, limits, and tracker config",
+                title = "Reset settings",
+                subtitle = "Restore defaults; keep downloads",
                 icon = KyokoIconName.Refresh,
                 index = 0,
                 count = 3,
                 onClick = { showResetConfirm = true },
             )
             M3EActionTile(
-                title = "Delete all user data",
-                subtitle = "Clears library history, search history, and published records",
+                title = "Delete all data",
+                subtitle = "Clear history, searches, and records",
                 icon = KyokoIconName.Trash,
                 danger = true,
                 index = 1,
@@ -174,8 +174,8 @@ fun SettingsSecurityPage(
                 onClick = { showDeleteAllConfirm = true },
             )
             M3EActionTile(
-                title = "Panic wipe traces",
-                subtitle = "Immediately purges history, search queries, and engine logs",
+                title = "Wipe local traces",
+                subtitle = "Immediately clear history, searches, and logs",
                 icon = KyokoIconName.ShieldAlert,
                 danger = true,
                 index = 2,

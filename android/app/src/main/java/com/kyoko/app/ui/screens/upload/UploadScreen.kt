@@ -70,7 +70,7 @@ fun UploadScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "hero") {
@@ -81,7 +81,7 @@ fun UploadScreen(
             ) {
                 Text("Upload", style = typo.heroTitle, color = palette.inkPrimary)
                 Text(
-                    "Build signed .torrent bundles and seed them directly from Android.",
+                    "Create and seed .torrent files",
                     style = typo.caption,
                     color = palette.inkMuted,
                 )

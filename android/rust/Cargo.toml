@@ -2,7 +2,7 @@
 name = "kyoko_core"
 version = "1.2.0"
 edition = "2024"
-description = "Pure-Rust BitTorrent, metadata search, torrent creation, E2EE vault, and safety scanner engine for KYOKO Android"
+description = "BitTorrent, metadata search, torrent creation, E2EE vault, and safety scanner engine for Kyoko Android"
 
 [lib]
 name = "kyoko_core"
@@ -54,6 +54,8 @@ tracing = "0.1"
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15"
 log = "0.4"
+rustls-platform-verifier = "0.7"
+jni = "0.22"
 
 [profile.release]
 opt-level = "z"

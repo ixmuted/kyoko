@@ -97,7 +97,7 @@ fun LibraryScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "hero") {
@@ -107,7 +107,11 @@ fun LibraryScreen(
                     .alpha(1f - (heroProgress * 0.85f).coerceIn(0f, 0.85f)),
             ) {
                 Text("Library", style = typo.heroTitle, color = palette.inkPrimary)
-                Text("${filtered.size} archived transfer(s)", style = typo.caption, color = palette.inkMuted)
+                Text(
+                    if (filtered.isEmpty()) "No history yet" else "${filtered.size} ${if (filtered.size == 1) "item" else "items"}",
+                    style = typo.caption,
+                    color = palette.inkMuted,
+                )
             }
         }
 
@@ -116,7 +120,7 @@ fun LibraryScreen(
                 M3ETextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = "Filter history by title or hash...",
+                    placeholder = "Search library…",
                     leadingIcon = KyokoIconName.Search,
                     trailingContent = {
                         if (query.isNotEmpty()) {
@@ -135,27 +139,29 @@ fun LibraryScreen(
             }
         }
 
-        item(key = "chips") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    listOf("all" to "All", "complete" to "Complete", "error" to "Errors", "removed" to "Removed").forEach { (k, label) ->
-                        FilterChipPill(
-                            text = label,
-                            active = statusFilter == k,
-                            onClick = { statusFilter = k },
-                        )
-                    }
-                    categories.forEach { cat ->
-                        FilterChipPill(
-                            text = cat,
-                            active = categoryFilter == cat,
-                            onClick = { categoryFilter = if (categoryFilter == cat) "all" else cat },
-                        )
+        if (items.isNotEmpty()) {
+            item(key = "chips") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf("all" to "All", "complete" to "Complete", "error" to "Failed", "removed" to "Removed").forEach { (k, label) ->
+                            FilterChipPill(
+                                text = label,
+                                active = statusFilter == k,
+                                onClick = { statusFilter = k },
+                            )
+                        }
+                        categories.filter { it.isNotBlank() && it != "Default" }.forEach { cat ->
+                            FilterChipPill(
+                                text = cat,
+                                active = categoryFilter == cat,
+                                onClick = { categoryFilter = if (categoryFilter == cat) "all" else cat },
+                            )
+                        }
                     }
                 }
             }

@@ -16,7 +16,7 @@ data class ReleaseInfo(
 )
 
 object UpdateChecker {
-    private const val RELEASES_URL = "https://api.github.com/repos/darkstar0111/kyoko/releases?per_page=8"
+    private const val RELEASES_URL = "https://api.github.com/repos/ixmuted/kyoko/releases?per_page=8"
 
     suspend fun fetchReleases(currentVersion: String): Result<Pair<List<ReleaseInfo>, Boolean>> =
         withContext(Dispatchers.IO) {
@@ -30,7 +30,12 @@ object UpdateChecker {
                 }
                 val code = conn.responseCode
                 if (code !in 200..299) {
-                    error("GitHub returned HTTP $code")
+                    val msg = when (code) {
+                        403, 429 -> "Rate limited by GitHub. Try again shortly."
+                        404 -> "Releases unavailable right now."
+                        else -> "Unable to check updates (HTTP $code)."
+                    }
+                    error(msg)
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val arr = JSONArray(body)
@@ -41,7 +46,7 @@ object UpdateChecker {
                         val title = obj.optString("name", tag).ifBlank { tag }
                         val published = obj.optString("published_at", "").take(10)
                         val notes = obj.optString("body", "").trim()
-                        val htmlUrl = obj.optString("html_url", "https://github.com/darkstar0111/kyoko/releases")
+                        val htmlUrl = obj.optString("html_url", "https://github.com/ixmuted/kyoko/releases")
                         var apkUrl: String? = null
                         val assets = obj.optJSONArray("assets")
                         if (assets != null) {

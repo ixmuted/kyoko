@@ -25,7 +25,7 @@ impl Default for HistoryItem {
         Self {
             id: String::new(),
             name: String::new(),
-            category: "Default".to_string(),
+            category: String::new(),
             status: "complete".to_string(),
             total_bytes: 0,
             done_bytes: 0,

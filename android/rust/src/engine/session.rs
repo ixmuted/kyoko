@@ -120,7 +120,7 @@ impl KyokoEngine {
             listener: Arc::new(RwLock::new(None)),
         });
 
-        core.log("info", "KYOKO native Rust engine initialized");
+        core.log("info", "Kyoko engine initialized");
         let _ = core.start_or_restart_session(persisted_queue);
         crate::engine::monitor::spawn_monitor(Arc::clone(&core));
         core
@@ -234,7 +234,7 @@ impl KyokoEngine {
             trackers,
             disable_local_service_discovery: !cfg.enable_lpd,
             ipv4_only: !cfg.enable_dht6,
-            client_name_and_version: Some("KYOKO/1.2.0".to_string()),
+            client_name_and_version: Some("Kyoko/1.2.0".to_string()),
             ..Default::default()
         };
 
@@ -266,7 +266,7 @@ impl KyokoEngine {
                 id: match_prev.map(|p| p.id.clone()).unwrap_or_else(|| format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8])),
                 rqbit_id: Some(tid),
                 name: opt_name.unwrap_or_else(|| match_prev.map(|p| p.name.clone()).unwrap_or_else(|| ih.clone())),
-                category: match_prev.map(|p| p.category.clone()).unwrap_or_else(|| "Default".to_string()),
+                category: match_prev.map(|p| p.category.clone()).unwrap_or_default(),
                 source_uri: match_prev.map(|p| p.source_uri.clone()).unwrap_or_default(),
                 torrent_path: match_prev.map(|p| p.torrent_path.clone()).unwrap_or_default(),
                 info_hash: ih,

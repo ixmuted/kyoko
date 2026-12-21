@@ -17,15 +17,12 @@ pub struct SearchResponse {
 }
 
 const DEFAULT_ALL_SOURCES: &[&str] = &[
-    "apibay",
-    "torrentscsv",
-    "yts",
-    "nyaa",
-    "solidtorrents",
-    "archive",
     "knaben",
+    "torrentscsv",
+    "bitsearch",
+    "nyaa",
+    "archive",
     "eztv",
-    "subsplease",
     "distrowatch",
 ];
 
@@ -79,23 +76,50 @@ pub async fn execute_search(
 
     let mut set = JoinSet::new();
     let q_owned = q.to_string();
+    let sort_owned = sort_by.to_string();
     for src in sources {
         let q_clone = q_owned.clone();
-        set.spawn(async move { run_indexer(&src, &q_clone).await });
+        let s_clone = sort_owned.clone();
+        set.spawn(async move { run_indexer(&src, &q_clone, &s_clone).await });
     }
 
     let mut raw_items = Vec::new();
+    let mut ok_count = 0usize;
+    let mut errors = Vec::new();
     while let Some(res) = set.join_next().await {
-        if let Ok(list) = res {
-            raw_items.extend(list);
+        match res {
+            Ok(Ok(list)) => {
+                ok_count += 1;
+                raw_items.extend(list);
+            }
+            Ok(Err(e)) => errors.push(e),
+            Err(e) => errors.push(e.to_string()),
         }
+    }
+
+    if ok_count == 0 && !errors.is_empty() {
+        return SearchResponse {
+            ok: false,
+            error: Some(if errors.len() == 1 {
+                errors[0].clone()
+            } else {
+                "Search unavailable. Check your connection and try again.".to_string()
+            }),
+            results: vec![],
+            total: 0,
+            page: 1,
+            total_pages: 1,
+            more_available: false,
+        };
     }
 
     let mut seen = HashSet::new();
     let mut deduped = Vec::new();
     for item in raw_items {
         let key = if !item.info_hash.is_empty() {
-            item.info_hash.clone()
+            item.info_hash.to_ascii_lowercase()
+        } else if !item.magnet.is_empty() {
+            item.magnet.clone()
         } else {
             item.name.to_ascii_lowercase()
         };

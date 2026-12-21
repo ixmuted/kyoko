@@ -1,6 +1,7 @@
 use crate::util::build_canonical_magnet;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
@@ -15,12 +16,20 @@ pub struct SearchResultItem {
     pub category: String,
 }
 
-fn client() -> Option<reqwest::Client> {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(12))
-        .user_agent("KYOKO/1.2 (+https://github.com/ixmuted/kyoko)")
-        .build()
-        .ok()
+static SHARED_CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
+
+pub fn shared_client() -> Option<&'static reqwest::Client> {
+    SHARED_CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(6))
+                .timeout(Duration::from_secs(10))
+                .pool_max_idle_per_host(8)
+                .user_agent("Kyoko/1.2 (+https://github.com/ixmuted/kyoko)")
+                .build()
+                .ok()
+        })
+        .as_ref()
 }
 
 pub fn format_human_size_to_bytes(s: &str) -> u64 {
@@ -41,72 +50,106 @@ pub fn format_human_size_to_bytes(s: &str) -> u64 {
     (val * mult) as u64
 }
 
-async fn search_apibay(c: &reqwest::Client, q: &str) -> Vec<SearchResultItem> {
-    let url = format!("https://apibay.org/q.php?q={}", urlencoding::encode(q));
-    let Ok(resp) = c.get(url).send().await else { return vec![] };
-    let Ok(arr) = resp.json::<Vec<serde_json::Value>>().await else { return vec![] };
+async fn search_knaben(
+    c: &reqwest::Client,
+    q: &str,
+    sort_by: &str,
+) -> Result<Vec<SearchResultItem>, String> {
+    let (order_by, order_dir) = match sort_by {
+        "size" => ("bytes", "desc"),
+        "name" => ("title", "asc"),
+        _ => ("seeders", "desc"),
+    };
+    let payload = serde_json::json!({
+        "query": q,
+        "search_field": "title",
+        "order_by": order_by,
+        "order_direction": order_dir,
+        "size": 30,
+        "from": 0,
+        "hide_unsafe": true,
+    });
+    let resp = c
+        .post("https://api.knaben.org/v1")
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| format!("Knaben: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Knaben returned HTTP {}", resp.status().as_u16()));
+    }
+    let v = resp
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|e| format!("Knaben parse error: {e}"))?;
     let mut out = Vec::new();
-    for item in arr {
-        let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-        let ih = item.get("info_hash").and_then(|v| v.as_str()).unwrap_or("").trim().to_lowercase();
-        if name.is_empty() || ih.len() != 40 || ih == "0000000000000000000000000000000000000000" {
+    let Some(hits) = v.get("hits").and_then(|x| x.as_array()) else {
+        return Ok(out);
+    };
+    for h in hits {
+        let virus_score = h.get("virusDetection").and_then(|x| x.as_f64()).unwrap_or(0.0);
+        if virus_score >= 0.9 {
             continue;
         }
-        let seeders = item.get("seeders").and_then(|v| v.as_str()).and_then(|s| s.parse().ok()).unwrap_or(0);
-        let leechers = item.get("leechers").and_then(|v| v.as_str()).and_then(|s| s.parse().ok()).unwrap_or(0);
-        let size_bytes = item.get("size").and_then(|v| v.as_str()).and_then(|s| s.parse().ok()).unwrap_or(0);
+        let name = h.get("title").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+        let ih = h.get("hash").and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
+        let raw_mag = h.get("magnetUrl").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+        if name.is_empty() || (ih.len() != 40 && raw_mag.is_empty()) {
+            continue;
+        }
+        let magnet = if raw_mag.starts_with("magnet:?") {
+            raw_mag
+        } else {
+            build_canonical_magnet(&ih, &name, &[])
+        };
+        let seeders = h
+            .get("liveSeeders")
+            .or_else(|| h.get("seeders"))
+            .and_then(|x| x.as_u64())
+            .unwrap_or(0) as u32;
+        let leechers = h
+            .get("livePeers")
+            .or_else(|| h.get("peers"))
+            .and_then(|x| x.as_u64())
+            .unwrap_or(0) as u32;
+        let tracker = h
+            .get("tracker")
+            .and_then(|x| x.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Knaben");
         out.push(SearchResultItem {
-            magnet: build_canonical_magnet(&ih, &name, &[]),
             name,
+            magnet,
             info_hash: ih,
-            size_bytes,
+            size_bytes: h.get("bytes").and_then(|x| x.as_u64()).unwrap_or(0),
             seeders,
             leechers,
-            source: "APIBay".to_string(),
-            category: "General".to_string(),
+            source: tracker.to_string(),
+            category: h
+                .get("category")
+                .and_then(|x| x.as_str())
+                .unwrap_or("General")
+                .to_string(),
         });
     }
-    out
+    Ok(out)
 }
 
-async fn search_yts(c: &reqwest::Client, q: &str) -> Vec<SearchResultItem> {
-    let url = format!("https://yts.mx/api/v2/list_movies.json?query_term={}&limit=20", urlencoding::encode(q));
-    let Ok(resp) = c.get(url).send().await else { return vec![] };
-    let Ok(v) = resp.json::<serde_json::Value>().await else { return vec![] };
-    let mut out = Vec::new();
-    let Some(movies) = v.pointer("/data/movies").and_then(|x| x.as_array()) else { return out };
-    for mv in movies {
-        let title = mv.get("title_long").or_else(|| mv.get("title")).and_then(|x| x.as_str()).unwrap_or("").trim();
-        let Some(torrents) = mv.get("torrents").and_then(|x| x.as_array()) else { continue };
-        for t in torrents {
-            let ih = t.get("hash").and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
-            let qual = t.get("quality").and_then(|x| x.as_str()).unwrap_or("");
-            let typ = t.get("type").and_then(|x| x.as_str()).unwrap_or("");
-            if ih.len() != 40 || title.is_empty() {
-                continue;
-            }
-            let full_name = format!("{title} [{qual} {typ}]").trim().to_string();
-            out.push(SearchResultItem {
-                magnet: build_canonical_magnet(&ih, &full_name, &[]),
-                name: full_name,
-                info_hash: ih,
-                size_bytes: t.get("size_bytes").and_then(|x| x.as_u64()).unwrap_or(0),
-                seeders: t.get("seeds").and_then(|x| x.as_u64()).unwrap_or(0) as u32,
-                leechers: t.get("peers").and_then(|x| x.as_u64()).unwrap_or(0) as u32,
-                source: "YTS Movies".to_string(),
-                category: "Movies".to_string(),
-            });
-        }
-    }
-    out
-}
-
-async fn search_torrentscsv(c: &reqwest::Client, q: &str) -> Vec<SearchResultItem> {
+async fn search_torrentscsv(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
     let url = format!("https://torrents-csv.com/service/search?q={}&size=30", urlencoding::encode(q));
-    let Ok(resp) = c.get(url).send().await else { return vec![] };
-    let Ok(v) = resp.json::<serde_json::Value>().await else { return vec![] };
+    let resp = c.get(url).send().await.map_err(|e| format!("Torrents-CSV: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Torrents-CSV returned HTTP {}", resp.status().as_u16()));
+    }
+    let v = resp
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|e| format!("Torrents-CSV parse error: {e}"))?;
     let mut out = Vec::new();
-    let Some(arr) = v.get("torrents").and_then(|x| x.as_array()) else { return out };
+    let Some(arr) = v.get("torrents").and_then(|x| x.as_array()) else {
+        return Ok(out);
+    };
     for t in arr {
         let name = t.get("name").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
         let ih = t.get("infohash").and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
@@ -124,45 +167,76 @@ async fn search_torrentscsv(c: &reqwest::Client, q: &str) -> Vec<SearchResultIte
             category: "General".to_string(),
         });
     }
-    out
+    Ok(out)
 }
 
-async fn search_solidtorrents(c: &reqwest::Client, q: &str) -> Vec<SearchResultItem> {
-    let url = format!("https://solidtorrents.to/api/v1/search?q={}&sort=seeders", urlencoding::encode(q));
-    let Ok(resp) = c.get(url).send().await else { return vec![] };
-    let Ok(v) = resp.json::<serde_json::Value>().await else { return vec![] };
+async fn search_bitsearch(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
+    let url = format!("https://bitsearch.eu/api/v1/search?q={}", urlencoding::encode(q));
+    let resp = c.get(url).send().await.map_err(|e| format!("BitSearch: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("BitSearch returned HTTP {}", resp.status().as_u16()));
+    }
+    let v = resp
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|e| format!("BitSearch parse error: {e}"))?;
     let mut out = Vec::new();
-    let Some(arr) = v.get("results").and_then(|x| x.as_array()) else { return out };
-    for t in arr {
+    let Some(arr) = v.get("results").and_then(|x| x.as_array()) else {
+        return Ok(out);
+    };
+    for t in arr.iter().take(25) {
         let title = t.get("title").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-        let mag = t.get("magnet").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-        let ih = crate::util::extract_info_hash(&mag).unwrap_or_default();
+        let ih = t.get("infohash").and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
+        let mag = t
+            .get("magnet")
+            .and_then(|x| x.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| s.starts_with("magnet:?"))
+            .unwrap_or_else(|| {
+                if ih.len() == 40 {
+                    build_canonical_magnet(&ih, &title, &[])
+                } else {
+                    String::new()
+                }
+            });
         if title.is_empty() || mag.is_empty() {
             continue;
         }
+        let size_bytes = t
+            .get("size")
+            .and_then(|x| x.as_u64().or_else(|| x.as_str().and_then(|s| s.parse().ok())))
+            .unwrap_or(0);
         out.push(SearchResultItem {
             name: title,
             magnet: mag,
             info_hash: ih,
-            size_bytes: t.get("size").and_then(|x| x.as_u64()).unwrap_or(0),
-            seeders: t.pointer("/swarm/seeders").and_then(|x| x.as_u64()).unwrap_or(0) as u32,
-            leechers: t.pointer("/swarm/leechers").and_then(|x| x.as_u64()).unwrap_or(0) as u32,
-            source: "SolidTorrents".to_string(),
-            category: t.get("category").and_then(|x| x.as_str()).unwrap_or("General").to_string(),
+            size_bytes,
+            seeders: t.get("seeders").and_then(|x| x.as_u64()).unwrap_or(0) as u32,
+            leechers: t.get("leechers").and_then(|x| x.as_u64()).unwrap_or(0) as u32,
+            source: "BitSearch".to_string(),
+            category: "General".to_string(),
         });
     }
-    out
+    Ok(out)
 }
 
-async fn search_archive(c: &reqwest::Client, q: &str) -> Vec<SearchResultItem> {
+async fn search_archive(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
     let url = format!(
-        "https://archive.org/advancedsearch.php?q={} AND mediatype:(movies OR audio OR software OR data)&fl[]=identifier,title,item_size,downloads&rows=20&output=json",
+        "https://archive.org/advancedsearch.php?q={} AND mediatype:(movies OR audio OR software OR data)&fl[]=identifier,title,item_size,downloads&rows=18&output=json",
         urlencoding::encode(q)
     );
-    let Ok(resp) = c.get(url).send().await else { return vec![] };
-    let Ok(v) = resp.json::<serde_json::Value>().await else { return vec![] };
+    let resp = c.get(url).send().await.map_err(|e| format!("Archive.org: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Archive.org returned HTTP {}", resp.status().as_u16()));
+    }
+    let v = resp
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|e| format!("Archive.org parse error: {e}"))?;
     let mut out = Vec::new();
-    let Some(docs) = v.pointer("/response/docs").and_then(|x| x.as_array()) else { return out };
+    let Some(docs) = v.pointer("/response/docs").and_then(|x| x.as_array()) else {
+        return Ok(out);
+    };
     for doc in docs.iter().take(12) {
         let id = doc.get("identifier").and_then(|x| x.as_str()).unwrap_or("").trim();
         let title = doc.get("title").and_then(|x| x.as_str()).unwrap_or(id).trim().to_string();
@@ -177,20 +251,28 @@ async fn search_archive(c: &reqwest::Client, q: &str) -> Vec<SearchResultItem> {
             size_bytes: doc.get("item_size").and_then(|x| x.as_u64()).unwrap_or(0),
             seeders: (doc.get("downloads").and_then(|x| x.as_u64()).unwrap_or(1) / 100).clamp(1, 500) as u32,
             leechers: 0,
-            source: "Internet Archive".to_string(),
+            source: "Archive.org".to_string(),
             category: "Archive".to_string(),
         });
     }
-    out
+    Ok(out)
 }
 
-async fn search_eztv(c: &reqwest::Client, q: &str) -> Vec<SearchResultItem> {
+async fn search_eztv(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
     let url = "https://eztvx.to/api/get-torrents?limit=40&page=1";
-    let Ok(resp) = c.get(url).send().await else { return vec![] };
-    let Ok(v) = resp.json::<serde_json::Value>().await else { return vec![] };
+    let resp = c.get(url).send().await.map_err(|e| format!("EZTV: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("EZTV returned HTTP {}", resp.status().as_u16()));
+    }
+    let v = resp
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|e| format!("EZTV parse error: {e}"))?;
     let q_low = q.to_ascii_lowercase();
     let mut out = Vec::new();
-    let Some(arr) = v.get("torrents").and_then(|x| x.as_array()) else { return out };
+    let Some(arr) = v.get("torrents").and_then(|x| x.as_array()) else {
+        return Ok(out);
+    };
     for t in arr {
         let title = t.get("title").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
         if !title.to_ascii_lowercase().contains(&q_low) {
@@ -212,7 +294,7 @@ async fn search_eztv(c: &reqwest::Client, q: &str) -> Vec<SearchResultItem> {
             category: "TV".to_string(),
         });
     }
-    out
+    Ok(out)
 }
 
 async fn search_rss_or_html(
@@ -221,48 +303,49 @@ async fn search_rss_or_html(
     source_name: &str,
     cat: &str,
     filter_q: &str,
-) -> Vec<SearchResultItem> {
-    let Ok(resp) = c.get(url).send().await else { return vec![] };
-    let Ok(body) = resp.text().await else { return vec![] };
-    crate::search::custom::extract_torrents_from_feed_or_html(&body, source_name, cat, filter_q)
+) -> Result<Vec<SearchResultItem>, String> {
+    let resp = c.get(url).send().await.map_err(|e| format!("{source_name}: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("{source_name} returned HTTP {}", resp.status().as_u16()));
+    }
+    let body = resp.text().await.map_err(|e| format!("{source_name}: {e}"))?;
+    Ok(crate::search::custom::extract_torrents_from_feed_or_html(
+        &body,
+        source_name,
+        cat,
+        filter_q,
+    ))
 }
 
-pub async fn run_indexer(source: &str, q: &str) -> Vec<SearchResultItem> {
-    let Some(c) = client() else { return vec![] };
+pub async fn run_indexer(source: &str, q: &str, sort_by: &str) -> Result<Vec<SearchResultItem>, String> {
+    let Some(c) = shared_client() else {
+        return Err("Network client unavailable.".to_string());
+    };
     let enc = urlencoding::encode(q);
     match source {
-        "apibay" => search_apibay(&c, q).await,
-        "archive" => search_archive(&c, q).await,
-        "yts" => search_yts(&c, q).await,
-        "torrentscsv" => search_torrentscsv(&c, q).await,
-        "nyaa" => search_rss_or_html(&c, &format!("https://nyaa.si/?page=rss&q={enc}"), "Nyaa", "Anime", q).await,
-        "solidtorrents" => search_solidtorrents(&c, q).await,
-        "knaben" => search_rss_or_html(&c, &format!("https://knaben.eu/rss/{enc}"), "Knaben", "General", q).await,
-        "bitsearch" => search_rss_or_html(&c, &format!("https://bitsearch.to/search?q={enc}&sort=seeders"), "BitSearch", "General", q).await,
-        "eztv" => search_eztv(&c, q).await,
-        "subsplease" => search_rss_or_html(&c, "https://subsplease.org/rss/?t&r=1080", "SubsPlease", "Anime", q).await,
-        "tokyotosho" => search_rss_or_html(&c, &format!("https://www.tokyotosho.info/rss.php?terms={enc}"), "TokyoTosho", "Anime", q).await,
-        "distrowatch" => search_rss_or_html(&c, "https://distrowatch.com/news/torrents.xml", "DistroWatch", "Linux", q).await,
-        "linuxtracker" => search_rss_or_html(&c, "https://linuxtracker.org/rss.php", "LinuxTracker", "Linux", q).await,
-        _ => vec![],
+        "knaben" => search_knaben(c, q, sort_by).await,
+        "torrentscsv" => search_torrentscsv(c, q).await,
+        "bitsearch" | "solidtorrents" => search_bitsearch(c, q).await,
+        "archive" => search_archive(c, q).await,
+        "nyaa" => search_rss_or_html(c, &format!("https://nyaa.si/?page=rss&q={enc}"), "Nyaa", "Anime", q).await,
+        "eztv" => search_eztv(c, q).await,
+        "subsplease" => search_rss_or_html(c, "https://subsplease.org/rss/?t&r=1080", "SubsPlease", "Anime", q).await,
+        "tokyotosho" => search_rss_or_html(c, &format!("https://www.tokyotosho.info/rss.php?terms={enc}"), "TokyoTosho", "Anime", q).await,
+        "distrowatch" => search_rss_or_html(c, "https://distrowatch.com/news/torrents.xml", "DistroWatch", "Linux", q).await,
+        "linuxtracker" => search_rss_or_html(c, "https://linuxtracker.org/rss.php", "LinuxTracker", "Linux", q).await,
+        _ => Ok(vec![]),
     }
 }
 
 pub fn available_sources() -> HashMap<&'static str, &'static str> {
     HashMap::from([
-        ("all", "All Indexes"),
-        ("apibay", "APIBay"),
-        ("archive", "Internet Archive"),
-        ("yts", "YTS Movies"),
-        ("torrentscsv", "Torrents-CSV"),
-        ("nyaa", "Nyaa"),
-        ("solidtorrents", "SolidTorrents"),
+        ("all", "All Sources"),
         ("knaben", "Knaben"),
+        ("torrentscsv", "Torrents-CSV"),
         ("bitsearch", "BitSearch"),
+        ("nyaa", "Nyaa"),
+        ("archive", "Archive.org"),
         ("eztv", "EZTV"),
-        ("subsplease", "SubsPlease"),
-        ("tokyotosho", "TokyoTosho"),
-        ("distrowatch", "DistroWatch"),
-        ("linuxtracker", "LinuxTracker"),
+        ("distrowatch", "Linux Distros"),
     ])
 }

@@ -11,14 +11,13 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import com.kyoko.app.KyokoApplication
-import com.kyoko.app.engine.EngineEvent
 import com.kyoko.app.engine.EngineSnapshotUi
-import com.kyoko.app.util.MediaExportHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class KyokoService : Service() {
@@ -40,7 +39,6 @@ class KyokoService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var collectorJob: Job? = null
-    private var eventsJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var powerObserver: PowerNetworkObserver? = null
@@ -53,7 +51,13 @@ class KyokoService : Service() {
 
         val app = application as KyokoApplication
         val initialSnap = app.client.snapshot.value
+        val hasInitialActive = initialSnap.activeCnt > 0 || initialSnap.queuedCnt > 0
         promoteForeground(initialSnap)
+        if (!hasInitialActive) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Kyoko::TransferWakeLock").apply {
@@ -73,19 +77,37 @@ class KyokoService : Service() {
         collectorJob = serviceScope.launch {
             var lastNotifMs = 0L
             var lastActive = -1
-            var lastPaused = -1
             var lastBadge = initialSnap.settings.notifyBadge
+            var idleSinceMs = 0L
             app.client.snapshot.collect { snap ->
                 val hasActive = snap.activeCnt > 0 || snap.queuedCnt > 0
                 updateWakeLocks(hasActive)
-
                 val now = System.currentTimeMillis()
+                if (!hasActive) {
+                    if (idleSinceMs == 0L) idleSinceMs = now
+                    if (now - idleSinceMs >= 1500L) {
+                        releaseLocks()
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                        return@collect
+                    }
+                    delay(1600L)
+                    val latest = app.client.snapshot.value
+                    if (latest.activeCnt == 0 && latest.queuedCnt == 0) {
+                        releaseLocks()
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                        return@collect
+                    }
+                } else {
+                    idleSinceMs = 0L
+                }
+
                 val badgeChanged = snap.settings.notifyBadge != lastBadge
-                val countChanged = snap.activeCnt != lastActive || snap.pausedCnt != lastPaused
+                val countChanged = snap.activeCnt != lastActive
                 if (countChanged || badgeChanged || now - lastNotifMs >= 1000L) {
                     lastNotifMs = now
                     lastActive = snap.activeCnt
-                    lastPaused = snap.pausedCnt
                     lastBadge = snap.settings.notifyBadge
                     val notif = NotificationHelper.buildEngineNotification(
                         context = this@KyokoService,
@@ -94,42 +116,6 @@ class KyokoService : Service() {
                     )
                     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                     nm.notify(NotificationHelper.ENGINE_NOTIFICATION_ID, notif)
-                }
-            }
-        }
-
-        eventsJob = serviceScope.launch {
-            app.client.events.collect { event ->
-                val cfg = app.client.snapshot.value.settings
-                when (event) {
-                    is EngineEvent.Completed -> {
-                        launch(Dispatchers.IO) {
-                            MediaExportHelper.indexOutputToMediaStore(this@KyokoService, event.outputDir)
-                        }
-                        if (cfg.notifyOnComplete) {
-                            NotificationHelper.postCompletionNotification(
-                                context = this@KyokoService,
-                                name = event.name,
-                                isError = false,
-                                detail = "Saved to ${event.outputDir}",
-                                useBadge = cfg.notifyBadge,
-                                playSound = cfg.notifySound,
-                            )
-                        }
-                    }
-                    is EngineEvent.Error -> {
-                        if (cfg.notifyOnError) {
-                            NotificationHelper.postCompletionNotification(
-                                context = this@KyokoService,
-                                name = event.name,
-                                isError = true,
-                                detail = event.message,
-                                useBadge = cfg.notifyBadge,
-                                playSound = cfg.notifySound,
-                            )
-                        }
-                    }
-                    is EngineEvent.TorrentBuildProgress -> Unit
                 }
             }
         }
@@ -149,7 +135,7 @@ class KyokoService : Service() {
                 return START_NOT_STICKY
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -168,7 +154,6 @@ class KyokoService : Service() {
         powerObserver?.stop()
         releaseLocks()
         collectorJob?.cancel()
-        eventsJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
     }

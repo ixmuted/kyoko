@@ -16,8 +16,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.theme.KyokoShapes
@@ -31,6 +33,7 @@ data class KyokoMenuItem(
     val icon: KyokoIconName? = null,
     val selected: Boolean = false,
     val danger: Boolean = false,
+    val enabled: Boolean = true,
     val dividerBefore: Boolean = false,
     val onClick: () -> Unit,
 )
@@ -53,7 +56,7 @@ fun KyokoPopoverMenu(
         containerColor = palette.popoverBg,
         shape = KyokoShapes.Popover,
         modifier = Modifier
-            .widthIn(min = 210.dp, max = 280.dp)
+            .widthIn(min = 148.dp, max = 248.dp)
             .border(1.dp, palette.borderSubtle, KyokoShapes.Popover)
             .padding(vertical = 4.dp),
     ) {
@@ -72,6 +75,7 @@ fun KyokoPopoverMenu(
                     )
                 }
                 val fg = when {
+                    !item.enabled -> palette.inkMuted
                     item.danger -> palette.statusDanger
                     item.selected -> palette.accent
                     else -> palette.inkPrimary
@@ -80,13 +84,14 @@ fun KyokoPopoverMenu(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 6.dp)
+                        .alpha(if (item.enabled) 1f else 0.45f)
                         .clip(KyokoShapes.Pill)
-                        .background(if (item.selected) palette.accentTint else palette.popoverBg)
-                        .clickable {
+                        .background(if (item.selected && item.enabled) palette.accentTint else palette.popoverBg)
+                        .clickable(enabled = item.enabled) {
                             onDismissRequest()
                             item.onClick()
                         }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -99,7 +104,9 @@ fun KyokoPopoverMenu(
                             fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Medium,
                         ),
                         color = fg,
-                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (item.selected) {
                         KyokoIcon(KyokoIconName.Check, size = 15.dp, tint = palette.accent)

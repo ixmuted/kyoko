@@ -183,12 +183,12 @@ pub fn extract_torrents_from_feed_or_html(
 
 pub async fn fetch_custom_url(url: &str, filter_q: &str) -> Result<Vec<SearchResultItem>, String> {
     let safe = crate::security::validate_safe_external_url(url)?;
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .user_agent("KYOKO/1.2")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = crate::search::indexers::shared_client()
+        .ok_or_else(|| "Network client unavailable.".to_string())?;
     let resp = client.get(&safe).send().await.map_err(|e| format!("Fetch failed: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Source returned HTTP {}", resp.status().as_u16()));
+    }
     let body = resp.text().await.map_err(|e| format!("Read failed: {e}"))?;
     Ok(extract_torrents_from_feed_or_html(&body, "Custom", "Custom", filter_q))
 }

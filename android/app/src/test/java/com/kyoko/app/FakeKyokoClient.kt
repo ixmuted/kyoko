@@ -154,9 +154,21 @@ class FakeKyokoClient(
     private val _events = MutableSharedFlow<EngineEvent>()
     override val events: Flow<EngineEvent> = _events
 
+    fun seedCategories(
+        categories: List<String>,
+        rules: List<com.kyoko.app.engine.AutoCatRuleUi> = emptyList(),
+    ) {
+        _snapshot.value = _snapshot.value.copy(
+            settings = _snapshot.value.settings.copy(
+                categories = categories,
+                autoCatRules = rules,
+            ),
+        )
+    }
+
     override suspend fun refreshSnapshot() {}
     override suspend fun getEngineStats() = EngineStatsUi(
-        engine = "librqbit 9.1 (Rust)",
+        engine = "Kyoko",
         dhtNodes = 312L,
         dhtNodesV6 = 68L,
         dhtOutstanding = 4L,
@@ -314,7 +326,7 @@ class FakeKyokoClient(
     override suspend fun deleteHistoryRange(hours: Long) = ActionOutcome(ok = true, message = "Cleared")
     override suspend fun clearHistory() = ActionOutcome(ok = true, message = "Cleared")
     override suspend fun pollRssNow() = ActionOutcome(ok = true, message = "Polled 0 feeds")
-    override suspend fun getLogs() = listOf("[info] KyokoEngine ready on librqbit 9.1")
+    override suspend fun getLogs() = listOf("[info] Kyoko engine initialized")
     override suspend fun exportSettingsJson() = "{\"theme\":\"dark\",\"ui_font\":\"editorial\"}"
     override suspend fun importSettingsJson(raw: String) = ActionOutcome(ok = true, message = "Imported")
     override suspend fun exportE2eeBackup(passphrase: String) = TextOutcome(ok = true, text = "{\"format\":\"KYOKO-E2EE-VAULT-1\"}")

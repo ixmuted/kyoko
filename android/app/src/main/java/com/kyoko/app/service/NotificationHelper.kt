@@ -27,10 +27,10 @@ object NotificationHelper {
 
         val quietEngine = NotificationChannel(
             CHANNEL_ENGINE_NO_BADGE,
-            "Kyoko Engine (Silent)",
+            "Active transfers",
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Persistent background transfer engine status without launcher badge"
+            description = "Live speed and progress while downloading"
             setShowBadge(false)
             setSound(null, null)
             enableVibration(false)
@@ -38,10 +38,10 @@ object NotificationHelper {
 
         val badgeEngine = NotificationChannel(
             CHANNEL_ENGINE_BADGE,
-            "Kyoko Engine (With Badge)",
+            "Active transfers (badge)",
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Persistent background transfer engine status with launcher badge"
+            description = "Live progress with launcher badge"
             setShowBadge(true)
             setSound(null, null)
             enableVibration(false)
@@ -49,20 +49,20 @@ object NotificationHelper {
 
         val quietEvents = NotificationChannel(
             CHANNEL_EVENTS_NO_BADGE,
-            "Transfer Alerts (Silent)",
+            "Transfer alerts (silent)",
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "Completion and error notifications without launcher badge"
+            description = "Completion and error alerts without sound"
             setShowBadge(false)
             setSound(null, null)
         }
 
         val badgeEvents = NotificationChannel(
             CHANNEL_EVENTS_BADGE,
-            "Transfer Alerts",
+            "Transfer alerts",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "Completion and error notifications with sound/badge"
+            description = "Completion and error alerts"
             setShowBadge(true)
         }
 
@@ -84,45 +84,40 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val hasRunning = snapshot.activeCnt > 0 || snapshot.queuedCnt > 0
-        val toggleAction = if (hasRunning) {
-            val pi = PendingIntent.getService(
-                context,
-                1,
-                Intent(context, KyokoService::class.java).setAction(KyokoService.ACTION_PAUSE_ALL),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            NotificationCompat.Action(0, "Pause all", pi)
-        } else {
-            val pi = PendingIntent.getService(
-                context,
-                2,
-                Intent(context, KyokoService::class.java).setAction(KyokoService.ACTION_RESUME_ALL),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            NotificationCompat.Action(0, "Resume all", pi)
-        }
-
-        val stopPi = PendingIntent.getService(
+        val pausePi = PendingIntent.getService(
             context,
-            3,
-            Intent(context, KyokoService::class.java).setAction(KyokoService.ACTION_STOP_ENGINE),
+            1,
+            Intent(context, KyokoService::class.java).setAction(KyokoService.ACTION_PAUSE_ALL),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val activeJobs = snapshot.jobs.filter { it.status == "downloading" || it.status == "resolving" || it.status == "checking" }
+        val seedingJobs = snapshot.jobs.filter { it.status == "seeding" }
+        val totalBytes = activeJobs.sumOf { it.totalBytes }
+        val doneBytes = activeJobs.sumOf { it.doneBytes }
+        val progressPct = if (totalBytes > 0L) ((doneBytes * 100L) / totalBytes).toInt().coerceIn(0, 100) else -1
+
         val title = when {
-            snapshot.activeCnt > 0 ->
-                "${snapshot.activeCnt} active • ↓ ${Formatters.formatSpeed(snapshot.aggDl.toDouble())}  ↑ ${Formatters.formatSpeed(snapshot.aggUl.toDouble())}"
-            snapshot.pausedCnt > 0 ->
-                "${snapshot.pausedCnt} paused transfer(s) ready"
-            else ->
-                "Kyoko Engine running"
+            activeJobs.size == 1 -> activeJobs.first().name
+            activeJobs.size > 1 -> "Downloading ${activeJobs.size} transfers"
+            seedingJobs.isNotEmpty() -> "Seeding ${seedingJobs.size} ${if (seedingJobs.size == 1) "transfer" else "transfers"}"
+            else -> "Syncing transfers"
         }
 
         val subtitle = buildString {
-            append("${snapshot.jobs.size} queue • ${snapshot.doneCnt} seeding/done")
-            if (snapshot.batterySaverActive) append(" • Battery Saver throttle")
-            if (snapshot.meteredActive) append(" • Metered limit")
+            if (snapshot.aggDl > 0L) {
+                append("↓ ${Formatters.formatSpeed(snapshot.aggDl.toDouble())}")
+            }
+            if (snapshot.aggUl > 0L) {
+                if (isNotEmpty()) append("  •  ")
+                append("↑ ${Formatters.formatSpeed(snapshot.aggUl.toDouble())}")
+            }
+            if (totalBytes > 0L) {
+                if (isNotEmpty()) append("  •  ")
+                append("${Formatters.formatBytes(doneBytes)} / ${Formatters.formatBytes(totalBytes)}")
+            } else if (isEmpty()) {
+                append("Connecting to peers…")
+            }
         }
 
         val channelId = if (useBadgeChannel) CHANNEL_ENGINE_BADGE else CHANNEL_ENGINE_NO_BADGE
@@ -133,10 +128,17 @@ object NotificationHelper {
             .setContentIntent(openPi)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setNumber(if (useBadgeChannel) snapshot.activeCnt.coerceAtLeast(0) else 0)
-            .addAction(toggleAction)
-            .addAction(0, "Stop", stopPi)
+            .setSilent(true)
+            .setSubText(if (progressPct >= 0) "$progressPct%" else null)
+            .apply {
+                if (progressPct >= 0) {
+                    setProgress(100, progressPct, false)
+                } else {
+                    setProgress(0, 0, true)
+                }
+            }
+            .setNumber(if (useBadgeChannel) activeJobs.size.coerceAtLeast(0) else 0)
+            .addAction(0, "Pause all", pausePi)
             .build()
     }
 
@@ -163,8 +165,8 @@ object NotificationHelper {
         val channelId = if (useBadge || playSound) CHANNEL_EVENTS_BADGE else CHANNEL_EVENTS_NO_BADGE
         val notif = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_kyoko)
-            .setContentTitle(if (isError) "Transfer failed: $name" else "Completed: $name")
-            .setContentText(detail)
+            .setContentTitle(if (isError) "Download failed" else "Download complete")
+            .setContentText(if (isError) "$name — $detail" else name)
             .setContentIntent(openPi)
             .setAutoCancel(true)
             .apply {

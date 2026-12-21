@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
 
         val app = application as KyokoApplication
         refreshPermissionFlags()
-        app.startEngineService()
+        app.ensureTransferMonitoring()
         handleIncomingIntent(intent)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !PermissionHelper.hasNotificationPermission(this)) {

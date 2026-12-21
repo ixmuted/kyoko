@@ -301,49 +301,68 @@ fun KyokoAppRoot(
             },
             trailingActions = {
                 when (selectedTab) {
-                    KyokoTab.Workstation -> WorkstationTopActions(
-                        menuOpen = workstationMenuOpen,
-                        onToggleMenu = { workstationMenuOpen = it },
-                        onOpenSearch = { showSearchSheet = true },
-                        onOpenAdd = {
-                            addDialogText = ""
-                            showAddDialog = true
-                        },
-                        onPauseAll = {
-                            scope.launch {
-                                val res = client.pauseAll()
-                                showToast(res.message ?: res.error ?: "Paused all", !res.ok)
-                            }
-                        },
-                        onResumeAll = {
-                            scope.launch {
-                                val res = client.resumeAll()
-                                showToast(res.message ?: res.error ?: "Resumed all", !res.ok)
-                            }
-                        },
-                        onClearFinished = {
-                            scope.launch {
-                                val res = client.clearFinished()
-                                showToast(res.message ?: "Cleared finished", !res.ok)
-                            }
-                        },
-                        onSelectMultiple = {
-                            snapshot.jobs.firstOrNull()?.let { selectedJobIds = setOf(it.id) }
-                                ?: showToast("Queue is empty")
-                        },
-                        onPollRss = {
-                            scope.launch {
-                                val res = client.pollRssNow()
-                                showToast(res.message ?: res.error ?: "RSS checked", !res.ok)
-                            }
-                        },
-                        onOpenEngineStats = {
-                            scope.launch {
-                                engineStatsSnapshot = client.getEngineStats()
-                                showEngineStatsDialog = true
-                            }
-                        },
-                    )
+                    KyokoTab.Workstation -> {
+                        val hasJobs = snapshot.jobs.isNotEmpty()
+                        val hasActive = snapshot.jobs.any {
+                            val st = it.status.lowercase()
+                            st == "downloading" || st == "seeding" || st == "resolving" || st == "checking"
+                        }
+                        val hasPaused = snapshot.jobs.any {
+                            val st = it.status.lowercase()
+                            st == "paused" || st == "queued" || st == "error"
+                        }
+                        val hasDone = snapshot.jobs.any {
+                            val st = it.status.lowercase()
+                            st == "seeding" || st == "completed" || it.pct >= 99.9
+                        }
+                        WorkstationTopActions(
+                            menuOpen = workstationMenuOpen,
+                            onToggleMenu = { workstationMenuOpen = it },
+                            onOpenSearch = { showSearchSheet = true },
+                            onOpenAdd = {
+                                addDialogText = ""
+                                showAddDialog = true
+                            },
+                            onPauseAll = {
+                                scope.launch {
+                                    val res = client.pauseAll()
+                                    showToast(res.message ?: res.error ?: "Paused all", !res.ok)
+                                }
+                            },
+                            onResumeAll = {
+                                scope.launch {
+                                    val res = client.resumeAll()
+                                    showToast(res.message ?: res.error ?: "Resumed all", !res.ok)
+                                }
+                            },
+                            onClearFinished = {
+                                scope.launch {
+                                    val res = client.clearFinished()
+                                    showToast(res.message ?: "Cleared finished", !res.ok)
+                                }
+                            },
+                            onSelectMultiple = {
+                                snapshot.jobs.firstOrNull()?.let { selectedJobIds = setOf(it.id) }
+                            },
+                            onPollRss = {
+                                scope.launch {
+                                    val res = client.pollRssNow()
+                                    showToast(res.message ?: res.error ?: "RSS checked", !res.ok)
+                                }
+                            },
+                            onOpenEngineStats = {
+                                scope.launch {
+                                    engineStatsSnapshot = client.getEngineStats()
+                                    showEngineStatsDialog = true
+                                }
+                            },
+                            hasJobs = hasJobs,
+                            hasActive = hasActive,
+                            hasPaused = hasPaused,
+                            hasDone = hasDone,
+                            hasRss = settings.rssFeeds.isNotEmpty(),
+                        )
+                    }
                     KyokoTab.Upload -> HeaderSegmentedPair(
                         startIcon = KyokoIconName.FolderOpen,
                         startContentDescription = "Pick folder",
@@ -359,19 +378,33 @@ fun KyokoAppRoot(
                         endIcon = KyokoIconName.Eraser,
                         endContentDescription = "Clear history range",
                         onEndClick = { showClearRangeDialog = true },
+                        startEnabled = historyItems.isNotEmpty(),
+                        endEnabled = historyItems.isNotEmpty(),
                     )
-                    KyokoTab.Settings -> HeaderSegmentedPair(
-                        startIcon = KyokoIconName.Search,
-                        startContentDescription = "Search settings",
-                        onStartClick = { settingsSearchOpen = !settingsSearchOpen },
-                        endIcon = KyokoIconName.SlidersHorizontal,
-                        endContentDescription = "Toggle advanced mode",
-                        onEndClick = {
-                            advancedSettings = !advancedSettings
-                            showToast(if (advancedSettings) "Advanced options shown" else "Standard options")
-                        },
-                        menuOpen = advancedSettings,
-                    )
+                    KyokoTab.Settings -> when (settingsSubPage) {
+                        SettingsSubPage.ROOT -> HeaderSegmentedPair(
+                            startIcon = KyokoIconName.Search,
+                            startContentDescription = "Search settings",
+                            onStartClick = { settingsSearchOpen = !settingsSearchOpen },
+                            endIcon = KyokoIconName.SlidersHorizontal,
+                            endContentDescription = "Toggle advanced options",
+                            onEndClick = {
+                                advancedSettings = !advancedSettings
+                                showToast(if (advancedSettings) "Advanced options enabled" else "Advanced options hidden")
+                            },
+                            menuOpen = advancedSettings,
+                        )
+                        SettingsSubPage.STORAGE, SettingsSubPage.NETWORK -> HeaderCircleButton(
+                            icon = KyokoIconName.SlidersHorizontal,
+                            contentDescription = "Toggle advanced options",
+                            active = advancedSettings,
+                            onClick = {
+                                advancedSettings = !advancedSettings
+                                showToast(if (advancedSettings) "Advanced options enabled" else "Advanced options hidden")
+                            },
+                        )
+                        else -> Unit
+                    }
                 }
             },
             toast = toast,
@@ -563,7 +596,7 @@ fun KyokoAppRoot(
                     },
                     onAddResultMagnet = { item ->
                         scope.launch {
-                            val res = client.addBatch(item.magnet, category = item.category.ifBlank { "Default" })
+                            val res = client.addBatch(item.magnet, category = item.category.takeIf { it.isNotBlank() && it != "Default" } ?: "")
                             showToast(
                                 if (res.ok) "Added ${item.name}" else (res.error ?: "Failed to add"),
                                 !res.ok,

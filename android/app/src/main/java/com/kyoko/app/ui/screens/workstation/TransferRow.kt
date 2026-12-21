@@ -126,6 +126,11 @@ fun TransferRow(
                     StatusPill(status = job.status)
                 }
 
+                val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = progressFraction,
+                    animationSpec = com.kyoko.app.theme.KyokoMotion.dockPillSpring(),
+                    label = "rowProgress_${job.id}",
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -135,34 +140,62 @@ fun TransferRow(
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(progressFraction)
+                            .fillMaxWidth(animatedProgress)
                             .fillMaxHeight()
                             .clip(KyokoShapes.Pill)
                             .background(barColor),
                     )
                 }
 
-                val metricsLine = buildString {
-                    append(Formatters.formatPercent(job.pct / 100.0))
+                val leftMetric = buildString {
+                    append("${job.pct.toInt().coerceIn(0, 100)}%")
                     if (job.totalBytes > 0) {
-                        append(" • ${Formatters.formatBytes(job.doneBytes)} / ${Formatters.formatBytes(job.totalBytes)}")
-                    }
-                    if (job.dlSpeed > 0) {
-                        append(" • ↓ ${Formatters.formatSpeed(job.dlSpeed.toDouble())}")
-                    } else if (job.ulSpeed > 0) {
-                        append(" • ↑ ${Formatters.formatSpeed(job.ulSpeed.toDouble())}")
-                    }
-                    if (job.etaSeconds != null && job.etaSeconds > 0 && !isDone && !isPaused) {
-                        append(" • ${Formatters.formatEta(job.etaSeconds)}")
+                        val doneStr = Formatters.formatBytes(job.doneBytes)
+                        val totalStr = Formatters.formatBytes(job.totalBytes)
+                        val doneUnit = doneStr.substringAfterLast(' ', "")
+                        val totalUnit = totalStr.substringAfterLast(' ', "")
+                        val compactDone = if (doneUnit.isNotEmpty() && doneUnit == totalUnit) {
+                            doneStr.substringBeforeLast(' ')
+                        } else {
+                            doneStr
+                        }
+                        append(" • $compactDone/$totalStr")
                     }
                 }
-                Text(
-                    text = metricsLine,
-                    style = typo.monoMetric,
-                    color = palette.inkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                val rightMetric = buildString {
+                    if (job.dlSpeed > 0) {
+                        append("↓ ${Formatters.formatSpeed(job.dlSpeed.toDouble())}")
+                    } else if (job.ulSpeed > 0) {
+                        append("↑ ${Formatters.formatSpeed(job.ulSpeed.toDouble())}")
+                    }
+                    if (job.etaSeconds != null && job.etaSeconds > 0 && !isDone && !isPaused) {
+                        if (isNotEmpty()) append(" • ")
+                        append(Formatters.formatEta(job.etaSeconds))
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = leftMetric,
+                        style = typo.monoMetric,
+                        color = palette.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (rightMetric.isNotEmpty()) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = rightMetric,
+                            style = typo.monoMetric,
+                            color = palette.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
 
                 if (cardDetailLevel == "detailed") {
                     val secondaryLine = buildString {

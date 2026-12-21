@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -61,6 +62,7 @@ fun KyokoShell(
 ) {
     val palette = KyokoTheme.palette
     val imeVisible = WindowInsets.isImeVisible
+    val showDock = !imeVisible && !hideDock && selectionCount == 0 && !showBack
 
     Box(
         modifier = Modifier
@@ -72,25 +74,32 @@ fun KyokoShell(
                 .fillMaxSize()
                 .statusBarsPadding(),
         ) {
-            if (searchActive) {
-                ClaudeSearchTopBar(
-                    query = searchQuery,
-                    onQueryChange = onSearchQueryChange,
-                    placeholder = searchPlaceholder,
-                    onBack = onCloseSearch,
-                )
-            } else {
-                KyokoTopBar(
-                    compactTitle = compactTitle,
-                    heroProgress = heroProgress,
-                    showBack = showBack,
-                    onBack = onBack,
-                    selectionCount = selectionCount,
-                    onClearSelection = onClearSelection,
-                    leadingBadgeAction = leadingBadgeAction,
-                    selectionActions = selectionActions,
-                    trailingActions = trailingActions,
-                )
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(modifier = Modifier.fillMaxWidth().widthIn(max = 880.dp)) {
+                    if (searchActive) {
+                        ClaudeSearchTopBar(
+                            query = searchQuery,
+                            onQueryChange = onSearchQueryChange,
+                            placeholder = searchPlaceholder,
+                            onBack = onCloseSearch,
+                        )
+                    } else {
+                        KyokoTopBar(
+                            compactTitle = compactTitle,
+                            heroProgress = heroProgress,
+                            showBack = showBack,
+                            onBack = onBack,
+                            selectionCount = selectionCount,
+                            onClearSelection = onClearSelection,
+                            leadingBadgeAction = leadingBadgeAction,
+                            selectionActions = selectionActions,
+                            trailingActions = trailingActions,
+                        )
+                    }
+                }
             }
 
             Box(
@@ -99,9 +108,24 @@ fun KyokoShell(
                     .weight(1f)
                     .clip(KyokoShapes.TopSheet)
                     .background(palette.bgSheet),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                content()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 880.dp)
+                        .let { if (!showDock) it.navigationBarsPadding() else it },
+                ) {
+                    content()
+                }
             }
+
+            KyokoBottomDock(
+                selectedTab = selectedTab,
+                onSelectTab = onSelectTab,
+                activeCount = activeCount,
+                visible = showDock,
+            )
         }
 
         AnimatedVisibility(
@@ -111,24 +135,17 @@ fun KyokoShell(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
+                .widthIn(max = 520.dp)
                 .padding(
                     start = 18.dp,
                     end = 18.dp,
-                    bottom = if (imeVisible || hideDock) 16.dp else 74.dp,
+                    bottom = if (!showDock) 16.dp else 72.dp,
                 ),
         ) {
             toast?.let { msg ->
                 KyokoToastBanner(toast = msg, onDismiss = onDismissToast)
             }
         }
-
-        KyokoBottomDock(
-            selectedTab = selectedTab,
-            onSelectTab = onSelectTab,
-            activeCount = activeCount,
-            visible = !imeVisible && !hideDock && selectionCount == 0 && !showBack,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
     }
 }
 

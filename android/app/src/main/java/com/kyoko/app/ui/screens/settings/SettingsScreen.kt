@@ -7,7 +7,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,12 +48,12 @@ import com.kyoko.app.ui.icons.KyokoLogoMark
 
 enum class SettingsSubPage(val title: String) {
     ROOT("Settings"),
-    APPEARANCE("Appearance & Fonts"),
-    STORAGE("Storage & Engine"),
+    APPEARANCE("Appearance"),
+    STORAGE("Downloads & Queue"),
     NETWORK("Network & Power"),
     NOTIFICATIONS("Notifications"),
     SECURITY("Security & Backups"),
-    INFO("Info & Legal"),
+    INFO("About"),
 }
 
 @Composable
@@ -103,7 +102,7 @@ fun SettingsScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item(key = "hero") {
@@ -113,11 +112,13 @@ fun SettingsScreen(
                             .alpha(1f - (heroProgress * 0.85f).coerceIn(0f, 0.85f)),
                     ) {
                         Text("Settings", style = typo.heroTitle, color = palette.inkPrimary)
-                        Text(
-                            if (advancedMode) "Advanced BitTorrent & storage preferences" else "Tailor appearance, storage, and background engine",
-                            style = typo.caption,
-                            color = palette.inkMuted,
-                        )
+                        if (advancedMode) {
+                            Text(
+                                "Advanced options enabled",
+                                style = typo.caption,
+                                color = palette.accent,
+                            )
+                        }
                     }
                 }
 
@@ -126,7 +127,7 @@ fun SettingsScreen(
                         M3ETextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            placeholder = "Filter settings...",
+                            placeholder = "Search settings…",
                             leadingIcon = KyokoIconName.Search,
                             trailingContent = {
                                 if (searchQuery.isNotEmpty()) {
@@ -145,31 +146,23 @@ fun SettingsScreen(
                     }
                 }
 
-                // Engine Identity Hero Card
-                item(key = "engine_badge") {
+                // Clean unboxed brand card
+                item(key = "app_identity") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(22.dp))
                             .background(palette.bgSurface)
                             .clickable(onClick = onOpenUpdates)
-                            .padding(16.dp),
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(palette.bgSurface2),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            KyokoLogoMark(size = 24.dp)
-                        }
+                        KyokoLogoMark(size = 36.dp)
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Kyoko Native Engine", style = typo.cardTitle, color = palette.inkPrimary)
+                            Text("Kyoko", style = typo.cardTitle, color = palette.inkPrimary)
                             Text(
-                                "Rust librqbit 9.1 • Pure Kotlin Compose • Check updates",
+                                "Version 1.2.0 • Check for updates",
                                 style = typo.caption,
                                 color = palette.inkMuted,
                             )
@@ -179,32 +172,33 @@ fun SettingsScreen(
                 }
 
                 val q = searchQuery.trim().lowercase()
+                val feedSuffix = if (settings.rssFeeds.isNotEmpty()) " • ${settings.rssFeeds.size} RSS" else ""
                 val menuSections = listOf(
                     MenuEntry(
                         sub = SettingsSubPage.APPEARANCE,
-                        title = "Appearance & Fonts",
-                        subtitle = "${settings.theme.replaceFirstChar { it.uppercase() }} theme • ${KyokoFontPreset.fromKey(settings.uiFont).label} typography",
+                        title = "Appearance",
+                        subtitle = "${settings.theme.replaceFirstChar { it.uppercase() }} • ${KyokoFontPreset.fromKey(settings.uiFont).label}",
                         icon = KyokoIconName.Palette,
-                        keywords = "theme dark light font atelier fraunces dm sans bricolage density clock",
+                        keywords = "theme dark light font typography density clock",
                     ),
                     MenuEntry(
                         sub = SettingsSubPage.STORAGE,
-                        title = "Storage, Queue & RSS",
-                        subtitle = "Folder, categories (${settings.categories.size}), RSS feeds (${settings.rssFeeds.size})",
+                        title = "Downloads & Queue",
+                        subtitle = "Folder, queue limits, RSS$feedSuffix",
                         icon = KyokoIconName.FolderOpen,
-                        keywords = "storage folder sdcard saf all files sequential parallel seed ratio zip categories rss",
+                        keywords = "storage folder sdcard all files sequential parallel seed ratio zip categories rss",
                     ),
                     MenuEntry(
                         sub = SettingsSubPage.NETWORK,
                         title = "Network & Power",
-                        subtitle = "UPnP, DHT, speed limits, Battery Saver & metered throttling",
+                        subtitle = "Speed limits, DHT, battery saver",
                         icon = KyokoIconName.Network,
                         keywords = "network background battery metered dht upnp natpmp port proxy speed limit schedule",
                     ),
                     MenuEntry(
                         sub = SettingsSubPage.NOTIFICATIONS,
                         title = "Notifications",
-                        subtitle = if (settings.notifyBadge) "Badge & transfer alerts enabled" else "Silent engine bar • No badge",
+                        subtitle = if (settings.notifyOnComplete || settings.notifyOnError) "Alerts enabled" else "Muted",
                         icon = KyokoIconName.Bell,
                         keywords = "notifications alerts badge sound complete error",
                     ),
@@ -212,7 +206,7 @@ fun SettingsScreen(
 
                 if (menuSections.isNotEmpty()) {
                     item(key = "sec_primary") {
-                        M3ESectionLabel("Configuration")
+                        M3ESectionLabel("General")
                         M3ECardGroup {
                             menuSections.forEachIndexed { idx, item ->
                                 M3EActionTile(
@@ -231,15 +225,15 @@ fun SettingsScreen(
                 val secondarySections = listOf(
                     MenuEntry(
                         sub = SettingsSubPage.SECURITY,
-                        title = "Security, Vault & Data",
-                        subtitle = "Malware guard, AES-256-GCM backups, logs, panic wipe",
+                        title = "Security & Backups",
+                        subtitle = "Malware guard, encrypted vault, logs",
                         icon = KyokoIconName.ShieldCheck,
                         keywords = "security privacy ephemeral malware e2ee vault aes backup logs reset delete wipe",
                     ),
                     MenuEntry(
                         sub = SettingsSubPage.INFO,
-                        title = "Info & Disclosures",
-                        subtitle = "Terms, privacy, security disclosures",
+                        title = "About",
+                        subtitle = "Privacy, terms, security notes",
                         icon = KyokoIconName.Info,
                         keywords = "terms privacy security info about legal license",
                     ),
@@ -247,7 +241,7 @@ fun SettingsScreen(
 
                 if (secondarySections.isNotEmpty()) {
                     item(key = "sec_safety") {
-                        M3ESectionLabel("Safety & About")
+                        M3ESectionLabel("Privacy & About")
                         M3ECardGroup {
                             secondarySections.forEachIndexed { idx, item ->
                                 M3EActionTile(
@@ -266,7 +260,7 @@ fun SettingsScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
             ) {
                 item(key = page.name) {
                     when (page) {

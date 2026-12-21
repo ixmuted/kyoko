@@ -35,7 +35,7 @@ impl Default for RssFeed {
         Self {
             id: String::new(),
             url: String::new(),
-            category: "Default".to_string(),
+            category: String::new(),
             filter_regex: String::new(),
             enabled: true,
         }
@@ -53,7 +53,7 @@ impl Default for AutoCatRule {
     fn default() -> Self {
         Self {
             ext: String::new(),
-            category: "Default".to_string(),
+            category: String::new(),
         }
     }
 }
@@ -197,26 +197,8 @@ impl Default for AppSettings {
             malware_guard: true,
             malware_magic_scan: true,
             auto_update_check: true,
-            categories: vec![
-                "Default".to_string(),
-                "Movies".to_string(),
-                "Music".to_string(),
-                "Software".to_string(),
-            ],
-            auto_cat_rules: vec![
-                AutoCatRule {
-                    ext: "mkv,mp4,avi,mov,webm".to_string(),
-                    category: "Movies".to_string(),
-                },
-                AutoCatRule {
-                    ext: "iso,apk,zip,deb,tar.gz".to_string(),
-                    category: "Software".to_string(),
-                },
-                AutoCatRule {
-                    ext: "flac,mp3,wav,ogg,m4a".to_string(),
-                    category: "Music".to_string(),
-                },
-            ],
+            categories: Vec::new(),
+            auto_cat_rules: Vec::new(),
             custom_search_urls: Vec::new(),
             rss_feeds: Vec::new(),
         }
@@ -254,10 +236,13 @@ impl AppSettings {
         self.tracker_timeout = self.tracker_timeout.clamp(3, 120);
         self.seed_ratio = self.seed_ratio.clamp(0.0, 100.0);
         self.seed_time = self.seed_time.min(525_600);
-        if self.categories.is_empty() {
-            self.categories.push("Default".to_string());
-        } else if !self.categories.iter().any(|c| c == "Default") {
-            self.categories.insert(0, "Default".to_string());
+        let mut seen = std::collections::HashSet::new();
+        self.categories.retain(|c| {
+            let trimmed = c.trim();
+            !trimmed.is_empty() && trimmed != "Default" && seen.insert(trimmed.to_ascii_lowercase())
+        });
+        for c in &mut self.categories {
+            *c = c.trim().to_string();
         }
     }
 }

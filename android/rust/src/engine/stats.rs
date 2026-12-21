@@ -56,7 +56,7 @@ pub fn build_engine_stats(
 ) -> EngineStatsInfo {
     let Some(sess) = session else {
         return EngineStatsInfo {
-            engine: "librqbit 9.1 (Rust)".to_string(),
+            engine: "Kyoko".to_string(),
             dht_nodes: 0,
             dht_nodes_v6: 0,
             dht_outstanding: 0,
@@ -88,7 +88,7 @@ pub fn build_engine_stats(
     });
     let _ = kyoko_state_dir;
     EngineStatsInfo {
-        engine: "librqbit 9.1 (Rust)".to_string(),
+        engine: "Kyoko".to_string(),
         dht_nodes: dht_stats.as_ref().map(|d| d.routing_table_size as u64).unwrap_or(0),
         dht_nodes_v6: dht_stats.as_ref().map(|d| d.routing_table_size_v6 as u64).unwrap_or(0),
         dht_outstanding: dht_stats.as_ref().map(|d| d.outstanding_requests as u64).unwrap_or(0),

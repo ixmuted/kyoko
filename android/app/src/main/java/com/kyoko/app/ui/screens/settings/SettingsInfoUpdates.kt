@@ -52,19 +52,19 @@ fun SettingsInfoPage() {
 
         val entries = when (sectionIdx) {
             0 -> listOf(
-                "Local P2P Client" to "Kyoko Native runs an embedded Rust BitTorrent session locally on your device. No central tracker proxy, account, or telemetry is required.",
-                "Permitted Content" to "You are solely responsible for ensuring every magnet, .torrent file, or RSS feed you transfer complies with applicable laws.",
-                "Open Source" to "Powered by Rust librqbit, UniFFI, and Jetpack Compose Material 3 Expressive.",
+                "Local client" to "Kyoko runs directly on your device with no account, cloud proxy, or central server required.",
+                "Your responsibility" to "Make sure every magnet link, torrent file, or RSS feed you add complies with local laws.",
+                "Open source" to "Built for speed, privacy, and a clean reading experience.",
             )
             1 -> listOf(
-                "Zero Analytics" to "Kyoko never collects device identifiers, crash analytics, or transfer histories.",
-                "Optional Ephemeral Mode" to "Enable Ephemeral mode under Security to keep search queries out of local storage.",
-                "Local Storage Only" to "Queue state, fastresume metadata, and encrypted vault exports remain inside your app sandbox or chosen download folder.",
+                "No tracking" to "Kyoko never collects analytics, device identifiers, or download histories.",
+                "Ephemeral mode" to "Turn on Ephemeral mode in Security to avoid storing search history on disk.",
+                "On-device data" to "Queue state and encrypted backups remain inside your device storage.",
             )
             else -> listOf(
-                "AES-256-GCM Backups" to "Encrypted backup vaults use PBKDF2-HMAC-SHA512 (200,000 iterations) with authenticated AAD verification.",
-                "SSRF & Safe Extraction" to "Custom RSS/JSON indexers validate target hosts against private network ranges and zip bundles enforce path-jail boundaries.",
-                "Payload Guard" to "Inspector Security runs header magic-byte checks (PE/ELF/Mach-O/scripts) and computes verifiable SHA-512 checksums.",
+                "Encrypted backups" to "Backup vaults use AES-256-GCM encryption protected by PBKDF2-HMAC-SHA512.",
+                "Safe networking" to "Custom RSS feeds block private network ranges and ZIP exports prevent path traversal.",
+                "Malware guard" to "Downloads are checked for suspicious file types and verifiable SHA-512 checksums.",
             )
         }
 

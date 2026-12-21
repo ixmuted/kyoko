@@ -1,9 +1,21 @@
 package com.kyoko.app.ui.screens.settings
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,9 +24,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.engine.AppSettingsUi
+import com.kyoko.app.engine.AutoCatRuleUi
 import com.kyoko.app.engine.RssFeedUi
+import com.kyoko.app.theme.KyokoMotion
+import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.components.M3EActionTile
 import com.kyoko.app.ui.components.M3ECardGroup
@@ -24,8 +44,10 @@ import com.kyoko.app.ui.components.M3ESegmentedControl
 import com.kyoko.app.ui.components.M3ESegmentedItem
 import com.kyoko.app.ui.components.M3ETextField
 import com.kyoko.app.ui.components.M3EToggleRow
+import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsStorageEnginePage(
     settings: AppSettingsUi,
@@ -40,24 +62,38 @@ fun SettingsStorageEnginePage(
     val typo = KyokoTheme.typo
 
     var newCategory by remember { mutableStateOf("") }
+    var newRuleExt by remember { mutableStateOf("") }
+    var selectedRuleCat by remember(settings.categories) {
+        mutableStateOf(settings.categories.firstOrNull { it.isNotBlank() && it != "Default" } ?: "")
+    }
     var newFeedUrl by remember { mutableStateOf("") }
     var maxParDraft by remember(settings.maxParallel) { mutableStateOf(settings.maxParallel.toString()) }
     var seedRatioDraft by remember(settings.seedRatio) { mutableStateOf(settings.seedRatio.toString()) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        M3ESectionLabel("Storage & Permissions")
+    val visibleCategories = remember(settings.categories) {
+        settings.categories.filter { it.isNotBlank() && it != "Default" }
+    }
+    val visibleRules = remember(settings.autoCatRules, visibleCategories) {
+        settings.autoCatRules.filter { it.ext.isNotBlank() && it.category in visibleCategories }
+    }
+
+    Column(
+        modifier = Modifier.animateContentSize(animationSpec = KyokoMotion.sheetSnapSpring()),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        M3ESectionLabel("Storage")
         M3ECardGroup {
             M3EActionTile(
-                title = "Download directory",
-                subtitle = settings.downloadDir.ifBlank { "App external downloads folder" },
+                title = "Download folder",
+                subtitle = settings.downloadDir.ifBlank { "App downloads folder" },
                 icon = KyokoIconName.FolderOpen,
                 index = 0,
                 count = 2,
                 onClick = onPickDownloadFolder,
             )
             M3EActionTile(
-                title = if (hasAllFilesAccess) "All Files Access: Granted" else "All Files Access: Grant permission",
-                subtitle = if (hasAllFilesAccess) "Kyoko can save torrents directly to /sdcard/Download" else "Recommended for saving directly into shared public folders",
+                title = if (hasAllFilesAccess) "All files access granted" else "Grant all files access",
+                subtitle = if (hasAllFilesAccess) "Ready to save directly to public folders" else "Optional for saving to shared Download folders",
                 icon = if (hasAllFilesAccess) KyokoIconName.ShieldCheck else KyokoIconName.ShieldAlert,
                 index = 1,
                 count = 2,
@@ -65,11 +101,11 @@ fun SettingsStorageEnginePage(
             )
         }
 
-        M3ESectionLabel("Queue & Transfers")
+        M3ESectionLabel("Queue")
         M3ECardGroup {
             M3EToggleRow(
-                title = "Sequential download order",
-                subtitle = "Fetch pieces linearly from start to finish",
+                title = "Sequential download",
+                subtitle = "Download pieces in order",
                 checked = settings.sequential,
                 onCheckedChange = { onUpdate(settings.copy(sequential = it), false) },
                 icon = KyokoIconName.ArrowUpDown,
@@ -77,8 +113,8 @@ fun SettingsStorageEnginePage(
                 count = if (advancedMode) 6 else 4,
             )
             M3EToggleRow(
-                title = "Prioritize first & last pieces",
-                subtitle = "Speeds up video seeking & instant header preview",
+                title = "First & last pieces first",
+                subtitle = "Faster video preview",
                 checked = settings.firstLastPiece,
                 onCheckedChange = { onUpdate(settings.copy(firstLastPiece = it), false) },
                 icon = KyokoIconName.Play,
@@ -86,8 +122,8 @@ fun SettingsStorageEnginePage(
                 count = if (advancedMode) 6 else 4,
             )
             M3EToggleRow(
-                title = "Start added torrents paused",
-                subtitle = "Inspect files before downloading pieces",
+                title = "Start paused",
+                subtitle = "Review files before downloading",
                 checked = settings.startPaused,
                 onCheckedChange = { onUpdate(settings.copy(startPaused = it), false) },
                 icon = KyokoIconName.Pause,
@@ -110,7 +146,7 @@ fun SettingsStorageEnginePage(
                         modifier = Modifier.weight(1f),
                     )
                     M3EPillButton(
-                        text = "Apply",
+                        text = "Save",
                         compact = true,
                         onClick = {
                             val v = (maxParDraft.trim().toIntOrNull() ?: 4).coerceIn(1, 20)
@@ -123,7 +159,7 @@ fun SettingsStorageEnginePage(
             if (advancedMode) {
                 M3ESegmentedItem(index = 4, count = 6) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("ZIP export compression", style = typo.cardTitle, color = palette.inkPrimary)
+                        Text("ZIP compression", style = typo.cardTitle, color = palette.inkPrimary)
                         val zipModes = listOf("store", "fast", "best")
                         val zIdx = zipModes.indexOf(settings.zipCompressionLevel.lowercase()).coerceAtLeast(0)
                         M3ESegmentedControl(
@@ -142,7 +178,7 @@ fun SettingsStorageEnginePage(
                         M3ETextField(
                             value = seedRatioDraft,
                             onValueChange = { seedRatioDraft = it },
-                            label = "Auto-stop seed ratio (0 = unlimited)",
+                            label = "Stop seeding at ratio (0 = unlimited)",
                             modifier = Modifier.weight(1f),
                         )
                         M3EPillButton(
@@ -158,14 +194,35 @@ fun SettingsStorageEnginePage(
             }
         }
 
-        M3ESectionLabel("Categories (${settings.categories.size})")
+        // Categories (empty by default, individual × removal + Clear all)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            M3ESectionLabel("Categories")
+            if (visibleCategories.size > 1) {
+                Text(
+                    text = "Clear all",
+                    style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.statusDanger,
+                    modifier = Modifier
+                        .clip(KyokoShapes.Pill)
+                        .clickable {
+                            onUpdate(settings.copy(categories = emptyList(), autoCatRules = emptyList()), false)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+        }
+        val catCardCount = if (visibleCategories.isNotEmpty()) 2 else 1
         M3ECardGroup {
-            M3ESegmentedItem(index = 0, count = 2) {
+            M3ESegmentedItem(index = 0, count = catCardCount) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     M3ETextField(
                         value = newCategory,
                         onValueChange = { newCategory = it },
-                        placeholder = "Add category (e.g. Books)",
+                        placeholder = "Add category (e.g. Movies)",
                         modifier = Modifier.weight(1f),
                     )
                     M3EPillButton(
@@ -175,31 +232,177 @@ fun SettingsStorageEnginePage(
                         enabled = newCategory.isNotBlank(),
                         onClick = {
                             val clean = newCategory.trim()
-                            if (clean.isNotEmpty() && clean !in settings.categories) {
-                                onUpdate(settings.copy(categories = settings.categories + clean), false)
+                            if (clean.isNotEmpty() && !clean.equals("Default", ignoreCase = true) && visibleCategories.none { it.equals(clean, ignoreCase = true) }) {
+                                onUpdate(settings.copy(categories = visibleCategories + clean), false)
+                                if (selectedRuleCat.isBlank()) selectedRuleCat = clean
                                 newCategory = ""
                             }
                         },
                     )
                 }
             }
-            M3ESegmentedItem(index = 1, count = 2) {
-                Text(
-                    text = settings.categories.joinToString(" • "),
-                    style = typo.caption,
-                    color = palette.inkSecondary,
-                )
+            if (visibleCategories.isNotEmpty()) {
+                M3ESegmentedItem(index = 1, count = catCardCount) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        visibleCategories.forEach { cat ->
+                            Row(
+                                modifier = Modifier
+                                    .clip(KyokoShapes.Pill)
+                                    .background(palette.bgSurface2)
+                                    .border(1.dp, palette.borderHairline, KyokoShapes.Pill)
+                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = cat,
+                                    style = typo.caption.copy(fontWeight = FontWeight.Medium),
+                                    color = palette.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.circleButton)
+                                        .semantics { contentDescription = "Remove $cat" }
+                                        .clickable {
+                                            val nextCats = visibleCategories.filterNot { it == cat }
+                                            val nextRules = settings.autoCatRules.filterNot { it.category == cat }
+                                            if (selectedRuleCat == cat) selectedRuleCat = nextCats.firstOrNull() ?: ""
+                                            onUpdate(settings.copy(categories = nextCats, autoCatRules = nextRules), false)
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    KyokoIcon(
+                                        icon = KyokoIconName.X,
+                                        size = 11.dp,
+                                        tint = palette.inkSecondary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        M3ESectionLabel("RSS Auto-Downloader (${settings.rssFeeds.size})")
+        // Real working auto-categorize rules (executes directly inside Rust handle_ops::infer_category)
+        if (visibleCategories.isNotEmpty()) {
+            M3ESectionLabel("Auto-categorize Rules")
+            val ruleCount = visibleRules.size + 1
+            M3ECardGroup {
+                M3ESegmentedItem(index = 0, count = ruleCount) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            M3ETextField(
+                                value = newRuleExt,
+                                onValueChange = { newRuleExt = it },
+                                placeholder = "Extensions (e.g. mkv,mp4)",
+                                modifier = Modifier.weight(1f),
+                            )
+                            M3EPillButton(
+                                text = "Add",
+                                primary = true,
+                                compact = true,
+                                enabled = newRuleExt.isNotBlank() && selectedRuleCat.isNotBlank(),
+                                onClick = {
+                                    val cleanExt = newRuleExt
+                                        .split(',')
+                                        .map { it.trim().trimStart('.').lowercase() }
+                                        .filter { it.isNotEmpty() }
+                                        .distinct()
+                                        .joinToString(",")
+                                    if (cleanExt.isNotEmpty() && selectedRuleCat.isNotBlank()) {
+                                        onUpdate(
+                                            settings.copy(
+                                                autoCatRules = visibleRules + AutoCatRuleUi(ext = cleanExt, category = selectedRuleCat),
+                                            ),
+                                            false,
+                                        )
+                                        newRuleExt = ""
+                                    }
+                                },
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            visibleCategories.forEach { cat ->
+                                val active = selectedRuleCat == cat
+                                Text(
+                                    text = cat,
+                                    style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (active) palette.accent else palette.inkSecondary,
+                                    modifier = Modifier
+                                        .clip(KyokoShapes.Pill)
+                                        .background(if (active) palette.accentTint else palette.bgSurface2)
+                                        .clickable { selectedRuleCat = cat }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                visibleRules.forEachIndexed { idx, rule ->
+                    M3ESegmentedItem(index = idx + 1, count = ruleCount) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = rule.ext.split(",").joinToString(", ") { ".$it" },
+                                    style = typo.monoMetric,
+                                    color = palette.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "Assign to ${rule.category}",
+                                    style = typo.caption,
+                                    color = palette.inkMuted,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.circleButton)
+                                    .semantics { contentDescription = "Remove rule ${rule.ext}" }
+                                    .clickable {
+                                        onUpdate(
+                                            settings.copy(autoCatRules = visibleRules.filterIndexed { i, _ -> i != idx }),
+                                            false,
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                KyokoIcon(KyokoIconName.X, size = 13.dp, tint = palette.inkSecondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        M3ESectionLabel("RSS Feeds")
+        val rssCardCount = settings.rssFeeds.size + if (settings.rssFeeds.isNotEmpty()) 2 else 1
         M3ECardGroup {
-            M3ESegmentedItem(index = 0, count = settings.rssFeeds.size + 2) {
+            M3ESegmentedItem(index = 0, count = rssCardCount) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     M3ETextField(
                         value = newFeedUrl,
                         onValueChange = { newFeedUrl = it },
-                        placeholder = "https://example.org/torrents.rss",
+                        placeholder = "https://example.org/rss.xml",
                         modifier = Modifier.weight(1f),
                     )
                     M3EPillButton(
@@ -219,25 +422,51 @@ fun SettingsStorageEnginePage(
                 }
             }
             settings.rssFeeds.forEachIndexed { idx, feed ->
+                M3ESegmentedItem(index = idx + 1, count = rssCardCount) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        KyokoIcon(KyokoIconName.Rss, size = 16.dp, tint = palette.inkSecondary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = feed.url,
+                                style = typo.bodyMedium,
+                                color = palette.inkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (feed.category.isNotBlank() && feed.category != "Default") {
+                                Text(feed.category, style = typo.caption, color = palette.inkMuted)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(palette.circleButton)
+                                .semantics { contentDescription = "Remove RSS feed" }
+                                .clickable {
+                                    onUpdate(settings.copy(rssFeeds = settings.rssFeeds.filterNot { it.id == feed.id }), false)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            KyokoIcon(KyokoIconName.X, size = 13.dp, tint = palette.inkSecondary)
+                        }
+                    }
+                }
+            }
+            if (settings.rssFeeds.isNotEmpty()) {
                 M3EActionTile(
-                    title = feed.url,
-                    subtitle = "Category: ${feed.category} • Tap to remove",
-                    icon = KyokoIconName.Rss,
-                    index = idx + 1,
-                    count = settings.rssFeeds.size + 2,
-                    onClick = {
-                        onUpdate(settings.copy(rssFeeds = settings.rssFeeds.filterNot { it.id == feed.id }), false)
-                    },
+                    title = "Refresh RSS feeds",
+                    subtitle = "Check active feeds now",
+                    icon = KyokoIconName.Refresh,
+                    index = settings.rssFeeds.size + 1,
+                    count = rssCardCount,
+                    onClick = onPollRssNow,
                 )
             }
-            M3EActionTile(
-                title = "Poll RSS feeds now",
-                subtitle = "Checks active feeds and queues new releases",
-                icon = KyokoIconName.Refresh,
-                index = settings.rssFeeds.size + 1,
-                count = settings.rssFeeds.size + 2,
-                onClick = onPollRssNow,
-            )
         }
     }
 }

@@ -123,4 +123,18 @@ class KyokoScreenshotTest {
             initialSettingsSubPage = SettingsSubPage.APPEARANCE,
         )
     }
+
+    @Test
+    fun captureSettingsStorageDark() = capture("12_settings_downloads_dark.png") {
+        val fake = FakeKyokoClient(theme = "dark")
+        fake.seedCategories(
+            categories = listOf("Movies", "Linux", "Music"),
+            rules = listOf(com.kyoko.app.engine.AutoCatRuleUi("iso,img", "Linux")),
+        )
+        KyokoAppRoot(
+            client = fake,
+            initialTab = KyokoTab.Settings,
+            initialSettingsSubPage = SettingsSubPage.STORAGE,
+        )
+    }
 }

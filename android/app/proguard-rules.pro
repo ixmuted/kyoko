@@ -1,4 +1,6 @@
 -keep class com.sun.jna.** { *; }
 -keep class * implements com.sun.jna.** { *; }
 -keep class uniffi.kyoko_core.** { *; }
+-keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }
+-keep class com.kyoko.app.engine.AndroidTlsInit { *; }
 -dontwarn java.awt.**

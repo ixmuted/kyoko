@@ -9,3 +9,17 @@ pub mod util;
 pub use uniffi_api::*;
 
 uniffi::setup_scaffolding!();
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_kyoko_app_engine_AndroidTlsInit_nativeInit<'local>(
+    mut env: jni::EnvUnowned<'local>,
+    _class: jni::objects::JClass<'local>,
+    context: jni::objects::JObject<'local>,
+) {
+    let outcome = env.with_env(|env| -> Result<(), jni::errors::Error> {
+        let _ = rustls_platform_verifier::android::init_with_env(env, context)?;
+        Ok(())
+    });
+    let _ = outcome.into_outcome();
+}

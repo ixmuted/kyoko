@@ -53,9 +53,12 @@ fun AddTransferDialog(
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
     val clipboard = LocalClipboardManager.current
+    val visibleCategories = remember(categories) {
+        categories.filter { it.isNotBlank() && it != "Default" }
+    }
 
     var rawText by remember(visible, initialText) { mutableStateOf(initialText) }
-    var selectedCategory by remember(categories) { mutableStateOf(categories.firstOrNull() ?: "Default") }
+    var selectedCategory by remember(visible, visibleCategories) { mutableStateOf("") }
     var startPaused by remember(visible, defaultStartPaused) { mutableStateOf(defaultStartPaused) }
 
     if (visible) {
@@ -98,20 +101,20 @@ fun AddTransferDialog(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text("Add Transfer", style = typo.sheetTitle, color = palette.inkPrimary)
+                Text("Add transfer", style = typo.sheetTitle, color = palette.inkPrimary)
 
                 M3ETextField(
                     value = rawText,
                     onValueChange = { rawText = it },
-                    label = "Magnet URIs, 40-char hashes, or .torrent URLs",
-                    placeholder = "magnet:?xt=urn:btih:... (one per line for batch)",
+                    label = "Magnet link, info-hash, or URL",
+                    placeholder = "magnet:?xt=urn:btih:…",
                     singleLine = false,
                     minLines = 3,
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     M3EPillButton(
-                        text = "Paste clipboard",
+                        text = "Paste",
                         icon = KyokoIconName.Copy,
                         compact = true,
                         onClick = {
@@ -123,7 +126,7 @@ fun AddTransferDialog(
                         modifier = Modifier.weight(1f),
                     )
                     M3EPillButton(
-                        text = "Open .torrent",
+                        text = "Open file",
                         icon = KyokoIconName.FolderOpen,
                         compact = true,
                         onClick = {
@@ -134,31 +137,33 @@ fun AddTransferDialog(
                     )
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Category", style = typo.caption, color = palette.inkSecondary)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        categories.forEach { cat ->
-                            val active = cat == selectedCategory
-                            Text(
-                                text = cat,
-                                style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (active) palette.accent else palette.inkSecondary,
-                                modifier = Modifier
-                                    .clip(KyokoShapes.Pill)
-                                    .background(if (active) palette.accentTint else palette.bgSurface)
-                                    .border(
-                                        1.dp,
-                                        if (active) palette.accent.copy(alpha = 0.5f) else palette.borderHairline,
-                                        KyokoShapes.Pill,
-                                    )
-                                    .clickable { selectedCategory = cat }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
+                if (visibleCategories.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Category", style = typo.caption, color = palette.inkSecondary)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            visibleCategories.forEach { cat ->
+                                val active = cat == selectedCategory
+                                Text(
+                                    text = cat,
+                                    style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (active) palette.accent else palette.inkSecondary,
+                                    modifier = Modifier
+                                        .clip(KyokoShapes.Pill)
+                                        .background(if (active) palette.accentTint else palette.bgSurface)
+                                        .border(
+                                            1.dp,
+                                            if (active) palette.accent.copy(alpha = 0.5f) else palette.borderHairline,
+                                            KyokoShapes.Pill,
+                                        )
+                                        .clickable { selectedCategory = if (active) "" else cat }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -170,7 +175,7 @@ fun AddTransferDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("Add in paused state", style = typo.body, color = palette.inkPrimary)
+                    Text("Start paused", style = typo.body, color = palette.inkPrimary)
                     KyokoSwitch(checked = startPaused, onCheckedChange = { startPaused = it })
                 }
 
@@ -184,7 +189,7 @@ fun AddTransferDialog(
                         modifier = Modifier.weight(1f),
                     )
                     M3EPillButton(
-                        text = "Start download",
+                        text = "Add",
                         primary = true,
                         enabled = rawText.isNotBlank(),
                         onClick = {

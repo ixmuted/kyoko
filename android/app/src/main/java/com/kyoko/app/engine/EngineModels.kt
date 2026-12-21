@@ -15,7 +15,7 @@ data class CustomSearchSourceUi(
 data class RssFeedUi(
     val id: String = "",
     val url: String = "",
-    val category: String = "Default",
+    val category: String = "",
     val filterRegex: String = "",
     val enabled: Boolean = true,
 )
@@ -23,7 +23,7 @@ data class RssFeedUi(
 @Immutable
 data class AutoCatRuleUi(
     val ext: String = "",
-    val category: String = "Default",
+    val category: String = "",
 )
 
 @Immutable
@@ -88,7 +88,7 @@ data class AppSettingsUi(
     val malwareGuard: Boolean = true,
     val malwareMagicScan: Boolean = true,
     val autoUpdateCheck: Boolean = true,
-    val categories: List<String> = listOf("Default", "Video", "Audio", "Documents", "Software", "Games"),
+    val categories: List<String> = emptyList(),
     val autoCatRules: List<AutoCatRuleUi> = emptyList(),
     val customSearchUrls: List<CustomSearchSourceUi> = emptyList(),
     val rssFeeds: List<RssFeedUi> = emptyList(),
@@ -150,7 +150,7 @@ data class JobDetailsUi(
     val id: String = "",
     val name: String = "",
     val status: String = "",
-    val category: String = "Default",
+    val category: String = "",
     val dlLimit: String = "0",
     val ulLimit: String = "0",
     val sequential: Boolean = false,
@@ -168,7 +168,7 @@ data class JobDetailsUi(
 
 @Immutable
 data class EngineStatsUi(
-    val engine: String = "librqbit 9.1.0",
+    val engine: String = "Kyoko",
     val dhtNodes: Long = 0L,
     val dhtNodesV6: Long = 0L,
     val dhtOutstanding: Long = 0L,
@@ -372,7 +372,7 @@ interface KyokoEngineClient {
     suspend fun addBatch(
         rawText: String,
         torrentBytesList: List<ByteArray> = emptyList(),
-        category: String = "Default",
+        category: String = "",
         startPaused: Boolean = false,
     ): ActionOutcome
 

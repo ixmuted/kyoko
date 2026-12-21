@@ -43,16 +43,14 @@ fun EngineStatusDialog(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Engine & Network Status", style = typo.sheetTitle, color = palette.inkPrimary)
+            Text("Network status", style = typo.sheetTitle, color = palette.inkPrimary)
 
             M3ECardGroup {
-                StatLine("Core Engine", st.engine, 0, 7)
-                StatLine("DHT Nodes (v4 / v6)", "${st.dhtNodes} / ${st.dhtNodesV6}", 1, 7)
-                StatLine("DHT Outstanding", "${st.dhtOutstanding} reqs", 2, 7)
-                StatLine("Inbound Peers", if (st.hasIncomingConnections) "Connected OK" else "None yet", 3, 7)
-                StatLine("UPnP / NAT-PMP", "${if (st.upnpEnabled) "UPnP On" else "UPnP Off"} • ${if (st.natpmpEnabled) "NAT-PMP On" else "NAT-PMP Off"}", 4, 7)
-                StatLine("Listen Port / Announce", "${st.listenPort} • ${if (st.announceAllEnabled) "All Trackers" else "Primary"}", 5, 7)
-                StatLine("Session Down / Up", "${Formatters.formatBytes(st.fetchedBytes)} / ${Formatters.formatBytes(st.uploadedBytes)}", 6, 7)
+                StatLine("DHT nodes (v4 / v6)", "${st.dhtNodes} / ${st.dhtNodesV6}", 0, 5)
+                StatLine("Inbound peers", if (st.hasIncomingConnections) "Connected" else "Waiting", 1, 5)
+                StatLine("Port mapping", "${if (st.upnpEnabled) "UPnP" else "UPnP off"} • ${if (st.natpmpEnabled) "NAT-PMP" else "NAT-PMP off"}", 2, 5)
+                StatLine("Listen port", "${st.listenPort}", 3, 5)
+                StatLine("Session down / up", "${Formatters.formatBytes(st.fetchedBytes)} / ${Formatters.formatBytes(st.uploadedBytes)}", 4, 5)
             }
 
             Row(

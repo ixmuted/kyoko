@@ -100,6 +100,8 @@ fun HeaderSegmentedPair(
     endContentDescription: String,
     onEndClick: () -> Unit,
     menuOpen: Boolean = false,
+    startEnabled: Boolean = true,
+    endEnabled: Boolean = true,
     endMenuContent: (@Composable () -> Unit)? = null,
 ) {
     val palette = KyokoTheme.palette
@@ -115,9 +117,10 @@ fun HeaderSegmentedPair(
         Box(
             modifier = Modifier
                 .size(width = 44.dp, height = 44.dp)
+                .alpha(if (startEnabled) 1f else 0.38f)
                 .clip(startShape)
                 .background(palette.circleButton)
-                .clickable(onClick = onStartClick),
+                .clickable(enabled = startEnabled, onClick = onStartClick),
             contentAlignment = Alignment.Center,
         ) {
             KyokoIcon(startIcon, size = 18.dp, tint = palette.inkPrimary, contentDescription = startContentDescription)
@@ -126,9 +129,10 @@ fun HeaderSegmentedPair(
             Box(
                 modifier = Modifier
                     .size(width = 44.dp, height = 44.dp)
+                    .alpha(if (endEnabled) 1f else 0.38f)
                     .clip(endShape)
                     .background(if (menuOpen) palette.controlPressed else palette.circleButton)
-                    .clickable(onClick = onEndClick),
+                    .clickable(enabled = endEnabled, onClick = onEndClick),
                 contentAlignment = Alignment.Center,
             ) {
                 KyokoIcon(endIcon, size = 18.dp, tint = palette.inkPrimary, contentDescription = endContentDescription)
@@ -283,13 +287,12 @@ fun KyokoTopBar(
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(40.dp)
                             .clip(KyokoShapes.Pill)
-                            .background(palette.circleButton)
                             .clickable(enabled = leadingBadgeAction != null) { leadingBadgeAction?.invoke() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        KyokoLogoMark(size = 20.dp)
+                        KyokoLogoMark(size = 28.dp)
                     }
                 }
 
@@ -326,29 +329,43 @@ fun WorkstationTopActions(
     onSelectMultiple: () -> Unit,
     onPollRss: () -> Unit,
     onOpenEngineStats: () -> Unit,
+    hasJobs: Boolean = true,
+    hasActive: Boolean = false,
+    hasPaused: Boolean = false,
+    hasDone: Boolean = false,
+    hasRss: Boolean = false,
 ) {
-    HeaderSegmentedPair(
-        startIcon = KyokoIconName.Search,
-        startContentDescription = "Search torrents",
-        onStartClick = onOpenSearch,
-        endIcon = KyokoIconName.MoreVertical,
-        endContentDescription = "Queue menu",
-        onEndClick = { onToggleMenu(!menuOpen) },
-        menuOpen = menuOpen,
-        endMenuContent = {
-            KyokoPopoverMenu(
-                expanded = menuOpen,
-                onDismissRequest = { onToggleMenu(false) },
-                items = listOf(
-                    KyokoMenuItem("add", "Add magnet / .torrent", KyokoIconName.Plus, onClick = onOpenAdd),
-                    KyokoMenuItem("select", "Select transfers", KyokoIconName.ListChecks, onClick = onSelectMultiple),
-                    KyokoMenuItem("pause_all", "Pause all", KyokoIconName.Pause, dividerBefore = true, onClick = onPauseAll),
-                    KyokoMenuItem("resume_all", "Resume all", KyokoIconName.Play, onClick = onResumeAll),
-                    KyokoMenuItem("clear_done", "Clear finished", KyokoIconName.Eraser, onClick = onClearFinished),
-                    KyokoMenuItem("rss", "Poll RSS feeds", KyokoIconName.Rss, dividerBefore = true, onClick = onPollRss),
-                    KyokoMenuItem("engine", "Engine & DHT status", KyokoIconName.Network, onClick = onOpenEngineStats),
-                ),
-            )
-        },
-    )
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HeaderCircleButton(
+            icon = KyokoIconName.Plus,
+            contentDescription = "Add transfer",
+            onClick = onOpenAdd,
+        )
+        HeaderSegmentedPair(
+            startIcon = KyokoIconName.Search,
+            startContentDescription = "Search torrents",
+            onStartClick = onOpenSearch,
+            endIcon = KyokoIconName.MoreVertical,
+            endContentDescription = "More actions",
+            onEndClick = { onToggleMenu(!menuOpen) },
+            menuOpen = menuOpen,
+            endMenuContent = {
+                KyokoPopoverMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { onToggleMenu(false) },
+                    items = listOf(
+                        KyokoMenuItem("select", "Select", KyokoIconName.ListChecks, enabled = hasJobs, onClick = onSelectMultiple),
+                        KyokoMenuItem("pause_all", "Pause all", KyokoIconName.Pause, enabled = hasActive, dividerBefore = true, onClick = onPauseAll),
+                        KyokoMenuItem("resume_all", "Resume all", KyokoIconName.Play, enabled = hasPaused, onClick = onResumeAll),
+                        KyokoMenuItem("clear_done", "Clear finished", KyokoIconName.Eraser, enabled = hasDone, onClick = onClearFinished),
+                        KyokoMenuItem("rss", "Refresh RSS", KyokoIconName.Rss, enabled = hasRss, dividerBefore = true, onClick = onPollRss),
+                        KyokoMenuItem("engine", "Network status", KyokoIconName.Network, onClick = onOpenEngineStats),
+                    ),
+                )
+            },
+        )
+    }
 }

@@ -8,20 +8,25 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 impl KyokoEngine {
     fn infer_category(&self, name: &str, requested: &str) -> String {
-        if !requested.trim().is_empty() && requested != "Default" {
-            return requested.trim().to_string();
+        let req = requested.trim();
+        if !req.is_empty() && req != "Default" {
+            return req.to_string();
         }
         let cfg = self.settings.read();
         let low = name.to_ascii_lowercase();
         for rule in &cfg.auto_cat_rules {
+            let cat = rule.category.trim();
+            if cat.is_empty() || cat == "Default" {
+                continue;
+            }
             for ext in rule.ext.split(',') {
                 let clean = ext.trim().trim_start_matches('.').to_ascii_lowercase();
                 if !clean.is_empty() && low.ends_with(&format!(".{clean}")) {
-                    return rule.category.clone();
+                    return cat.to_string();
                 }
             }
         }
-        "Default".to_string()
+        String::new()
     }
 
     pub fn add_batch(
@@ -48,6 +53,16 @@ impl KyokoEngine {
             } else {
                 raw
             };
+            let is_http = uri.starts_with("http://") || uri.starts_with("https://");
+            if is_http {
+                if let Err(e) = crate::security::validate_safe_external_url(&uri) {
+                    last_err = Some(e);
+                    continue;
+                }
+            } else if !uri.starts_with("magnet:?") {
+                last_err = Some("Enter a valid magnet link, info-hash, or .torrent URL.".to_string());
+                continue;
+            }
             let ih_opt = extract_info_hash(&uri);
             if cfg.dedupe_downloads {
                 if let Some(ref ih) = ih_opt {
@@ -58,19 +73,36 @@ impl KyokoEngine {
                 }
             }
             let paused = start_paused || cfg.start_paused;
-            let res = self.runtime.block_on(sess.add_torrent(
+            let make_opts = || AddTorrentOptions {
+                paused,
+                overwrite: cfg.allow_overwrite,
+                trackers: if cfg.announce_to_all_trackers {
+                    Some(DEFAULT_TRACKERS.iter().map(|s| (*s).to_string()).collect())
+                } else {
+                    None
+                },
+                ..Default::default()
+            };
+            let mut res = self.runtime.block_on(sess.add_torrent(
                 AddTorrent::from_url(&uri),
-                Some(AddTorrentOptions {
-                    paused,
-                    overwrite: cfg.allow_overwrite,
-                    trackers: if cfg.announce_to_all_trackers {
-                        Some(DEFAULT_TRACKERS.iter().map(|s| (*s).to_string()).collect())
-                    } else {
-                        None
-                    },
-                    ..Default::default()
-                }),
+                Some(make_opts()),
             ));
+            if res.is_err() && is_http {
+                if let Some(c) = crate::search::indexers::shared_client() {
+                    if let Ok(resp) = self.runtime.block_on(c.get(&uri).send()) {
+                        if resp.status().is_success() {
+                            if let Ok(bytes) = self.runtime.block_on(resp.bytes()) {
+                                if bytes.len() > 2 && bytes.len() <= 20 * 1024 * 1024 {
+                                    res = self.runtime.block_on(sess.add_torrent(
+                                        AddTorrent::from_bytes(bytes.to_vec()),
+                                        Some(make_opts()),
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             match res {
                 Ok(resp) => {
                     if let Some(handle) = resp.into_handle() {

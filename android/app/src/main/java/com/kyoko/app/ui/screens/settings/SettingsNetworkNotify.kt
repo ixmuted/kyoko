@@ -243,18 +243,18 @@ fun SettingsNotificationsPage(
     onOpenNotificationPermission: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        M3ESectionLabel("Android Notifications")
+        M3ESectionLabel("Notifications")
         M3ECardGroup {
             M3EActionTile(
-                title = if (notificationsGranted) "System notifications: Allowed" else "Enable Android notifications",
-                subtitle = if (notificationsGranted) "Foreground service & alerts are permitted" else "Required on Android 13+ for transfer completion alerts",
+                title = if (notificationsGranted) "Notifications allowed" else "Allow notifications",
+                subtitle = if (notificationsGranted) "Active only during downloads or alerts" else "Tap to enable download alerts",
                 icon = KyokoIconName.Bell,
                 index = 0,
                 count = 5,
                 onClick = onOpenNotificationPermission,
             )
             M3EToggleRow(
-                title = "Transfer completed alerts",
+                title = "Completed downloads",
                 checked = settings.notifyOnComplete,
                 onCheckedChange = { onUpdate(settings.copy(notifyOnComplete = it), false) },
                 icon = KyokoIconName.CircleCheck,
@@ -262,7 +262,7 @@ fun SettingsNotificationsPage(
                 count = 5,
             )
             M3EToggleRow(
-                title = "Transfer error alerts",
+                title = "Failed downloads",
                 checked = settings.notifyOnError,
                 onCheckedChange = { onUpdate(settings.copy(notifyOnError = it), false) },
                 icon = KyokoIconName.TriangleAlert,
@@ -270,15 +270,14 @@ fun SettingsNotificationsPage(
                 count = 5,
             )
             M3EToggleRow(
-                title = "Launcher icon badge",
-                subtitle = "Uses dedicated Android badge channel when enabled",
+                title = "App icon badge",
                 checked = settings.notifyBadge,
                 onCheckedChange = { onUpdate(settings.copy(notifyBadge = it), false) },
                 index = 3,
                 count = 5,
             )
             M3EToggleRow(
-                title = "Notification sound",
+                title = "Sound",
                 checked = settings.notifySound,
                 onCheckedChange = { onUpdate(settings.copy(notifySound = it), false) },
                 index = 4,

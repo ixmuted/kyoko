@@ -118,6 +118,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
 
     implementation("net.java.dev.jna:jna:5.19.1@aar")
+    implementation("org.rustls:rustls-platform-verifier:0.2.0")
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

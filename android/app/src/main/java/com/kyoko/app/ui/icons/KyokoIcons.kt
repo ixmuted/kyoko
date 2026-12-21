@@ -177,10 +177,10 @@ fun KyokoIconName.toImageVector(): ImageVector = iconCache.getOrPut(this) {
                 stroke(rectPathString(3.5f, 15f, 7f, 5.5f, 2f))
             }
             KyokoIconName.WorkstationFilled -> {
-                fillAndStroke(rectPathString(3.5f, 3.5f, 7f, 8.5f, 2f), 1.4f)
-                fillAndStroke(rectPathString(13.5f, 3.5f, 7f, 5f, 2f), 1.4f)
-                fillAndStroke(rectPathString(13.5f, 11.5f, 7f, 9f, 2f), 1.4f)
-                fillAndStroke(rectPathString(3.5f, 15f, 7f, 5.5f, 2f), 1.4f)
+                stroke(rectPathString(3.5f, 3.5f, 7f, 8.5f, 2f), 2.35f)
+                stroke(rectPathString(13.5f, 3.5f, 7f, 5f, 2f), 2.35f)
+                stroke(rectPathString(13.5f, 11.5f, 7f, 9f, 2f), 2.35f)
+                stroke(rectPathString(3.5f, 15f, 7f, 5.5f, 2f), 2.35f)
             }
             KyokoIconName.UploadNav -> {
                 stroke("M4 15.5v2.25A2.75 2.75 0 0 0 6.75 20.5h10.5A2.75 2.75 0 0 0 20 17.75V15.5")
@@ -188,9 +188,9 @@ fun KyokoIconName.toImageVector(): ImageVector = iconCache.getOrPut(this) {
                 stroke("m7.5 8.5 4.5-4.5 4.5 4.5")
             }
             KyokoIconName.UploadNavFilled -> {
-                fillAndStroke(rectPathString(3.5f, 14.5f, 17f, 5.5f, 2.2f), 1.4f)
-                stroke("M12 13V4.5", 2.2f)
-                stroke("m7.5 8.8 4.5-4.5 4.5 4.5", 2.2f)
+                stroke("M4 15.5v2.25A2.75 2.75 0 0 0 6.75 20.5h10.5A2.75 2.75 0 0 0 20 17.75V15.5", 2.35f)
+                stroke("M12 14.5V4", 2.35f)
+                stroke("m7.5 8.5 4.5-4.5 4.5 4.5", 2.35f)
             }
             KyokoIconName.Library -> {
                 stroke("M8.5 5h7")
@@ -198,17 +198,17 @@ fun KyokoIconName.toImageVector(): ImageVector = iconCache.getOrPut(this) {
                 stroke("M4.5 11.5h15l-1.1 7.2a2 2 0 0 1-2 1.7H7.6a2 2 0 0 1-2-1.7l-1.1-7.2z")
             }
             KyokoIconName.LibraryFilled -> {
-                stroke("M8.5 5h7", 2.0f)
-                stroke("M6.5 8.2h11", 2.0f)
-                fillAndStroke("M4.5 11.5h15l-1.1 7.2a2 2 0 0 1-2 1.7H7.6a2 2 0 0 1-2-1.7l-1.1-7.2z", 1.4f)
+                stroke("M8.5 5h7", 2.2f)
+                stroke("M6.5 8.2h11", 2.2f)
+                stroke("M4.5 11.5h15l-1.1 7.2a2 2 0 0 1-2 1.7H7.6a2 2 0 0 1-2-1.7l-1.1-7.2z", 2.35f)
             }
             KyokoIconName.Settings -> {
                 stroke("M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915")
                 stroke(circlePathString(12f, 12f, 3f))
             }
             KyokoIconName.SettingsFilled -> {
-                stroke("M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915", 2.2f)
-                fillAndStroke(circlePathString(12f, 12f, 3f), 2.0f)
+                stroke("M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915", 2.3f)
+                stroke(circlePathString(12f, 12f, 3.2f), 2.3f)
             }
             KyokoIconName.Search -> {
                 stroke(circlePathString(11f, 11f, 6.5f))
