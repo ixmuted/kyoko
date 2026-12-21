@@ -238,7 +238,8 @@ def open_desktop_window(url, on_close_event, bg_color=DARK_BG, gui_backend=None,
     if fallback_opener:
         fallback_opener(url)
     else:
-        webbrowser.open(url)
+        from app.cli.tui import open_web_url_safely
+        open_web_url_safely(url)
     try:
         while not on_close_event.is_set():
             time.sleep(0.5)
@@ -254,7 +255,8 @@ def run_desktop_app(args, js_api, gui_backend, exe_name, browser_finder, fallbac
             if fallback_opener:
                 fallback_opener(existing_url)
             else:
-                webbrowser.open(existing_url)
+                from app.cli.tui import open_web_url_safely
+                open_web_url_safely(existing_url)
         elif forwarded:
             print(f"[{APP_NAME}] Forwarded {len(args.sources)} item(s) to running instance.")
         else:

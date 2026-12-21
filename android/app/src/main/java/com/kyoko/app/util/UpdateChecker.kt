@@ -1,0 +1,77 @@
+package com.kyoko.app.util
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class ReleaseInfo(
+    val tag: String,
+    val name: String,
+    val publishedAt: String,
+    val notes: String,
+    val htmlUrl: String,
+    val apkDownloadUrl: String?,
+)
+
+object UpdateChecker {
+    private const val RELEASES_URL = "https://api.github.com/repos/darkstar0111/kyoko/releases?per_page=8"
+
+    suspend fun fetchReleases(currentVersion: String): Result<Pair<List<ReleaseInfo>, Boolean>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val conn = (URL(RELEASES_URL).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "Kyoko-Android/$currentVersion")
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    error("GitHub returned HTTP $code")
+                }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val arr = JSONArray(body)
+                val list = buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.getJSONObject(i)
+                        val tag = obj.optString("tag_name", "")
+                        val title = obj.optString("name", tag).ifBlank { tag }
+                        val published = obj.optString("published_at", "").take(10)
+                        val notes = obj.optString("body", "").trim()
+                        val htmlUrl = obj.optString("html_url", "https://github.com/darkstar0111/kyoko/releases")
+                        var apkUrl: String? = null
+                        val assets = obj.optJSONArray("assets")
+                        if (assets != null) {
+                            for (a in 0 until assets.length()) {
+                                val asset = assets.getJSONObject(a)
+                                val url = asset.optString("browser_download_url", "")
+                                if (url.endsWith(".apk", ignoreCase = true)) {
+                                    apkUrl = url
+                                    break
+                                }
+                            }
+                        }
+                        add(ReleaseInfo(tag, title, published, notes, htmlUrl, apkUrl))
+                    }
+                }
+                val latestTag = list.firstOrNull()?.tag?.trimStart('v', 'V') ?: ""
+                val hasUpdate = latestTag.isNotEmpty() && compareSemVer(latestTag, currentVersion.trimStart('v', 'V')) > 0
+                list to hasUpdate
+            }
+        }
+
+    fun compareSemVer(a: String, b: String): Int {
+        val pa = a.split(".", "-", "+").mapNotNull { it.toIntOrNull() }
+        val pb = b.split(".", "-", "+").mapNotNull { it.toIntOrNull() }
+        val n = maxOf(pa.size, pb.size)
+        for (i in 0 until n) {
+            val va = pa.getOrElse(i) { 0 }
+            val vb = pb.getOrElse(i) { 0 }
+            if (va != vb) return va.compareTo(vb)
+        }
+        return 0
+    }
+}

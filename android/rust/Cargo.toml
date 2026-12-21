@@ -1,0 +1,62 @@
+[package]
+name = "kyoko_core"
+version = "1.2.0"
+edition = "2024"
+description = "Pure-Rust BitTorrent, metadata search, torrent creation, E2EE vault, and safety scanner engine for KYOKO Android"
+
+[lib]
+name = "kyoko_core"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi_bindgen.rs"
+
+[dependencies]
+# Core BitTorrent Engine (pure Rust TLS + UPnP)
+librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls"] }
+
+# Native Kotlin FFI Bindings
+uniffi = { version = "0.33.0", features = ["cli"] }
+
+# Async Runtime & HTTP/XML Search
+tokio = { version = "1.55", features = ["full"] }
+futures = "0.3"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+quick-xml = "0.43"
+url = "2.5"
+urlencoding = "2.1"
+regex = "1.13"
+
+# Serialization & Concurrency
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+parking_lot = "0.12"
+thiserror = "2.0"
+anyhow = "1.0"
+uuid = { version = "1.16", features = ["v4"] }
+
+# Cryptography, Hashing, Zip Bundling & QR
+sha2 = "0.11"
+sha1 = "0.10"
+aes-gcm = "0.11"
+pbkdf2 = { version = "0.13", features = ["hmac"] }
+hmac = "0.13"
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
+qrcodegen = "1.8"
+base64 = "0.23"
+data-encoding = "2.11"
+hex = "0.4"
+rand = "0.10"
+libc = "0.2"
+tracing = "0.1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.15"
+log = "0.4"
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

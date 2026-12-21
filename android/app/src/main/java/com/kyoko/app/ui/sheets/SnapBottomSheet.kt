@@ -1,0 +1,191 @@
+package com.kyoko.app.ui.sheets
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.kyoko.app.theme.KyokoMotion
+import com.kyoko.app.theme.KyokoShapes
+import com.kyoko.app.theme.KyokoTheme
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+enum class SheetSnapDetent(val fraction: Float) {
+    HALF(0.50f),
+    LARGE(0.76f),
+    FULL(0.95f),
+}
+
+/**
+ * Smooth 3-mode draggable bottom sheet matching `ui_mobile_gestures_js.py`:
+ * supports Half (~50%), Large (~76%), Full (~95%), velocity snap + swipe down dismiss.
+ */
+@Composable
+fun KyokoSnapBottomSheet(
+    visible: Boolean,
+    initialDetent: SheetSnapDetent = SheetSnapDetent.LARGE,
+    onDismiss: () -> Unit,
+    onDetentChange: ((SheetSnapDetent) -> Unit)? = null,
+    content: @Composable ColumnScope.(detent: SheetSnapDetent, setDetent: (SheetSnapDetent) -> Unit) -> Unit,
+) {
+    val palette = KyokoTheme.palette
+    val scope = rememberCoroutineScope()
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(KyokoMotion.fastFadeTween()),
+        exit = fadeOut(KyokoMotion.fastFadeTween()),
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val density = LocalDensity.current
+            val screenHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+            val topTargetFor: (SheetSnapDetent) -> Float = { d ->
+                (screenHeightPx * (1f - d.fraction)).coerceAtLeast(0f)
+            }
+
+            val sheetTopPx = remember { Animatable(screenHeightPx) }
+            val currentDetent = remember { androidx.compose.runtime.mutableStateOf(initialDetent) }
+
+            LaunchedEffect(visible, screenHeightPx) {
+                if (visible) {
+                    currentDetent.value = initialDetent
+                    sheetTopPx.animateTo(
+                        targetValue = topTargetFor(initialDetent),
+                        animationSpec = KyokoMotion.sheetSnapSpring(),
+                    )
+                }
+            }
+
+            fun snapTo(detent: SheetSnapDetent) {
+                currentDetent.value = detent
+                onDetentChange?.invoke(detent)
+                scope.launch {
+                    sheetTopPx.animateTo(
+                        targetValue = topTargetFor(detent),
+                        animationSpec = KyokoMotion.sheetSnapSpring(),
+                    )
+                }
+            }
+
+            fun dismissAnimated() {
+                scope.launch {
+                    sheetTopPx.animateTo(screenHeightPx, animationSpec = KyokoMotion.sheetSnapSpring())
+                    onDismiss()
+                }
+            }
+
+            // Scrim
+            val scrimAlpha = ((screenHeightPx - sheetTopPx.value) / screenHeightPx).coerceIn(0f, 1f) * 0.56f
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.scrim.copy(alpha = scrimAlpha))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { dismissAnimated() },
+                    ),
+            )
+
+            // Sheet surface
+            val topRadius = if (currentDetent.value == SheetSnapDetent.FULL) 20.dp else 28.dp
+            val sheetShape = RoundedCornerShape(topStart = topRadius, topEnd = topRadius)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(maxHeight)
+                    .offset { IntOffset(0, sheetTopPx.value.roundToInt()) }
+                    .statusBarsPadding()
+                    .clip(sheetShape)
+                    .background(palette.bgSheet)
+                    .border(1.dp, palette.borderHairline, sheetShape)
+                    .navigationBarsPadding(),
+            ) {
+                // Drag handle
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(screenHeightPx) {
+                            var velocity = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { velocity = 0f },
+                                onVerticalDrag = { _, dragAmount ->
+                                    velocity = dragAmount
+                                    val next = (sheetTopPx.value + dragAmount).coerceIn(
+                                        topTargetFor(SheetSnapDetent.FULL),
+                                        screenHeightPx,
+                                    )
+                                    scope.launch { sheetTopPx.snapTo(next) }
+                                },
+                                onDragEnd = {
+                                    val pos = sheetTopPx.value
+                                    val halfTop = topTargetFor(SheetSnapDetent.HALF)
+                                    val largeTop = topTargetFor(SheetSnapDetent.LARGE)
+                                    val fullTop = topTargetFor(SheetSnapDetent.FULL)
+
+                                    when {
+                                        velocity > 24f || pos > halfTop + screenHeightPx * 0.16f -> dismissAnimated()
+                                        velocity < -20f -> {
+                                            if (pos < largeTop) snapTo(SheetSnapDetent.FULL)
+                                            else snapTo(SheetSnapDetent.LARGE)
+                                        }
+                                        else -> {
+                                            val nearest = listOf(
+                                                SheetSnapDetent.FULL to abs(pos - fullTop),
+                                                SheetSnapDetent.LARGE to abs(pos - largeTop),
+                                                SheetSnapDetent.HALF to abs(pos - halfTop),
+                                            ).minBy { it.second }.first
+                                            snapTo(nearest)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        .padding(top = 10.dp, bottom = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(40.dp)
+                            .height(4.dp)
+                            .clip(KyokoShapes.Pill)
+                            .background(palette.borderStrong),
+                    )
+                }
+
+                content(currentDetent.value) { nextDetent -> snapTo(nextDetent) }
+            }
+        }
+    }
+}

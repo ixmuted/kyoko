@@ -1,0 +1,200 @@
+package com.kyoko.app.ui.sheets
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.kyoko.app.theme.KyokoMotion
+import com.kyoko.app.theme.KyokoShapes
+import com.kyoko.app.theme.KyokoTheme
+import com.kyoko.app.ui.components.KyokoSwitch
+import com.kyoko.app.ui.components.M3EPillButton
+import com.kyoko.app.ui.components.M3ETextField
+import com.kyoko.app.ui.icons.KyokoIconName
+
+@Composable
+fun AddTransferDialog(
+    visible: Boolean,
+    categories: List<String>,
+    initialText: String = "",
+    defaultStartPaused: Boolean = false,
+    onDismiss: () -> Unit,
+    onPickTorrentFiles: () -> Unit,
+    onSubmit: (rawText: String, category: String, startPaused: Boolean) -> Unit,
+) {
+    val palette = KyokoTheme.palette
+    val typo = KyokoTheme.typo
+    val clipboard = LocalClipboardManager.current
+
+    var rawText by remember(visible, initialText) { mutableStateOf(initialText) }
+    var selectedCategory by remember(categories) { mutableStateOf(categories.firstOrNull() ?: "Default") }
+    var startPaused by remember(visible, defaultStartPaused) { mutableStateOf(defaultStartPaused) }
+
+    if (visible) {
+        BackHandler(onBack = onDismiss)
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(KyokoMotion.fastFadeTween()),
+        exit = fadeOut(KyokoMotion.fastFadeTween()),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.scrim.copy(alpha = 0.62f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                )
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp)
+                    .animateEnterExit(
+                        enter = scaleIn(KyokoMotion.sheetSnapSpring(), initialScale = 0.94f),
+                        exit = scaleOut(KyokoMotion.fastFadeTween(), targetScale = 0.94f),
+                    )
+                    .clip(KyokoShapes.ModalCard)
+                    .background(palette.bgSheet)
+                    .border(1.dp, palette.borderSubtle, KyokoShapes.ModalCard)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text("Add Transfer", style = typo.sheetTitle, color = palette.inkPrimary)
+
+                M3ETextField(
+                    value = rawText,
+                    onValueChange = { rawText = it },
+                    label = "Magnet URIs, 40-char hashes, or .torrent URLs",
+                    placeholder = "magnet:?xt=urn:btih:... (one per line for batch)",
+                    singleLine = false,
+                    minLines = 3,
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    M3EPillButton(
+                        text = "Paste clipboard",
+                        icon = KyokoIconName.Copy,
+                        compact = true,
+                        onClick = {
+                            val clip = clipboard.getText()?.text?.trim() ?: ""
+                            if (clip.isNotEmpty()) {
+                                rawText = if (rawText.isBlank()) clip else "$rawText\n$clip"
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    M3EPillButton(
+                        text = "Open .torrent",
+                        icon = KyokoIconName.FolderOpen,
+                        compact = true,
+                        onClick = {
+                            onDismiss()
+                            onPickTorrentFiles()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Category", style = typo.caption, color = palette.inkSecondary)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        categories.forEach { cat ->
+                            val active = cat == selectedCategory
+                            Text(
+                                text = cat,
+                                style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (active) palette.accent else palette.inkSecondary,
+                                modifier = Modifier
+                                    .clip(KyokoShapes.Pill)
+                                    .background(if (active) palette.accentTint else palette.bgSurface)
+                                    .border(
+                                        1.dp,
+                                        if (active) palette.accent.copy(alpha = 0.5f) else palette.borderHairline,
+                                        KyokoShapes.Pill,
+                                    )
+                                    .clickable { selectedCategory = cat }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { startPaused = !startPaused },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Add in paused state", style = typo.body, color = palette.inkPrimary)
+                    KyokoSwitch(checked = startPaused, onCheckedChange = { startPaused = it })
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    M3EPillButton(
+                        text = "Cancel",
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    )
+                    M3EPillButton(
+                        text = "Start download",
+                        primary = true,
+                        enabled = rawText.isNotBlank(),
+                        onClick = {
+                            onSubmit(rawText, selectedCategory, startPaused)
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}

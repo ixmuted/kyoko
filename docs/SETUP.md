@@ -17,18 +17,21 @@ This guide covers installing and running KYOKO v1.2.0 across Web/CLI, Windows De
 ```bash
 git clone https://github.com/ixmuted/kyoko.git
 cd kyoko
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+python3 -m pip install --upgrade pip
+python3 -m pip install -r requirements.txt
 ```
+
+> On Linux/ChromeOS distributions with `externally-managed-environment` (PEP 668), run inside a virtual environment:
+> `python3 -m venv .venv && source .venv/bin/activate`
 
 Start KYOKO in your preferred mode:
 
 | Command | Mode |
 | --- | --- |
-| `python main.py --web` | Local web workstation (opens browser automatically) |
-| `python main.py --web --no-browser` | Local web workstation without opening a browser tab |
-| `python main.py` | Interactive terminal TUI alongside the local web server |
-| `python main.py --daemon` | Headless background daemon for the browser extension |
+| `python3 main.py --web` | Local web workstation (opens browser automatically) |
+| `python3 main.py --web --no-browser` | Local web workstation without opening a browser tab |
+| `python3 main.py` | Interactive terminal TUI alongside the local web server |
+| `python3 main.py --daemon` | Headless background daemon for the browser extension |
 
 ### CLI Options
 
@@ -146,5 +149,5 @@ Copy `.env.example` or export variables in your shell to customize runtime paths
 ## 7. Running Tests
 
 ```bash
-python -m unittest discover -s tests -q
+python3 -m unittest discover -s tests -q
 ```

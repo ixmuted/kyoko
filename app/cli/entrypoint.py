@@ -170,24 +170,27 @@ def main_cli():
     if args.sources:
         manager.add_batch(raw_text="\n".join(args.sources))
 
+    from app.cli.tui import open_web_url_safely
     try:
         if args.web or args.daemon:
             mode_label = "Headless Extension Daemon" if args.daemon else "Web Workstation"
-            print(f"\n  * {APP_NAME} v{APP_VERSION} — {mode_label}")
-            print(f"    Bind:        {http_srv.bind_host}:{http_srv.port}")
-            print(f"    Home:        {web_url}")
-            print(f"    Workstation: {web_url}workstation")
-            print(f"    Ext Token:   {http_srv.token}")
-            print(f"    Directory:   {CONFIG['WORK_DIR']}")
-            print("    Press Ctrl+C to stop.\n")
+            print(f"\n  * {APP_NAME} v{APP_VERSION} — {mode_label}", flush=True)
+            print(f"    Bind:        {http_srv.bind_host}:{http_srv.port}", flush=True)
+            print(f"    Home:        {web_url}", flush=True)
+            print(f"    Workstation: {web_url}workstation", flush=True)
+            print(f"    Ext Token:   {http_srv.token}", flush=True)
+            print(f"    Directory:   {CONFIG['WORK_DIR']}", flush=True)
             if args.web and not args.no_browser:
-                webbrowser.open(web_url)
+                opened, msg = open_web_url_safely(web_url)
+                if not opened:
+                    print(f"    Browser:     {msg}", flush=True)
+            print("    Press Ctrl+C to stop.\n", flush=True)
             while True:
                 time.sleep(1)
         else:
             run_terminal_tui(manager, web_url=web_url, api_port=http_srv.port, api_token=http_srv.token)
     except KeyboardInterrupt:
-        pass
+        print(f"\n  Shutting down {APP_NAME}...", flush=True)
     finally:
         stop_active_services()
 

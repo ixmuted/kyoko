@@ -1,0 +1,141 @@
+package com.kyoko.app.ui.screens.upload
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.kyoko.app.engine.UploadRecordUi
+import com.kyoko.app.theme.KyokoShapes
+import com.kyoko.app.theme.KyokoTheme
+import com.kyoko.app.ui.components.M3ECardGroup
+import com.kyoko.app.ui.components.M3EPillButton
+import com.kyoko.app.ui.components.M3ESectionLabel
+import com.kyoko.app.ui.components.M3ESegmentedItem
+import com.kyoko.app.ui.icons.KyokoIconName
+import com.kyoko.app.ui.sheets.KyokoSnapBottomSheet
+import com.kyoko.app.ui.sheets.SheetSnapDetent
+import com.kyoko.app.util.Formatters
+
+@Composable
+fun UploadDetailSheet(
+    record: UploadRecordUi?,
+    onDismiss: () -> Unit,
+    onShowQr: (title: String, magnet: String) -> Unit,
+    onShareTorrentFile: (String) -> Unit,
+    onDeleteRecord: (String) -> Unit,
+    onCopied: () -> Unit,
+) {
+    val palette = KyokoTheme.palette
+    val typo = KyokoTheme.typo
+    val clipboard = LocalClipboardManager.current
+
+    KyokoSnapBottomSheet(
+        visible = record != null,
+        initialDetent = SheetSnapDetent.LARGE,
+        onDismiss = onDismiss,
+    ) { _, _ ->
+        val rec = record ?: return@KyokoSnapBottomSheet
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(rec.name, style = typo.sheetTitle, color = palette.inkPrimary)
+                    Text(
+                        "${Formatters.formatBytes(rec.totalSize)} • ${rec.fileCount} file(s) • ${rec.pieceCount} pieces (${Formatters.formatBytes(rec.pieceLength)})",
+                        style = typo.caption,
+                        color = palette.inkMuted,
+                    )
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    M3EPillButton(
+                        text = "Copy magnet",
+                        icon = KyokoIconName.Copy,
+                        primary = true,
+                        compact = true,
+                        onClick = {
+                            clipboard.setText(AnnotatedString(rec.magnet))
+                            onCopied()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    M3EPillButton(
+                        text = "Share QR",
+                        icon = KyokoIconName.QrCode,
+                        compact = true,
+                        onClick = { onShowQr(rec.name, rec.magnet) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (rec.torrentPath.isNotBlank()) {
+                        M3EPillButton(
+                            text = ".torrent",
+                            icon = KyokoIconName.UploadDrop,
+                            compact = true,
+                            onClick = { onShareTorrentFile(rec.torrentPath) },
+                        )
+                    }
+                }
+            }
+
+            item {
+                M3ESectionLabel("Metadata")
+                M3ECardGroup {
+                    M3ESegmentedItem(index = 0, count = 3) {
+                        Text("InfoHash", style = typo.caption, color = palette.inkMuted)
+                        Text(rec.infoHash, style = typo.monoCode, color = palette.inkPrimary)
+                    }
+                    M3ESegmentedItem(index = 1, count = 3) {
+                        Text("Source Path", style = typo.caption, color = palette.inkMuted)
+                        Text(rec.targetPath, style = typo.monoCode, color = palette.inkSecondary)
+                    }
+                    M3ESegmentedItem(index = 2, count = 3) {
+                        Text("Created", style = typo.caption, color = palette.inkMuted)
+                        Text(Formatters.formatDateTime(rec.createdAt), style = typo.monoMetric, color = palette.inkPrimary)
+                    }
+                }
+            }
+
+            if (rec.files.isNotEmpty()) {
+                item { M3ESectionLabel("Included Files (${rec.files.size})") }
+                itemsIndexed(rec.files) { idx, path ->
+                    M3ESegmentedItem(index = idx, count = rec.files.size, contentPadding = 10.dp) {
+                        Text(path, style = typo.monoCode, color = palette.inkSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+
+            item {
+                M3EPillButton(
+                    text = "Remove from Published list",
+                    icon = KyokoIconName.Trash,
+                    danger = true,
+                    onClick = {
+                        onDeleteRecord(rec.id)
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                )
+            }
+        }
+    }
+}

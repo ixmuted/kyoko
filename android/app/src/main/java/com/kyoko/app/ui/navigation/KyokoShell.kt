@@ -1,0 +1,166 @@
+package com.kyoko.app.ui.navigation
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.kyoko.app.engine.ToastMessage
+import com.kyoko.app.theme.KyokoMotion
+import com.kyoko.app.theme.KyokoShapes
+import com.kyoko.app.theme.KyokoTheme
+import com.kyoko.app.ui.icons.KyokoIcon
+import com.kyoko.app.ui.icons.KyokoIconName
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun KyokoShell(
+    selectedTab: KyokoTab,
+    onSelectTab: (KyokoTab) -> Unit,
+    activeCount: Int,
+    compactTitle: String,
+    heroProgress: Float,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    selectionCount: Int,
+    onClearSelection: () -> Unit,
+    selectionActions: @Composable RowScope.() -> Unit,
+    trailingActions: @Composable RowScope.() -> Unit,
+    toast: ToastMessage?,
+    onDismissToast: () -> Unit,
+    hideDock: Boolean = false,
+    searchActive: Boolean = false,
+    searchQuery: String = "",
+    searchPlaceholder: String = "Search",
+    onSearchQueryChange: (String) -> Unit = {},
+    onCloseSearch: () -> Unit = {},
+    leadingBadgeAction: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val palette = KyokoTheme.palette
+    val imeVisible = WindowInsets.isImeVisible
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.bgCanvas),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+        ) {
+            if (searchActive) {
+                ClaudeSearchTopBar(
+                    query = searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    placeholder = searchPlaceholder,
+                    onBack = onCloseSearch,
+                )
+            } else {
+                KyokoTopBar(
+                    compactTitle = compactTitle,
+                    heroProgress = heroProgress,
+                    showBack = showBack,
+                    onBack = onBack,
+                    selectionCount = selectionCount,
+                    onClearSelection = onClearSelection,
+                    leadingBadgeAction = leadingBadgeAction,
+                    selectionActions = selectionActions,
+                    trailingActions = trailingActions,
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(KyokoShapes.TopSheet)
+                    .background(palette.bgSheet),
+            ) {
+                content()
+            }
+        }
+
+        AnimatedVisibility(
+            visible = toast != null,
+            enter = fadeIn(KyokoMotion.fastFadeTween()) + slideInVertically { it / 2 },
+            exit = fadeOut(KyokoMotion.fastFadeTween()) + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(
+                    start = 18.dp,
+                    end = 18.dp,
+                    bottom = if (imeVisible || hideDock) 16.dp else 74.dp,
+                ),
+        ) {
+            toast?.let { msg ->
+                KyokoToastBanner(toast = msg, onDismiss = onDismissToast)
+            }
+        }
+
+        KyokoBottomDock(
+            selectedTab = selectedTab,
+            onSelectTab = onSelectTab,
+            activeCount = activeCount,
+            visible = !imeVisible && !hideDock && selectionCount == 0 && !showBack,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}
+
+@Composable
+fun KyokoToastBanner(
+    toast: ToastMessage,
+    onDismiss: () -> Unit,
+) {
+    val palette = KyokoTheme.palette
+    val typo = KyokoTheme.typo
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(KyokoShapes.Pill)
+            .background(if (toast.isError) palette.statusDangerSoft else palette.popoverBg)
+            .clickable(onClick = onDismiss)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        KyokoIcon(
+            icon = if (toast.isError) KyokoIconName.CircleX else KyokoIconName.CircleCheck,
+            size = 16.dp,
+            tint = if (toast.isError) palette.statusDanger else palette.statusOk,
+        )
+        Text(
+            text = toast.text,
+            style = typo.bodyMedium,
+            color = palette.inkPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}

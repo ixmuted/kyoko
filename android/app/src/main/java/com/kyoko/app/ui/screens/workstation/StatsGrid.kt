@@ -1,0 +1,112 @@
+package com.kyoko.app.ui.screens.workstation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import com.kyoko.app.engine.EngineSnapshotUi
+import com.kyoko.app.theme.KyokoTheme
+import com.kyoko.app.ui.components.SparklineChart
+import com.kyoko.app.ui.icons.KyokoIcon
+import com.kyoko.app.ui.icons.KyokoIconName
+import com.kyoko.app.util.Formatters
+
+@Composable
+fun WorkstationStatsGrid(
+    snapshot: EngineSnapshotUi,
+    modifier: Modifier = Modifier,
+) {
+    val palette = KyokoTheme.palette
+    val typo = KyokoTheme.typo
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(palette.bgSurface)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MetricColumn(
+                label = "Download",
+                value = Formatters.formatSpeed(snapshot.aggDl.toDouble()),
+                icon = KyokoIconName.ArrowDown,
+                tint = palette.accent,
+            )
+            MetricColumn(
+                label = "Upload",
+                value = Formatters.formatSpeed(snapshot.aggUl.toDouble()),
+                icon = KyokoIconName.ArrowUp,
+                tint = palette.statusOk,
+            )
+            MetricColumn(
+                label = "Free",
+                value = Formatters.formatBytes(snapshot.vmFree),
+                icon = KyokoIconName.HardDrive,
+                tint = palette.inkMuted,
+                alignEnd = true,
+            )
+        }
+
+        SparklineChart(
+            dlPoints = snapshot.sparkline,
+            ulPoints = snapshot.ulSparkline,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "${snapshot.activeCnt} active • ${snapshot.doneCnt} seeding • ${snapshot.pausedCnt} paused",
+                style = typo.caption,
+                color = palette.inkMuted,
+            )
+            Text(
+                text = "Peak ${Formatters.formatSpeed(snapshot.peakDl.toDouble())}",
+                style = typo.monoMetric,
+                color = palette.inkSubtle,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MetricColumn(
+    label: String,
+    value: String,
+    icon: KyokoIconName,
+    tint: androidx.compose.ui.graphics.Color,
+    alignEnd: Boolean = false,
+) {
+    val palette = KyokoTheme.palette
+    val typo = KyokoTheme.typo
+    Column(
+        horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            KyokoIcon(icon, size = 12.dp, tint = tint)
+            Text(label, style = typo.caption, color = palette.inkMuted)
+        }
+        Text(value, style = typo.monoMetric, color = palette.inkPrimary)
+    }
+}

@@ -37,9 +37,12 @@ KYOKO wraps **libtorrent** (with automatic fallback to **aria2c**) inside a clea
 ```bash
 git clone https://github.com/ixmuted/kyoko.git
 cd kyoko
-python -m pip install -r requirements.txt
-python main.py --web
+python3 -m pip install -r requirements.txt
+python3 main.py --web
 ```
+
+> **Note (Debian / Ubuntu / ChromeOS Linux):** If your distro blocks system-wide `pip` installs (`PEP 668`), create a virtual environment first:
+> `python3 -m venv .venv && source .venv/bin/activate && python3 -m pip install -r requirements.txt`
 
 KYOKO starts a local server on `http://127.0.0.1:<port>/` and opens the workstation in your default browser.
 
@@ -47,16 +50,16 @@ KYOKO starts a local server on `http://127.0.0.1:<port>/` and opens the workstat
 
 ```bash
 # Interactive terminal TUI + local web server
-python main.py
+python3 main.py
 
 # Headless daemon for the browser extension
-python main.py --daemon --port 6888
+python3 main.py --daemon --port 6888
 
 # Add magnets or .torrent files directly from the CLI
-python main.py "magnet:?xt=urn:btih:..." --dir ~/Downloads/Torrents
+python3 main.py "magnet:?xt=urn:btih:..." --dir ~/Downloads/Torrents
 ```
 
-For native Windows/Linux desktop installers, Google Colab, and browser extension setup, see **[Setup Guide](docs/SETUP.md)**.
+For native Windows/Linux desktop installers, Android app builds, Google Colab, and browser extension setup, see **[Setup Guide](docs/SETUP.md)**.
 
 ---
 
@@ -73,6 +76,7 @@ For native Windows/Linux desktop installers, Google Colab, and browser extension
 │   ├── cli/               # CLI entrypoint & Rich terminal TUI
 │   ├── ui/                # Styles, scripts, tokens, and workstation pages
 │   └── static/            # Brand asset (app.svg)
+├── android/               # Native Android Kotlin (Compose M3E) + Pure Rust engine
 ├── windows/               # Windows WebView2 launcher & PyInstaller build
 ├── linux/                 # Linux WebKitGTK launcher, build & XDG installer
 ├── extension/             # Manifest V3 browser extension (Chrome/Edge/Firefox)
@@ -87,7 +91,7 @@ For native Windows/Linux desktop installers, Google Colab, and browser extension
 
 ## Documentation
 
-- **[Setup & Installation](docs/SETUP.md)** — Web, CLI, Windows Desktop, Linux Desktop, Google Colab, Browser Extension, engine dependencies, and building standalone binaries.
+- **[Setup & Installation](docs/SETUP.md)** — Web, CLI, Android (Kotlin + Rust), Windows Desktop, Linux Desktop, Google Colab, Browser Extension, and engine dependencies.
 - **[Features & Settings Guide](docs/GUIDE.md)** — Detailed walkthrough of every workstation feature and every Normal and Advanced setting.
 - **[Privacy Policy](docs/PRIVACY.md)** — Local-first data handling, network disclosures, and built-in security controls.
 - **[Environment Variables](.env.example)** — Optional overrides for download paths, state storage, and fallback binaries.
@@ -99,7 +103,7 @@ For native Windows/Linux desktop installers, Google Colab, and browser extension
 Run the unit test suite from the repository root:
 
 ```bash
-python -m unittest discover -s tests -q
+python3 -m unittest discover -s tests -q
 ```
 
 ---

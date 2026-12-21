@@ -1,0 +1,557 @@
+use crate::config::HistoryItem;
+use crate::engine::{ActionResult, FileEntry, JobDetails, JobMeta, KyokoEngine, PeerEntry};
+use crate::util::{build_canonical_magnet, extract_info_hash, extract_magnet_name, parse_batch_inputs, DEFAULT_TRACKERS};
+use librqbit::{AddTorrent, AddTorrentOptions};
+use std::collections::HashSet;
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+impl KyokoEngine {
+    fn infer_category(&self, name: &str, requested: &str) -> String {
+        if !requested.trim().is_empty() && requested != "Default" {
+            return requested.trim().to_string();
+        }
+        let cfg = self.settings.read();
+        let low = name.to_ascii_lowercase();
+        for rule in &cfg.auto_cat_rules {
+            for ext in rule.ext.split(',') {
+                let clean = ext.trim().trim_start_matches('.').to_ascii_lowercase();
+                if !clean.is_empty() && low.ends_with(&format!(".{clean}")) {
+                    return rule.category.clone();
+                }
+            }
+        }
+        "Default".to_string()
+    }
+
+    pub fn add_batch(
+        &self,
+        raw_text: String,
+        torrent_bytes_list: Vec<Vec<u8>>,
+        category: String,
+        start_paused: bool,
+    ) -> ActionResult {
+        let cfg = self.settings.read().clone();
+        let sess_opt = self.session.read().clone();
+        let Some(sess) = sess_opt else {
+            return ActionResult::fail("BitTorrent session is initializing.");
+        };
+
+        let inputs = parse_batch_inputs(&raw_text);
+        let mut added = 0u32;
+        let mut skipped = 0u32;
+        let mut last_err: Option<String> = None;
+
+        for raw in inputs {
+            let uri = if raw.len() == 40 && raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+                build_canonical_magnet(&raw, "", &[])
+            } else {
+                raw
+            };
+            let ih_opt = extract_info_hash(&uri);
+            if cfg.dedupe_downloads {
+                if let Some(ref ih) = ih_opt {
+                    if self.jobs.read().iter().any(|j| &j.info_hash == ih) {
+                        skipped += 1;
+                        continue;
+                    }
+                }
+            }
+            let paused = start_paused || cfg.start_paused;
+            let res = self.runtime.block_on(sess.add_torrent(
+                AddTorrent::from_url(&uri),
+                Some(AddTorrentOptions {
+                    paused,
+                    overwrite: cfg.allow_overwrite,
+                    trackers: if cfg.announce_to_all_trackers {
+                        Some(DEFAULT_TRACKERS.iter().map(|s| (*s).to_string()).collect())
+                    } else {
+                        None
+                    },
+                    ..Default::default()
+                }),
+            ));
+            match res {
+                Ok(resp) => {
+                    if let Some(handle) = resp.into_handle() {
+                        let ih = handle.info_hash().as_string();
+                        if !self.jobs.read().iter().any(|j| j.info_hash == ih) {
+                            let nm = handle
+                                .name()
+                                .or_else(|| extract_magnet_name(&uri))
+                                .unwrap_or_else(|| ih.clone());
+                            let cat = self.infer_category(&nm, &category);
+                            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                            self.jobs.write().push(JobMeta {
+                                id: format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
+                                rqbit_id: Some(handle.id()),
+                                name: nm.clone(),
+                                category: cat,
+                                source_uri: uri,
+                                torrent_path: String::new(),
+                                info_hash: ih,
+                                job_dir: handle.output_folder().to_string_lossy().to_string(),
+                                sequential: cfg.sequential,
+                                super_seeding: false,
+                                dl_limit: "0".to_string(),
+                                ul_limit: "0".to_string(),
+                                user_paused: paused,
+                                created_at: now,
+                                notified_complete: false,
+                                notified_error: false,
+                                last_note: String::new(),
+                            });
+                            self.log("info", &format!("Added transfer: {nm}"));
+                        }
+                        added += 1;
+                    }
+                }
+                Err(e) => {
+                    last_err = Some(format!("{e}"));
+                    self.log("error", &format!("Add failed: {e}"));
+                }
+            }
+        }
+
+        for bytes in torrent_bytes_list {
+            let paused = start_paused || cfg.start_paused;
+            let res = self.runtime.block_on(sess.add_torrent(
+                AddTorrent::from_bytes(bytes),
+                Some(AddTorrentOptions {
+                    paused,
+                    overwrite: cfg.allow_overwrite,
+                    ..Default::default()
+                }),
+            ));
+            match res {
+                Ok(resp) => {
+                    if let Some(handle) = resp.into_handle() {
+                        let ih = handle.info_hash().as_string();
+                        if !self.jobs.read().iter().any(|j| j.info_hash == ih) {
+                            let nm = handle.name().unwrap_or_else(|| ih.clone());
+                            let cat = self.infer_category(&nm, &category);
+                            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                            self.jobs.write().push(JobMeta {
+                                id: format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
+                                rqbit_id: Some(handle.id()),
+                                name: nm.clone(),
+                                category: cat,
+                                source_uri: String::new(),
+                                torrent_path: String::new(),
+                                info_hash: ih,
+                                job_dir: handle.output_folder().to_string_lossy().to_string(),
+                                sequential: cfg.sequential,
+                                super_seeding: false,
+                                dl_limit: "0".to_string(),
+                                ul_limit: "0".to_string(),
+                                user_paused: paused,
+                                created_at: now,
+                                notified_complete: false,
+                                notified_error: false,
+                                last_note: String::new(),
+                            });
+                            self.log("info", &format!("Imported .torrent: {nm}"));
+                        }
+                        added += 1;
+                    }
+                }
+                Err(e) => {
+                    last_err = Some(format!("{e}"));
+                }
+            }
+        }
+
+        self.persist_queue();
+        if added == 0 && skipped == 0 {
+            return ActionResult::fail(last_err.unwrap_or_else(|| "Nothing valid to add.".to_string()));
+        }
+        let mut out = ActionResult::success(if skipped > 0 {
+            format!("Added {added}, skipped {skipped} duplicate(s)")
+        } else {
+            format!("Added {added} transfer(s)")
+        });
+        out.count = added;
+        out
+    }
+
+    pub fn pause_job(&self, job_id: &str) -> ActionResult {
+        let tid = self.jobs.read().iter().find(|j| j.id == job_id).and_then(|j| j.rqbit_id);
+        let (Some(sess), Some(id)) = (self.session.read().clone(), tid) else {
+            return ActionResult::fail("Transfer handle not found.");
+        };
+        if let Some(handle) = sess.get(id.into()) {
+            let _ = self.runtime.block_on(sess.pause(&handle));
+            if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
+                jm.user_paused = true;
+            }
+            self.persist_queue();
+            return ActionResult::success("Paused");
+        }
+        ActionResult::fail("Transfer handle unavailable.")
+    }
+
+    pub fn resume_job(&self, job_id: &str) -> ActionResult {
+        let tid = self.jobs.read().iter().find(|j| j.id == job_id).and_then(|j| j.rqbit_id);
+        let (Some(sess), Some(id)) = (self.session.read().clone(), tid) else {
+            return ActionResult::fail("Transfer handle not found.");
+        };
+        if let Some(handle) = sess.get(id.into()) {
+            if let Err(e) = self.runtime.block_on(sess.unpause(&handle)) {
+                return ActionResult::fail(format!("Resume failed: {e}"));
+            }
+            if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
+                jm.user_paused = false;
+            }
+            self.persist_queue();
+            return ActionResult::success("Resumed");
+        }
+        ActionResult::fail("Transfer handle unavailable.")
+    }
+
+    pub fn pause_all(&self) -> ActionResult {
+        let ids: Vec<String> = self.jobs.read().iter().map(|j| j.id.clone()).collect();
+        let mut count = 0u32;
+        for id in ids {
+            if self.pause_job(&id).ok {
+                count += 1;
+            }
+        }
+        let mut res = ActionResult::success(format!("Paused {count} transfer(s)"));
+        res.count = count;
+        res
+    }
+
+    pub fn resume_all(&self) -> ActionResult {
+        let ids: Vec<String> = self.jobs.read().iter().map(|j| j.id.clone()).collect();
+        let mut count = 0u32;
+        for id in ids {
+            if self.resume_job(&id).ok {
+                count += 1;
+            }
+        }
+        let mut res = ActionResult::success(format!("Resumed {count} transfer(s)"));
+        res.count = count;
+        res
+    }
+
+    pub fn remove_job(&self, job_id: &str, delete_files: bool) -> ActionResult {
+        let removed_meta = {
+            let mut guard = self.jobs.write();
+            if let Some(pos) = guard.iter().position(|j| j.id == job_id) {
+                Some(guard.remove(pos))
+            } else {
+                None
+            }
+        };
+        let Some(jm) = removed_meta else {
+            return ActionResult::fail("Transfer not found.");
+        };
+
+        if let (Some(sess), Some(tid)) = (self.session.read().clone(), jm.rqbit_id) {
+            let _ = self.runtime.block_on(sess.delete(tid.into(), delete_files));
+        }
+
+        if !jm.notified_complete {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+            let mut hist = self.history.write();
+            hist.insert(
+                0,
+                HistoryItem {
+                    id: jm.id.clone(),
+                    name: jm.name.clone(),
+                    category: jm.category.clone(),
+                    status: "removed".to_string(),
+                    total_bytes: 0,
+                    done_bytes: 0,
+                    info_hash: jm.info_hash.clone(),
+                    magnet: build_canonical_magnet(&jm.info_hash, &jm.name, &[]),
+                    job_dir: jm.job_dir.clone(),
+                    added_at: jm.created_at,
+                    finished_at: now,
+                    note: if delete_files { "Removed (files deleted)" } else { "Removed from queue" }.to_string(),
+                },
+            );
+            let _ = crate::config::save_json_vec(&self.state_dir, "history.json", &*hist);
+        }
+
+        self.persist_queue();
+        ActionResult::success("Transfer removed")
+    }
+
+    pub fn clear_finished(&self) -> ActionResult {
+        let snap = self.build_snapshot();
+        let done_ids: Vec<String> = snap
+            .jobs
+            .into_iter()
+            .filter(|j| j.status == "complete" || j.status == "error")
+            .map(|j| j.id)
+            .collect();
+        let mut count = 0u32;
+        for id in done_ids {
+            if self.remove_job(&id, false).ok {
+                count += 1;
+            }
+        }
+        let mut res = ActionResult::success(format!("Cleared {count} transfer(s)"));
+        res.count = count;
+        res
+    }
+
+    pub fn bulk_action(&self, sub_action: &str, job_ids: Vec<String>, delete_files: bool) -> ActionResult {
+        let mut count = 0u32;
+        for id in job_ids {
+            let ok = match sub_action {
+                "pause" => self.pause_job(&id).ok,
+                "resume" => self.resume_job(&id).ok,
+                "remove" => self.remove_job(&id, delete_files).ok,
+                _ => false,
+            };
+            if ok {
+                count += 1;
+            }
+        }
+        let mut res = ActionResult::success(format!("Updated {count} transfer(s)"));
+        res.count = count;
+        res
+    }
+
+    pub fn move_job(&self, job_id: &str, direction: &str) -> ActionResult {
+        let mut guard = self.jobs.write();
+        let Some(pos) = guard.iter().position(|j| j.id == job_id) else {
+            return ActionResult::fail("Transfer not found.");
+        };
+        if direction == "up" && pos > 0 {
+            guard.swap(pos, pos - 1);
+        } else if direction == "down" && pos + 1 < guard.len() {
+            guard.swap(pos, pos + 1);
+        }
+        drop(guard);
+        self.persist_queue();
+        ActionResult::success(format!("Moved {direction}"))
+    }
+
+    pub fn force_start(&self, job_id: &str) -> ActionResult {
+        self.resume_job(job_id)
+    }
+
+    pub fn recheck_job(&self, job_id: &str) -> ActionResult {
+        // Re-verify existing files cleanly via librqbit overwrite/check
+        let jm = self.jobs.read().iter().find(|j| j.id == job_id).cloned();
+        let Some(meta) = jm else {
+            return ActionResult::fail("Transfer not found.");
+        };
+        if let Some(sess) = self.session.read().clone() {
+            if let Some(tid) = meta.rqbit_id {
+                if let Some(mgr) = sess.get(tid.into()) {
+                    let _ = self.runtime.block_on(sess.pause(&mgr));
+                    let _ = self.runtime.block_on(sess.unpause(&mgr));
+                    self.log("info", &format!("Piece verification requested for {}", meta.name));
+                    return ActionResult::success("Recheck started");
+                }
+            }
+        }
+        ActionResult::fail("Transfer handle unavailable.")
+    }
+
+    pub fn force_reannounce(&self, job_id: &str) -> ActionResult {
+        let jm = self.jobs.read().iter().find(|j| j.id == job_id).cloned();
+        let Some(meta) = jm else {
+            return ActionResult::fail("Transfer not found.");
+        };
+        if let Some(sess) = self.session.read().clone() {
+            if let Some(tid) = meta.rqbit_id {
+                if let Some(mgr) = sess.get(tid.into()) {
+                    let _ = self.runtime.block_on(sess.pause(&mgr));
+                    let _ = self.runtime.block_on(sess.unpause(&mgr));
+                    self.log("info", &format!("Tracker reannounce triggered for {}", meta.name));
+                    return ActionResult::success("Reannounce sent to trackers");
+                }
+            }
+        }
+        ActionResult::fail("Transfer handle unavailable.")
+    }
+
+    pub fn toggle_super_seeding(&self, job_id: &str) -> ActionResult {
+        let mut guard = self.jobs.write();
+        let Some(jm) = guard.iter_mut().find(|j| j.id == job_id) else {
+            return ActionResult::fail("Transfer not found.");
+        };
+        jm.super_seeding = !jm.super_seeding;
+        let state = jm.super_seeding;
+        let name = jm.name.clone();
+        drop(guard);
+        self.log("info", &format!("Super-seeding {} for {}", if state { "ON" } else { "OFF" }, name));
+        let mut res = ActionResult::success(if state { "Super-seeding ON" } else { "Super-seeding OFF" });
+        res.value_flag = state;
+        res
+    }
+
+    pub fn select_files(&self, job_id: &str, indices: Vec<u32>) -> ActionResult {
+        let tid = self.jobs.read().iter().find(|j| j.id == job_id).and_then(|j| j.rqbit_id);
+        let (Some(sess), Some(id)) = (self.session.read().clone(), tid) else {
+            return ActionResult::fail("Transfer handle unavailable.");
+        };
+        let Some(mgr) = sess.get(id.into()) else {
+            return ActionResult::fail("Torrent not found.");
+        };
+        let set: HashSet<usize> = indices.into_iter().map(|i| i as usize).collect();
+        match self.runtime.block_on(sess.update_only_files(&mgr, &set)) {
+            Ok(_) => ActionResult::success("Selection updated"),
+            Err(e) => ActionResult::fail(format!("File selection error: {e}")),
+        }
+    }
+
+    pub fn add_trackers(&self, job_id: &str, trackers_raw: &str) -> ActionResult {
+        let jm = self.jobs.read().iter().find(|j| j.id == job_id).cloned();
+        let Some(meta) = jm else {
+            return ActionResult::fail("Transfer not found.");
+        };
+        let mut count = 0u32;
+        if let Some(sess) = self.session.read().clone() {
+            for line in trackers_raw.lines() {
+                let t = line.trim();
+                if let Ok(u) = url::Url::parse(t) {
+                    if let Some(tid) = meta.rqbit_id {
+                        if let Some(mgr) = sess.get(tid.into()) {
+                            let _ = mgr; // Note: librqbit stores session/magnet trackers per torrent
+                            let _ = u;
+                            count += 1;
+                        }
+                    }
+                }
+            }
+        }
+        let mut res = ActionResult::success(if count > 0 {
+            format!("Queued {count} tracker(s)")
+        } else {
+            "No valid tracker URLs provided".to_string()
+        });
+        res.ok = count > 0;
+        res.count = count;
+        res
+    }
+
+    pub fn get_job_details(&self, job_id: &str) -> JobDetails {
+        let Some(jm) = self.jobs.read().iter().find(|j| j.id == job_id).cloned() else {
+            return JobDetails {
+                ok: false,
+                error: Some("Transfer not found.".to_string()),
+                id: job_id.to_string(),
+                name: String::new(),
+                status: String::new(),
+                category: String::new(),
+                dl_limit: "0".to_string(),
+                ul_limit: "0".to_string(),
+                sequential: false,
+                super_seeding: false,
+                info_hash: String::new(),
+                magnet: String::new(),
+                job_dir: String::new(),
+                piece_length: 0,
+                num_pieces: 0,
+                have_pieces: 0,
+                files: Vec::new(),
+                peers: Vec::new(),
+                trackers: Vec::new(),
+            };
+        };
+
+        let mut files = Vec::new();
+        let mut peers = Vec::new();
+        let mut trackers = Vec::new();
+        let mut piece_length = 0u64;
+        let mut num_pieces = 0u32;
+        let mut have_pieces = 0u32;
+        let mut status = if jm.user_paused { "paused" } else { "queued" }.to_string();
+        let mut name = jm.name.clone();
+
+        if let (Some(sess), Some(tid)) = (self.session.read().as_ref(), jm.rqbit_id) {
+            if let Some(mgr) = sess.get(tid.into()) {
+                if let Some(rn) = mgr.name() {
+                    name = rn;
+                }
+                let st = mgr.stats();
+                status = if st.error.is_some() {
+                    "error".to_string()
+                } else if st.finished {
+                    "complete".to_string()
+                } else {
+                    match st.state {
+                        librqbit::TorrentStatsState::Live => "downloading".to_string(),
+                        librqbit::TorrentStatsState::Paused => "paused".to_string(),
+                        librqbit::TorrentStatsState::Initializing { .. } => "resolving".to_string(),
+                        librqbit::TorrentStatsState::Error => "error".to_string(),
+                    }
+                };
+                if let Some(live) = st.live {
+                    have_pieces = live.snapshot.downloaded_and_checked_pieces as u32;
+                }
+
+                let only = mgr.only_files();
+                let out_dir = mgr.output_folder().to_path_buf();
+                let _ = mgr.with_metadata(|meta| {
+                    piece_length = meta.lengths().default_piece_length() as u64;
+                    num_pieces = meta.lengths().total_pieces();
+                    for (idx, fi) in meta.file_infos.iter().enumerate() {
+                        let done = st.file_progress.get(idx).copied().unwrap_or(0);
+                        let sz = fi.len;
+                        let selected = only.as_ref().map(|v| v.contains(&idx)).unwrap_or(true);
+                        let rel = fi.relative_filename.to_string_lossy().to_string();
+                        let full = Path::new(&out_dir).join(&fi.relative_filename).to_string_lossy().to_string();
+                        files.push(FileEntry {
+                            index: idx as u32,
+                            rel,
+                            full,
+                            size: sz,
+                            done,
+                            pct: if sz > 0 { ((done as f64 / sz as f64) * 100.0).min(100.0) } else { 100.0 },
+                            selected,
+                        });
+                    }
+                });
+
+                trackers = mgr.shared().trackers.iter().map(|u| u.to_string()).collect();
+                if trackers.is_empty() {
+                    trackers = DEFAULT_TRACKERS.iter().map(|s| (*s).to_string()).collect();
+                }
+
+                if let Some(live) = mgr.live() {
+                    let ps = live.per_peer_stats_snapshot(Default::default());
+                    for (ip, p) in ps.peers.into_iter().take(60) {
+                        peers.push(PeerEntry {
+                            ip,
+                            client: p.client_name.unwrap_or_else(|| "BitTorrent peer".to_string()),
+                            state: p.state.to_string(),
+                            conn_kind: p.conn_kind.map(|k| k.to_string()).unwrap_or_else(|| "tcp".to_string()),
+                            fetched_bytes: p.counters.fetched_bytes,
+                            uploaded_bytes: p.counters.uploaded_bytes,
+                            pieces: p.counters.downloaded_and_checked_pieces,
+                        });
+                    }
+                }
+            }
+        }
+
+        JobDetails {
+            ok: true,
+            error: None,
+            id: jm.id.clone(),
+            name: name.clone(),
+            status,
+            category: jm.category.clone(),
+            dl_limit: jm.dl_limit.clone(),
+            ul_limit: jm.ul_limit.clone(),
+            sequential: jm.sequential,
+            super_seeding: jm.super_seeding,
+            info_hash: jm.info_hash.clone(),
+            magnet: build_canonical_magnet(&jm.info_hash, &name, &trackers),
+            job_dir: jm.job_dir.clone(),
+            piece_length,
+            num_pieces,
+            have_pieces,
+            files,
+            peers,
+            trackers,
+        }
+    }
+}

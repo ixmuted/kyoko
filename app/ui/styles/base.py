@@ -1,5 +1,27 @@
 UI_TOKENS_CSS = r"""
 /* ============================================================================
+   KYOKO TYPOGRAPHY — self-hosted curated webfonts with offline reliability
+   ============================================================================ */
+@font-face { font-family: 'Fraunces'; font-style: normal; font-weight: 400; font-display: swap; src: url('/static/fonts/fraunces_regular.ttf') format('truetype'); }
+@font-face { font-family: 'Fraunces'; font-style: normal; font-weight: 500; font-display: swap; src: url('/static/fonts/fraunces_semibold.ttf') format('truetype'); }
+@font-face { font-family: 'Fraunces'; font-style: normal; font-weight: 600; font-display: swap; src: url('/static/fonts/fraunces_semibold.ttf') format('truetype'); }
+@font-face { font-family: 'Fraunces'; font-style: normal; font-weight: 700; font-display: swap; src: url('/static/fonts/fraunces_bold.ttf') format('truetype'); }
+@font-face { font-family: 'DM Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url('/static/fonts/dm_sans_regular.ttf') format('truetype'); }
+@font-face { font-family: 'DM Sans'; font-style: normal; font-weight: 500; font-display: swap; src: url('/static/fonts/dm_sans_medium.ttf') format('truetype'); }
+@font-face { font-family: 'DM Sans'; font-style: normal; font-weight: 600; font-display: swap; src: url('/static/fonts/dm_sans_semibold.ttf') format('truetype'); }
+@font-face { font-family: 'DM Sans'; font-style: normal; font-weight: 700; font-display: swap; src: url('/static/fonts/dm_sans_bold.ttf') format('truetype'); }
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url('/static/fonts/plus_jakarta_regular.ttf') format('truetype'); }
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: 500; font-display: swap; src: url('/static/fonts/plus_jakarta_medium.ttf') format('truetype'); }
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: 600; font-display: swap; src: url('/static/fonts/plus_jakarta_semibold.ttf') format('truetype'); }
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: 700; font-display: swap; src: url('/static/fonts/plus_jakarta_bold.ttf') format('truetype'); }
+@font-face { font-family: 'Bricolage Grotesque'; font-style: normal; font-weight: 500; font-display: swap; src: url('/static/fonts/bricolage_medium.ttf') format('truetype'); }
+@font-face { font-family: 'Bricolage Grotesque'; font-style: normal; font-weight: 600; font-display: swap; src: url('/static/fonts/bricolage_semibold.ttf') format('truetype'); }
+@font-face { font-family: 'Bricolage Grotesque'; font-style: normal; font-weight: 700; font-display: swap; src: url('/static/fonts/bricolage_bold.ttf') format('truetype'); }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url('/static/fonts/ibm_plex_mono_regular.ttf') format('truetype'); }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500; font-display: swap; src: url('/static/fonts/ibm_plex_mono_medium.ttf') format('truetype'); }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 600; font-display: swap; src: url('/static/fonts/ibm_plex_mono_semibold.ttf') format('truetype'); }
+
+/* ============================================================================
    KYOKO TOKENS — charcoal (dark) and parchment (light), clay accent
    ============================================================================ */
 :root,
@@ -129,9 +151,11 @@ html.light,
   --info: var(--accent-focus);
   --info-soft: var(--accent-focus-soft);
 
-  --font-serif: 'Newsreader', 'Source Serif 4', 'Iowan Old Style', Georgia, serif;
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-serif: 'Fraunces', 'Source Serif 4', 'Iowan Old Style', Georgia, serif;
+  --font-sans: 'DM Sans', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-modern-display: 'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif;
+  --font-modern-ui: 'Plus Jakarta Sans', 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --rad-xs: 6px;
   --rad-sm: 8px;
@@ -165,13 +189,14 @@ html.light,
   --dur-sheet: 300ms;
 
   --font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  --font-ui: var(--font-serif);
+  --font-ui: var(--font-sans);
   --font-display: var(--font-serif);
 }
 html[data-theme="light"], html.light { --accent-toggle: #2563EB; --accent-toggle-off: #D1D1D6; }
-html[data-font="serif"] { --font-ui: var(--font-serif); --font-display: var(--font-serif); }
-html[data-font="sans"] { --font-ui: var(--font-sans); --font-display: var(--font-sans); }
-html[data-font="system"] { --font-ui: var(--font-system); --font-display: var(--font-system); }
+html[data-font="editorial"], html[data-font="app"] { --font-display: var(--font-serif); --font-ui: var(--font-sans); }
+html[data-font="serif"] { --font-display: var(--font-serif); --font-ui: var(--font-serif); }
+html[data-font="sans"] { --font-display: var(--font-modern-display); --font-ui: var(--font-modern-ui); }
+html[data-font="system"] { --font-display: var(--font-system); --font-ui: var(--font-system); }
 html.is-low-end { --dur-fast: 110ms; --dur-med: 180ms; --dur-sheet: 220ms; }
 @media (prefers-reduced-motion: reduce) {
   :root { --dur-fast: 1ms; --dur-med: 1ms; --dur-sheet: 1ms; }

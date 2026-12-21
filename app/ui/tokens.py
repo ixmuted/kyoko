@@ -32,8 +32,12 @@ FAVICON_TAG = f'<link rel="icon" type="image/svg+xml" href="{KYOKO_LOGO_DATA_URI
 GOOGLE_FONTS_TAG = (
     '<link rel="preconnect" href="https://fonts.googleapis.com">'
     '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
-    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700'
-    '&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap">'
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
+    'family=Bricolage+Grotesque:opsz,wght@12..96,500;600;700'
+    '&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400'
+    '&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400'
+    '&family=IBM+Plex+Mono:wght@400;500;600'
+    '&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">'
 )
 
 NAV_ITEMS = [
@@ -282,9 +286,9 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
     theme = s.get("theme", "system")
     if theme not in ("dark", "light", "system"):
         theme = "system"
-    ui_font = s.get("ui_font", "serif")
-    if ui_font not in ("serif", "sans", "system", "app"):
-        ui_font = "serif"
+    ui_font = s.get("ui_font", "editorial")
+    if ui_font not in ("editorial", "serif", "sans", "system", "app"):
+        ui_font = "editorial"
     cfg = {
         "token": str(token or ""),
         "standalone": bool(standalone),

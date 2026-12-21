@@ -72,7 +72,7 @@ SECTIONS = [
         "sub": "Theme and transfer row density.",
         "rows": [
             ("theme", "theme", "Theme", "Choose dark, light, or match your system.", {}),
-            ("ui_font", "select", "Font", "Serif matches Claude; Sans and System are alternatives.", {"options": [("serif", "Serif"), ("sans", "Sans"), ("system", "System")]}),
+            ("ui_font", "select", "Typography", "Atelier pairs Fraunces display with DM Sans; pick Modern, Classic Serif, or System.", {"options": [("editorial", "Atelier (Fraunces + DM Sans)"), ("sans", "Modern (Bricolage + Jakarta)"), ("serif", "Classic Serif (Fraunces)"), ("system", "System")]}),
             ("card_detail_level", "select", "Transfer row detail", "Minimal hides stats; detailed shows folder paths.", {
                 "options": [("minimal", "Minimal"), ("balanced", "Balanced"), ("detailed", "Detailed")]
             }),

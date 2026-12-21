@@ -1,0 +1,202 @@
+package com.kyoko.app.ui.screens.upload
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import com.kyoko.app.theme.KyokoShapes
+import com.kyoko.app.theme.KyokoTheme
+import com.kyoko.app.ui.components.KyokoSwitch
+import com.kyoko.app.ui.components.M3ECardGroup
+import com.kyoko.app.ui.components.M3EPillButton
+import com.kyoko.app.ui.components.M3ESegmentedControl
+import com.kyoko.app.ui.components.M3ESegmentedItem
+import com.kyoko.app.ui.components.M3ETextField
+import com.kyoko.app.ui.icons.KyokoIcon
+import com.kyoko.app.ui.icons.KyokoIconName
+
+private val PieceOptions = listOf(
+    0L to "Auto",
+    262_144L to "256K",
+    1_048_576L to "1M",
+    4_194_304L to "4M",
+)
+
+@Composable
+fun CreateTorrentCard(
+    pickedPath: String,
+    creating: Boolean,
+    hashProgress: Float,
+    onPickFolder: () -> Unit,
+    onPickFile: () -> Unit,
+    onCreateAndSeed: (
+        path: String,
+        name: String,
+        trackers: List<String>,
+        comment: String,
+        pieceLength: Long,
+        privateTorrent: Boolean,
+    ) -> Unit,
+) {
+    val palette = KyokoTheme.palette
+    val typo = KyokoTheme.typo
+
+    var customName by remember { mutableStateOf("") }
+    var trackersRaw by remember {
+        mutableStateOf(
+            "udp://tracker.opentrackr.org:1337/announce\nudp://open.stealth.si:80/announce\nudp://tracker.torrent.eu.org:451/announce",
+        )
+    }
+    var comment by remember { mutableStateOf("") }
+    var pieceIdx by remember { mutableIntStateOf(0) }
+    var privateTorrent by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(palette.bgSurface)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Create & Seed Torrent", style = typo.sectionTitle, color = palette.inkPrimary)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            M3EPillButton(
+                text = "Pick folder",
+                icon = KyokoIconName.FolderOpen,
+                compact = true,
+                onClick = onPickFolder,
+                modifier = Modifier.weight(1f),
+            )
+            M3EPillButton(
+                text = "Pick file",
+                icon = KyokoIconName.File,
+                compact = true,
+                onClick = onPickFile,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        if (pickedPath.isNotBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.bgSurface2)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                KyokoIcon(KyokoIconName.Folder, size = 16.dp, tint = palette.brandPebble)
+                Text(pickedPath, style = typo.monoCode, color = palette.inkPrimary)
+            }
+        }
+
+        M3ETextField(
+            value = customName,
+            onValueChange = { customName = it },
+            label = "Torrent name (optional)",
+            placeholder = "Defaults to folder or file name",
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Piece size", style = typo.caption, color = palette.inkSecondary, modifier = Modifier.padding(start = 4.dp))
+            M3ESegmentedControl(
+                options = PieceOptions.map { it.second },
+                selectedIndex = pieceIdx,
+                onSelect = { pieceIdx = it },
+            )
+        }
+
+        M3ETextField(
+            value = trackersRaw,
+            onValueChange = { trackersRaw = it },
+            label = "Trackers",
+            singleLine = false,
+            minLines = 2,
+        )
+
+        M3ETextField(
+            value = comment,
+            onValueChange = { comment = it },
+            label = "Comment (optional)",
+            placeholder = "Shared via Kyoko Android",
+        )
+
+        M3ECardGroup {
+            M3ESegmentedItem(index = 0, count = 1, onClick = { privateTorrent = !privateTorrent }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Private tracker mode", style = typo.cardTitle, color = palette.inkPrimary)
+                        Text("Disables DHT & PEX inside .torrent info dict", style = typo.caption, color = palette.inkMuted)
+                    }
+                    KyokoSwitch(checked = privateTorrent, onCheckedChange = { privateTorrent = it })
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = creating) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Hashing pieces ${(hashProgress * 100).toInt()}%", style = typo.caption, color = palette.accent)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(KyokoShapes.Pill)
+                        .background(palette.bgSurface2),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(hashProgress.coerceIn(0.05f, 1f))
+                            .height(5.dp)
+                            .clip(KyokoShapes.Pill)
+                            .background(palette.accent),
+                    )
+                }
+            }
+        }
+
+        M3EPillButton(
+            text = if (creating) "Building .torrent..." else "Create & Start Seeding",
+            icon = KyokoIconName.UploadDrop,
+            primary = true,
+            enabled = pickedPath.isNotBlank() && !creating,
+            onClick = {
+                val trackerList = trackersRaw.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                onCreateAndSeed(
+                    pickedPath,
+                    customName.trim(),
+                    trackerList,
+                    comment.trim(),
+                    PieceOptions[pieceIdx].first,
+                    privateTorrent,
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}

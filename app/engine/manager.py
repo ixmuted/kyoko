@@ -249,7 +249,7 @@ class SettingsQueueMixin:
                 "zip_compression_level": ("store", "fast", "balanced", "max"),
                 "show_save_to_device_btn": ("auto", "always", "never"),
                 "default_sort": ("added_desc", "added_asc", "name", "size", "progress"),
-                "ui_font": ("serif", "sans", "system", "app"),
+                "ui_font": ("editorial", "serif", "sans", "system", "app"),
                 "engine_backend": ("libtorrent", "aria2", "auto"),
             }
             ranges = {

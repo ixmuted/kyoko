@@ -243,6 +243,23 @@ def build_handler_class(server_ref_obj):
                         self.wfile.write(raw)
                     return
 
+            if path.startswith("/static/fonts/"):
+                fname = path[len("/static/fonts/"):]
+                if re.fullmatch(r"[a-z0-9_]+\.ttf", fname):
+                    fpath = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static", "fonts", fname)
+                    if os.path.isfile(fpath):
+                        with open(fpath, "rb") as _ff:
+                            raw = _ff.read()
+                        self.send_response(200)
+                        self._send_cors()
+                        self.send_header("Content-Type", "font/ttf")
+                        self.send_header("Cache-Control", "public, max-age=604800")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.end_headers()
+                        if not head_only:
+                            self.wfile.write(raw)
+                        return
+
             if path == "/health":
                 payload = {"ok": True, "app": "KYOKO", "port": self.server_ref.port}
                 raw = json.dumps(payload).encode("utf-8")

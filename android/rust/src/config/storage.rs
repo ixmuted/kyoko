@@ -1,0 +1,146 @@
+use crate::config::atomic_write_json;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::Path;
+
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(default)]
+pub struct HistoryItem {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub status: String,
+    pub total_bytes: u64,
+    pub done_bytes: u64,
+    pub info_hash: String,
+    pub magnet: String,
+    pub job_dir: String,
+    pub added_at: i64,
+    pub finished_at: i64,
+    pub note: String,
+}
+
+impl Default for HistoryItem {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            category: "Default".to_string(),
+            status: "complete".to_string(),
+            total_bytes: 0,
+            done_bytes: 0,
+            info_hash: String::new(),
+            magnet: String::new(),
+            job_dir: String::new(),
+            added_at: 0,
+            finished_at: 0,
+            note: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(default)]
+pub struct UploadRecord {
+    pub id: String,
+    pub name: String,
+    pub info_hash: String,
+    pub magnet: String,
+    pub torrent_path: String,
+    pub target_path: String,
+    pub total_size: u64,
+    pub piece_length: u64,
+    pub piece_count: u64,
+    pub file_count: u64,
+    pub files: Vec<String>,
+    pub trackers: Vec<String>,
+    pub comment: String,
+    pub private: bool,
+    pub created_at: i64,
+    pub job_id: String,
+}
+
+impl Default for UploadRecord {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            info_hash: String::new(),
+            magnet: String::new(),
+            torrent_path: String::new(),
+            target_path: String::new(),
+            total_size: 0,
+            piece_length: 0,
+            piece_count: 0,
+            file_count: 0,
+            files: Vec::new(),
+            trackers: Vec::new(),
+            comment: String::new(),
+            private: false,
+            created_at: 0,
+            job_id: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(default)]
+pub struct SearchHistoryEntry {
+    pub query: String,
+    pub ts: i64,
+}
+
+impl Default for SearchHistoryEntry {
+    fn default() -> Self {
+        Self {
+            query: String::new(),
+            ts: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct PersistedQueueEntry {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub source_uri: String,
+    pub torrent_path: String,
+    pub info_hash: String,
+    pub job_dir: String,
+    pub status: String,
+    pub sequential: bool,
+    pub dl_limit: String,
+    pub ul_limit: String,
+    pub created_at: i64,
+}
+
+pub fn load_json_vec<T: for<'de> Deserialize<'de>>(state_dir: &Path, filename: &str) -> Vec<T> {
+    let p = state_dir.join(filename);
+    fs::read_to_string(p)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Vec<T>>(&s).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_json_vec<T: Serialize>(state_dir: &Path, filename: &str, items: &[T]) -> anyhow::Result<()> {
+    atomic_write_json(&state_dir.join(filename), &items)
+}
+
+pub fn load_logs(state_dir: &Path) -> Vec<String> {
+    let p = state_dir.join("engine.log");
+    fs::read_to_string(p)
+        .map(|s| s.lines().map(String::from).collect())
+        .unwrap_or_default()
+}
+
+pub fn append_log_line(state_dir: &Path, filename: &str, line: &str) {
+    let p = state_dir.join(filename);
+    if let Some(parent) = p.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(p) {
+        use std::io::Write;
+        let _ = writeln!(f, "{line}");
+    }
+}

@@ -1,0 +1,239 @@
+package com.kyoko.app.ui.screens.workstation
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.kyoko.app.engine.JobUi
+import com.kyoko.app.theme.KyokoMotion
+import com.kyoko.app.theme.KyokoShapes
+import com.kyoko.app.theme.KyokoTheme
+import com.kyoko.app.ui.components.M3ESegmentedItem
+import com.kyoko.app.ui.icons.KyokoIcon
+import com.kyoko.app.ui.icons.KyokoIconName
+import com.kyoko.app.util.Formatters
+
+@Composable
+fun TransferRow(
+    job: JobUi,
+    index: Int,
+    count: Int,
+    selectionMode: Boolean,
+    selected: Boolean,
+    showSavedPath: Boolean,
+    cardDetailLevel: String,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onTogglePause: () -> Unit,
+    onQuickInspect: () -> Unit,
+) {
+    val palette = KyokoTheme.palette
+    val typo = KyokoTheme.typo
+    val normStatus = job.status.lowercase()
+    val isPaused = normStatus == "paused"
+    val isError = normStatus == "error" || normStatus == "failed"
+    val isDone = normStatus == "seeding" || normStatus == "completed" || job.pct >= 99.99
+
+    val progressFraction by animateFloatAsState(
+        targetValue = (job.pct / 100.0).toFloat().coerceIn(0f, 1f),
+        animationSpec = KyokoMotion.pressMorphSpring(),
+        label = "jobPct_${job.id}",
+    )
+    val barColor by animateColorAsState(
+        targetValue = when {
+            isError -> palette.statusDanger
+            isDone -> palette.statusOk
+            isPaused -> palette.inkSubtle
+            else -> palette.accent
+        },
+        animationSpec = KyokoMotion.pressMorphSpring(),
+        label = "jobBarColor_${job.id}",
+    )
+
+    M3ESegmentedItem(
+        index = index,
+        count = count,
+        selected = selected,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        contentPadding = 14.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AnimatedVisibility(visible = selectionMode) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) palette.accent else palette.bgSurface2)
+                        .border(
+                            1.5.dp,
+                            if (selected) palette.accent else palette.borderStrong,
+                            CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) {
+                        KyokoIcon(KyokoIconName.Check, size = 13.dp, tint = palette.btnPrimaryInk)
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = job.name.ifBlank { job.infoHash },
+                        style = typo.cardTitle,
+                        color = palette.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    StatusPill(status = job.status)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.5.dp)
+                        .clip(KyokoShapes.Pill)
+                        .background(palette.bgSurface2),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progressFraction)
+                            .fillMaxHeight()
+                            .clip(KyokoShapes.Pill)
+                            .background(barColor),
+                    )
+                }
+
+                val metricsLine = buildString {
+                    append(Formatters.formatPercent(job.pct / 100.0))
+                    if (job.totalBytes > 0) {
+                        append(" • ${Formatters.formatBytes(job.doneBytes)} / ${Formatters.formatBytes(job.totalBytes)}")
+                    }
+                    if (job.dlSpeed > 0) {
+                        append(" • ↓ ${Formatters.formatSpeed(job.dlSpeed.toDouble())}")
+                    } else if (job.ulSpeed > 0) {
+                        append(" • ↑ ${Formatters.formatSpeed(job.ulSpeed.toDouble())}")
+                    }
+                    if (job.etaSeconds != null && job.etaSeconds > 0 && !isDone && !isPaused) {
+                        append(" • ${Formatters.formatEta(job.etaSeconds)}")
+                    }
+                }
+                Text(
+                    text = metricsLine,
+                    style = typo.monoMetric,
+                    color = palette.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                if (cardDetailLevel == "detailed") {
+                    val secondaryLine = buildString {
+                        append("${job.peers} peers (${job.seeders} seeds)")
+                        if (job.category.isNotBlank() && job.category != "Default") append(" • ${job.category}")
+                        if (job.superSeeding) append(" • Super-seed")
+                    }
+                    Text(
+                        text = secondaryLine,
+                        style = typo.caption,
+                        color = palette.inkSubtle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (showSavedPath && job.jobDir.isNotBlank()) {
+                    Text(
+                        text = job.jobDir,
+                        style = typo.monoCode,
+                        color = palette.inkSubtle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (!selectionMode) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(palette.bgSurface2)
+                        .clickable(onClick = onTogglePause),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    KyokoIcon(
+                        icon = if (isPaused) KyokoIconName.Play else KyokoIconName.Pause,
+                        size = 14.dp,
+                        tint = palette.inkPrimary,
+                        contentDescription = if (isPaused) "Resume" else "Pause",
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StatusPill(status: String) {
+    val palette = KyokoTheme.palette
+    val typo = KyokoTheme.typo
+    val norm = status.lowercase()
+    val (bg, fg) = when (norm) {
+        "seeding", "completed" -> palette.statusOkSoft to palette.statusOk
+        "downloading" -> palette.accentTint to palette.accent
+        "error", "failed" -> palette.statusDangerSoft to palette.statusDanger
+        "resolving", "checking", "queued" -> palette.statusWarnSoft to palette.statusWarn
+        else -> palette.bgSurface2 to palette.inkMuted
+    }
+    Box(
+        modifier = Modifier
+            .clip(KyokoShapes.Pill)
+            .background(bg)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = Formatters.stateBadgeLabel(status),
+            style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
+            color = fg,
+            maxLines = 1,
+        )
+    }
+}

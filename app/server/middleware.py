@@ -32,7 +32,8 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
                 "Content-Security-Policy",
                 "default-src 'self' data: blob: https://cdn.jsdelivr.net; "
                 "script-src 'self' 'unsafe-inline'; "
-                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' data: https://cdn.jsdelivr.net; "
+                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
+                "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; "
                 "img-src 'self' data: blob:; media-src 'self' data: blob:; "
                 "connect-src 'self'; "
                 "base-uri 'self'; form-action 'self'; object-src 'none'; "

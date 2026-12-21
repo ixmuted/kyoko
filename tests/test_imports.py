@@ -15,12 +15,17 @@ class TestPackageImports(unittest.TestCase):
             mod = rel[:-3].replace(os.sep, '.')
             self.assertIsNotNone(importlib.import_module(mod))
 
-    def test_no_android_or_kyoko_named_files(self):
+    def test_no_legacy_kyoko_package(self):
         root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-        self.assertFalse(os.path.exists(os.path.join(root, 'android')))
         self.assertFalse(os.path.exists(os.path.join(root, 'kyoko')))
         for dirpath, _dirnames, filenames in os.walk(root):
-            if '/.git' in dirpath or '__pycache__' in dirpath:
+            rel_dir = os.path.relpath(dirpath, root)
+            if (
+                '/.git' in dirpath
+                or '__pycache__' in dirpath
+                or rel_dir == 'android'
+                or rel_dir.startswith('android' + os.sep)
+            ):
                 continue
             for name in filenames:
                 self.assertNotIn('kyoko', name.lower(), f'Unexpected filename: {dirpath}/{name}')

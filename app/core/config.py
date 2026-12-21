@@ -85,7 +85,7 @@ DEFAULT_SETTINGS = {
     "developer_mode": False,
     "default_sort": "added_desc",
     "theme": "system",
-    "ui_font": "serif",
+    "ui_font": "editorial",
     "time_format": "12h",
     "ext_landing_page": "/",
     "regex_search_default": False,

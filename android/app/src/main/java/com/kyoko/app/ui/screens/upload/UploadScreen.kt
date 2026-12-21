@@ -1,0 +1,194 @@
+package com.kyoko.app.ui.screens.upload
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.kyoko.app.engine.UploadRecordUi
+import com.kyoko.app.theme.KyokoShapes
+import com.kyoko.app.theme.KyokoTheme
+import com.kyoko.app.ui.components.M3ECardGroup
+import com.kyoko.app.ui.components.M3ESectionLabel
+import com.kyoko.app.ui.components.M3ESegmentedItem
+import com.kyoko.app.ui.icons.EmptyStateIllustration
+import com.kyoko.app.ui.icons.KyokoIcon
+import com.kyoko.app.ui.icons.KyokoIconName
+import com.kyoko.app.util.Formatters
+
+@Composable
+fun UploadScreen(
+    uploads: List<UploadRecordUi>,
+    listState: LazyListState,
+    heroProgress: Float,
+    pickedPath: String,
+    creating: Boolean,
+    hashProgress: Float,
+    selectedUploadIds: Set<String>,
+    onToggleSelectUpload: (String) -> Unit,
+    onEnterSelection: (String) -> Unit,
+    onPickFolder: () -> Unit,
+    onPickFile: () -> Unit,
+    onCreateAndSeed: (
+        path: String,
+        name: String,
+        trackers: List<String>,
+        comment: String,
+        pieceLength: Long,
+        privateTorrent: Boolean,
+    ) -> Unit,
+    onInspectUpload: (UploadRecordUi) -> Unit,
+) {
+    val palette = KyokoTheme.palette
+    val typo = KyokoTheme.typo
+    val selectionMode = selectedUploadIds.isNotEmpty()
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "hero") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(1f - (heroProgress * 0.85f).coerceIn(0f, 0.85f)),
+            ) {
+                Text("Upload", style = typo.heroTitle, color = palette.inkPrimary)
+                Text(
+                    "Build signed .torrent bundles and seed them directly from Android.",
+                    style = typo.caption,
+                    color = palette.inkMuted,
+                )
+            }
+        }
+
+        item(key = "creator") {
+            CreateTorrentCard(
+                pickedPath = pickedPath,
+                creating = creating,
+                hashProgress = hashProgress,
+                onPickFolder = onPickFolder,
+                onPickFile = onPickFile,
+                onCreateAndSeed = onCreateAndSeed,
+            )
+        }
+
+        item(key = "pub_header") {
+            M3ESectionLabel("Published Torrents (${uploads.size})")
+        }
+
+        if (uploads.isEmpty()) {
+            item(key = "empty") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(palette.bgSurface)
+                        .padding(horizontal = 24.dp, vertical = 26.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    EmptyStateIllustration("upload")
+                    Text("No published torrents yet", style = typo.sheetTitle, color = palette.inkPrimary)
+                    Text(
+                        "Pick a folder or media file above to generate a BitTorrent manifest and magnet URI.",
+                        style = typo.caption,
+                        color = palette.inkMuted,
+                    )
+                }
+            }
+        } else {
+            itemsIndexed(uploads, key = { _, u -> u.id }) { idx, u ->
+                val isSelected = u.id in selectedUploadIds
+                M3ECardGroup {
+                    M3ESegmentedItem(
+                        index = idx,
+                        count = uploads.size,
+                        selected = isSelected,
+                        onClick = {
+                            if (selectionMode) onToggleSelectUpload(u.id) else onInspectUpload(u)
+                        },
+                        onLongClick = {
+                            if (selectionMode) onToggleSelectUpload(u.id) else onEnterSelection(u.id)
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            AnimatedVisibility(visible = selectionMode) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isSelected) palette.accent else palette.bgSurface2)
+                                        .border(
+                                            1.5.dp,
+                                            if (isSelected) palette.accent else palette.borderStrong,
+                                            CircleShape,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isSelected) {
+                                        KyokoIcon(KyokoIconName.Check, size = 13.dp, tint = palette.btnPrimaryInk)
+                                    }
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.bgSurface2),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                KyokoIcon(KyokoIconName.UploadDrop, size = 18.dp, tint = palette.brandPebble)
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    u.name,
+                                    style = typo.cardTitle,
+                                    color = palette.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "${Formatters.formatBytes(u.totalSize)} • ${u.fileCount} files • ${Formatters.formatRelativeTime(u.createdAt)}",
+                                    style = typo.monoMetric,
+                                    color = palette.inkMuted,
+                                )
+                            }
+                            KyokoIcon(KyokoIconName.ChevronRight, size = 16.dp, tint = palette.inkSubtle)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

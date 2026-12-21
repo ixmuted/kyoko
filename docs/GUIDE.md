@@ -58,7 +58,7 @@ Select any torrent in the workstation to inspect:
 | Setting | Mode | Default | Description |
 | --- | --- | --- | --- |
 | `theme` | Normal | `system` | Color theme (`system`, `light`, or `dark`). |
-| `ui_font` | Normal | `serif` | Interface typography style (`serif` or `sans`). |
+| `ui_font` | Normal | `editorial` | Interface typography pairing (`editorial`, `sans`, `serif`, or `system`). |
 | `card_detail_level` | Normal | `balanced` | Transfer row density (`compact`, `balanced`, or `detailed`). |
 | `show_saved_path_on_cards` | Advanced | `false` | Display the local destination path directly on each transfer card. |
 | `show_save_to_device_btn` | Advanced | `auto` | Control visibility of the browser "Save to Device" download button (`auto`, `always`, `never`). |
