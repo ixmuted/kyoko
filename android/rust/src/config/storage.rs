@@ -113,6 +113,10 @@ pub struct PersistedQueueEntry {
     pub dl_limit: String,
     pub ul_limit: String,
     pub created_at: i64,
+    #[serde(default)]
+    pub completed_at: i64,
+    #[serde(default)]
+    pub manual_seed_override: bool,
 }
 
 pub fn load_json_vec<T: for<'de> Deserialize<'de>>(state_dir: &Path, filename: &str) -> Vec<T> {

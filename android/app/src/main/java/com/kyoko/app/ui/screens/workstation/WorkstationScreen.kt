@@ -54,6 +54,7 @@ fun WorkstationScreen(
     onOpenSearchSheet: () -> Unit,
     onInspectJob: (JobUi) -> Unit,
     onTogglePauseJob: (JobUi) -> Unit,
+    greetingOverride: String? = null,
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -63,13 +64,21 @@ fun WorkstationScreen(
     var filterMenuOpen by remember { mutableStateOf(false) }
     var sortMenuOpen by remember { mutableStateOf(false) }
 
-    val filteredJobs = remember(snapshot.jobs, filterMode, sortMode) {
-        val base = snapshot.jobs.filter { job ->
+    val activeQueueJobs = remember(snapshot.jobs) {
+        snapshot.jobs.filter { job ->
+            val st = job.status.lowercase()
+            val isDoneOrSeeding = st == "seeding" || st == "complete" || st == "completed" || job.pct >= 99.9
+            !isDoneOrSeeding
+        }
+    }
+
+    val filteredJobs = remember(activeQueueJobs, filterMode, sortMode) {
+        val base = activeQueueJobs.filter { job ->
             val st = job.status.lowercase()
             when (filterMode) {
                 "all" -> true
                 "downloading" -> st == "downloading" || st == "resolving" || st == "checking"
-                "seeding" -> st == "seeding" || st == "completed"
+                "seeding" -> st == "seeding" || st == "completed" || st == "complete"
                 "paused" -> st == "paused" || st == "queued"
                 "error" -> st == "error" || st == "failed"
                 else -> job.category.equals(filterMode, ignoreCase = true)
@@ -89,7 +98,9 @@ fun WorkstationScreen(
         snapshot.settings.categories.filter { it.isNotBlank() && it != "Default" }
     }
 
-    if (snapshot.jobs.isEmpty()) {
+    if (activeQueueJobs.isEmpty()) {
+        val greeting = remember(greetingOverride) { greetingOverride ?: HomeGreetings.pickGreeting() }
+        val isLowStorage = snapshot.vmFree in 1L..(512L * 1024L * 1024L)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -97,52 +108,36 @@ fun WorkstationScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            KyokoLogoMark(size = 46.dp)
+            KyokoLogoMark(size = 44.dp)
             Spacer(Modifier.height(18.dp))
             Text(
-                text = "Kyoko",
+                text = greeting,
                 style = typo.heroTitle,
                 color = palette.inkPrimary,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = if (snapshot.vmFree > 0L) {
-                    "${Formatters.formatBytes(snapshot.vmFree)} available"
-                } else {
-                    "No active transfers"
-                },
-                style = typo.body,
-                color = palette.inkMuted,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(24.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                M3EPillButton(
-                    text = "Search",
-                    icon = KyokoIconName.Search,
-                    primary = true,
-                    onClick = onOpenSearchSheet,
-                )
-                M3EPillButton(
-                    text = "Add",
-                    icon = KyokoIconName.Plus,
-                    onClick = onOpenAddModal,
+            if (snapshot.vmFree > 0L) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = if (isLowStorage) {
+                        "Low storage • ${Formatters.formatBytes(snapshot.vmFree)} free"
+                    } else {
+                        "${Formatters.formatBytes(snapshot.vmFree)} available"
+                    },
+                    style = typo.body,
+                    color = if (isLowStorage) palette.statusWarn else palette.inkMuted,
+                    textAlign = TextAlign.Center,
                 )
             }
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = "Open .torrent file",
-                style = typo.caption.copy(fontWeight = FontWeight.Medium),
-                color = palette.inkMuted,
-                modifier = Modifier
-                    .clip(KyokoShapes.Pill)
-                    .clickable(onClick = onOpenTorrentPicker)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-            )
+            if (snapshot.doneCnt > 0) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "${snapshot.doneCnt} completed / seeding in Library",
+                    style = typo.caption,
+                    color = palette.inkMuted,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     } else {
         LazyColumn(
@@ -153,9 +148,7 @@ fun WorkstationScreen(
         ) {
             item(key = "hero") {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .alpha(1f - (heroProgress * 0.85f).coerceIn(0f, 0.85f)),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -316,11 +309,11 @@ private fun SmallFilterPill(
             .clip(KyokoShapes.Pill)
             .background(if (active) palette.accentTint else palette.bgSurface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        KyokoIcon(icon, size = 13.dp, tint = if (active) palette.accent else palette.inkSecondary)
+        KyokoIcon(icon, size = 14.dp, tint = if (active) palette.accent else palette.inkSecondary)
         Text(
             text = text,
             style = typo.caption.copy(fontWeight = FontWeight.SemiBold),

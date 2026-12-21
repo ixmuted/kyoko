@@ -64,7 +64,9 @@ fun KyokoPopoverMenu(
             Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                 headerContent()
             }
-            HorizontalDivider(color = palette.borderHairline)
+            if (items.isNotEmpty()) {
+                HorizontalDivider(color = palette.borderHairline)
+            }
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items.forEach { item ->

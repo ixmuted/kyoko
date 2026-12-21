@@ -44,10 +44,10 @@ val IbmPlexMonoFamily = FontFamily(
 )
 
 enum class KyokoFontPreset(val key: String, val label: String, val subtitle: String) {
-    EDITORIAL("editorial", "Atelier", "Fraunces display + DM Sans"),
-    MODERN("sans", "Modern Sans", "Bricolage + Plus Jakarta Sans"),
-    SERIF("serif", "Classic Serif", "Fraunces throughout"),
-    SYSTEM("system", "System", "Android system default");
+    EDITORIAL("editorial", "Atelier", "Warm editorial headings"),
+    MODERN("sans", "Modern Sans", "Crisp and balanced"),
+    SERIF("serif", "Classic Serif", "Timeless reading feel"),
+    SYSTEM("system", "System", "Matches your device");
 
     companion object {
         fun fromKey(raw: String): KyokoFontPreset = when (raw.trim().lowercase()) {

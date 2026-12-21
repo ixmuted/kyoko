@@ -74,18 +74,11 @@ fun UploadScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "hero") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(1f - (heroProgress * 0.85f).coerceIn(0f, 0.85f)),
-            ) {
-                Text("Upload", style = typo.heroTitle, color = palette.inkPrimary)
-                Text(
-                    "Create and seed .torrent files",
-                    style = typo.caption,
-                    color = palette.inkMuted,
-                )
-            }
+            Text(
+                "Create and seed .torrent files",
+                style = typo.caption,
+                color = palette.inkMuted,
+            )
         }
 
         item(key = "creator") {
@@ -124,7 +117,7 @@ fun UploadScreen(
                 }
             }
         } else {
-            itemsIndexed(uploads, key = { _, u -> u.id }) { idx, u ->
+            itemsIndexed(uploads, key = { idx, u -> "${u.id}_$idx" }) { idx, u ->
                 val isSelected = u.id in selectedUploadIds
                 M3ECardGroup {
                     M3ESegmentedItem(

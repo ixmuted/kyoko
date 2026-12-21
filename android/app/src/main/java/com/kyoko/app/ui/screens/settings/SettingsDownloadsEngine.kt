@@ -194,6 +194,37 @@ fun SettingsStorageEnginePage(
             }
         }
 
+        M3ESectionLabel("Seeding Limit")
+        M3ECardGroup {
+            M3ESegmentedItem(index = 0, count = 1) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val curLabel = if (settings.seedTime <= 0) "Unlimited" else "${settings.seedTime / 60}h"
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Auto-stop seeding", style = typo.cardTitle, color = palette.inkPrimary)
+                        Text(curLabel, style = typo.monoMetric, color = palette.accent)
+                    }
+                    Text(
+                        "Stops seeding automatically after completion to save battery. You can re-enable seeding per file in Library.",
+                        style = typo.caption,
+                        color = palette.inkMuted,
+                    )
+                    val options = listOf(60 to "1h", 180 to "3h", 360 to "6h", 720 to "12h", 1440 to "24h", 0 to "Off")
+                    val selectedIdx = options.indexOfFirst { it.first == settings.seedTime }.coerceAtLeast(2)
+                    M3ESegmentedControl(
+                        options = options.map { it.second },
+                        selectedIndex = selectedIdx,
+                        onSelect = { idx ->
+                            onUpdate(settings.copy(seedTime = options[idx].first), false)
+                        },
+                    )
+                }
+            }
+        }
+
         // Categories (empty by default, individual × removal + Clear all)
         Row(
             modifier = Modifier.fillMaxWidth(),

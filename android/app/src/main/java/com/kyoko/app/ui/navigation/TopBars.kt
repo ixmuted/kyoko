@@ -142,6 +142,50 @@ fun HeaderSegmentedPair(
     }
 }
 
+data class HeaderSegmentedAction(
+    val icon: KyokoIconName,
+    val contentDescription: String,
+    val enabled: Boolean = true,
+    val tintDanger: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+@Composable
+fun HeaderSegmentedGroup(
+    actions: List<HeaderSegmentedAction>,
+) {
+    val palette = KyokoTheme.palette
+    if (actions.isEmpty()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        actions.forEachIndexed { idx, act ->
+            val isFirst = idx == 0
+            val isLast = idx == actions.lastIndex
+            val shape = RoundedCornerShape(
+                topStart = if (isFirst) 22.dp else 10.dp,
+                bottomStart = if (isFirst) 22.dp else 10.dp,
+                topEnd = if (isLast) 22.dp else 10.dp,
+                bottomEnd = if (isLast) 22.dp else 10.dp,
+            )
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .alpha(if (act.enabled) 1f else 0.38f)
+                    .clip(shape)
+                    .background(palette.circleButton)
+                    .clickable(enabled = act.enabled, onClick = act.onClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                KyokoIcon(
+                    icon = act.icon,
+                    size = 18.dp,
+                    tint = if (act.tintDanger) palette.statusDanger else palette.inkPrimary,
+                    contentDescription = act.contentDescription,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun ClaudeSearchTopBar(
     query: String,
@@ -223,6 +267,8 @@ fun KyokoTopBar(
     onBack: () -> Unit,
     selectionCount: Int,
     onClearSelection: () -> Unit,
+    hideCompactTitle: Boolean = false,
+    alwaysShowTitle: Boolean = false,
     leadingBadgeAction: (() -> Unit)? = null,
     selectionActions: @Composable RowScope.() -> Unit,
     trailingActions: @Composable RowScope.() -> Unit,
@@ -230,7 +276,12 @@ fun KyokoTopBar(
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
     val titleAlpha by animateFloatAsState(
-        targetValue = if (heroProgress > 0.35f) 1f else 0f,
+        targetValue = when {
+            hideCompactTitle -> 0f
+            showBack || alwaysShowTitle -> 1f
+            heroProgress >= 0.72f -> 1f
+            else -> 0f
+        },
         animationSpec = KyokoMotion.fastFadeTween(),
         label = "compactTitleAlpha",
     )
@@ -297,14 +348,16 @@ fun KyokoTopBar(
                 }
 
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    Text(
-                        text = compactTitle,
-                        style = typo.pageTitle,
-                        color = palette.inkPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.alpha(if (showBack) 1f else titleAlpha),
-                    )
+                    if (!hideCompactTitle) {
+                        Text(
+                            text = compactTitle,
+                            style = typo.pageTitle,
+                            color = palette.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.alpha(titleAlpha),
+                        )
+                    }
                 }
 
                 Row(

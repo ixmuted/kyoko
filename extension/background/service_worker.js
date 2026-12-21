@@ -19,7 +19,7 @@ async function getConfig() {
     token: String(data.token || "").trim(),
     autoIntercept: Boolean(data.autoIntercept),
     engineMode: String(data.engineMode || "auto").toLowerCase(),
-    theme: String(data.theme || "dark"),
+    theme: String(data.theme || "system"),
     webrtcQueue: Array.isArray(data.webrtcQueue) ? data.webrtcQueue : [],
     customSearchUrls: Array.isArray(data.customSearchUrls) ? data.customSearchUrls : [],
   };

@@ -3,12 +3,15 @@ package com.kyoko.app.ui.sheets
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,11 +30,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,8 +56,9 @@ import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.components.KyokoMenuItem
 import com.kyoko.app.ui.components.KyokoPopoverMenu
 import com.kyoko.app.ui.components.M3EPillButton
-import com.kyoko.app.ui.components.M3ESegmentedControl
 import com.kyoko.app.ui.components.M3ETextField
+import com.kyoko.app.ui.components.SearchEmptyIllustration
+import com.kyoko.app.ui.components.SearchSkeletonList
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.ui.navigation.ClaudeSearchTopBar
@@ -71,6 +75,25 @@ private val BuiltinIndexers = listOf(
     "eztv" to "EZTV",
     "distrowatch" to "Linux Distros",
 )
+
+private val SuspiciousPatterns = Regex(
+    """\.(exe|scr|bat|cmd|ps1|vbs|msi|com|pif|hta)$|\.(mp4|mkv|avi|pdf|jpg|png|zip|mp3)\.(exe|apk|scr|bat|cmd|ps1)$""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun isSuspiciousResult(name: String): Boolean =
+    SuspiciousPatterns.containsMatchIn(name.trim())
+
+private fun formatIndexerLabel(raw: String): String = when (raw.lowercase()) {
+    "archive" -> "Archive.org"
+    "torrentscsv" -> "Torrents-CSV"
+    "distrowatch" -> "Linux Distros"
+    "knaben" -> "Knaben"
+    "bitsearch" -> "BitSearch"
+    "nyaa" -> "Nyaa"
+    "eztv" -> "EZTV"
+    else -> raw
+}
 
 @Composable
 fun SearchTorrentsSheet(
@@ -98,22 +121,8 @@ fun SearchTorrentsSheet(
         mutableStateOf(if (valid) defaultSource else "all")
     }
     var sortBy by remember { mutableStateOf("seeders") }
-    var seedSegIndex by remember(defaultMinSeeders) {
-        mutableIntStateOf(
-            when {
-                defaultMinSeeders >= 100 -> 3
-                defaultMinSeeders >= 20 -> 2
-                defaultMinSeeders >= 5 -> 1
-                else -> 0
-            },
-        )
-    }
-    val minSeeders = when (seedSegIndex) {
-        1 -> 5
-        2 -> 20
-        3 -> 100
-        else -> 0
-    }
+    var typeFilter by remember { mutableStateOf("all") }
+    var minSeeders by remember(defaultMinSeeders) { mutableIntStateOf(defaultMinSeeders.coerceAtLeast(0)) }
 
     var results by remember(initialResults) { mutableStateOf(initialResults) }
     var hasSearched by remember(initialResults) { mutableStateOf(initialResults.isNotEmpty()) }
@@ -124,13 +133,33 @@ fun SearchTorrentsSheet(
     var addedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sourceMenuOpen by remember { mutableStateOf(false) }
     var sortMenuOpen by remember { mutableStateOf(false) }
-    var filterMenuOpen by remember { mutableStateOf(false) }
+    var seedsMenuOpen by remember { mutableStateOf(false) }
     var showCustomPanel by remember { mutableStateOf(false) }
     var customUrl by remember { mutableStateOf("") }
     var customName by remember { mutableStateOf("") }
 
-    val displayResults = remember(results, sortBy, minSeeders) {
-        val filtered = if (minSeeders > 0) results.filter { it.seeders >= minSeeders } else results
+    // 2-page-ahead lazy cache keyed by query/source/sort/seeds/page
+    val pageCache = remember { mutableStateMapOf<String, Pair<List<SearchResultUi>, Int>>() }
+
+    fun cacheKey(q: String, src: String, sort: String, seeds: Int, pg: Int) =
+        "${q.lowercase()}|$src|$sort|$seeds|$pg"
+
+    fun matchesTypeFilter(item: SearchResultUi, tf: String): Boolean {
+        if (tf == "all") return true
+        val txt = "${item.name} ${item.category}".lowercase()
+        return when (tf) {
+            "video" -> Regex("""\b(mkv|mp4|avi|mov|webm|wmv|flv|1080p|2160p|720p|4k|x264|x265|hevc|bluray|web-dl|hdtv|movie|movies|tv|series|episode|anime|video)\b""").containsMatchIn(txt)
+            "audio" -> Regex("""\b(mp3|flac|wav|aac|ogg|m4a|opus|alac|320kbps|album|ost|music|audio|discography|podcast|audiobook)\b""").containsMatchIn(txt)
+            "images" -> Regex("""\b(jpg|jpeg|png|webp|gif|bmp|tiff|svg|psd|raw|photo|photos|images|wallpaper|wallpapers|artwork|scan|manga|comic)\b""").containsMatchIn(txt)
+            "documents" -> Regex("""\b(pdf|epub|mobi|azw3|djvu|doc|docx|txt|csv|xlsx|pptx|ebook|book|books|docs|manual|paper|guide|document)\b""").containsMatchIn(txt)
+            else -> true
+        }
+    }
+
+    val displayResults = remember(results, sortBy, minSeeders, typeFilter) {
+        val filtered = results.filter {
+            (minSeeders <= 0 || it.seeders >= minSeeders) && matchesTypeFilter(it, typeFilter)
+        }
         when (sortBy) {
             "size" -> filtered.sortedWith(compareByDescending<SearchResultUi> { it.sizeBytes }.thenByDescending { it.seeders })
             "name" -> filtered.sortedBy { it.name.lowercase() }
@@ -149,13 +178,41 @@ fun SearchTorrentsSheet(
         keyboardController?.hide()
     }
 
-    fun runSearch(targetPage: Int = 1) {
+    fun prefetchNextPage(clean: String, src: String, sort: String, seeds: Int, curPage: Int, maxPg: Int) {
+        val nextPg = curPage + 1
+        if (nextPg > maxPg) return
+        val key = cacheKey(clean, src, sort, seeds, nextPg)
+        if (pageCache.containsKey(key)) return
+        scope.launch {
+            onExecuteSearch(clean, src, sort, seeds, nextPg).onSuccess { (list, _, totPg) ->
+                if (pageCache.size >= 24) {
+                    pageCache.keys.firstOrNull()?.let { pageCache.remove(it) }
+                }
+                pageCache[key] = list to totPg.coerceAtLeast(1)
+            }
+        }
+    }
+
+    fun runSearch(targetPage: Int = 1, forceSeeds: Int = minSeeders, forceSource: String = selectedSource) {
         val clean = query.trim()
         if (clean.isEmpty() && !showCustomPanel) return
         dismissKeyboard()
-        loading = true
         hasSearched = true
         errorMsg = null
+
+        if (!showCustomPanel) {
+            val hit = pageCache[cacheKey(clean, forceSource, sortBy, forceSeeds, targetPage)]
+            if (hit != null) {
+                results = hit.first
+                page = targetPage
+                totalPages = hit.second.coerceAtLeast(1)
+                loading = false
+                prefetchNextPage(clean, forceSource, sortBy, forceSeeds, targetPage, totalPages)
+                return
+            }
+        }
+
+        loading = true
         scope.launch {
             if (showCustomPanel && customUrl.isNotBlank()) {
                 onSearchCustomUrl(customUrl.trim(), clean, customName.trim(), true)
@@ -167,11 +224,18 @@ fun SearchTorrentsSheet(
                     }
                     .onFailure { errorMsg = it.message ?: "Unable to fetch feed." }
             } else {
-                onExecuteSearch(clean, selectedSource, sortBy, minSeeders, targetPage)
+                onExecuteSearch(clean, forceSource, sortBy, forceSeeds, targetPage)
                     .onSuccess { (list, _, totPg) ->
+                        val safeTotal = totPg.coerceAtLeast(1)
+                        val key = cacheKey(clean, forceSource, sortBy, forceSeeds, targetPage)
+                        if (pageCache.size >= 24) {
+                            pageCache.keys.firstOrNull()?.let { pageCache.remove(it) }
+                        }
+                        pageCache[key] = list to safeTotal
                         results = list
                         page = targetPage
-                        totalPages = totPg.coerceAtLeast(1)
+                        totalPages = safeTotal
+                        prefetchNextPage(clean, forceSource, sortBy, forceSeeds, targetPage, safeTotal)
                     }
                     .onFailure { errorMsg = it.message ?: "Search unavailable." }
             }
@@ -185,13 +249,19 @@ fun SearchTorrentsSheet(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(KyokoMotion.fastFadeTween()) + slideInVertically(KyokoMotion.intOffsetSlideTween()) { it / 18 },
-        exit = fadeOut(KyokoMotion.fastFadeTween()) + slideOutVertically(KyokoMotion.intOffsetSlideTween()) { it / 18 },
+        enter = fadeIn(KyokoMotion.fastFadeTween()) + slideInVertically(KyokoMotion.intOffsetSlideTween()) { it / 20 },
+        exit = fadeOut(KyokoMotion.fastFadeTween()) + slideOutVertically(KyokoMotion.intOffsetSlideTween()) { it / 20 },
     ) {
+        // Absorb all touches so underlying home header/kebab cannot be clicked through
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(palette.bgCanvas)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
                 .statusBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -232,16 +302,16 @@ fun SearchTorrentsSheet(
                 contentAlignment = Alignment.TopCenter,
             ) {
                 Column(modifier = Modifier.fillMaxSize().widthIn(max = 880.dp)) {
-                    // Compact, clean filter & sort bar
+                    // Equal-width, equal-spacing filter & sort chips
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box {
-                            CompactChip(
+                        Box(modifier = Modifier.weight(1f)) {
+                            EqualChip(
                                 label = sourceLabel,
                                 active = selectedSource != "all",
                                 icon = KyokoIconName.ChevronDown,
@@ -259,7 +329,7 @@ fun SearchTorrentsSheet(
                                                 selected = selectedSource == id,
                                                 onClick = {
                                                     selectedSource = id
-                                                    if (query.isNotBlank()) runSearch(1)
+                                                    if (query.isNotBlank()) runSearch(1, forceSource = id)
                                                 },
                                             ),
                                         )
@@ -275,7 +345,7 @@ fun SearchTorrentsSheet(
                                                 dividerBefore = idx == 0,
                                                 onClick = {
                                                     selectedSource = key
-                                                    if (query.isNotBlank()) runSearch(1)
+                                                    if (query.isNotBlank()) runSearch(1, forceSource = key)
                                                 },
                                             ),
                                         )
@@ -293,13 +363,13 @@ fun SearchTorrentsSheet(
                             )
                         }
 
-                        Box {
+                        Box(modifier = Modifier.weight(1f)) {
                             val sortLabel = when (sortBy) {
                                 "size" -> "Size"
                                 "name" -> "Name"
                                 else -> "Seeders"
                             }
-                            CompactChip(
+                            EqualChip(
                                 label = sortLabel,
                                 active = sortBy != "seeders",
                                 icon = KyokoIconName.SortLines,
@@ -316,31 +386,63 @@ fun SearchTorrentsSheet(
                             )
                         }
 
-                        Box {
-                            CompactChip(
-                                label = if (minSeeders > 0) "${minSeeders}+" else "Seeds",
+                        Box(modifier = Modifier.weight(1f)) {
+                            EqualChip(
+                                label = if (minSeeders > 0) "$minSeeders+ seeds" else "Seeds",
                                 active = minSeeders > 0,
                                 icon = KyokoIconName.Filter,
-                                onClick = { filterMenuOpen = true },
+                                onClick = { seedsMenuOpen = true },
                             )
                             KyokoPopoverMenu(
-                                expanded = filterMenuOpen,
-                                onDismissRequest = { filterMenuOpen = false },
-                                headerContent = {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("Minimum seeders", style = typo.caption, color = palette.inkMuted)
-                                        M3ESegmentedControl(
-                                            options = listOf("Any", "5+", "20+", "100+"),
-                                            selectedIndex = seedSegIndex,
-                                            onSelect = {
-                                                seedSegIndex = it
-                                                filterMenuOpen = false
-                                            },
-                                        )
-                                    }
+                                expanded = seedsMenuOpen,
+                                onDismissRequest = { seedsMenuOpen = false },
+                                items = listOf(0, 5, 20, 100).map { threshold ->
+                                    KyokoMenuItem(
+                                        id = "seeds_$threshold",
+                                        label = if (threshold == 0) "Any seeds" else "$threshold+ seeds",
+                                        selected = minSeeders == threshold,
+                                        onClick = {
+                                            minSeeders = threshold
+                                            if (query.isNotBlank()) runSearch(1, forceSeeds = threshold)
+                                        },
+                                    )
                                 },
-                                items = emptyList(),
                             )
+                        }
+                    }
+
+                    // Media type filter row (All, Video, Audio, Images, Documents)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(
+                            "all" to "All",
+                            "video" to "Video",
+                            "audio" to "Audio",
+                            "images" to "Images",
+                            "documents" to "Docs",
+                        ).forEach { (key, label) ->
+                            val active = typeFilter == key
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(KyokoShapes.Pill)
+                                    .background(if (active) palette.accentTint else palette.bgSurface)
+                                    .clickable { typeFilter = key }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (active) palette.accent else palette.inkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
 
@@ -378,25 +480,22 @@ fun SearchTorrentsSheet(
                         }
                     }
 
-                    when {
-                        loading -> {
-                            Column(
-                                modifier = Modifier.fillMaxSize(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                CircularProgressIndicator(
-                                    color = palette.brandPebble,
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(28.dp),
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Text("Searching…", style = typo.body, color = palette.inkMuted)
-                            }
-                        }
+                    val bodyState = when {
+                        loading -> "loading"
+                        errorMsg != null -> "error"
+                        displayResults.isEmpty() -> "empty"
+                        else -> "results"
+                    }
+                    AnimatedContent(
+                        targetState = bodyState,
+                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                        label = "searchBody",
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    ) { state ->
+                        when (state) {
+                            "loading" -> SearchSkeletonList(count = 7)
 
-                        errorMsg != null -> {
-                            Column(
+                            "error" -> Column(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = 28.dp),
@@ -404,7 +503,7 @@ fun SearchTorrentsSheet(
                                 verticalArrangement = Arrangement.Center,
                             ) {
                                 Text(
-                                    text = errorMsg!!,
+                                    text = errorMsg.orEmpty(),
                                     style = typo.body,
                                     color = palette.inkSecondary,
                                     textAlign = TextAlign.Center,
@@ -414,40 +513,39 @@ fun SearchTorrentsSheet(
                                     text = "Retry",
                                     compact = true,
                                     enabled = query.isNotBlank(),
-                                    onClick = { runSearch(1) },
+                                    onClick = { runSearch(page) },
                                 )
                             }
-                        }
 
-                        displayResults.isEmpty() -> {
-                            Column(
+                            "empty" -> Column(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = 28.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                             ) {
+                                SearchEmptyIllustration()
+                                Spacer(Modifier.height(14.dp))
                                 Text(
-                                    text = if (hasSearched) "No results found" else "Search torrents",
+                                    text = if (hasSearched) "No results found" else "Find what you need",
                                     style = typo.pageTitle,
                                     color = palette.inkPrimary,
+                                    textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = if (hasSearched) {
-                                        "Try a shorter query, another source, or fewer filters."
+                                        "Try fewer words, another source, or lower minimum seeds."
                                     } else {
-                                        "Results are filtered automatically for unsafe entries."
+                                        "Search across public indexes with unsafe entries filtered out."
                                     },
                                     style = typo.caption,
                                     color = palette.inkMuted,
                                     textAlign = TextAlign.Center,
                                 )
                             }
-                        }
 
-                        else -> {
-                            LazyColumn(
+                            else -> LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -458,11 +556,15 @@ fun SearchTorrentsSheet(
                                 ) { _, item ->
                                     val itemKey = item.infoHash.ifBlank { item.magnet }
                                     val isAdded = itemKey in addedKeys
+                                    val risky = isSuspiciousResult(item.name)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(14.dp))
-                                            .clickable {
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                            ) {
                                                 if (!isAdded) {
                                                     addedKeys = addedKeys + itemKey
                                                     onAddResultMagnet(item)
@@ -482,23 +584,26 @@ fun SearchTorrentsSheet(
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            val displaySource = when (item.source.lowercase()) {
-                                                "archive" -> "Archive.org"
-                                                "torrentscsv" -> "Torrents-CSV"
-                                                "distrowatch" -> "Linux Distros"
-                                                "knaben" -> "Knaben"
-                                                "bitsearch" -> "BitSearch"
-                                                "nyaa" -> "Nyaa"
-                                                "eztv" -> "EZTV"
-                                                else -> item.source
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = formatIndexerLabel(item.source),
+                                                    style = typo.caption,
+                                                    color = palette.inkMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                if (risky) {
+                                                    KyokoIcon(
+                                                        icon = KyokoIconName.ShieldAlert,
+                                                        size = 13.dp,
+                                                        tint = palette.statusWarn,
+                                                        contentDescription = "Potentially unsafe file type",
+                                                    )
+                                                }
                                             }
-                                            Text(
-                                                text = displaySource,
-                                                style = typo.caption,
-                                                color = palette.inkMuted,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
                                         }
 
                                         Row(
@@ -511,12 +616,14 @@ fun SearchTorrentsSheet(
                                                         text = Formatters.formatBytes(item.sizeBytes),
                                                         style = typo.monoMetric,
                                                         color = palette.inkSecondary,
+                                                        maxLines = 1,
                                                     )
                                                 }
                                                 Text(
                                                     text = "▲ ${item.seeders}",
                                                     style = typo.caption.copy(fontWeight = FontWeight.Medium),
                                                     color = palette.statusOk,
+                                                    maxLines = 1,
                                                 )
                                             }
 
@@ -541,26 +648,37 @@ fun SearchTorrentsSheet(
 
                                 if (totalPages > 1) {
                                     item(key = "pager") {
-                                        Row(
+                                        Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(top = 12.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                .padding(top = 14.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            M3EPillButton(
-                                                text = "Previous",
-                                                enabled = page > 1 && !loading,
-                                                compact = true,
-                                                onClick = { runSearch(page - 1) },
-                                                modifier = Modifier.weight(1f),
+                                            Text(
+                                                text = "Page $page of $totalPages",
+                                                style = typo.caption,
+                                                color = palette.inkMuted,
                                             )
-                                            M3EPillButton(
-                                                text = "Next",
-                                                enabled = page < totalPages && !loading,
-                                                compact = true,
-                                                onClick = { runSearch(page + 1) },
-                                                modifier = Modifier.weight(1f),
-                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                M3EPillButton(
+                                                    text = "Previous",
+                                                    enabled = page > 1 && !loading,
+                                                    compact = true,
+                                                    onClick = { runSearch(page - 1) },
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                M3EPillButton(
+                                                    text = "Next",
+                                                    enabled = page < totalPages && !loading,
+                                                    compact = true,
+                                                    onClick = { runSearch(page + 1) },
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -574,7 +692,7 @@ fun SearchTorrentsSheet(
 }
 
 @Composable
-private fun CompactChip(
+private fun EqualChip(
     label: String,
     active: Boolean,
     icon: KyokoIconName,
@@ -584,12 +702,18 @@ private fun CompactChip(
     val typo = KyokoTheme.typo
     Row(
         modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
             .clip(KyokoShapes.Pill)
             .background(if (active) palette.accentTint else palette.bgSurface)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
     ) {
         Text(
             text = label,
@@ -597,6 +721,7 @@ private fun CompactChip(
             color = if (active) palette.accent else palette.inkPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
         KyokoIcon(icon, size = 12.dp, tint = if (active) palette.accent else palette.inkSecondary)
     }

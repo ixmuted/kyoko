@@ -29,7 +29,7 @@ data class AutoCatRuleUi(
 @Immutable
 data class AppSettingsUi(
     val downloadDir: String = "",
-    val theme: String = "dark",
+    val theme: String = "system",
     val uiFont: String = "editorial",
     val timeFormat: String = "12h",
     val cardDetailLevel: String = "balanced",
@@ -48,7 +48,7 @@ data class AppSettingsUi(
     val zipCompressionLevel: String = "store",
     val autoCleanupTempZips: Boolean = true,
     val seedRatio: Double = 0.0,
-    val seedTime: Int = 0,
+    val seedTime: Int = 360,
     val rssPollMinutes: Int = 15,
     val dlLimit: String = "0",
     val ulLimit: String = "0",
@@ -83,6 +83,7 @@ data class AppSettingsUi(
     val notifyBrowserDesktop: Boolean = true,
     val notifyBadge: Boolean = false,
     val notifySound: Boolean = false,
+    val hapticsEnabled: Boolean = false,
     val ephemeralMode: Boolean = false,
     val dedupeDownloads: Boolean = true,
     val malwareGuard: Boolean = true,
@@ -388,6 +389,7 @@ interface KyokoEngineClient {
     suspend fun recheck(jobId: String): ActionOutcome
     suspend fun forceReannounce(jobId: String): ActionOutcome
     suspend fun toggleSuperSeeding(jobId: String): ActionOutcome
+    suspend fun setSeedingForHash(infoHash: String, enable: Boolean): ActionOutcome
     suspend fun selectFiles(jobId: String, indices: List<Int>): ActionOutcome
     suspend fun addTrackers(jobId: String, trackersRaw: String): ActionOutcome
     suspend fun getJobDetails(jobId: String): JobDetailsUi

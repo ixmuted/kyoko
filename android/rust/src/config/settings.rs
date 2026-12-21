@@ -121,6 +121,7 @@ pub struct AppSettings {
     pub notify_browser_desktop: bool,
     pub notify_badge: bool,
     pub notify_sound: bool,
+    pub haptics_enabled: bool,
 
     pub ephemeral_mode: bool,
     pub dedupe_downloads: bool,
@@ -138,7 +139,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             download_dir: String::new(),
-            theme: "dark".to_string(),
+            theme: "system".to_string(),
             ui_font: "editorial".to_string(),
             time_format: "12h".to_string(),
             card_detail_level: "balanced".to_string(),
@@ -157,7 +158,7 @@ impl Default for AppSettings {
             zip_compression_level: "store".to_string(),
             auto_cleanup_temp_zips: true,
             seed_ratio: 0.0,
-            seed_time: 0,
+            seed_time: 360,
             rss_poll_minutes: 15,
             dl_limit: "0".to_string(),
             ul_limit: "0".to_string(),
@@ -192,6 +193,7 @@ impl Default for AppSettings {
             notify_browser_desktop: true,
             notify_badge: false,
             notify_sound: false,
+            haptics_enabled: false,
             ephemeral_mode: false,
             dedupe_downloads: true,
             malware_guard: true,
@@ -211,7 +213,7 @@ impl AppSettings {
             self.download_dir = default_download_dir.to_string();
         }
         if !matches!(self.theme.as_str(), "dark" | "light" | "system") {
-            self.theme = "dark".to_string();
+            self.theme = "system".to_string();
         }
         if !matches!(self.ui_font.as_str(), "editorial" | "sans" | "serif" | "system" | "app") {
             self.ui_font = "editorial".to_string();

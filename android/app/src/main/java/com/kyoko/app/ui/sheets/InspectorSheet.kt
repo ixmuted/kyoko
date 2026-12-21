@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.engine.EngineStatsUi
@@ -284,8 +286,8 @@ fun InspectorSheet(
 
                     InspectorPage.OVERVIEW -> {
                         LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(16.dp),
+                            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             item {
@@ -300,7 +302,7 @@ fun InspectorSheet(
                                 }
                             }
                             item {
-                                Spacer(Modifier.height(4.dp))
+                                Spacer(Modifier.height(6.dp))
                                 M3ESectionLabel("Metadata & Storage")
                                 M3ECardGroup {
                                     M3ESegmentedItem(index = 0, count = 2, onClick = {
@@ -325,28 +327,28 @@ fun InspectorSheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 M3EPillButton(
-                                    text = if (selectedIndices.size == files.size && files.isNotEmpty()) "Unselect all" else "Select all",
+                                    text = if (selectedIndices.size == files.size && files.isNotEmpty()) "Unselect" else "Select all",
                                     compact = true,
                                     onClick = {
                                         selectedIndices = if (selectedIndices.size == files.size) emptySet() else files.map { it.index }.toSet()
                                     },
+                                    modifier = Modifier.weight(1f),
                                 )
-                                Spacer(Modifier.weight(1f))
                                 M3EPillButton(
                                     text = "Apply (${selectedIndices.size})",
                                     compact = true,
                                     primary = true,
                                     enabled = files.isNotEmpty(),
                                     onClick = { onSelectFiles(j.id, selectedIndices.sorted()) },
+                                    modifier = Modifier.weight(1f),
                                 )
                                 M3EPillButton(
                                     text = "Zip & Share",
-                                    icon = KyokoIconName.UploadDrop,
                                     compact = true,
                                     enabled = files.isNotEmpty(),
                                     onClick = {
@@ -354,6 +356,7 @@ fun InspectorSheet(
                                             .ifEmpty { files.map { it.full } }
                                         onZipAndExport(chosen, j.name)
                                     },
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
 
@@ -551,10 +554,10 @@ fun InspectorSheet(
                                     M3ESectionLabel("Engine & Network Diagnostics")
                                     M3ECardGroup {
                                         InfoPairRow("Engine", st.engine, 0, 5)
-                                        InfoPairRow("DHT routing nodes", "${st.dhtNodes} IPv4 • ${st.dhtNodesV6} IPv6", 1, 5)
-                                        InfoPairRow("Incoming connections", if (st.hasIncomingConnections) "Verified OK" else "Waiting for inbound peers", 2, 5)
-                                        InfoPairRow("Port mapping", "UPnP ${if (st.upnpEnabled) "On" else "Off"} • NAT-PMP ${if (st.natpmpEnabled) "On" else "Off"}", 3, 5)
-                                        InfoPairRow("Listen port", "${st.listenPort} (Announce All: ${if (st.announceAllEnabled) "On" else "Off"})", 4, 5)
+                                        InfoPairRow("DHT nodes", "${st.dhtNodes} v4 • ${st.dhtNodesV6} v6", 1, 5)
+                                        InfoPairRow("Inbound", if (st.hasIncomingConnections) "Connected" else "Waiting…", 2, 5)
+                                        InfoPairRow("Port map", "UPnP ${if (st.upnpEnabled) "On" else "Off"} • NAT-PMP ${if (st.natpmpEnabled) "On" else "Off"}", 3, 5)
+                                        InfoPairRow("Port", "${st.listenPort}", 4, 5)
                                     }
                                 }
                             }
@@ -650,16 +653,23 @@ private fun InfoPairRow(
     M3ESegmentedItem(index = index, count = count, contentPadding = 12.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, style = typo.caption, color = palette.inkMuted)
+            Text(
+                text = label,
+                style = typo.caption,
+                color = palette.inkMuted,
+                maxLines = 1,
+            )
             Text(
                 text = value,
                 style = typo.monoMetric.copy(fontWeight = FontWeight.Medium),
                 color = palette.inkPrimary,
+                textAlign = TextAlign.End,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
         }
     }

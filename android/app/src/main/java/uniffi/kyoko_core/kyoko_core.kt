@@ -861,6 +861,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_kyoko_core_checksum_method_kyokocore_set_power_network_state(
     ): Int
+    external fun uniffi_kyoko_core_checksum_method_kyokocore_set_seeding_for_hash(
+    ): Int
     external fun uniffi_kyoko_core_checksum_method_kyokocore_shutdown(
     ): Int
     external fun uniffi_kyoko_core_checksum_method_kyokocore_snapshot(
@@ -997,6 +999,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_kyoko_core_fn_method_kyokocore_set_power_network_state(`ptr`: Long,`batterySaver`: Byte,`metered`: Byte,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_kyoko_core_fn_method_kyokocore_set_seeding_for_hash(`ptr`: Long,`infoHash`: RustBuffer.ByValue,`enable`: Byte,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_kyoko_core_fn_method_kyokocore_shutdown(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_kyoko_core_fn_method_kyokocore_snapshot(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -1258,6 +1262,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_kyoko_core_checksum_method_kyokocore_set_power_network_state() and 0xFFFF) != 60477) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_kyoko_core_checksum_method_kyokocore_set_seeding_for_hash() and 0xFFFF) != 44540) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_kyoko_core_checksum_method_kyokocore_shutdown() and 0xFFFF) != 12718) {
@@ -1904,6 +1911,8 @@ public interface KyokoCoreInterface {
     fun `setListener`(`listener`: KyokoEventListener)
     
     fun `setPowerNetworkState`(`batterySaver`: kotlin.Boolean, `metered`: kotlin.Boolean)
+    
+    fun `setSeedingForHash`(`infoHash`: kotlin.String, `enable`: kotlin.Boolean): ActionResult
     
     fun `shutdown`()
     
@@ -2656,6 +2665,21 @@ open class KyokoCore: Disposable, AutoCloseable, KyokoCoreInterface
     
     
 
+    override fun `setSeedingForHash`(`infoHash`: kotlin.String, `enable`: kotlin.Boolean): ActionResult {
+            return FfiConverterTypeActionResult.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_kyoko_core_fn_method_kyokocore_set_seeding_for_hash(
+        it,
+        
+        FfiConverterString.lower(`infoHash`),
+        FfiConverterBoolean.lower(`enable`),_status)
+}
+    }
+    )
+    }
+    
+
     override fun `shutdown`()
         = 
     callWithHandle {
@@ -2929,6 +2953,8 @@ data class AppSettings (
     , 
     var `notifySound`: kotlin.Boolean
     , 
+    var `hapticsEnabled`: kotlin.Boolean
+    , 
     var `ephemeralMode`: kotlin.Boolean
     , 
     var `dedupeDownloads`: kotlin.Boolean
@@ -3022,6 +3048,7 @@ public object FfiConverterTypeAppSettings: FfiConverterRustBuffer<AppSettings> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterSequenceTypeAutoCatRule.read(buf),
             FfiConverterSequenceTypeCustomSearchSource.read(buf),
@@ -3085,6 +3112,7 @@ public object FfiConverterTypeAppSettings: FfiConverterRustBuffer<AppSettings> {
             FfiConverterBoolean.allocationSize(value.`notifyBrowserDesktop`) +
             FfiConverterBoolean.allocationSize(value.`notifyBadge`) +
             FfiConverterBoolean.allocationSize(value.`notifySound`) +
+            FfiConverterBoolean.allocationSize(value.`hapticsEnabled`) +
             FfiConverterBoolean.allocationSize(value.`ephemeralMode`) +
             FfiConverterBoolean.allocationSize(value.`dedupeDownloads`) +
             FfiConverterBoolean.allocationSize(value.`malwareGuard`) +
@@ -3152,6 +3180,7 @@ public object FfiConverterTypeAppSettings: FfiConverterRustBuffer<AppSettings> {
             FfiConverterBoolean.write(value.`notifyBrowserDesktop`, buf)
             FfiConverterBoolean.write(value.`notifyBadge`, buf)
             FfiConverterBoolean.write(value.`notifySound`, buf)
+            FfiConverterBoolean.write(value.`hapticsEnabled`, buf)
             FfiConverterBoolean.write(value.`ephemeralMode`, buf)
             FfiConverterBoolean.write(value.`dedupeDownloads`, buf)
             FfiConverterBoolean.write(value.`malwareGuard`, buf)

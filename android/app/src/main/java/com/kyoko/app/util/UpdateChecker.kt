@@ -43,9 +43,10 @@ object UpdateChecker {
                     for (i in 0 until arr.length()) {
                         val obj = arr.getJSONObject(i)
                         val tag = obj.optString("tag_name", "")
-                        val title = obj.optString("name", tag).ifBlank { tag }
+                        val rawTitle = obj.optString("name", tag).ifBlank { tag }
+                        val title = rawTitle.replace(Regex("\\bKYOKO\\b"), "Kyoko")
                         val published = obj.optString("published_at", "").take(10)
-                        val notes = obj.optString("body", "").trim()
+                        val notes = stripHtmlAndMarkdown(obj.optString("body", ""))
                         val htmlUrl = obj.optString("html_url", "https://github.com/ixmuted/kyoko/releases")
                         var apkUrl: String? = null
                         val assets = obj.optJSONArray("assets")
@@ -67,6 +68,36 @@ object UpdateChecker {
                 list to hasUpdate
             }
         }
+
+    fun stripHtmlAndMarkdown(raw: String): String {
+        if (raw.isBlank()) return ""
+        return raw
+            .replace(Regex("<!--.*?-->", setOf(RegexOption.DOT_MATCHES_ALL)), "")
+            .replace(Regex("<(script|style)[^>]*>.*?</\\1>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), "")
+            .replace(Regex("<img[^>]*>", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("</(p|div|h[1-6]|li|tr)>", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("<[^>]+>"), "")
+            .replace(Regex("!\\[[^\\]]*\\]\\([^)]*\\)"), "")
+            .replace(Regex("\\[([^\\]]+)\\]\\([^)]*\\)"), "$1")
+            .replace(Regex("^#{1,6}\\s+", RegexOption.MULTILINE), "")
+            .replace("**", "")
+            .replace("__", "")
+            .replace("`", "")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&nbsp;", " ")
+            .replace(Regex("\\bKYOKO\\b"), "Kyoko")
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
+            .replace(Regex("\n{2,}"), "\n")
+            .trim()
+    }
 
     fun compareSemVer(a: String, b: String): Int {
         val pa = a.split(".", "-", "+").mapNotNull { it.toIntOrNull() }

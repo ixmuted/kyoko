@@ -125,7 +125,7 @@ fun UpdatesDialog(
             Text(
                 text = when {
                     loading -> "Checking GitHub releases..."
-                    errorMsg != null -> errorMsg!!
+                    errorMsg != null -> errorMsg.orEmpty()
                     hasUpdate -> "Update available (${releases.firstOrNull()?.tag})"
                     else -> "You're up to date (v$currentVersion)"
                 },
@@ -168,7 +168,7 @@ fun UpdatesDialog(
                 val topRelease = releases.firstOrNull()
                 if (topRelease != null) {
                     M3EPillButton(
-                        text = if (topRelease.apkDownloadUrl != null) "Download APK" else "Open Releases",
+                        text = if (topRelease.apkDownloadUrl != null) "Download" else "Releases",
                         onClick = {
                             val target = topRelease.apkDownloadUrl ?: topRelease.htmlUrl
                             runCatching {

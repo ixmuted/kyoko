@@ -103,14 +103,23 @@ fun AddTransferDialog(
             ) {
                 Text("Add transfer", style = typo.sheetTitle, color = palette.inkPrimary)
 
-                M3ETextField(
-                    value = rawText,
-                    onValueChange = { rawText = it },
-                    label = "Magnet link, info-hash, or URL",
-                    placeholder = "magnet:?xt=urn:btih:…",
-                    singleLine = false,
-                    minLines = 3,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    M3ETextField(
+                        value = rawText,
+                        onValueChange = { rawText = it },
+                        label = "Magnet link, info-hash, or URL",
+                        placeholder = "magnet:?xt=urn:btih:…",
+                        singleLine = false,
+                        minLines = 3,
+                        maxLines = 4,
+                    )
+                    Text(
+                        text = "Separate multiple links with a comma or new line.",
+                        style = typo.caption,
+                        color = palette.inkMuted,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     M3EPillButton(

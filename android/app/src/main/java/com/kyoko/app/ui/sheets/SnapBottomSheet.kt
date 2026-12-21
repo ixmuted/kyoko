@@ -75,10 +75,13 @@ fun KyokoSnapBottomSheet(
 
             val sheetTopPx = remember { Animatable(screenHeightPx) }
             val currentDetent = remember { androidx.compose.runtime.mutableStateOf(initialDetent) }
+            val isDismissing = remember { androidx.compose.runtime.mutableStateOf(false) }
 
             LaunchedEffect(visible, screenHeightPx) {
                 if (visible) {
+                    isDismissing.value = false
                     currentDetent.value = initialDetent
+                    sheetTopPx.snapTo(screenHeightPx)
                     sheetTopPx.animateTo(
                         targetValue = topTargetFor(initialDetent),
                         animationSpec = KyokoMotion.sheetSnapSpring(),
@@ -87,6 +90,7 @@ fun KyokoSnapBottomSheet(
             }
 
             fun snapTo(detent: SheetSnapDetent) {
+                if (isDismissing.value) return
                 currentDetent.value = detent
                 onDetentChange?.invoke(detent)
                 scope.launch {
@@ -98,9 +102,15 @@ fun KyokoSnapBottomSheet(
             }
 
             fun dismissAnimated() {
+                if (isDismissing.value) return
+                isDismissing.value = true
                 scope.launch {
-                    sheetTopPx.animateTo(screenHeightPx, animationSpec = KyokoMotion.sheetSnapSpring())
-                    onDismiss()
+                    try {
+                        sheetTopPx.animateTo(screenHeightPx, animationSpec = KyokoMotion.sheetSnapSpring())
+                    } finally {
+                        isDismissing.value = false
+                        onDismiss()
+                    }
                 }
             }
 
@@ -129,7 +139,11 @@ fun KyokoSnapBottomSheet(
                     .statusBarsPadding()
                     .clip(sheetShape)
                     .background(palette.bgSheet)
-                    .border(1.dp, palette.borderHairline, sheetShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
                     .navigationBarsPadding(),
             ) {
                 // Drag handle

@@ -10,7 +10,7 @@ const mk = (tag, cls, text) => {
 };
 
 const state = {
-  port: 6888, token: "", engineMode: "auto", theme: "dark",
+  port: 6888, token: "", engineMode: "auto", theme: "system",
   autoIntercept: false, online: false, localItems: [], webrtcQueue: [],
   pollTimer: null, confirmRmId: null, confirmRmTimer: null,
   addedMagnets: new Set(), searchTimer: null, pairingInFlight: false,
@@ -383,7 +383,7 @@ async function init() {
   state.token = String(stored.token || "").trim();
   state.autoIntercept = Boolean(stored.autoIntercept);
   state.engineMode = String(stored.engineMode || "auto").toLowerCase();
-  state.theme = String(stored.theme || "dark");
+  state.theme = String(stored.theme || "system");
   state.webrtcQueue = Array.isArray(stored.webrtcQueue) ? stored.webrtcQueue : [];
 
   $("cfgPort").value = String(state.port); $("cfgToken").value = state.token; $("cfgIntercept").checked = state.autoIntercept;

@@ -585,7 +585,7 @@ SETTINGS_JS = r"""
   function writeCtl(c, v) {
     if (c.dataset.kind === 'switch') c.checked = !!v; else c.value = v == null ? '' : v;
     if (c.tagName === 'SELECT') refreshSelect(c);
-    if (c.dataset.key === 'theme') syncThemeCards(c.value || 'dark');
+    if (c.dataset.key === 'theme') syncThemeCards(c.value || 'system');
     if (c.dataset.key === 'download_dir' && el('downloadDirDisplay')) el('downloadDirDisplay').textContent = String(v || '');
   }
   function syncThemeCards(m) { $$('#themePicker .theme-opt').forEach(function (b) { b.classList.toggle('active', b.dataset.themeVal === m); }); }

@@ -79,6 +79,7 @@ fun KyokoAppRoot(
     onRequestAllFilesAccess: () -> Unit = {},
     onRequestNotificationPerm: () -> Unit = {},
     onShareFileOrFolder: (String) -> Unit = {},
+    emptyGreetingOverride: String? = null,
 ) {
     val snapshot by client.snapshot.collectAsState()
     val settings = snapshot.settings
@@ -100,6 +101,7 @@ fun KyokoAppRoot(
     var workstationMenuOpen by remember { mutableStateOf(false) }
     var showEngineStatsDialog by remember { mutableStateOf(false) }
     var engineStatsSnapshot by remember { mutableStateOf<EngineStatsUi?>(null) }
+    var engineStatsRefreshing by remember { mutableStateOf(false) }
     var showClearRangeDialog by remember { mutableStateOf(false) }
     var showUpdatesDialog by remember(initialShowUpdatesDialog) { mutableStateOf(initialShowUpdatesDialog) }
 
@@ -243,58 +245,99 @@ fun KyokoAppRoot(
                 when (selectedTab) {
                     KyokoTab.Workstation -> {
                         val ids = selectedJobIds.toList()
-                        HeaderCircleButton(KyokoIconName.Play, "Resume selected", onClick = {
-                            scope.launch {
-                                val res = client.bulkAction("resume", ids)
-                                selectedJobIds = emptySet()
-                                showToast(res.message ?: res.error ?: "Resumed", !res.ok)
-                            }
-                        })
-                        HeaderCircleButton(KyokoIconName.Pause, "Pause selected", onClick = {
-                            scope.launch {
-                                val res = client.bulkAction("pause", ids)
-                                selectedJobIds = emptySet()
-                                showToast(res.message ?: res.error ?: "Paused", !res.ok)
-                            }
-                        })
-                        HeaderCircleButton(KyokoIconName.CheckAll, "Select all", onClick = {
-                            selectedJobIds = snapshot.jobs.map { it.id }.toSet()
-                        })
-                        HeaderCircleButton(KyokoIconName.Trash, "Remove selected", onClick = {
-                            scope.launch {
-                                val res = client.bulkAction("remove", ids, deleteFiles = false)
-                                selectedJobIds = emptySet()
-                                showToast(res.message ?: res.error ?: "Removed", !res.ok)
-                            }
-                        })
+                        val selectedJobs = snapshot.jobs.filter { it.id in selectedJobIds }
+                        val anyActive = selectedJobs.any {
+                            val st = it.status.lowercase()
+                            st == "downloading" || st == "seeding" || st == "resolving" || st == "checking"
+                        }
+                        HeaderSegmentedGroup(
+                            actions = listOf(
+                                HeaderSegmentedAction(
+                                    icon = if (anyActive) KyokoIconName.Pause else KyokoIconName.Play,
+                                    contentDescription = if (anyActive) "Pause selected" else "Resume selected",
+                                    onClick = {
+                                        scope.launch {
+                                            val action = if (anyActive) "pause" else "resume"
+                                            val res = client.bulkAction(action, ids)
+                                            selectedJobIds = emptySet()
+                                            if (!res.ok) showToast(res.error ?: "Unable to update", true)
+                                        }
+                                    },
+                                ),
+                                HeaderSegmentedAction(
+                                    icon = KyokoIconName.CheckAll,
+                                    contentDescription = "Select all",
+                                    onClick = {
+                                        selectedJobIds = snapshot.jobs.filter {
+                                            val st = it.status.lowercase()
+                                            st != "seeding" && st != "complete" && st != "completed" && it.pct < 99.9
+                                        }.map { it.id }.toSet()
+                                    },
+                                ),
+                                HeaderSegmentedAction(
+                                    icon = KyokoIconName.Trash,
+                                    contentDescription = "Remove selected",
+                                    tintDanger = true,
+                                    onClick = {
+                                        scope.launch {
+                                            val res = client.bulkAction("remove", ids, deleteFiles = false)
+                                            selectedJobIds = emptySet()
+                                            showToast(res.message ?: res.error ?: "Removed", !res.ok)
+                                        }
+                                    },
+                                ),
+                            ),
+                        )
                     }
                     KyokoTab.Upload -> {
                         val ids = selectedUploadIds.toList()
-                        HeaderCircleButton(KyokoIconName.CheckAll, "Select all", onClick = {
-                            selectedUploadIds = uploads.map { it.id }.toSet()
-                        })
-                        HeaderCircleButton(KyokoIconName.Trash, "Delete selected", onClick = {
-                            scope.launch {
-                                val res = client.removeUploads(ids)
-                                uploads = client.listUploads()
-                                selectedUploadIds = emptySet()
-                                showToast(res.message ?: "Deleted", !res.ok)
-                            }
-                        })
+                        HeaderSegmentedGroup(
+                            actions = listOf(
+                                HeaderSegmentedAction(
+                                    icon = KyokoIconName.CheckAll,
+                                    contentDescription = "Select all",
+                                    onClick = { selectedUploadIds = uploads.map { it.id }.toSet() },
+                                ),
+                                HeaderSegmentedAction(
+                                    icon = KyokoIconName.Trash,
+                                    contentDescription = "Delete selected",
+                                    tintDanger = true,
+                                    onClick = {
+                                        scope.launch {
+                                            val res = client.removeUploads(ids)
+                                            uploads = client.listUploads()
+                                            selectedUploadIds = emptySet()
+                                            showToast(res.message ?: "Deleted", !res.ok)
+                                        }
+                                    },
+                                ),
+                            ),
+                        )
                     }
                     KyokoTab.Library -> {
                         val ids = selectedHistoryIds.toList()
-                        HeaderCircleButton(KyokoIconName.CheckAll, "Select all", onClick = {
-                            selectedHistoryIds = historyItems.map { it.id }.toSet()
-                        })
-                        HeaderCircleButton(KyokoIconName.Trash, "Delete selected", onClick = {
-                            scope.launch {
-                                val res = client.deleteHistoryItems(ids)
-                                historyItems = client.listHistory()
-                                selectedHistoryIds = emptySet()
-                                showToast(res.message ?: "Deleted", !res.ok)
-                            }
-                        })
+                        HeaderSegmentedGroup(
+                            actions = listOf(
+                                HeaderSegmentedAction(
+                                    icon = KyokoIconName.CheckAll,
+                                    contentDescription = "Select all",
+                                    onClick = { selectedHistoryIds = historyItems.map { it.id }.toSet() },
+                                ),
+                                HeaderSegmentedAction(
+                                    icon = KyokoIconName.Trash,
+                                    contentDescription = "Delete selected",
+                                    tintDanger = true,
+                                    onClick = {
+                                        scope.launch {
+                                            val res = client.deleteHistoryItems(ids)
+                                            historyItems = client.listHistory()
+                                            selectedHistoryIds = emptySet()
+                                            showToast(res.message ?: "Deleted", !res.ok)
+                                        }
+                                    },
+                                ),
+                            ),
+                        )
                     }
                     KyokoTab.Settings -> Unit
                 }
@@ -318,21 +361,25 @@ fun KyokoAppRoot(
                         WorkstationTopActions(
                             menuOpen = workstationMenuOpen,
                             onToggleMenu = { workstationMenuOpen = it },
-                            onOpenSearch = { showSearchSheet = true },
+                            onOpenSearch = {
+                                workstationMenuOpen = false
+                                showSearchSheet = true
+                            },
                             onOpenAdd = {
+                                workstationMenuOpen = false
                                 addDialogText = ""
                                 showAddDialog = true
                             },
                             onPauseAll = {
                                 scope.launch {
                                     val res = client.pauseAll()
-                                    showToast(res.message ?: res.error ?: "Paused all", !res.ok)
+                                    if (!res.ok) showToast(res.error ?: "Unable to pause", true)
                                 }
                             },
                             onResumeAll = {
                                 scope.launch {
                                     val res = client.resumeAll()
-                                    showToast(res.message ?: res.error ?: "Resumed all", !res.ok)
+                                    if (!res.ok) showToast(res.error ?: "Unable to resume", true)
                                 }
                             },
                             onClearFinished = {
@@ -381,29 +428,12 @@ fun KyokoAppRoot(
                         startEnabled = historyItems.isNotEmpty(),
                         endEnabled = historyItems.isNotEmpty(),
                     )
-                    KyokoTab.Settings -> when (settingsSubPage) {
-                        SettingsSubPage.ROOT -> HeaderSegmentedPair(
-                            startIcon = KyokoIconName.Search,
-                            startContentDescription = "Search settings",
-                            onStartClick = { settingsSearchOpen = !settingsSearchOpen },
-                            endIcon = KyokoIconName.SlidersHorizontal,
-                            endContentDescription = "Toggle advanced options",
-                            onEndClick = {
-                                advancedSettings = !advancedSettings
-                                showToast(if (advancedSettings) "Advanced options enabled" else "Advanced options hidden")
-                            },
-                            menuOpen = advancedSettings,
+                    KyokoTab.Settings -> if (settingsSubPage == SettingsSubPage.ROOT) {
+                        HeaderCircleButton(
+                            icon = KyokoIconName.Search,
+                            contentDescription = "Search settings",
+                            onClick = { settingsSearchOpen = !settingsSearchOpen },
                         )
-                        SettingsSubPage.STORAGE, SettingsSubPage.NETWORK -> HeaderCircleButton(
-                            icon = KyokoIconName.SlidersHorizontal,
-                            contentDescription = "Toggle advanced options",
-                            active = advancedSettings,
-                            onClick = {
-                                advancedSettings = !advancedSettings
-                                showToast(if (advancedSettings) "Advanced options enabled" else "Advanced options hidden")
-                            },
-                        )
-                        else -> Unit
                     }
                 }
             },
@@ -451,6 +481,7 @@ fun KyokoAppRoot(
                                     if (!res.ok && res.error != null) showToast(res.error, true)
                                 }
                             },
+                            greetingOverride = emptyGreetingOverride,
                         )
 
                         KyokoTab.Upload -> UploadScreen(
@@ -486,6 +517,7 @@ fun KyokoAppRoot(
 
                         KyokoTab.Library -> LibraryScreen(
                             items = historyItems,
+                            liveJobs = snapshot.jobs,
                             categories = settings.categories,
                             listState = libListState,
                             heroProgress = heroProgress,
@@ -500,6 +532,12 @@ fun KyokoAppRoot(
                                     val res = client.addBatch(item.magnet, category = item.category)
                                     showToast(res.message ?: res.error ?: "Re-added to workstation", !res.ok)
                                     selectedTab = KyokoTab.Workstation
+                                }
+                            },
+                            onToggleSeeding = { hash, enable ->
+                                scope.launch {
+                                    val res = client.setSeedingForHash(hash, enable)
+                                    showToast(res.message ?: res.error ?: "Updated seeding", !res.ok)
                                 }
                             },
                             onDeleteItem = { id ->
@@ -568,6 +606,7 @@ fun KyokoAppRoot(
                             },
                             onOpenUpdates = { showUpdatesDialog = true },
                             onNotifyToast = ::showToast,
+                            onToggleAdvancedMode = { advancedSettings = it },
                         )
                     }
                 }
@@ -596,9 +635,17 @@ fun KyokoAppRoot(
                     },
                     onAddResultMagnet = { item ->
                         scope.launch {
+                            val free = snapshot.vmFree
+                            if (free > 0L && item.sizeBytes > free) {
+                                showToast("Not enough storage (${com.kyoko.app.util.Formatters.formatBytes(free)} free)", true)
+                                return@launch
+                            }
+                            if (free in 1L..(512L * 1024L * 1024L)) {
+                                showToast("Low storage: ${com.kyoko.app.util.Formatters.formatBytes(free)} free", true)
+                            }
                             val res = client.addBatch(item.magnet, category = item.category.takeIf { it.isNotBlank() && it != "Default" } ?: "")
                             showToast(
-                                if (res.ok) "Added ${item.name}" else (res.error ?: "Failed to add"),
+                                if (res.ok) "Added to queue" else (res.error ?: "Failed to add"),
                                 !res.ok,
                             )
                         }
@@ -683,8 +730,20 @@ fun KyokoAppRoot(
                     onNotifyToast = { showToast(it) },
                 )
 
+                val uploadSeedingActive = inspectUpload?.let { up ->
+                    snapshot.jobs.any {
+                        it.infoHash.equals(up.infoHash, ignoreCase = true) && it.status.equals("seeding", ignoreCase = true)
+                    }
+                } ?: false
                 UploadDetailSheet(
                     record = inspectUpload,
+                    isSeeding = uploadSeedingActive,
+                    onToggleSeeding = { hash, enable ->
+                        scope.launch {
+                            val res = client.setSeedingForHash(hash, enable)
+                            showToast(res.message ?: res.error ?: "Updated seeding", !res.ok)
+                        }
+                    },
                     onDismiss = { inspectUpload = null },
                     onShowQr = ::openQr,
                     onShareTorrentFile = onShareFileOrFolder,
@@ -710,6 +769,10 @@ fun KyokoAppRoot(
                     onPickTorrentFiles = onPickTorrentFiles,
                     onSubmit = { raw, cat, paused ->
                         scope.launch {
+                            val free = snapshot.vmFree
+                            if (free in 1L..(512L * 1024L * 1024L)) {
+                                showToast("Low storage: ${com.kyoko.app.util.Formatters.formatBytes(free)} free", true)
+                            }
                             val res = client.addBatch(raw, emptyList(), cat, paused)
                             showToast(res.message ?: res.error ?: "Processed input", !res.ok)
                         }
@@ -719,9 +782,15 @@ fun KyokoAppRoot(
                 EngineStatusDialog(
                     visible = showEngineStatsDialog,
                     stats = engineStatsSnapshot,
+                    refreshing = engineStatsRefreshing,
                     onDismiss = { showEngineStatsDialog = false },
                     onRefresh = {
-                        scope.launch { engineStatsSnapshot = client.getEngineStats() }
+                        scope.launch {
+                            engineStatsRefreshing = true
+                            kotlinx.coroutines.delay(260L)
+                            engineStatsSnapshot = client.getEngineStats()
+                            engineStatsRefreshing = false
+                        }
                     },
                 )
 

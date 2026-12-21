@@ -54,7 +54,11 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                 for jsum in &snap.jobs {
                     if let Some(jm) = jobs_w.iter_mut().find(|m| m.id == jsum.id) {
                         jm.name = jsum.name.clone();
-                        if jsum.status == "complete" && !jm.notified_complete {
+                        let is_finished = jsum.status == "complete" || jsum.status == "seeding";
+                        if is_finished && jm.completed_at == 0 {
+                            jm.completed_at = now;
+                        }
+                        if is_finished && !jm.notified_complete {
                             jm.notified_complete = true;
                             completed_events.push((jm.id.clone(), jsum.name.clone(), jm.job_dir.clone(), jsum.clone()));
                         }
@@ -62,10 +66,11 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                             jm.notified_error = true;
                             error_events.push((jm.id.clone(), jsum.name.clone(), jsum.note.clone()));
                         }
-                        if jsum.status == "complete" {
+                        if is_finished && !jm.manual_seed_override {
+                            let seed_start = if jm.completed_at > 0 { jm.completed_at } else { jm.created_at };
                             if cfg.seed_ratio > 0.0 && jsum.ratio >= cfg.seed_ratio {
                                 auto_pause_ids.push(jm.id.clone());
-                            } else if cfg.seed_time > 0 && (now - jm.created_at) >= (cfg.seed_time as i64 * 60) {
+                            } else if cfg.seed_time > 0 && (now - seed_start) >= (cfg.seed_time as i64 * 60) {
                                 auto_pause_ids.push(jm.id.clone());
                             }
                         }
@@ -76,6 +81,9 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
             if !completed_events.is_empty() {
                 let mut hist = core.history.write();
                 for (jid, name, out_dir, jsum) in &completed_events {
+                    hist.retain(|existing| {
+                        !(existing.id == *jid || (!jsum.info_hash.is_empty() && existing.info_hash == jsum.info_hash))
+                    });
                     hist.insert(
                         0,
                         HistoryItem {

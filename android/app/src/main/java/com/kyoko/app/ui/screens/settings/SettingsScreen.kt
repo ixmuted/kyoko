@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,6 +83,7 @@ fun SettingsScreen(
     onPanicWipe: () -> Unit,
     onOpenUpdates: () -> Unit,
     onNotifyToast: (String, Boolean) -> Unit,
+    onToggleAdvancedMode: (Boolean) -> Unit = {},
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -89,11 +92,8 @@ fun SettingsScreen(
     AnimatedContent(
         targetState = currentPage,
         transitionSpec = {
-            val forward = targetState != SettingsSubPage.ROOT
-            val inSlide = slideInHorizontally(KyokoMotion.intOffsetSlideTween()) { if (forward) it / 3 else -it / 3 }
-            val outSlide = slideOutHorizontally(KyokoMotion.intOffsetSlideTween()) { if (forward) -it / 4 else it / 4 }
-            (fadeIn(KyokoMotion.fastFadeTween()) + inSlide) togetherWith
-                (fadeOut(KyokoMotion.fastFadeTween()) + outSlide)
+            fadeIn(animationSpec = androidx.compose.animation.core.tween(160)) togetherWith
+                fadeOut(animationSpec = androidx.compose.animation.core.tween(120))
         },
         label = "settingsDrill",
         modifier = Modifier.fillMaxSize(),
@@ -105,20 +105,14 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                item(key = "hero") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .alpha(1f - (heroProgress * 0.85f).coerceIn(0f, 0.85f)),
-                    ) {
-                        Text("Settings", style = typo.heroTitle, color = palette.inkPrimary)
-                        if (advancedMode) {
-                            Text(
-                                "Advanced options enabled",
-                                style = typo.caption,
-                                color = palette.accent,
-                            )
-                        }
+                if (advancedMode) {
+                    item(key = "adv_banner") {
+                        Text(
+                            "Advanced options enabled",
+                            style = typo.caption,
+                            color = palette.accent,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
+                        )
                     }
                 }
 
@@ -173,13 +167,18 @@ fun SettingsScreen(
 
                 val q = searchQuery.trim().lowercase()
                 val feedSuffix = if (settings.rssFeeds.isNotEmpty()) " • ${settings.rssFeeds.size} RSS" else ""
+                val themeLabel = when (settings.theme.lowercase()) {
+                    "light" -> "Light"
+                    "dark" -> "Dark"
+                    else -> "Auto"
+                }
                 val menuSections = listOf(
                     MenuEntry(
                         sub = SettingsSubPage.APPEARANCE,
                         title = "Appearance",
-                        subtitle = "${settings.theme.replaceFirstChar { it.uppercase() }} • ${KyokoFontPreset.fromKey(settings.uiFont).label}",
+                        subtitle = "$themeLabel • ${KyokoFontPreset.fromKey(settings.uiFont).label}",
                         icon = KyokoIconName.Palette,
-                        keywords = "theme dark light font typography density clock",
+                        keywords = "theme dark light auto system font typography density clock",
                     ),
                     MenuEntry(
                         sub = SettingsSubPage.STORAGE,
@@ -204,18 +203,31 @@ fun SettingsScreen(
                     ),
                 ).filter { q.isEmpty() || it.title.lowercase().contains(q) || it.keywords.contains(q) }
 
-                if (menuSections.isNotEmpty()) {
+                val showAdvToggle = q.isEmpty() || "advanced".contains(q) || "options".contains(q)
+                if (menuSections.isNotEmpty() || showAdvToggle) {
                     item(key = "sec_primary") {
                         M3ESectionLabel("General")
                         M3ECardGroup {
+                            val totalCount = menuSections.size + if (showAdvToggle) 1 else 0
                             menuSections.forEachIndexed { idx, item ->
                                 M3EActionTile(
                                     title = item.title,
                                     subtitle = item.subtitle,
                                     icon = item.icon,
                                     index = idx,
-                                    count = menuSections.size,
+                                    count = totalCount,
                                     onClick = { onNavigate(item.sub) },
+                                )
+                            }
+                            if (showAdvToggle) {
+                                com.kyoko.app.ui.components.M3EToggleRow(
+                                    title = "Advanced options",
+                                    subtitle = "Extra queue, proxy, and port controls",
+                                    checked = advancedMode,
+                                    onCheckedChange = onToggleAdvancedMode,
+                                    icon = KyokoIconName.SlidersHorizontal,
+                                    index = menuSections.size,
+                                    count = totalCount,
                                 )
                             }
                         }
@@ -258,44 +270,45 @@ fun SettingsScreen(
                 }
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
+            val scrollState = remember(page) { androidx.compose.foundation.ScrollState(0) }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
             ) {
-                item(key = page.name) {
-                    when (page) {
-                        SettingsSubPage.APPEARANCE -> SettingsAppearancePage(settings, onUpdate)
-                        SettingsSubPage.STORAGE -> SettingsStorageEnginePage(
-                            settings = settings,
-                            hasAllFilesAccess = hasAllFilesAccess,
-                            advancedMode = advancedMode,
-                            onUpdate = onUpdate,
-                            onPickDownloadFolder = onPickDownloadFolder,
-                            onRequestAllFilesAccess = onRequestAllFilesAccess,
-                            onPollRssNow = onPollRssNow,
-                        )
-                        SettingsSubPage.NETWORK -> SettingsNetworkPage(settings, advancedMode, onUpdate)
-                        SettingsSubPage.NOTIFICATIONS -> SettingsNotificationsPage(
-                            settings = settings,
-                            notificationsGranted = notificationsGranted,
-                            onUpdate = onUpdate,
-                            onOpenNotificationPermission = onRequestNotificationPerm,
-                        )
-                        SettingsSubPage.SECURITY -> SettingsSecurityPage(
-                            settings = settings,
-                            onUpdate = onUpdate,
-                            onExportE2ee = onExportE2ee,
-                            onImportE2ee = onImportE2ee,
-                            onExportPlainJson = onExportPlainJson,
-                            onLoadLogs = onLoadLogs,
-                            onResetSettings = onResetSettings,
-                            onDeleteAllData = onDeleteAllData,
-                            onPanicWipe = onPanicWipe,
-                            onNotifyToast = onNotifyToast,
-                        )
-                        SettingsSubPage.INFO -> SettingsInfoPage()
-                        SettingsSubPage.ROOT -> Unit
-                    }
+                when (page) {
+                    SettingsSubPage.APPEARANCE -> SettingsAppearancePage(settings, onUpdate)
+                    SettingsSubPage.STORAGE -> SettingsStorageEnginePage(
+                        settings = settings,
+                        hasAllFilesAccess = hasAllFilesAccess,
+                        advancedMode = advancedMode,
+                        onUpdate = onUpdate,
+                        onPickDownloadFolder = onPickDownloadFolder,
+                        onRequestAllFilesAccess = onRequestAllFilesAccess,
+                        onPollRssNow = onPollRssNow,
+                    )
+                    SettingsSubPage.NETWORK -> SettingsNetworkPage(settings, advancedMode, onUpdate)
+                    SettingsSubPage.NOTIFICATIONS -> SettingsNotificationsPage(
+                        settings = settings,
+                        notificationsGranted = notificationsGranted,
+                        onUpdate = onUpdate,
+                        onOpenNotificationPermission = onRequestNotificationPerm,
+                    )
+                    SettingsSubPage.SECURITY -> SettingsSecurityPage(
+                        settings = settings,
+                        onUpdate = onUpdate,
+                        onExportE2ee = onExportE2ee,
+                        onImportE2ee = onImportE2ee,
+                        onExportPlainJson = onExportPlainJson,
+                        onLoadLogs = onLoadLogs,
+                        onResetSettings = onResetSettings,
+                        onDeleteAllData = onDeleteAllData,
+                        onPanicWipe = onPanicWipe,
+                        onNotifyToast = onNotifyToast,
+                    )
+                    SettingsSubPage.INFO -> SettingsInfoPage()
+                    SettingsSubPage.ROOT -> Unit
                 }
             }
         }

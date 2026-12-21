@@ -94,6 +94,8 @@ fun KyokoShell(
                             onBack = onBack,
                             selectionCount = selectionCount,
                             onClearSelection = onClearSelection,
+                            hideCompactTitle = selectedTab == KyokoTab.Workstation && !showBack,
+                            alwaysShowTitle = selectedTab != KyokoTab.Workstation || showBack,
                             leadingBadgeAction = leadingBadgeAction,
                             selectionActions = selectionActions,
                             trailingActions = trailingActions,
@@ -156,28 +158,32 @@ fun KyokoToastBanner(
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(KyokoShapes.Pill)
-            .background(if (toast.isError) palette.statusDangerSoft else palette.popoverBg)
-            .clickable(onClick = onDismiss)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
     ) {
-        KyokoIcon(
-            icon = if (toast.isError) KyokoIconName.CircleX else KyokoIconName.CircleCheck,
-            size = 16.dp,
-            tint = if (toast.isError) palette.statusDanger else palette.statusOk,
-        )
-        Text(
-            text = toast.text,
-            style = typo.bodyMedium,
-            color = palette.inkPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Row(
+            modifier = Modifier
+                .clip(KyokoShapes.Pill)
+                .background(if (toast.isError) palette.statusDangerSoft else palette.popoverBg)
+                .clickable(onClick = onDismiss)
+                .padding(horizontal = 18.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        ) {
+            KyokoIcon(
+                icon = if (toast.isError) KyokoIconName.CircleX else KyokoIconName.CircleCheck,
+                size = 15.dp,
+                tint = if (toast.isError) palette.statusDanger else palette.statusOk,
+            )
+            Text(
+                text = toast.text,
+                style = typo.bodyMedium,
+                color = if (toast.isError) palette.statusDanger else palette.inkPrimary,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

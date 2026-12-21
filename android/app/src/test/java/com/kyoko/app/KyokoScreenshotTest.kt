@@ -45,7 +45,10 @@ class KyokoScreenshotTest {
 
     @Test
     fun captureWorkstationEmptyDark() = capture("03_workstation_empty_dark.png") {
-        KyokoAppRoot(client = FakeKyokoClient(theme = "dark", emptyQueue = true))
+        KyokoAppRoot(
+            client = FakeKyokoClient(theme = "dark", emptyQueue = true),
+            emptyGreetingOverride = "Good evening",
+        )
     }
 
     @Test
@@ -135,6 +138,76 @@ class KyokoScreenshotTest {
             client = fake,
             initialTab = KyokoTab.Settings,
             initialSettingsSubPage = SettingsSubPage.STORAGE,
+        )
+    }
+
+    @Test
+    fun captureSearchEmptyDark() = capture("13_search_empty_dark.png") {
+        KyokoAppRoot(
+            client = FakeKyokoClient(theme = "dark"),
+            initialShowSearchSheet = true,
+        )
+    }
+
+    @Test
+    fun captureSettingsNetworkDark() = capture("14_settings_network_dark.png") {
+        KyokoAppRoot(
+            client = FakeKyokoClient(theme = "dark"),
+            initialTab = KyokoTab.Settings,
+            initialSettingsSubPage = SettingsSubPage.NETWORK,
+        )
+    }
+
+    @Test
+    fun captureSettingsNotificationsDark() = capture("15_settings_notifications_dark.png") {
+        KyokoAppRoot(
+            client = FakeKyokoClient(theme = "dark"),
+            initialTab = KyokoTab.Settings,
+            initialSettingsSubPage = SettingsSubPage.NOTIFICATIONS,
+        )
+    }
+
+    @Test
+    fun captureSettingsSecurityDark() = capture("16_settings_security_dark.png") {
+        KyokoAppRoot(
+            client = FakeKyokoClient(theme = "dark"),
+            initialTab = KyokoTab.Settings,
+            initialSettingsSubPage = SettingsSubPage.SECURITY,
+        )
+    }
+
+    @Test
+    fun captureSettingsAboutDark() = capture("17_settings_about_dark.png") {
+        KyokoAppRoot(
+            client = FakeKyokoClient(theme = "dark"),
+            initialTab = KyokoTab.Settings,
+            initialSettingsSubPage = SettingsSubPage.INFO,
+        )
+    }
+
+    @Test
+    fun captureUpdatesDialogDark() = capture("18_updates_dialog_dark.png") {
+        KyokoAppRoot(
+            client = FakeKyokoClient(theme = "dark"),
+            initialTab = KyokoTab.Settings,
+            initialShowUpdatesDialog = true,
+        )
+    }
+
+    @Test
+    fun captureLibraryLight() = capture("19_library_light.png") {
+        KyokoAppRoot(
+            client = FakeKyokoClient(theme = "light"),
+            initialTab = KyokoTab.Library,
+        )
+    }
+
+    @Test
+    fun captureUploadLight() = capture("20_upload_light.png") {
+        KyokoAppRoot(
+            client = FakeKyokoClient(theme = "light"),
+            initialTab = KyokoTab.Upload,
+            pickedUploadPath = "/storage/emulated/0/Documents/KyokoBundle",
         )
     }
 }

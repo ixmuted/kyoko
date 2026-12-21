@@ -42,6 +42,8 @@ pub struct JobMeta {
     pub ul_limit: String,
     pub user_paused: bool,
     pub created_at: i64,
+    pub completed_at: i64,
+    pub manual_seed_override: bool,
     pub notified_complete: bool,
     pub notified_error: bool,
     pub last_note: String,
@@ -277,6 +279,8 @@ impl KyokoEngine {
                 ul_limit: match_prev.map(|p| p.ul_limit.clone()).unwrap_or_else(|| "0".to_string()),
                 user_paused: match_prev.map(|p| p.status == "paused").unwrap_or(false),
                 created_at: match_prev.map(|p| p.created_at).unwrap_or(now),
+                completed_at: match_prev.map(|p| p.completed_at).unwrap_or(0),
+                manual_seed_override: match_prev.map(|p| p.manual_seed_override).unwrap_or(false),
                 notified_complete: false,
                 notified_error: false,
                 last_note: String::new(),
@@ -312,6 +316,8 @@ impl KyokoEngine {
                             ul_limit: prev.ul_limit,
                             user_paused: paused,
                             created_at: prev.created_at,
+                            completed_at: prev.completed_at,
+                            manual_seed_override: prev.manual_seed_override,
                             notified_complete: false,
                             notified_error: false,
                             last_note: String::new(),
@@ -344,6 +350,8 @@ impl KyokoEngine {
                 dl_limit: j.dl_limit.clone(),
                 ul_limit: j.ul_limit.clone(),
                 created_at: j.created_at,
+                completed_at: j.completed_at,
+                manual_seed_override: j.manual_seed_override,
             })
             .collect();
         let _ = crate::config::save_json_vec(&self.state_dir, "queue.json", &items);
@@ -401,7 +409,7 @@ impl KyokoEngine {
                         if matches!(st.state, librqbit::TorrentStatsState::Paused) {
                             status = "paused".to_string();
                         } else {
-                            status = "complete".to_string();
+                            status = "seeding".to_string();
                             if let Some(live) = st.live {
                                 ul_speed = live.upload_speed.as_bytes();
                                 peers = live.snapshot.peer_stats.live;
@@ -438,7 +446,7 @@ impl KyokoEngine {
 
             let pct = if total_bytes > 0 {
                 ((done_bytes as f64 / total_bytes as f64) * 100.0).clamp(0.0, 100.0)
-            } else if status == "complete" {
+            } else if status == "complete" || status == "seeding" {
                 100.0
             } else {
                 0.0
@@ -457,7 +465,7 @@ impl KyokoEngine {
                     agg_ul = agg_ul.saturating_add(ul_speed);
                 }
                 "queued" => queued_cnt += 1,
-                "complete" => {
+                "complete" | "seeding" => {
                     done_cnt += 1;
                     agg_ul = agg_ul.saturating_add(ul_speed);
                 }

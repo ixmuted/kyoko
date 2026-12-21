@@ -6,23 +6,26 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.engine.UploadRecordUi
-import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.components.M3ECardGroup
 import com.kyoko.app.ui.components.M3EPillButton
 import com.kyoko.app.ui.components.M3ESectionLabel
 import com.kyoko.app.ui.components.M3ESegmentedItem
+import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.ui.sheets.KyokoSnapBottomSheet
 import com.kyoko.app.ui.sheets.SheetSnapDetent
@@ -31,6 +34,8 @@ import com.kyoko.app.util.Formatters
 @Composable
 fun UploadDetailSheet(
     record: UploadRecordUi?,
+    isSeeding: Boolean = false,
+    onToggleSeeding: (infoHash: String, enable: Boolean) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
     onShowQr: (title: String, magnet: String) -> Unit,
     onShareTorrentFile: (String) -> Unit,
@@ -48,8 +53,8 @@ fun UploadDetailSheet(
     ) { _, _ ->
         val rec = record ?: return@KyokoSnapBottomSheet
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
@@ -69,7 +74,7 @@ fun UploadDetailSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     M3EPillButton(
-                        text = "Copy magnet",
+                        text = "Copy",
                         icon = KyokoIconName.Copy,
                         primary = true,
                         compact = true,
@@ -80,7 +85,7 @@ fun UploadDetailSheet(
                         modifier = Modifier.weight(1f),
                     )
                     M3EPillButton(
-                        text = "Share QR",
+                        text = "QR",
                         icon = KyokoIconName.QrCode,
                         compact = true,
                         onClick = { onShowQr(rec.name, rec.magnet) },
@@ -92,9 +97,19 @@ fun UploadDetailSheet(
                             icon = KyokoIconName.UploadDrop,
                             compact = true,
                             onClick = { onShareTorrentFile(rec.torrentPath) },
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
+            }
+
+            item {
+                M3EPillButton(
+                    text = if (isSeeding) "Stop seeding" else "Start seeding",
+                    icon = if (isSeeding) KyokoIconName.Pause else KyokoIconName.Sprout,
+                    onClick = { onToggleSeeding(rec.infoHash, !isSeeding) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             item {
@@ -117,9 +132,39 @@ fun UploadDetailSheet(
 
             if (rec.files.isNotEmpty()) {
                 item { M3ESectionLabel("Included Files (${rec.files.size})") }
-                itemsIndexed(rec.files) { idx, path ->
-                    M3ESegmentedItem(index = idx, count = rec.files.size, contentPadding = 10.dp) {
-                        Text(path, style = typo.monoCode, color = palette.inkSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                item {
+                    M3ECardGroup {
+                        rec.files.forEachIndexed { idx, path ->
+                            val cleanName = path.substringAfterLast('/').ifBlank { path }
+                            val parentPath = path.substringBeforeLast('/', missingDelimiterValue = "")
+                            M3ESegmentedItem(index = idx, count = rec.files.size, contentPadding = 14.dp) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 34.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    KyokoIcon(KyokoIconName.File, size = 18.dp, tint = palette.accent)
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = cleanName,
+                                            style = typo.bodyMedium,
+                                            color = palette.inkPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (parentPath.isNotBlank() && parentPath != cleanName) {
+                                            Text(
+                                                text = parentPath,
+                                                style = typo.caption,
+                                                color = palette.inkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

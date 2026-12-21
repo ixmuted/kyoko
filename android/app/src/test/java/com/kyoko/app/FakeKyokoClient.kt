@@ -206,6 +206,10 @@ class FakeKyokoClient(
     override suspend fun recheck(jobId: String) = ActionOutcome(ok = true, message = "Rechecking")
     override suspend fun forceReannounce(jobId: String) = ActionOutcome(ok = true, message = "Reannounced")
     override suspend fun toggleSuperSeeding(jobId: String) = ActionOutcome(ok = true, message = "Toggled super-seed")
+    override suspend fun setSeedingForHash(infoHash: String, enable: Boolean) = ActionOutcome(
+        ok = true,
+        message = if (enable) "Seeding started" else "Seeding stopped",
+    )
     override suspend fun selectFiles(jobId: String, indices: List<Int>) = ActionOutcome(ok = true, message = "Updated selection")
     override suspend fun addTrackers(jobId: String, trackersRaw: String) = ActionOutcome(ok = true, message = "Trackers appended")
 

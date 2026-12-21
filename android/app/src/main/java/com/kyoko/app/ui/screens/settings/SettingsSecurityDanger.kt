@@ -242,18 +242,20 @@ fun SettingsSecurityPage(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Restore E2EE Vault", style = typo.sheetTitle, color = palette.inkPrimary)
+                Text("Restore encrypted backup", style = typo.sheetTitle, color = palette.inkPrimary)
                 M3ETextField(
                     value = vaultRaw,
                     onValueChange = { vaultRaw = it },
                     label = "Vault JSON",
-                    singleLine = false,
-                    minLines = 3,
+                    placeholder = "Paste encrypted vault JSON",
+                    singleLine = true,
                 )
                 M3ETextField(
                     value = passphrase,
                     onValueChange = { passphrase = it },
                     label = "Passphrase",
+                    placeholder = "Enter vault passphrase",
+                    singleLine = true,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     M3EPillButton(text = "Cancel", onClick = { showE2eeImport = false }, modifier = Modifier.weight(1f))

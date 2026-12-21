@@ -126,30 +126,33 @@ fun TransferRow(
                     StatusPill(status = job.status)
                 }
 
+                val isMinimal = cardDetailLevel == "minimal"
                 val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
                     targetValue = progressFraction,
                     animationSpec = com.kyoko.app.theme.KyokoMotion.dockPillSpring(),
                     label = "rowProgress_${job.id}",
                 )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.5.dp)
-                        .clip(KyokoShapes.Pill)
-                        .background(palette.bgSurface2),
-                ) {
+                if (!isMinimal) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(animatedProgress)
-                            .fillMaxHeight()
+                            .fillMaxWidth()
+                            .height(3.5.dp)
                             .clip(KyokoShapes.Pill)
-                            .background(barColor),
-                    )
+                            .background(palette.bgSurface2),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(animatedProgress)
+                                .fillMaxHeight()
+                                .clip(KyokoShapes.Pill)
+                                .background(barColor),
+                        )
+                    }
                 }
 
                 val leftMetric = buildString {
                     append("${job.pct.toInt().coerceIn(0, 100)}%")
-                    if (job.totalBytes > 0) {
+                    if (!isMinimal && job.totalBytes > 0) {
                         val doneStr = Formatters.formatBytes(job.doneBytes)
                         val totalStr = Formatters.formatBytes(job.totalBytes)
                         val doneUnit = doneStr.substringAfterLast(' ', "")
@@ -168,7 +171,7 @@ fun TransferRow(
                     } else if (job.ulSpeed > 0) {
                         append("↑ ${Formatters.formatSpeed(job.ulSpeed.toDouble())}")
                     }
-                    if (job.etaSeconds != null && job.etaSeconds > 0 && !isDone && !isPaused) {
+                    if (!isMinimal && job.etaSeconds != null && job.etaSeconds > 0 && !isDone && !isPaused) {
                         if (isNotEmpty()) append(" • ")
                         append(Formatters.formatEta(job.etaSeconds))
                     }
@@ -212,7 +215,7 @@ fun TransferRow(
                     )
                 }
 
-                if (showSavedPath && job.jobDir.isNotBlank()) {
+                if (showSavedPath && job.jobDir.isNotBlank() && !isMinimal) {
                     Text(
                         text = job.jobDir,
                         style = typo.monoCode,
@@ -229,7 +232,11 @@ fun TransferRow(
                         .size(36.dp)
                         .clip(CircleShape)
                         .background(palette.bgSurface2)
-                        .clickable(onClick = onTogglePause),
+                        .clickable(
+                            interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                            onClick = onTogglePause,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     KyokoIcon(

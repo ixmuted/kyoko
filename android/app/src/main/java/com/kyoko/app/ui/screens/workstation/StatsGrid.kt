@@ -46,12 +46,14 @@ fun WorkstationStatsGrid(
                 value = Formatters.formatSpeed(snapshot.aggDl.toDouble()),
                 icon = KyokoIconName.ArrowDown,
                 tint = palette.accent,
+                modifier = Modifier.weight(1f),
             )
             MetricColumn(
                 label = "Upload",
                 value = Formatters.formatSpeed(snapshot.aggUl.toDouble()),
                 icon = KyokoIconName.ArrowUp,
                 tint = palette.statusOk,
+                modifier = Modifier.weight(1f),
             )
             MetricColumn(
                 label = "Free",
@@ -59,6 +61,7 @@ fun WorkstationStatsGrid(
                 icon = KyokoIconName.HardDrive,
                 tint = palette.inkMuted,
                 alignEnd = true,
+                modifier = Modifier.weight(1f),
             )
         }
 
@@ -69,18 +72,23 @@ fun WorkstationStatsGrid(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "${snapshot.activeCnt} active • ${snapshot.doneCnt} seeding • ${snapshot.pausedCnt} paused",
                 style = typo.caption,
                 color = palette.inkMuted,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
             Text(
                 text = "Peak ${Formatters.formatSpeed(snapshot.peakDl.toDouble())}",
                 style = typo.monoMetric,
                 color = palette.inkSubtle,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
         }
     }
@@ -93,10 +101,12 @@ private fun MetricColumn(
     icon: KyokoIconName,
     tint: androidx.compose.ui.graphics.Color,
     alignEnd: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
     Column(
+        modifier = modifier,
         horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -105,8 +115,20 @@ private fun MetricColumn(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             KyokoIcon(icon, size = 12.dp, tint = tint)
-            Text(label, style = typo.caption, color = palette.inkMuted)
+            Text(
+                text = label,
+                style = typo.caption,
+                color = palette.inkMuted,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
         }
-        Text(value, style = typo.monoMetric, color = palette.inkPrimary)
+        Text(
+            text = value,
+            style = typo.monoMetric,
+            color = palette.inkPrimary,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
     }
 }

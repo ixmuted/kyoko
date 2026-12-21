@@ -129,6 +129,8 @@ impl KyokoEngine {
                                 ul_limit: "0".to_string(),
                                 user_paused: paused,
                                 created_at: now,
+                                completed_at: 0,
+                                manual_seed_override: false,
                                 notified_complete: false,
                                 notified_error: false,
                                 last_note: String::new(),
@@ -178,6 +180,8 @@ impl KyokoEngine {
                                 ul_limit: "0".to_string(),
                                 user_paused: paused,
                                 created_at: now,
+                                completed_at: 0,
+                                manual_seed_override: false,
                                 notified_complete: false,
                                 notified_error: false,
                                 last_note: String::new(),
@@ -416,6 +420,106 @@ impl KyokoEngine {
         let mut res = ActionResult::success(if state { "Super-seeding ON" } else { "Super-seeding OFF" });
         res.value_flag = state;
         res
+    }
+
+    pub fn add_seed_torrent(&self, torrent_bytes: Vec<u8>, target_path: &std::path::Path, category: String) -> ActionResult {
+        let Some(sess) = self.session.read().clone() else {
+            return ActionResult::fail("Engine session not initialized.");
+        };
+        let output_dir = target_path
+            .parent()
+            .map(|p| p.to_string_lossy().to_string())
+            .filter(|s| !s.is_empty());
+        let res = self.runtime.block_on(sess.add_torrent(
+            AddTorrent::from_bytes(torrent_bytes),
+            Some(AddTorrentOptions {
+                paused: false,
+                overwrite: false,
+                output_folder: output_dir,
+                ..Default::default()
+            }),
+        ));
+        match res {
+            Ok(resp) => {
+                if let Some(handle) = resp.into_handle() {
+                    let ih = handle.info_hash().as_string();
+                    let nm = handle.name().unwrap_or_else(|| ih.clone());
+                    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                    if !self.jobs.read().iter().any(|j| j.info_hash == ih) {
+                        self.jobs.write().push(JobMeta {
+                            id: format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
+                            rqbit_id: Some(handle.id()),
+                            name: nm.clone(),
+                            category,
+                            source_uri: String::new(),
+                            torrent_path: String::new(),
+                            info_hash: ih,
+                            job_dir: handle.output_folder().to_string_lossy().to_string(),
+                            sequential: false,
+                            super_seeding: false,
+                            dl_limit: "0".to_string(),
+                            ul_limit: "0".to_string(),
+                            user_paused: false,
+                            created_at: now,
+                            completed_at: now,
+                            manual_seed_override: false,
+                            notified_complete: true,
+                            notified_error: false,
+                            last_note: "Seeding".to_string(),
+                        });
+                        self.log("info", &format!("Seeding created torrent: {nm}"));
+                    }
+                    self.persist_queue();
+                    ActionResult::success("Seeding started")
+                } else {
+                    ActionResult::fail("Unable to mount torrent for seeding.")
+                }
+            }
+            Err(e) => ActionResult::fail(format!("Seed start failed: {e}")),
+        }
+    }
+
+    pub fn set_seeding_for_hash(&self, info_hash: &str, enable: bool) -> ActionResult {
+        let target_hash = info_hash.trim().to_ascii_lowercase();
+        let entry = self
+            .jobs
+            .read()
+            .iter()
+            .find(|j| !target_hash.is_empty() && j.info_hash.to_ascii_lowercase() == target_hash)
+            .map(|j| (j.id.clone(), j.rqbit_id));
+        let Some((job_id, tid)) = entry else {
+            return ActionResult::fail(if enable {
+                "Torrent files not loaded — re-add to seed."
+            } else {
+                "Transfer not active."
+            });
+        };
+        let (Some(sess), Some(id)) = (self.session.read().clone(), tid) else {
+            return ActionResult::fail("Engine session unavailable.");
+        };
+        if let Some(handle) = sess.get(id.into()) {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+            if enable {
+                let _ = self.runtime.block_on(sess.unpause(&handle));
+                if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
+                    jm.user_paused = false;
+                    jm.manual_seed_override = true;
+                    jm.completed_at = now;
+                }
+                self.persist_queue();
+                ActionResult::success("Seeding started")
+            } else {
+                let _ = self.runtime.block_on(sess.pause(&handle));
+                if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
+                    jm.user_paused = true;
+                    jm.manual_seed_override = false;
+                }
+                self.persist_queue();
+                ActionResult::success("Seeding stopped")
+            }
+        } else {
+            ActionResult::fail("Torrent handle unavailable.")
+        }
     }
 
     pub fn select_files(&self, job_id: &str, indices: Vec<u32>) -> ActionResult {

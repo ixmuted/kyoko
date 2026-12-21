@@ -142,7 +142,7 @@ fun SettingsAppearancePage(
 
         M3ESectionLabel("Interface Density & Clock")
         M3ECardGroup {
-            M3ESegmentedItem(index = 0, count = 3) {
+            M3ESegmentedItem(index = 0, count = 4) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Transfer card density", style = typo.cardTitle, color = palette.inkPrimary)
                     val levels = listOf("minimal", "balanced", "detailed")
@@ -161,9 +161,9 @@ fun SettingsAppearancePage(
                 onCheckedChange = { onUpdate(settings.copy(showSavedPathOnCards = it), false) },
                 icon = KyokoIconName.Folder,
                 index = 1,
-                count = 3,
+                count = 4,
             )
-            M3ESegmentedItem(index = 2, count = 3) {
+            M3ESegmentedItem(index = 2, count = 4) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Time format", style = typo.cardTitle, color = palette.inkPrimary)
                     val tfIdx = if (settings.timeFormat == "24h") 1 else 0
@@ -174,6 +174,15 @@ fun SettingsAppearancePage(
                     )
                 }
             }
+            M3EToggleRow(
+                title = "Haptic feedback",
+                subtitle = "Subtle vibrations on taps and actions",
+                checked = settings.hapticsEnabled,
+                onCheckedChange = { onUpdate(settings.copy(hapticsEnabled = it), false) },
+                icon = KyokoIconName.Zap,
+                index = 3,
+                count = 4,
+            )
         }
     }
 }

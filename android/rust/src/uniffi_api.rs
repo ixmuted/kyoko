@@ -160,6 +160,10 @@ impl KyokoCore {
         self.engine.toggle_super_seeding(&job_id)
     }
 
+    pub fn set_seeding_for_hash(&self, info_hash: String, enable: bool) -> ActionResult {
+        self.engine.set_seeding_for_hash(&info_hash, enable)
+    }
+
     pub fn select_files(&self, job_id: String, indices: Vec<u32>) -> ActionResult {
         self.engine.select_files(&job_id, indices)
     }
@@ -332,7 +336,8 @@ impl KyokoCore {
         if res.ok {
             let mut job_id = String::new();
             if let Ok(bytes) = std::fs::read(&res.torrent_path) {
-                let r = self.engine.add_batch(String::new(), vec![bytes], "Uploads".to_string(), false);
+                let target_buf = PathBuf::from(&target_path);
+                let r = self.engine.add_seed_torrent(bytes, &target_buf, "Uploads".to_string());
                 if r.ok {
                     if let Some(j) = self.engine.jobs.read().iter().find(|x| x.info_hash == res.info_hash) {
                         job_id = j.id.clone();

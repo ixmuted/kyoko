@@ -120,93 +120,169 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
     }
 
     override suspend fun pauseJob(jobId: String): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.pauseJob(jobId)
-        _snapshot.value = core.snapshot().toUi()
-        res.toUi()
+        runCatching {
+            val res = core.pauseJob(jobId)
+            _snapshot.value = core.snapshot().toUi()
+            res.toUi()
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to pause.") }
     }
 
     override suspend fun resumeJob(jobId: String): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.resumeJob(jobId)
-        _snapshot.value = core.snapshot().toUi()
-        res.toUi()
+        runCatching {
+            val res = core.resumeJob(jobId)
+            _snapshot.value = core.snapshot().toUi()
+            res.toUi()
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to resume.") }
     }
 
     override suspend fun pauseAll(): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.pauseAll()
-        _snapshot.value = core.snapshot().toUi()
-        res.toUi()
+        runCatching {
+            val res = core.pauseAll()
+            _snapshot.value = core.snapshot().toUi()
+            res.toUi()
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to pause all.") }
     }
 
     override suspend fun resumeAll(): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.resumeAll()
-        _snapshot.value = core.snapshot().toUi()
-        res.toUi()
+        runCatching {
+            val res = core.resumeAll()
+            _snapshot.value = core.snapshot().toUi()
+            res.toUi()
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to resume all.") }
     }
 
     override suspend fun removeJob(jobId: String, deleteFiles: Boolean): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.removeJob(jobId, deleteFiles)
-        _snapshot.value = core.snapshot().toUi()
-        res.toUi()
+        runCatching {
+            val res = core.removeJob(jobId, deleteFiles)
+            _snapshot.value = core.snapshot().toUi()
+            res.toUi()
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to remove.") }
     }
 
     override suspend fun clearFinished(): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.clearFinished()
-        _snapshot.value = core.snapshot().toUi()
-        res.toUi()
+        runCatching {
+            val res = core.clearFinished()
+            _snapshot.value = core.snapshot().toUi()
+            res.toUi()
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to clear finished.") }
     }
 
     override suspend fun bulkAction(subAction: String, jobIds: List<String>, deleteFiles: Boolean): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.bulkAction(subAction, jobIds, deleteFiles)
-        _snapshot.value = core.snapshot().toUi()
-        res.toUi()
+        runCatching {
+            val res = core.bulkAction(subAction, jobIds, deleteFiles)
+            _snapshot.value = core.snapshot().toUi()
+            res.toUi()
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Action failed.") }
     }
 
     override suspend fun moveJob(jobId: String, direction: String): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.moveJob(jobId, direction)
-        _snapshot.value = core.snapshot().toUi()
-        res.toUi()
+        runCatching {
+            val res = core.moveJob(jobId, direction)
+            _snapshot.value = core.snapshot().toUi()
+            res.toUi()
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to reorder.") }
     }
 
     override suspend fun forceStart(jobId: String): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.forceStart(jobId)
-        _snapshot.value = core.snapshot().toUi()
-        res.toUi()
+        runCatching {
+            val res = core.forceStart(jobId)
+            _snapshot.value = core.snapshot().toUi()
+            res.toUi()
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to force start.") }
     }
 
     override suspend fun recheck(jobId: String): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.recheck(jobId)
-        _snapshot.value = core.snapshot().toUi()
-        res.toUi()
+        runCatching {
+            val res = core.recheck(jobId)
+            _snapshot.value = core.snapshot().toUi()
+            res.toUi()
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to recheck.") }
     }
 
     override suspend fun forceReannounce(jobId: String): ActionOutcome = withContext(Dispatchers.IO) {
-        core.forceReannounce(jobId).toUi()
+        runCatching { core.forceReannounce(jobId).toUi() }
+            .getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to reannounce.") }
     }
 
     override suspend fun toggleSuperSeeding(jobId: String): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.toggleSuperSeeding(jobId)
-        _snapshot.value = core.snapshot().toUi()
-        res.toUi()
+        runCatching {
+            val res = core.toggleSuperSeeding(jobId)
+            _snapshot.value = core.snapshot().toUi()
+            res.toUi()
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to update seeding mode.") }
+    }
+
+    override suspend fun setSeedingForHash(infoHash: String, enable: Boolean): ActionOutcome = withContext(Dispatchers.IO) {
+        runCatching {
+            val res = core.setSeedingForHash(infoHash, enable)
+            _snapshot.value = core.snapshot().toUi()
+            res.toUi()
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to update seeding state.") }
     }
 
     override suspend fun selectFiles(jobId: String, indices: List<Int>): ActionOutcome = withContext(Dispatchers.IO) {
-        core.selectFiles(jobId, indices.map { it.coerceAtLeast(0).toUInt() }).toUi()
+        runCatching { core.selectFiles(jobId, indices.map { it.coerceAtLeast(0).toUInt() }).toUi() }
+            .getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to update files.") }
     }
 
     override suspend fun addTrackers(jobId: String, trackersRaw: String): ActionOutcome = withContext(Dispatchers.IO) {
-        core.addTrackers(jobId, trackersRaw).toUi()
+        runCatching { core.addTrackers(jobId, trackersRaw).toUi() }
+            .getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to add trackers.") }
     }
 
     override suspend fun getJobDetails(jobId: String): JobDetailsUi = withContext(Dispatchers.IO) {
-        core.getJobDetails(jobId).toUi()
+        runCatching { core.getJobDetails(jobId).toUi() }
+            .getOrElse {
+                JobDetailsUi(
+                    ok = false,
+                    error = it.message ?: "Unable to load details.",
+                    id = jobId,
+                    name = "",
+                    status = "",
+                    category = "",
+                    dlLimit = "0",
+                    ulLimit = "0",
+                    sequential = false,
+                    superSeeding = false,
+                    infoHash = "",
+                    magnet = "",
+                    jobDir = "",
+                    pieceLength = 0L,
+                    numPieces = 0,
+                    havePieces = 0,
+                    files = emptyList(),
+                    peers = emptyList(),
+                    trackers = emptyList(),
+                )
+            }
     }
 
     override suspend fun scanJobSecurity(jobId: String): SecurityScanUi = withContext(Dispatchers.IO) {
-        core.scanJobSecurity(jobId).toUi()
+        runCatching { core.scanJobSecurity(jobId).toUi() }
+            .getOrElse {
+                SecurityScanUi(
+                    ok = false,
+                    safe = true,
+                    risk = "unknown",
+                    filesScanned = 0,
+                    signatureShort = "",
+                    findings = emptyList(),
+                )
+            }
     }
 
     override suspend fun zipPaths(paths: List<String>, archiveName: String): ZipBundleUi = withContext(Dispatchers.IO) {
-        core.zipPaths(paths, archiveName).toUi()
+        runCatching { core.zipPaths(paths, archiveName).toUi() }
+            .getOrElse {
+                ZipBundleUi(
+                    ok = false,
+                    error = it.message ?: "ZIP creation failed.",
+                    zipPath = "",
+                    filename = "",
+                    filesCount = 0,
+                    sizeBytes = 0L,
+                )
+            }
     }
 
     override suspend fun searchTorrents(
@@ -263,19 +339,22 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
     }
 
     override suspend fun getSearchHistory(): List<SearchHistoryUi> = withContext(Dispatchers.IO) {
-        core.getSearchHistory().map { it.toUi() }
+        runCatching { core.getSearchHistory().map { it.toUi() } }.getOrDefault(emptyList())
     }
 
     override suspend fun addSearchHistory(query: String) = withContext(Dispatchers.IO) {
-        core.addSearchHistory(query)
+        runCatching { core.addSearchHistory(query) }
+        Unit
     }
 
     override suspend fun removeSearchHistory(query: String) = withContext(Dispatchers.IO) {
-        core.removeSearchHistory(query)
+        runCatching { core.removeSearchHistory(query) }
+        Unit
     }
 
     override suspend fun clearSearchHistory() = withContext(Dispatchers.IO) {
-        core.clearSearchHistory()
+        runCatching { core.clearSearchHistory() }
+        Unit
     }
 
     override suspend fun createAndSeedTorrent(
@@ -287,25 +366,45 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         privateTorrent: Boolean,
         webSeeds: List<String>,
     ): TorrentBuildUi = withContext(Dispatchers.IO) {
-        val res = core.createAndSeedTorrent(
-            targetPath = targetPath,
-            name = name,
-            trackers = trackers,
-            comment = comment,
-            pieceLength = pieceLength.coerceAtLeast(0L).toULong(),
-            `private` = privateTorrent,
-            webSeeds = webSeeds,
-        ).toUi()
-        _snapshot.value = core.snapshot().toUi()
-        res
+        runCatching {
+            val res = core.createAndSeedTorrent(
+                targetPath = targetPath,
+                name = name,
+                trackers = trackers,
+                comment = comment,
+                pieceLength = pieceLength.coerceAtLeast(0L).toULong(),
+                `private` = privateTorrent,
+                webSeeds = webSeeds,
+            ).toUi()
+            _snapshot.value = core.snapshot().toUi()
+            res
+        }.getOrElse {
+            TorrentBuildUi(
+                ok = false,
+                error = it.message ?: "Unable to create torrent.",
+                name = name,
+                infoHash = "",
+                magnet = "",
+                torrentPath = "",
+                totalSize = 0L,
+                pieceLength = 0L,
+                pieceCount = 0,
+                fileCount = 0,
+                files = emptyList(),
+                trackers = trackers,
+                comment = comment,
+                privateTorrent = privateTorrent,
+            )
+        }
     }
 
     override suspend fun listUploads(): List<UploadRecordUi> = withContext(Dispatchers.IO) {
-        core.listUploads().map { it.toUi() }
+        runCatching { core.listUploads().map { it.toUi() } }.getOrDefault(emptyList())
     }
 
     override suspend fun removeUploads(ids: List<String>): ActionOutcome = withContext(Dispatchers.IO) {
-        core.removeUploads(ids).toUi()
+        runCatching { core.removeUploads(ids).toUi() }
+            .getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to delete.") }
     }
 
     override suspend fun listHistory(
@@ -314,76 +413,95 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         status: String,
         sort: String,
     ): List<HistoryItemUi> = withContext(Dispatchers.IO) {
-        core.listHistory(query, category, status, sort).map { it.toUi() }
+        runCatching { core.listHistory(query, category, status, sort).map { it.toUi() } }.getOrDefault(emptyList())
     }
 
     override suspend fun deleteHistoryItems(ids: List<String>): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.deleteHistoryItems(ids).toUi()
-        _snapshot.value = core.snapshot().toUi()
-        res
+        runCatching {
+            val res = core.deleteHistoryItems(ids).toUi()
+            _snapshot.value = core.snapshot().toUi()
+            res
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to delete history.") }
     }
 
     override suspend fun deleteHistoryRange(hours: Long): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.deleteHistoryRange(hours).toUi()
-        _snapshot.value = core.snapshot().toUi()
-        res
+        runCatching {
+            val res = core.deleteHistoryRange(hours).toUi()
+            _snapshot.value = core.snapshot().toUi()
+            res
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to clear history.") }
     }
 
     override suspend fun clearHistory(): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.clearHistory().toUi()
-        _snapshot.value = core.snapshot().toUi()
-        res
+        runCatching {
+            val res = core.clearHistory().toUi()
+            _snapshot.value = core.snapshot().toUi()
+            res
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to clear history.") }
     }
 
     override suspend fun pollRssNow(): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.pollRssNow().toUi()
-        _snapshot.value = core.snapshot().toUi()
-        res
+        runCatching {
+            val res = core.pollRssNow().toUi()
+            _snapshot.value = core.snapshot().toUi()
+            res
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to refresh RSS.") }
     }
 
     override suspend fun getLogs(): List<String> = withContext(Dispatchers.IO) {
-        core.getLogs()
+        runCatching { core.getLogs() }.getOrDefault(emptyList())
     }
 
     override suspend fun exportSettingsJson(): String = withContext(Dispatchers.IO) {
-        core.exportSettingsJson()
+        runCatching { core.exportSettingsJson() }.getOrDefault("{}")
     }
 
     override suspend fun importSettingsJson(raw: String): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.importSettingsJson(raw).toUi()
-        _snapshot.value = core.snapshot().toUi()
-        res
+        runCatching {
+            val res = core.importSettingsJson(raw).toUi()
+            _snapshot.value = core.snapshot().toUi()
+            res
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Invalid backup data.") }
     }
 
     override suspend fun exportE2eeBackup(passphrase: String): TextOutcome = withContext(Dispatchers.IO) {
-        core.exportE2eeBackup(passphrase).toUi()
+        runCatching { core.exportE2eeBackup(passphrase).toUi() }
+            .getOrElse { TextOutcome(ok = false, error = it.message ?: "Export failed.") }
     }
 
     override suspend fun importE2eeBackup(vaultJson: String, passphrase: String): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.importE2eeBackup(vaultJson, passphrase).toUi()
-        _snapshot.value = core.snapshot().toUi()
-        res
+        runCatching {
+            val res = core.importE2eeBackup(vaultJson, passphrase).toUi()
+            _snapshot.value = core.snapshot().toUi()
+            res
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Restore failed.") }
     }
 
     override suspend fun deleteAllUserData(): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.deleteAllUserData().toUi()
-        _snapshot.value = core.snapshot().toUi()
-        res
+        runCatching {
+            val res = core.deleteAllUserData().toUi()
+            _snapshot.value = core.snapshot().toUi()
+            res
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Delete failed.") }
     }
 
     override suspend fun panicWipe(): ActionOutcome = withContext(Dispatchers.IO) {
-        val res = core.panicWipe().toUi()
-        _snapshot.value = core.snapshot().toUi()
-        res
+        runCatching {
+            val res = core.panicWipe().toUi()
+            _snapshot.value = core.snapshot().toUi()
+            res
+        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Wipe failed.") }
     }
 
     override suspend fun generateQr(text: String): QrMatrixUi = withContext(Dispatchers.IO) {
-        core.generateQr(text).toUi()
+        runCatching { core.generateQr(text).toUi() }
+            .getOrElse { QrMatrixUi(size = 0, modules = emptyList()) }
     }
 
     override suspend fun shutdown() = withContext(Dispatchers.IO) {
-        core.clearListener()
-        core.shutdown()
+        runCatching { core.clearListener() }
+        runCatching { core.shutdown() }
+        Unit
     }
 }
 
@@ -636,6 +754,7 @@ private fun AppSettings.toUi() = AppSettingsUi(
     notifyBrowserDesktop = notifyBrowserDesktop,
     notifyBadge = notifyBadge,
     notifySound = notifySound,
+    hapticsEnabled = hapticsEnabled,
     ephemeralMode = ephemeralMode,
     dedupeDownloads = dedupeDownloads,
     malwareGuard = malwareGuard,
@@ -731,6 +850,7 @@ private fun AppSettingsUi.toNative() = AppSettings(
     notifyBrowserDesktop = notifyBrowserDesktop,
     notifyBadge = notifyBadge,
     notifySound = notifySound,
+    hapticsEnabled = hapticsEnabled,
     ephemeralMode = ephemeralMode,
     dedupeDownloads = dedupeDownloads,
     malwareGuard = malwareGuard,

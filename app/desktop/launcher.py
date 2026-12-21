@@ -33,7 +33,7 @@ def repo_root():
     return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 def theme_bg(settings):
-    mode = str((settings or {}).get("theme") or "dark").strip().lower()
+    mode = str((settings or {}).get("theme") or "system").strip().lower()
     return LIGHT_BG if mode == "light" else DARK_BG
 
 def find_aria2_bin(explicit="", exe_name="aria2c"):

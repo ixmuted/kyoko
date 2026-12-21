@@ -408,56 +408,52 @@ fun M3ESegmentedControl(
     if (options.isEmpty()) return
     val clamped = selectedIndex.coerceIn(0, options.lastIndex)
 
-    BoxWithConstraints(
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .height(40.dp)
             .clip(KyokoShapes.Pill)
             .background(palette.bgSurface2)
             .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val density = LocalDensity.current
-        val itemWidthPx = with(density) { (maxWidth / options.size).toPx() }
-        val pillX by animateFloatAsState(
-            targetValue = clamped * itemWidthPx,
-            animationSpec = KyokoMotion.dockPillSpring(),
-            label = "segPillX",
-        )
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(pillX.roundToInt(), 0) }
-                .width(maxWidth / options.size)
-                .height(34.dp)
-                .clip(KyokoShapes.Pill)
-                .background(palette.bgSheet)
-                .border(1.dp, palette.borderSubtle, KyokoShapes.Pill),
-        )
-        Row(modifier = Modifier.fillMaxWidth()) {
-            options.forEachIndexed { idx, label ->
-                val active = idx == clamped
-                val txtColor by animateColorAsState(
-                    targetValue = if (active) palette.inkPrimary else palette.inkMuted,
-                    animationSpec = KyokoMotion.pressMorphSpring(),
-                    label = "segTxt",
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(34.dp)
-                        .clip(KyokoShapes.Pill)
-                        .clickable { onSelect(idx) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = typo.caption.copy(
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        ),
-                        color = txtColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+        options.forEachIndexed { idx, label ->
+            val active = idx == clamped
+            val pillBg by animateColorAsState(
+                targetValue = if (active) palette.bgSheet else Color.Transparent,
+                animationSpec = androidx.compose.animation.core.tween(160),
+                label = "segBg_$idx",
+            )
+            val txtColor by animateColorAsState(
+                targetValue = if (active) palette.inkPrimary else palette.inkMuted,
+                animationSpec = androidx.compose.animation.core.tween(160),
+                label = "segTxt_$idx",
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp)
+                    .clip(KyokoShapes.Pill)
+                    .background(pillBg)
+                    .then(
+                        if (active) Modifier.border(1.dp, palette.borderSubtle, KyokoShapes.Pill) else Modifier,
                     )
-                }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onSelect(idx) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = typo.caption.copy(
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = txtColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -472,6 +468,7 @@ fun M3ETextField(
     label: String? = null,
     singleLine: Boolean = true,
     minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else 4,
     leadingIcon: KyokoIconName? = null,
     trailingContent: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
@@ -505,7 +502,7 @@ fun M3ETextField(
                         text = placeholder,
                         style = typo.body,
                         color = palette.inkSubtle,
-                        maxLines = if (singleLine) 1 else 3,
+                        maxLines = if (singleLine) 1 else maxLines.coerceAtMost(3),
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -515,6 +512,7 @@ fun M3ETextField(
                     textStyle = typo.body.copy(color = palette.inkPrimary),
                     singleLine = singleLine,
                     minLines = minLines,
+                    maxLines = maxLines,
                     cursorBrush = SolidColor(palette.accent),
                     keyboardOptions = keyboardOptions,
                     modifier = Modifier.fillMaxWidth(),
