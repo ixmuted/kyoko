@@ -9,9 +9,16 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.PowerManager
 
+data class PowerNetworkState(
+    val batterySaver: Boolean = false,
+    val metered: Boolean = false,
+    val offline: Boolean = false,
+)
+
 class PowerNetworkObserver(
     private val context: Context,
-    private val onChange: (batterySaver: Boolean, metered: Boolean) -> Unit,
+    private val onChange: (batterySaver: Boolean, metered: Boolean) -> Unit = { _, _ -> },
+    private val onStateChange: (PowerNetworkState) -> Unit = {},
 ) {
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     private val connectivityManager =
@@ -52,22 +59,30 @@ class PowerNetworkObserver(
         runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
     }
 
-    fun currentState(): Pair<Boolean, Boolean> {
+    fun currentDetailedState(): PowerNetworkState {
         val batterySaver = runCatching { powerManager.isPowerSaveMode }.getOrDefault(false)
-        val metered = runCatching {
+        val (metered, offline) = runCatching {
             val net = connectivityManager.activeNetwork
             val caps = net?.let { connectivityManager.getNetworkCapabilities(it) }
-            if (caps != null) {
-                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            if (caps == null) {
+                false to true
             } else {
-                connectivityManager.isActiveNetworkMetered
+                val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                val isMetered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                isMetered to !hasInternet
             }
-        }.getOrDefault(false)
-        return batterySaver to metered
+        }.getOrDefault(false to false)
+        return PowerNetworkState(batterySaver = batterySaver, metered = metered, offline = offline)
+    }
+
+    fun currentState(): Pair<Boolean, Boolean> {
+        val st = currentDetailedState()
+        return st.batterySaver to st.metered
     }
 
     private fun emitCurrent() {
-        val (bs, met) = currentState()
-        onChange(bs, met)
+        val st = currentDetailedState()
+        onChange(st.batterySaver, st.metered)
+        onStateChange(st)
     }
 }
