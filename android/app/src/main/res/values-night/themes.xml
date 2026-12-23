@@ -4,7 +4,7 @@
         <item name="android:windowBackground">#0B0B0B</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:statusBarColor">#0B0B0B</item>
-        <item name="android:navigationBarColor">#141413</item>
+        <item name="android:navigationBarColor">#191919</item>
     </style>
 
     <style name="Theme.Kyoko.Starting" parent="Theme.SplashScreen">
