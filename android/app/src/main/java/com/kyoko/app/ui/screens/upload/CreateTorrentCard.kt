@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
@@ -46,6 +47,7 @@ fun CreateTorrentCard(
     pickedPath: String,
     creating: Boolean,
     hashProgress: Float,
+    advancedMode: Boolean = false,
     onPickFolder: () -> Unit,
     onPickFile: () -> Unit,
     onCreateAndSeed: (
@@ -108,7 +110,7 @@ fun CreateTorrentCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 KyokoIcon(KyokoIconName.Folder, size = 16.dp, tint = palette.brandPebble)
-                Text(pickedPath, style = typo.monoCode, color = palette.inkPrimary)
+                Text(pickedPath, style = typo.monoCode, color = palette.inkPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
 
@@ -119,23 +121,6 @@ fun CreateTorrentCard(
             placeholder = "Defaults to folder or file name",
         )
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Piece size", style = typo.caption, color = palette.inkSecondary, modifier = Modifier.padding(start = 4.dp))
-            M3ESegmentedControl(
-                options = PieceOptions.map { it.second },
-                selectedIndex = pieceIdx,
-                onSelect = { pieceIdx = it },
-            )
-        }
-
-        M3ETextField(
-            value = trackersRaw,
-            onValueChange = { trackersRaw = it },
-            label = "Trackers",
-            singleLine = false,
-            minLines = 2,
-        )
-
         M3ETextField(
             value = comment,
             onValueChange = { comment = it },
@@ -143,18 +128,39 @@ fun CreateTorrentCard(
             placeholder = "Shared via Kyoko Android",
         )
 
-        M3ECardGroup {
-            M3ESegmentedItem(index = 0, count = 1, onClick = { privateTorrent = !privateTorrent }) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Private tracker mode", style = typo.cardTitle, color = palette.inkPrimary)
-                        Text("Disables DHT & PEX inside .torrent info dict", style = typo.caption, color = palette.inkMuted)
+        AnimatedVisibility(visible = advancedMode) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Piece size", style = typo.caption, color = palette.inkSecondary, modifier = Modifier.padding(start = 4.dp))
+                    M3ESegmentedControl(
+                        options = PieceOptions.map { it.second },
+                        selectedIndex = pieceIdx,
+                        onSelect = { pieceIdx = it },
+                    )
+                }
+
+                M3ETextField(
+                    value = trackersRaw,
+                    onValueChange = { trackersRaw = it },
+                    label = "Trackers",
+                    singleLine = false,
+                    minLines = 2,
+                )
+
+                M3ECardGroup {
+                    M3ESegmentedItem(index = 0, count = 1, onClick = { privateTorrent = !privateTorrent }) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Private tracker mode", style = typo.cardTitle, color = palette.inkPrimary)
+                                Text("Disables DHT & PEX inside .torrent info dict", style = typo.caption, color = palette.inkMuted)
+                            }
+                            KyokoSwitch(checked = privateTorrent, onCheckedChange = { privateTorrent = it })
+                        }
                     }
-                    KyokoSwitch(checked = privateTorrent, onCheckedChange = { privateTorrent = it })
                 }
             }
         }
