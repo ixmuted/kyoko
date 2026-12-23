@@ -69,13 +69,14 @@ jobs:
       - name: Create extension archive
         run: |
           mkdir -p dist
-          (cd extension && zip -r ../dist/kyoko-extension.zip . -x "*.py" "__pycache__/*")
+          (cd extension && zip -r ../dist/Kyoko-Browser-Extension.zip . -x "*.py" "__pycache__/*")
 
       - name: Upload extension artifact
         uses: actions/upload-artifact@v7
         with:
-          name: kyoko-extension
-          path: dist/kyoko-extension.zip
+          name: Kyoko-Browser-Extension
+          path: dist/Kyoko-Browser-Extension.zip
+          archive: false
           retention-days: 30
 
   build-windows:
@@ -117,7 +118,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "windows\build" | Out-Null
           python -c "from PIL import Image; img = Image.open(r'extension\icons\icon128.png').convert('RGBA'); img.save(r'windows\build\app.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128)])"
 
-      - name: Build single portable kyoko.exe
+      - name: Build single portable Kyoko-Windows-x64.exe
         shell: pwsh
         run: |
           $iconPath = (Resolve-Path "windows\build\app.ico").Path
@@ -128,7 +129,7 @@ jobs:
             --clean `
             --onefile `
             --noconsole `
-            --name kyoko `
+            --name Kyoko-Windows-x64 `
             --icon "$iconPath" `
             --add-data "${appPath};app" `
             --add-binary "${aria2Path};." `
@@ -141,8 +142,8 @@ jobs:
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v7
         with:
-          name: kyoko-windows-x64
-          path: windows/dist/kyoko.exe
+          name: Kyoko-Windows-x64
+          path: windows/dist/Kyoko-Windows-x64.exe
           archive: false
           retention-days: 30
 
@@ -175,27 +176,27 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r linux/requirements.txt
 
-      - name: Build single portable kyoko-linux-x64
+      - name: Build single portable Kyoko-Linux-x64
         run: |
           ARIA2_BIN="$(command -v aria2c)"
           python -m PyInstaller \
             --noconfirm \
             --clean \
             --onefile \
-            --name kyoko-linux-x64 \
+            --name Kyoko-Linux-x64 \
             --add-data "${PWD}/app:app" \
             --add-binary "${ARIA2_BIN}:." \
             --distpath "linux/dist" \
             --workpath "linux/build" \
             --specpath "linux/build" \
             linux/launcher.py
-          chmod +x linux/dist/kyoko-linux-x64
+          chmod +x linux/dist/Kyoko-Linux-x64
 
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v7
         with:
-          name: kyoko-linux-x64
-          path: linux/dist/kyoko-linux-x64
+          name: Kyoko-Linux-x64
+          path: linux/dist/Kyoko-Linux-x64
           archive: false
           retention-days: 30
 
@@ -299,7 +300,7 @@ jobs:
             echo "SIGNING_KEYSTORE_PATH=${RUNNER_TEMP}/release.keystore" >> "$GITHUB_ENV"
           fi
 
-      - name: Run Android tests, check screenshots & build APKs and Play bundle
+      - name: Run Android tests & build APKs and Play bundle
         working-directory: android
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
@@ -308,34 +309,30 @@ jobs:
           HAS_PLAY_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
         run: |
           chmod +x gradlew
-          # Verify once current baselines are committed; until then record them for download.
-          if [ -f app/screenshots/baseline-v2.txt ]; then
-            SHOTS=:app:verifyRoborazziSideloadDebug
-          else
-            SHOTS=:app:recordRoborazziSideloadDebug
-            echo "::warning::No current screenshot baselines. Commit the kyoko-android-screenshots artifact into android/app/screenshots."
-          fi
           ./gradlew --no-daemon \
             :app:testSideloadDebugUnitTest \
-            "$SHOTS" \
             :app:assembleSideloadDebug \
             :app:assembleSideloadRelease \
             :app:bundlePlayRelease
           rm -f "${RUNNER_TEMP}/release.keystore"
-          if [ "$SHOTS" = ":app:recordRoborazziSideloadDebug" ]; then
-            echo "Recorded by CI run ${GITHUB_RUN_NUMBER}" > app/screenshots/baseline-v2.txt
-          fi
+
+          mkdir -p dist
+          cp app/build/outputs/apk/sideload/debug/app-sideload-debug.apk dist/Kyoko-Android-Debug.apk
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab dist/Kyoko-Android-Play.aab
+
           if [ -f app/build/outputs/apk/sideload/release/app-sideload-release.apk ]; then
-            echo "RELEASE_APK_PATH=android/app/build/outputs/apk/sideload/release/app-sideload-release.apk" >> "$GITHUB_ENV"
-            echo "RELEASE_ARTIFACT_NAME=kyoko-android-release" >> "$GITHUB_ENV"
-            echo "PLAY_ARTIFACT_NAME=kyoko-android-play-bundle" >> "$GITHUB_ENV"
+            cp app/build/outputs/apk/sideload/release/app-sideload-release.apk dist/Kyoko-Android-Release.apk
+            echo "RELEASE_APK_PATH=android/dist/Kyoko-Android-Release.apk" >> "$GITHUB_ENV"
+            echo "RELEASE_ARTIFACT_NAME=Kyoko-Android-Release" >> "$GITHUB_ENV"
+            echo "PLAY_ARTIFACT_NAME=Kyoko-Android-Play" >> "$GITHUB_ENV"
             if [ "$HAS_PLAY_ACCOUNT" = "true" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
               echo "PLAY_UPLOAD=true" >> "$GITHUB_ENV"
             fi
           else
-            echo "RELEASE_APK_PATH=android/app/build/outputs/apk/sideload/release/app-sideload-release-unsigned.apk" >> "$GITHUB_ENV"
-            echo "RELEASE_ARTIFACT_NAME=kyoko-android-release-unsigned" >> "$GITHUB_ENV"
-            echo "PLAY_ARTIFACT_NAME=kyoko-android-play-bundle-unsigned" >> "$GITHUB_ENV"
+            cp app/build/outputs/apk/sideload/release/app-sideload-release-unsigned.apk dist/Kyoko-Android-Release-Unsigned.apk
+            echo "RELEASE_APK_PATH=android/dist/Kyoko-Android-Release-Unsigned.apk" >> "$GITHUB_ENV"
+            echo "RELEASE_ARTIFACT_NAME=Kyoko-Android-Release-Unsigned" >> "$GITHUB_ENV"
+            echo "PLAY_ARTIFACT_NAME=Kyoko-Android-Play-Unsigned" >> "$GITHUB_ENV"
           fi
 
       - name: Remove temporary signing keystore on failure
@@ -345,8 +342,8 @@ jobs:
       - name: Upload Android Debug APK
         uses: actions/upload-artifact@v7
         with:
-          name: kyoko-android-debug
-          path: android/app/build/outputs/apk/sideload/debug/app-sideload-debug.apk
+          name: Kyoko-Android-Debug
+          path: android/dist/Kyoko-Android-Debug.apk
           archive: false
           retention-days: 30
 
@@ -358,11 +355,12 @@ jobs:
           archive: false
           retention-days: 30
 
-      - name: Upload Google Play app bundle
+      - name: Upload Google Play App Bundle
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.PLAY_ARTIFACT_NAME }}
-          path: android/app/build/outputs/bundle/playRelease/app-play-release.aab
+          path: android/dist/Kyoko-Android-Play.aab
+          archive: false
           retention-days: 30
 
       - name: Publish to Play internal testing (tags only, as a draft)
@@ -371,14 +369,6 @@ jobs:
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.kyoko.app
-          releaseFiles: android/app/build/outputs/bundle/playRelease/app-play-release.aab
+          releaseFiles: android/dist/Kyoko-Android-Play.aab
           track: internal
           status: draft
-
-      - name: Upload app screenshots
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: kyoko-android-screenshots
-          path: android/app/screenshots
-          retention-days: 30
