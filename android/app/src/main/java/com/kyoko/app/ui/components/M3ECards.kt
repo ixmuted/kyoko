@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -53,6 +54,8 @@ import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
 import kotlin.math.roundToInt
+
+val LocalKyokoHapticsEnabled = compositionLocalOf { true }
 
 @Composable
 fun M3ESectionLabel(
@@ -151,6 +154,7 @@ fun M3ESegmentedItem(
         Modifier
     }
 
+    val hapticsAllowed = LocalKyokoHapticsEnabled.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -163,6 +167,7 @@ fun M3ESegmentedItem(
                     Modifier.combinedClickable(
                         interactionSource = interaction,
                         indication = null,
+                        hapticFeedbackEnabled = hapticsAllowed,
                         onClick = { onClick?.invoke() },
                         onLongClick = onLongClick,
                     )
