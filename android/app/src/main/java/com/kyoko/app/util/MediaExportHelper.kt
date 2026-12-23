@@ -63,11 +63,46 @@ object MediaExportHelper {
     }
 
     fun scan(context: Context, paths: List<String>) {
-        runCatching { MediaScannerConnection.scanFile(context, paths.toTypedArray(), null, null) }
+        if (paths.isEmpty()) return
+        val mimes = paths.map { mimeOf(File(it)) }.toTypedArray()
+        runCatching { MediaScannerConnection.scanFile(context, paths.toTypedArray(), mimes, null) }
     }
 
     fun forgetPublished(context: Context) {
         context.getSharedPreferences(LEDGER, Context.MODE_PRIVATE).edit().clear().apply()
+    }
+
+    /** Prunes stale temp zip archives, orphan caches, and unreferenced upload staging files so storage never bloats. */
+    fun cleanupTempStorage(
+        context: Context,
+        protectedPaths: Set<String> = emptySet(),
+        maxAgeMs: Long = 3_600_000L,
+    ) {
+        val cutoff = System.currentTimeMillis() - maxAgeMs
+        val tempDirs = listOfNotNull(
+            File(context.filesDir, "kyoko_state/tmp_zips"),
+            File(context.filesDir, "state/tmp_zips"),
+            File(context.filesDir, "tmp_zips"),
+            File(context.cacheDir, "tmp_zips"),
+            context.externalCacheDir?.let { File(it, "tmp_zips") },
+        )
+        for (dir in tempDirs) {
+            if (!dir.exists() || !dir.isDirectory) continue
+            dir.listFiles()?.forEach { child ->
+                if (child.lastModified() < cutoff) {
+                    runCatching { child.deleteRecursively() }
+                }
+            }
+        }
+        val staging = File(context.filesDir, "upload_staging")
+        if (staging.exists() && staging.isDirectory) {
+            staging.listFiles()?.forEach { child ->
+                val keep = child.absolutePath in protectedPaths
+                if (!keep && child.lastModified() < cutoff) {
+                    runCatching { child.deleteRecursively() }
+                }
+            }
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -118,6 +153,18 @@ object MediaExportHelper {
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val resolver = context.contentResolver
+        // Avoid duplicate MediaStore entries (e.g. file (1).mkv) if already exported
+        val alreadyExists = runCatching {
+            val sel = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.SIZE}=?"
+            resolver.query(
+                collection,
+                arrayOf(MediaStore.MediaColumns._ID),
+                sel,
+                arrayOf(file.name, file.length().toString()),
+                null,
+            )?.use { it.moveToFirst() } ?: false
+        }.getOrDefault(false)
+        if (alreadyExists) return true
         val item = runCatching { resolver.insert(collection, values) }.getOrNull() ?: return false
         return runCatching {
             val out = resolver.openOutputStream(item) ?: error("No output stream")
