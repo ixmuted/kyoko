@@ -88,6 +88,13 @@ enum class KyokoIconName {
     Globe,
     Network,
     Wifi,
+    WifiOff,
+    Vibrate,
+    BatteryLow,
+    ForceRestart,
+    PortForward,
+    PeerExchange,
+    Radio,
     Zap,
     Cpu,
     HardDrive,
@@ -314,6 +321,43 @@ fun KyokoIconName.toImageVector(): ImageVector = iconCache.getOrPut(this) {
                 stroke("M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3M12 12V8")
             }
             KyokoIconName.Wifi -> stroke("M12 20h.01M2 8.82a15 15 0 0 1 20 0M5 12.859a10 10 0 0 1 14 0M8.5 16.429a5 5 0 0 1 7 0")
+            KyokoIconName.WifiOff -> {
+                stroke("M12 20h.01M8.5 16.429a5 5 0 0 1 7 0M5 12.859a10 10 0 0 1 5.17-2.69M19 12.859a10 10 0 0 0-2.007-1.523M2 8.82a15 15 0 0 1 4.177-2.643M22 8.82a15 15 0 0 0-11.288-3.764M2 2l20 20")
+            }
+            KyokoIconName.Vibrate -> {
+                stroke("m2 8 2 2-2 2 2 2-2 2")
+                stroke("m22 8-2 2 2 2-2 2 2 2")
+                stroke(rectPathString(8f, 5f, 8f, 14f, 1.5f))
+            }
+            KyokoIconName.BatteryLow -> {
+                stroke(rectPathString(2f, 6f, 16f, 12f, 2f))
+                stroke("M22 10v4")
+                stroke("M6 10v4")
+            }
+            KyokoIconName.ForceRestart -> {
+                stroke("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8")
+                stroke("M3 3v5h5")
+                stroke("M12 7v5l3 2")
+            }
+            KyokoIconName.PortForward -> {
+                stroke("m17 2 4 4-4 4")
+                stroke("M3 11v-1a4 4 0 0 1 4-4h14")
+                stroke("m7 22-4-4 4-4")
+                stroke("M21 13v1a4 4 0 0 1-4 4H3")
+            }
+            KyokoIconName.PeerExchange -> {
+                stroke("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2")
+                stroke("M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0")
+                stroke("M22 21v-2a4 4 0 0 0-3-3.87")
+                stroke("M16 3.13a4 4 0 0 1 0 7.75")
+            }
+            KyokoIconName.Radio -> {
+                stroke("M4.9 19.1C1 15.2 1 8.8 4.9 4.9")
+                stroke("M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5")
+                stroke("M12 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0")
+                stroke("M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5")
+                stroke("M19.1 4.9C23 8.8 23 15.1 19.1 19")
+            }
             KyokoIconName.Zap -> stroke("M13 2.5 4.5 13.5h6.5L10 21.5l8.5-11h-6.5L13 2.5Z")
             KyokoIconName.Cpu -> {
                 stroke(rectPathString(6f, 6f, 12f, 12f, 2f))
