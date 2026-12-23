@@ -296,7 +296,7 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
                     zipPath = "",
                     filename = "",
                     filesCount = 0,
-                    sizeBytes = 0L,
+                    size = 0L,
                 )
             }
     }

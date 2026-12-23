@@ -54,6 +54,8 @@ import com.kyoko.app.util.MediaKind
 import com.kyoko.app.util.StorageRoots
 import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.ui.navigation.HeaderCircleButton
+import com.kyoko.app.ui.navigation.HeaderSegmentedAction
+import com.kyoko.app.ui.navigation.HeaderSegmentedGroup
 import com.kyoko.app.ui.navigation.HeaderSegmentedPair
 import com.kyoko.app.ui.navigation.KyokoShell
 import com.kyoko.app.ui.navigation.KyokoTab
