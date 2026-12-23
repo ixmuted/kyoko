@@ -194,7 +194,7 @@ fun FilesSheet(
     pendingDelete?.let { file ->
         KyokoConfirmDialog(
             title = "Delete file?",
-            body = "\"${file.name}\" will be deleted from storage. This cannot be undone.",
+            body = "\"${Formatters.truncateName(file.name)}\" will be deleted from storage. This cannot be undone.",
             confirmLabel = "Delete",
             danger = true,
             onDismiss = { pendingDelete = null },
