@@ -356,22 +356,50 @@ impl KyokoEngine {
         let Some(pos) = guard.iter().position(|j| j.id == job_id) else {
             return ActionResult::fail("Transfer not found.");
         };
-        if direction == "up" && pos > 0 {
+        let moved = if direction == "up" && pos > 0 {
             guard.swap(pos, pos - 1);
+            true
         } else if direction == "down" && pos + 1 < guard.len() {
             guard.swap(pos, pos + 1);
-        }
+            true
+        } else {
+            false
+        };
         drop(guard);
+        if !moved {
+            return ActionResult::success(if direction == "up" {
+                "Already at top of queue"
+            } else {
+                "Already at bottom of queue"
+            });
+        }
         self.persist_queue();
-        ActionResult::success(format!("Moved {direction}"))
+        ActionResult::success(if direction == "up" { "Moved up in queue" } else { "Moved down in queue" })
     }
 
     pub fn force_start(&self, job_id: &str) -> ActionResult {
+        let tid = {
+            let mut guard = self.jobs.write();
+            let Some(jm) = guard.iter_mut().find(|j| j.id == job_id) else {
+                return ActionResult::fail("Transfer not found.");
+            };
+            jm.user_paused = false;
+            jm.manual_seed_override = true;
+            jm.rqbit_id
+        };
+        self.persist_queue();
+        if let (Some(sess), Some(id)) = (self.session.read().clone(), tid) {
+            if let Some(mgr) = sess.get(id.into()) {
+                let _ = self.runtime.block_on(sess.unpause(&mgr));
+                self.log("info", &format!("Force-started transfer {job_id}"));
+                return ActionResult::success("Force-started transfer");
+            }
+        }
         self.resume_job(job_id)
     }
 
     pub fn recheck_job(&self, job_id: &str) -> ActionResult {
-        // Re-verify existing files cleanly via librqbit overwrite/check
+        // Re-verify existing files cleanly via librqbit pause/unpause cycle
         let jm = self.jobs.read().iter().find(|j| j.id == job_id).cloned();
         let Some(meta) = jm else {
             return ActionResult::fail("Transfer not found.");
@@ -379,10 +407,14 @@ impl KyokoEngine {
         if let Some(sess) = self.session.read().clone() {
             if let Some(tid) = meta.rqbit_id {
                 if let Some(mgr) = sess.get(tid.into()) {
+                    let was_paused = meta.user_paused;
                     let _ = self.runtime.block_on(sess.pause(&mgr));
-                    let _ = self.runtime.block_on(sess.unpause(&mgr));
+                    std::thread::sleep(std::time::Duration::from_millis(120));
+                    if !was_paused {
+                        let _ = self.runtime.block_on(sess.unpause(&mgr));
+                    }
                     self.log("info", &format!("Piece verification requested for {}", meta.name));
-                    return ActionResult::success("Recheck started");
+                    return ActionResult::success("Piece recheck triggered");
                 }
             }
         }
@@ -398,7 +430,10 @@ impl KyokoEngine {
             if let Some(tid) = meta.rqbit_id {
                 if let Some(mgr) = sess.get(tid.into()) {
                     let _ = self.runtime.block_on(sess.pause(&mgr));
-                    let _ = self.runtime.block_on(sess.unpause(&mgr));
+                    std::thread::sleep(std::time::Duration::from_millis(120));
+                    if !meta.user_paused {
+                        let _ = self.runtime.block_on(sess.unpause(&mgr));
+                    }
                     self.log("info", &format!("Tracker reannounce triggered for {}", meta.name));
                     return ActionResult::success("Reannounce sent to trackers");
                 }
@@ -416,6 +451,7 @@ impl KyokoEngine {
         let state = jm.super_seeding;
         let name = jm.name.clone();
         drop(guard);
+        self.persist_queue();
         self.log("info", &format!("Super-seeding {} for {}", if state { "ON" } else { "OFF" }, name));
         let mut res = ActionResult::success(if state { "Super-seeding ON" } else { "Super-seeding OFF" });
         res.value_flag = state;
@@ -497,29 +533,34 @@ impl KyokoEngine {
                 "Transfer not active."
             });
         };
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        if !enable {
+            if let (Some(sess), Some(id)) = (self.session.read().clone(), tid) {
+                if let Some(handle) = sess.get(id.into()) {
+                    let _ = self.runtime.block_on(sess.pause(&handle));
+                }
+            }
+            if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
+                jm.user_paused = true;
+                jm.manual_seed_override = false;
+                jm.last_note = "Seeding stopped".to_string();
+            }
+            self.persist_queue();
+            return ActionResult::success("Seeding stopped");
+        }
         let (Some(sess), Some(id)) = (self.session.read().clone(), tid) else {
             return ActionResult::fail("Engine session unavailable.");
         };
         if let Some(handle) = sess.get(id.into()) {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-            if enable {
-                let _ = self.runtime.block_on(sess.unpause(&handle));
-                if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
-                    jm.user_paused = false;
-                    jm.manual_seed_override = true;
-                    jm.completed_at = now;
-                }
-                self.persist_queue();
-                ActionResult::success("Seeding started")
-            } else {
-                let _ = self.runtime.block_on(sess.pause(&handle));
-                if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
-                    jm.user_paused = true;
-                    jm.manual_seed_override = false;
-                }
-                self.persist_queue();
-                ActionResult::success("Seeding stopped")
+            let _ = self.runtime.block_on(sess.unpause(&handle));
+            if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
+                jm.user_paused = false;
+                jm.manual_seed_override = true;
+                jm.completed_at = now;
+                jm.last_note = "Seeding".to_string();
             }
+            self.persist_queue();
+            ActionResult::success("Seeding started")
         } else {
             ActionResult::fail("Torrent handle unavailable.")
         }
