@@ -406,7 +406,7 @@ impl KyokoEngine {
                         status = "error".to_string();
                         note = err;
                     } else if st.finished {
-                        if matches!(st.state, librqbit::TorrentStatsState::Paused) {
+                        if jm.user_paused || matches!(st.state, librqbit::TorrentStatsState::Paused) {
                             status = "paused".to_string();
                         } else {
                             status = "seeding".to_string();
