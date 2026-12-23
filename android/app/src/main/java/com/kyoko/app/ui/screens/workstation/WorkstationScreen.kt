@@ -57,6 +57,7 @@ fun WorkstationScreen(
     onTogglePauseJob: (JobUi) -> Unit,
     greetingOverride: String? = null,
     busy: Map<String, Float> = emptyMap(),
+    isOffline: Boolean = false,
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -167,7 +168,7 @@ fun WorkstationScreen(
             }
 
             item(key = "stats") {
-                WorkstationStatsGrid(snapshot = snapshot)
+                WorkstationStatsGrid(snapshot = snapshot, isOffline = isOffline)
             }
 
             item(key = "list_header") {
