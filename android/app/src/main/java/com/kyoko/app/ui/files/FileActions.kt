@@ -61,6 +61,17 @@ class FileActionsState(private val scope: CoroutineScope) {
         saveRequest = null
     }
 
+    var pendingZipSave by mutableStateOf<Pair<File, String>?>(null)
+        private set
+
+    fun requestSaveZip(tempZip: File, suggestedName: String) {
+        pendingZipSave = tempZip to suggestedName
+    }
+
+    fun clearZipSave() {
+        pendingZipSave = null
+    }
+
     /** Runs [work] with a card loader that stays up long enough to be seen. */
     fun runBusy(keys: Collection<String>, work: suspend () -> Unit) {
         val fresh = keys.filter { it !in busy }
@@ -141,6 +152,50 @@ fun FileActionsHost(
     }
     val pickTree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         finish(it)
+    }
+
+    var activeZip by remember { mutableStateOf<Pair<File, String>?>(null) }
+    val pickZipDestination = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val pair = activeZip
+        activeZip = null
+        val target = result.data?.data
+        if (pair == null) return@rememberLauncherForActivityResult
+        val (tempZip, suggested) = pair
+        if (target == null) {
+            runCatching { tempZip.delete() }
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                try {
+                    FileTransfer.copyToDocument(context, tempZip, target) {}
+                    true
+                } catch (_: Exception) {
+                    false
+                } finally {
+                    runCatching { tempZip.delete() }
+                }
+            }
+            onToast(if (saved) "Saved $suggested" else "Could not save $suggested", !saved)
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(state.pendingZipSave) {
+        val pair = state.pendingZipSave ?: return@LaunchedEffect
+        state.clearZipSave()
+        activeZip = pair
+        runCatching {
+            pickZipDestination.launch(
+                Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/zip")
+                    .putExtra(Intent.EXTRA_TITLE, pair.second),
+            )
+        }.onFailure {
+            activeZip = null
+            runCatching { pair.first.delete() }
+            onToast("No file picker available", true)
+        }
     }
 
     fun launch(request: SaveRequest, move: Boolean) {
