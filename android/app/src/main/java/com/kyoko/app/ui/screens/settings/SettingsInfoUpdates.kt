@@ -37,6 +37,8 @@ import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.ui.components.M3EPillButton
 import com.kyoko.app.ui.components.M3ESegmentedControl
 import com.kyoko.app.ui.components.M3ESegmentedItem
+import com.kyoko.app.ui.components.SkeletonBlock
+import com.kyoko.app.ui.components.rememberSkeletonAlpha
 import com.kyoko.app.util.ReleaseInfo
 import com.kyoko.app.util.UpdateChecker
 
@@ -142,63 +144,84 @@ fun UpdatesDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Software Updates", style = typo.sheetTitle, color = palette.inkPrimary)
-            Text(
-                text = when {
-                    loading -> "Checking GitHub releases..."
-                    errorMsg != null -> errorMsg.orEmpty()
-                    hasUpdate -> "Update available (${releases.firstOrNull()?.tag})"
-                    else -> "You're up to date (v$currentVersion)"
-                },
-                style = typo.bodyMedium,
-                color = if (hasUpdate) palette.brandPebble else palette.inkSecondary,
-            )
-
             if (loading) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    CircularProgressIndicator(color = palette.brandPebble, modifier = Modifier.size(26.dp), strokeWidth = 2.dp)
-                }
-            } else if (releases.isNotEmpty()) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
-                    verticalArrangement = Arrangement.spacedBy(KyokoShapes.CardGroupGap),
-                ) {
-                    itemsIndexed(releases) { idx, rel ->
-                        M3ESegmentedItem(index = idx, count = releases.size) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(rel.name, style = typo.cardTitle, color = palette.inkPrimary)
-                                    Text(rel.publishedAt, style = typo.monoMetric, color = palette.inkMuted)
+                val shimmerAlpha = rememberSkeletonAlpha()
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SkeletonBlock(alpha = shimmerAlpha, width = 180.dp, height = 14.dp, corner = 7.dp)
+                    M3ECardGroup {
+                        repeat(2) { idx ->
+                            M3ESegmentedItem(index = idx, count = 2) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        SkeletonBlock(alpha = shimmerAlpha, width = 110.dp, height = 14.dp, corner = 7.dp)
+                                        SkeletonBlock(alpha = shimmerAlpha, width = 64.dp, height = 11.dp, corner = 6.dp)
+                                    }
+                                    SkeletonBlock(alpha = shimmerAlpha, height = 11.dp, corner = 6.dp)
+                                    SkeletonBlock(alpha = shimmerAlpha, width = 200.dp, height = 11.dp, corner = 6.dp)
                                 }
-                                if (rel.notes.isNotBlank()) {
-                                    Text(UpdateChecker.summarize(rel.notes), style = typo.caption, color = palette.inkSecondary)
+                            }
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SkeletonBlock(alpha = shimmerAlpha, height = 42.dp, corner = 21.dp, modifier = Modifier.weight(1f))
+                        SkeletonBlock(alpha = shimmerAlpha, height = 42.dp, corner = 21.dp, modifier = Modifier.weight(1f))
+                    }
+                }
+            } else {
+                Text(
+                    text = when {
+                        errorMsg != null -> errorMsg.orEmpty()
+                        hasUpdate -> "Update available (${releases.firstOrNull()?.tag})"
+                        else -> "You're up to date (v$currentVersion)"
+                    },
+                    style = typo.bodyMedium,
+                    color = if (hasUpdate) palette.accent else palette.inkSecondary,
+                )
+
+                if (releases.isNotEmpty()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                        verticalArrangement = Arrangement.spacedBy(KyokoShapes.CardGroupGap),
+                    ) {
+                        itemsIndexed(releases) { idx, rel ->
+                            M3ESegmentedItem(index = idx, count = releases.size) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(rel.name, style = typo.cardTitle, color = palette.inkPrimary)
+                                        Text(rel.publishedAt, style = typo.monoMetric, color = palette.inkMuted)
+                                    }
+                                    if (rel.notes.isNotBlank()) {
+                                        Text(UpdateChecker.summarize(rel.notes), style = typo.caption, color = palette.inkSecondary)
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                M3EPillButton(
-                    text = "View",
-                    onClick = {
-                        // Play builds must update through Play, so they never link to an APK.
-                        val target = if (BuildConfig.PLAY_BUILD) {
-                            "https://play.google.com/store/apps/details?id=${context.packageName}"
-                        } else {
-                            releases.firstOrNull()?.htmlUrl ?: "https://github.com/ixmuted/kyoko/releases"
-                        }
-                        openLink(context, target)
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                M3EPillButton(text = "Done", primary = true, onClick = onDismiss, modifier = Modifier.weight(1f))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    M3EPillButton(
+                        text = "View",
+                        onClick = {
+                            // Play builds must update through Play, so they never link to an APK.
+                            val target = if (BuildConfig.PLAY_BUILD) {
+                                "https://play.google.com/store/apps/details?id=${context.packageName}"
+                            } else {
+                                releases.firstOrNull()?.htmlUrl ?: "https://github.com/ixmuted/kyoko/releases"
+                            }
+                            openLink(context, target)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    M3EPillButton(text = "Done", primary = true, onClick = onDismiss, modifier = Modifier.weight(1f))
+                }
             }
         }
     }
