@@ -1,4 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#141413</color>
+    <color name="ic_launcher_background">#191919</color>
+    <color name="claude_bg_chrome">#0B0B0B</color>
+    <color name="claude_bg_canvas">#191919</color>
+    <color name="claude_bg_surface">#1F1F1F</color>
+    <color name="claude_bg_surface2">#2B2B2B</color>
+    <color name="claude_accent">#D97757</color>
+    <color name="claude_ink_primary">#EFEFEF</color>
+    <color name="claude_ink_muted">#9E9E9E</color>
+    <color name="claude_border">#2F2F2F</color>
+
+    <!-- Widget follows device theme: Claude Light -->
+    <color name="widget_bg">#FAF9F5</color>
+    <color name="widget_surface">#FFFFFF</color>
+    <color name="widget_surface2">#EFECE5</color>
+    <color name="widget_border">#E3DFD6</color>
+    <color name="widget_accent">#C6613F</color>
+    <color name="widget_ink_primary">#141413</color>
+    <color name="widget_ink_muted">#6B6860</color>
 </resources>
