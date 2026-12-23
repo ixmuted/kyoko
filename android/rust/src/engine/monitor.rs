@@ -66,7 +66,7 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                             jm.notified_error = true;
                             error_events.push((jm.id.clone(), jsum.name.clone(), jsum.note.clone()));
                         }
-                        if is_finished && !jm.manual_seed_override {
+                        if is_finished && !jm.user_paused && !jm.manual_seed_override {
                             let seed_start = if jm.completed_at > 0 { jm.completed_at } else { jm.created_at };
                             if cfg.seed_ratio > 0.0 && jsum.ratio >= cfg.seed_ratio {
                                 auto_pause_ids.push(jm.id.clone());
