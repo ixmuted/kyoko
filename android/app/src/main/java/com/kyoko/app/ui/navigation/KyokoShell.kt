@@ -58,6 +58,7 @@ fun KyokoShell(
     onSearchQueryChange: (String) -> Unit = {},
     onCloseSearch: () -> Unit = {},
     leadingBadgeAction: (() -> Unit)? = null,
+    renderToastInsideShell: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val palette = KyokoTheme.palette
@@ -116,7 +117,7 @@ fun KyokoShell(
                     modifier = Modifier
                         .fillMaxSize()
                         .widthIn(max = 880.dp)
-                        .let { if (!showDock) it.navigationBarsPadding() else it },
+                        // Keep bottom inset stable across drill-ins so subpages never jump
                 ) {
                     content()
                 }
@@ -130,7 +131,7 @@ fun KyokoShell(
             )
         }
 
-        AnimatedVisibility(
+        if (renderToastInsideShell) AnimatedVisibility(
             visible = toast != null,
             enter = fadeIn(KyokoMotion.fastFadeTween()) + slideInVertically { it / 2 },
             exit = fadeOut(KyokoMotion.fastFadeTween()) + slideOutVertically { it / 2 },
