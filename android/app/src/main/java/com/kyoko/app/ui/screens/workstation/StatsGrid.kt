@@ -23,6 +23,7 @@ import com.kyoko.app.util.Formatters
 @Composable
 fun WorkstationStatsGrid(
     snapshot: EngineSnapshotUi,
+    isOffline: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val palette = KyokoTheme.palette
@@ -53,6 +54,8 @@ fun WorkstationStatsGrid(
                 value = Formatters.formatSpeed(snapshot.aggUl.toDouble()),
                 icon = KyokoIconName.ArrowUp,
                 tint = palette.statusOk,
+                trailingIcon = if (isOffline) KyokoIconName.WifiOff else null,
+                trailingTint = palette.statusWarn,
                 modifier = Modifier.weight(1f),
             )
             MetricColumn(
@@ -68,6 +71,7 @@ fun WorkstationStatsGrid(
         SparklineChart(
             dlPoints = snapshot.sparkline,
             ulPoints = snapshot.ulSparkline,
+            isOffline = isOffline,
         )
 
         Row(
@@ -100,6 +104,8 @@ private fun MetricColumn(
     value: String,
     icon: KyokoIconName,
     tint: androidx.compose.ui.graphics.Color,
+    trailingIcon: KyokoIconName? = null,
+    trailingTint: androidx.compose.ui.graphics.Color = tint,
     alignEnd: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -122,6 +128,9 @@ private fun MetricColumn(
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
+            if (trailingIcon != null) {
+                KyokoIcon(trailingIcon, size = 13.dp, tint = trailingTint, contentDescription = "No internet")
+            }
         }
         Text(
             text = value,
