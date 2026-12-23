@@ -51,7 +51,7 @@ fun SettingsNetworkPage(
                 subtitle = "Caps speeds automatically when Android Battery Saver is active",
                 checked = settings.batterySaverThrottle,
                 onCheckedChange = { onUpdate(settings.copy(batterySaverThrottle = it), false) },
-                icon = KyokoIconName.Zap,
+                icon = KyokoIconName.BatteryLow,
                 index = 1,
                 count = 3,
             )
@@ -141,7 +141,7 @@ fun SettingsNetworkPage(
                 subtitle = "RFC 6886 gateway traversal",
                 checked = settings.enableNatpmp,
                 onCheckedChange = { onUpdate(settings.copy(enableNatpmp = it), true) },
-                icon = KyokoIconName.Globe,
+                icon = KyokoIconName.PortForward,
                 index = 2,
                 count = totalDiscovery,
             )
@@ -159,7 +159,7 @@ fun SettingsNetworkPage(
                 subtitle = "Share swarm peer lists & LAN discovery",
                 checked = settings.enablePex,
                 onCheckedChange = { onUpdate(settings.copy(enablePex = it, enableLpd = it), true) },
-                icon = KyokoIconName.Network,
+                icon = KyokoIconName.PeerExchange,
                 index = 4,
                 count = totalDiscovery,
             )
@@ -170,6 +170,7 @@ fun SettingsNetworkPage(
                     subtitle = "Enable IPv6 DHT routing table",
                     checked = settings.enableDht6,
                     onCheckedChange = { onUpdate(settings.copy(enableDht6 = it), true) },
+                    icon = KyokoIconName.Radio,
                     index = 5,
                     count = totalDiscovery,
                 )
@@ -273,6 +274,7 @@ fun SettingsNotificationsPage(
                 title = "App icon badge",
                 checked = settings.notifyBadge,
                 onCheckedChange = { onUpdate(settings.copy(notifyBadge = it), false) },
+                icon = KyokoIconName.CircleCheck,
                 index = 3,
                 count = 5,
             )
@@ -280,6 +282,7 @@ fun SettingsNotificationsPage(
                 title = "Sound",
                 checked = settings.notifySound,
                 onCheckedChange = { onUpdate(settings.copy(notifySound = it), false) },
+                icon = KyokoIconName.Bell,
                 index = 4,
                 count = 5,
             )
