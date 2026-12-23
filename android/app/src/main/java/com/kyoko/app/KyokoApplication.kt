@@ -7,6 +7,8 @@ import com.kyoko.app.engine.KyokoEngineClient
 import com.kyoko.app.engine.KyokoRepository
 import com.kyoko.app.service.KyokoService
 import com.kyoko.app.service.NotificationHelper
+import com.kyoko.app.util.ContentFiles
+import com.kyoko.app.util.StorageRoots
 import com.kyoko.app.util.MediaExportHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +52,13 @@ class KyokoApplication : Application() {
                 when (event) {
                     is EngineEvent.Completed -> {
                         launch(Dispatchers.IO) {
-                            MediaExportHelper.indexOutputToMediaStore(this@KyokoApplication, event.outputDir)
+                            val context = this@KyokoApplication
+                            val root = ContentFiles.contentRoot(
+                                jobDir = event.outputDir,
+                                name = event.name,
+                                downloadRoots = StorageRoots.all(context, cfg.downloadDir),
+                            )
+                            MediaExportHelper.publishCompleted(context, root)
                         }
                         if (cfg.notifyOnComplete) {
                             NotificationHelper.postCompletionNotification(

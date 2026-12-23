@@ -23,7 +23,9 @@ import com.kyoko.app.ui.KyokoAppRoot
 import com.kyoko.app.ui.navigation.KyokoTab
 import com.kyoko.app.util.MediaExportHelper
 import com.kyoko.app.util.PermissionHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -61,13 +63,23 @@ class MainActivity : ComponentActivity() {
         if (uri != null) {
             val app = application as KyokoApplication
             val tmpDir = File(filesDir, "upload_staging").apply { mkdirs() }
-            val bytes = MediaExportHelper.readTorrentBytes(this, uri)
-            if (bytes != null) {
-                val name = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "shared_file.bin" } ?: "shared_file.bin"
-                val dest = File(tmpDir, name.replace(Regex("[^a-zA-Z0-9._-]"), "_"))
-                dest.writeBytes(bytes)
-                pickedUploadPath = dest.absolutePath
-                initialTab = KyokoTab.Upload
+            val name = MediaExportHelper.displayName(this, uri)
+                ?: uri.lastPathSegment?.substringAfterLast('/')
+                ?: "shared_file.bin"
+            val dest = File(tmpDir, name.replace('/', '_').trimStart('.').ifBlank { "shared_file.bin" })
+            // Stream the copy: reading a multi-gigabyte pick into memory crashes the app.
+            lifecycleScope.launch {
+                val copied = withContext(Dispatchers.IO) {
+                    runCatching {
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            dest.outputStream().use { input.copyTo(it, 256 * 1024) }
+                        } != null
+                    }.getOrDefault(false)
+                }
+                if (copied) {
+                    pickedUploadPath = dest.absolutePath
+                    initialTab = KyokoTab.Upload
+                }
             }
         }
     }
@@ -80,7 +92,7 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch {
                 val app = application as KyokoApplication
                 val cur = app.client.snapshot.value.settings
-                app.client.updateSettings(cur.copy(downloadDir = resolved), restartEngine = false)
+                app.client.updateSettings(cur.copy(downloadDir = resolved), restartEngine = true)
             }
         }
     }
@@ -90,6 +102,10 @@ class MainActivity : ComponentActivity() {
     ) { granted ->
         notificationsGranted = granted
     }
+
+    private val storagePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { refreshPermissionFlags() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -102,6 +118,9 @@ class MainActivity : ComponentActivity() {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !PermissionHelper.hasNotificationPermission(this)) {
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (savedInstanceState == null && PermissionHelper.needsLegacyStoragePermission(this)) {
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
 
         setContent {
@@ -142,7 +161,11 @@ class MainActivity : ComponentActivity() {
                 onPickUploadFile = { pickUploadFileLauncher.launch(arrayOf("*/*")) },
                 onPickDownloadFolder = { pickDownloadFolderLauncher.launch(null) },
                 onRequestAllFilesAccess = {
-                    runCatching { startActivity(PermissionHelper.createAllFilesAccessIntent(this)) }
+                    if (PermissionHelper.needsLegacyStoragePermission(this)) {
+                        storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    } else {
+                        runCatching { startActivity(PermissionHelper.createAllFilesAccessIntent(this)) }
+                    }
                 },
                 onRequestNotificationPerm = {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !PermissionHelper.hasNotificationPermission(this)) {

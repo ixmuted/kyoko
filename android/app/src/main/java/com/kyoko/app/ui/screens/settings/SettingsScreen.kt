@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.kyoko.app.BuildConfig
 import com.kyoko.app.engine.ActionOutcome
 import com.kyoko.app.engine.AppSettingsUi
 import com.kyoko.app.engine.TextOutcome
@@ -88,6 +89,8 @@ fun SettingsScreen(
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
     var searchQuery by remember { mutableStateOf("") }
+    var showHelp by remember { mutableStateOf(false) }
+    if (showHelp) HelpDialog(onDismiss = { showHelp = false })
 
     AnimatedContent(
         targetState = currentPage,
@@ -156,7 +159,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("Kyoko", style = typo.cardTitle, color = palette.inkPrimary)
                             Text(
-                                "Version 1.2.0 • Check for updates",
+                                "Version ${BuildConfig.VERSION_NAME} • Check for updates",
                                 style = typo.caption,
                                 color = palette.inkMuted,
                             )
@@ -265,6 +268,19 @@ fun SettingsScreen(
                                     onClick = { onNavigate(item.sub) },
                                 )
                             }
+                        }
+                    }
+                }
+
+                if (q.isEmpty() || "help docs github support".contains(q)) {
+                    item(key = "sec_help") {
+                        M3ECardGroup {
+                            M3EActionTile(
+                                title = "Help",
+                                subtitle = "GitHub, documentation and issues",
+                                icon = KyokoIconName.Help,
+                                onClick = { showHelp = true },
+                            )
                         }
                     }
                 }

@@ -281,7 +281,7 @@ impl KyokoEngine {
                 created_at: match_prev.map(|p| p.created_at).unwrap_or(now),
                 completed_at: match_prev.map(|p| p.completed_at).unwrap_or(0),
                 manual_seed_override: match_prev.map(|p| p.manual_seed_override).unwrap_or(false),
-                notified_complete: false,
+                notified_complete: match_prev.map(|p| p.completed_at > 0).unwrap_or(false),
                 notified_error: false,
                 last_note: String::new(),
             });
@@ -318,7 +318,7 @@ impl KyokoEngine {
                             created_at: prev.created_at,
                             completed_at: prev.completed_at,
                             manual_seed_override: prev.manual_seed_override,
-                            notified_complete: false,
+                            notified_complete: prev.completed_at > 0,
                             notified_error: false,
                             last_note: String::new(),
                         });

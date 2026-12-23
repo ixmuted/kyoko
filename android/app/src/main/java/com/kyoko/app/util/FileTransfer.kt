@@ -1,0 +1,108 @@
+package com.kyoko.app.util
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.system.Os
+import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+
+/** Copies downloads to a place the user picked in the system file picker (Storage Access Framework). */
+object FileTransfer {
+
+    /** Call on Dispatchers.IO. Throws on failure; the source is never modified. */
+    suspend fun copyToDocument(context: Context, source: File, target: Uri, onProgress: (Float) -> Unit) {
+        check(!isSameFile(context, source, target)) { "That is the original file. Pick another folder." }
+        try {
+            val out = runCatching { context.contentResolver.openOutputStream(target, "wt") }.getOrNull()
+                ?: context.contentResolver.openOutputStream(target)
+                ?: error("Cannot write to that location.")
+            val copied = out.use { sink -> source.inputStream().use { pump(it, sink, source.length(), onProgress) } }
+            check(copied == source.length()) { "The copy is incomplete." }
+        } catch (t: Throwable) {
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, target) }
+            throw t
+        }
+    }
+
+    /** Recreates [root] (file or folder) inside the picked folder. Call on Dispatchers.IO. */
+    suspend fun copyToTree(context: Context, root: File, tree: Uri, onProgress: (Float) -> Unit) {
+        val files = ContentFiles.listFiles(root)
+        check(files.isNotEmpty()) { "There are no files to copy." }
+        val destination = DocumentFile.fromTreeUri(context, tree) ?: error("Cannot open that folder.")
+        val total = files.sumOf { it.length() }.coerceAtLeast(1L)
+        var done = 0L
+        val folders = HashMap<String, DocumentFile>()
+        val created = mutableListOf<DocumentFile>()
+
+        fun folderFor(relative: String): DocumentFile {
+            if (relative.isEmpty()) return destination
+            return folders.getOrPut(relative) {
+                val parent = folderFor(relative.substringBeforeLast('/', ""))
+                val name = relative.substringAfterLast('/')
+                parent.findFile(name)?.takeIf { it.isDirectory }
+                    ?: parent.createDirectory(name)
+                    ?: error("Cannot create folder $name.")
+            }
+        }
+
+        try {
+            for (file in files) {
+                val relative = if (root.isDirectory) {
+                    "${root.name}${file.parentFile?.absolutePath.orEmpty().removePrefix(root.absolutePath)}"
+                } else {
+                    ""
+                }
+                val doc = folderFor(relative).createFile(MediaExportHelper.mimeOf(file), file.name)
+                    ?: error("Cannot create ${file.name}.")
+                created.add(doc)
+                val out = context.contentResolver.openOutputStream(doc.uri) ?: error("Cannot write ${file.name}.")
+                val copied = out.use { sink ->
+                    file.inputStream().use { input ->
+                        pump(input, sink, file.length()) { p ->
+                            onProgress(((done + p * file.length()) / total).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+                check(copied == file.length()) { "Copy of ${file.name} is incomplete." }
+                done += copied
+            }
+        } catch (t: Throwable) {
+            created.forEach { runCatching { it.delete() } }
+            throw t
+        }
+    }
+
+    private suspend fun pump(input: InputStream, out: OutputStream, size: Long, onProgress: (Float) -> Unit): Long {
+        val buffer = ByteArray(256 * 1024)
+        var total = 0L
+        var lastReport = 0L
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val n = input.read(buffer)
+            if (n < 0) break
+            out.write(buffer, 0, n)
+            total += n
+            val now = System.currentTimeMillis()
+            if (now - lastReport > 80L && size > 0L) {
+                lastReport = now
+                onProgress((total.toFloat() / size).coerceIn(0f, 1f))
+            }
+        }
+        out.flush()
+        return total
+    }
+
+    /** Writing onto the source would truncate it, so compare the underlying inodes first. */
+    private fun isSameFile(context: Context, source: File, target: Uri): Boolean = runCatching {
+        context.contentResolver.openFileDescriptor(target, "r")?.use {
+            val a = Os.fstat(it.fileDescriptor)
+            val b = Os.stat(source.absolutePath)
+            a.st_ino == b.st_ino && a.st_dev == b.st_dev
+        } ?: false
+    }.getOrDefault(false)
+}

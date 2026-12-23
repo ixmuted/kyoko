@@ -11,6 +11,7 @@ import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
+import com.kyoko.app.BuildConfig
 import java.io.File
 
 object PermissionHelper {
@@ -32,6 +33,17 @@ object PermissionHelper {
             ) == PackageManager.PERMISSION_GRANTED
         }
     }
+
+    /** Android 10 and older need the classic storage permission before anything reaches shared folders. */
+    fun needsLegacyStoragePermission(context: Context): Boolean =
+        Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q && ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+        ) != PackageManager.PERMISSION_GRANTED
+
+    /** The Google Play build does not declare all-files access. */
+    val supportsAllFilesAccess: Boolean
+        get() = !BuildConfig.PLAY_BUILD && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
     fun createAllFilesAccessIntent(context: Context): Intent {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -58,19 +70,23 @@ object PermissionHelper {
         }
     }
 
+    /**
+     * Public Download/Kyoko whenever it is really writable (Android 11+ allows that without any
+     * permission), otherwise the app's own folder. Probes instead of trusting permission flags.
+     */
     fun defaultPublicDownloadDir(context: Context): File {
-        val publicDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        val fallback = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir, "Kyoko")
-        val target = if (publicDownloads != null && hasAllFilesAccess(context)) {
-            File(publicDownloads, "Kyoko")
-        } else {
-            fallback
-        }
-        if (!target.exists()) {
-            runCatching { target.mkdirs() }
-        }
-        return if (target.exists() && target.canWrite()) target else fallback.apply { mkdirs() }
+        val public = StorageRoots.publicDownloadDir()
+        if (isWritable(public)) return public
+        return StorageRoots.privateDownloadDir(context).apply { mkdirs() }
     }
+
+    private fun isWritable(dir: File): Boolean = runCatching {
+        dir.mkdirs()
+        val probe = File.createTempFile(".kyoko", ".probe", dir)
+        probe.writeText("ok")
+        probe.delete()
+        true
+    }.getOrDefault(false)
 
     /**
      * Best-effort conversion of a SAF OpenDocumentTree URI into a real POSIX path on Android.

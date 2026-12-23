@@ -30,6 +30,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kyoko.app.BuildConfig
+import com.kyoko.app.ui.components.KyokoConfirmDialog
 import com.kyoko.app.engine.AppSettingsUi
 import com.kyoko.app.engine.AutoCatRuleUi
 import com.kyoko.app.engine.RssFeedUi
@@ -61,6 +63,20 @@ fun SettingsStorageEnginePage(
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
 
+    var pendingRemoval by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    pendingRemoval?.let { (label, remove) ->
+        KyokoConfirmDialog(
+            title = "Remove?",
+            body = "Remove $label?",
+            confirmLabel = "Remove",
+            danger = true,
+            onDismiss = { pendingRemoval = null },
+            onConfirm = {
+                pendingRemoval = null
+                remove()
+            },
+        )
+    }
     var newCategory by remember { mutableStateOf("") }
     var newRuleExt by remember { mutableStateOf("") }
     var selectedRuleCat by remember(settings.categories) {
@@ -88,10 +104,10 @@ fun SettingsStorageEnginePage(
                 subtitle = settings.downloadDir.ifBlank { "App downloads folder" },
                 icon = KyokoIconName.FolderOpen,
                 index = 0,
-                count = 2,
+                count = if (BuildConfig.PLAY_BUILD) 1 else 2,
                 onClick = onPickDownloadFolder,
             )
-            M3EActionTile(
+            if (!BuildConfig.PLAY_BUILD) M3EActionTile(
                 title = if (hasAllFilesAccess) "All files access granted" else "Grant all files access",
                 subtitle = if (hasAllFilesAccess) "Ready to save directly to public folders" else "Optional for saving to shared Download folders",
                 icon = if (hasAllFilesAccess) KyokoIconName.ShieldCheck else KyokoIconName.ShieldAlert,
@@ -302,10 +318,12 @@ fun SettingsStorageEnginePage(
                                         .background(palette.circleButton)
                                         .semantics { contentDescription = "Remove $cat" }
                                         .clickable {
-                                            val nextCats = visibleCategories.filterNot { it == cat }
-                                            val nextRules = settings.autoCatRules.filterNot { it.category == cat }
-                                            if (selectedRuleCat == cat) selectedRuleCat = nextCats.firstOrNull() ?: ""
-                                            onUpdate(settings.copy(categories = nextCats, autoCatRules = nextRules), false)
+                                            pendingRemoval = "the category \"$cat\" and its rules" to {
+                                                val nextCats = visibleCategories.filterNot { it == cat }
+                                                val nextRules = settings.autoCatRules.filterNot { it.category == cat }
+                                                if (selectedRuleCat == cat) selectedRuleCat = nextCats.firstOrNull() ?: ""
+                                                onUpdate(settings.copy(categories = nextCats, autoCatRules = nextRules), false)
+                                            }
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -410,10 +428,12 @@ fun SettingsStorageEnginePage(
                                     .background(palette.circleButton)
                                     .semantics { contentDescription = "Remove rule ${rule.ext}" }
                                     .clickable {
-                                        onUpdate(
-                                            settings.copy(autoCatRules = visibleRules.filterIndexed { i, _ -> i != idx }),
-                                            false,
-                                        )
+                                        pendingRemoval = "this auto-category rule" to {
+                                            onUpdate(
+                                                settings.copy(autoCatRules = visibleRules.filterIndexed { i, _ -> i != idx }),
+                                                false,
+                                            )
+                                        }
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -479,7 +499,9 @@ fun SettingsStorageEnginePage(
                                 .background(palette.circleButton)
                                 .semantics { contentDescription = "Remove RSS feed" }
                                 .clickable {
-                                    onUpdate(settings.copy(rssFeeds = settings.rssFeeds.filterNot { it.id == feed.id }), false)
+                                    pendingRemoval = "this RSS feed" to {
+                                        onUpdate(settings.copy(rssFeeds = settings.rssFeeds.filterNot { it.id == feed.id }), false)
+                                    }
                                 },
                             contentAlignment = Alignment.Center,
                         ) {

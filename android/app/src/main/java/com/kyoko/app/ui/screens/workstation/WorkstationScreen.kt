@@ -32,6 +32,7 @@ import com.kyoko.app.engine.EngineSnapshotUi
 import com.kyoko.app.engine.JobUi
 import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
+import com.kyoko.app.ui.components.BusyOverlay
 import com.kyoko.app.ui.components.KyokoMenuItem
 import com.kyoko.app.ui.components.KyokoPopoverMenu
 import com.kyoko.app.ui.components.M3ECardGroup
@@ -55,6 +56,7 @@ fun WorkstationScreen(
     onInspectJob: (JobUi) -> Unit,
     onTogglePauseJob: (JobUi) -> Unit,
     greetingOverride: String? = null,
+    busy: Map<String, Float> = emptyMap(),
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -268,7 +270,7 @@ fun WorkstationScreen(
                     items = filteredJobs,
                     key = { _, job -> job.id },
                 ) { idx, job ->
-                    Box(modifier = Modifier.animateItem()) {
+                    BusyOverlay(progress = busy[job.id], modifier = Modifier.animateItem()) {
                         M3ECardGroup {
                             TransferRow(
                                 job = job,

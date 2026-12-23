@@ -150,6 +150,13 @@ class KyokoService : Service() {
         super.onTaskRemoved(rootIntent)
     }
 
+    /** Android 15+ ends dataSync services after their daily budget; not stopping here crashes the app. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        releaseLocks()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     override fun onDestroy() {
         powerObserver?.stop()
         releaseLocks()

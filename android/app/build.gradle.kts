@@ -47,6 +47,21 @@ android {
         }
     }
 
+    flavorDimensions += "store"
+    productFlavors {
+        create("sideload") {
+            dimension = "store"
+            isDefault = true
+            buildConfigField("boolean", "PLAY_BUILD", "false")
+        }
+        create("play") {
+            dimension = "store"
+            buildConfigField("boolean", "PLAY_BUILD", "true")
+            // Play rejects a version code it has already seen, so each CI run gets a higher one.
+            versionCode = 12000 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
+        }
+    }
+
     buildTypes {
         release {
             if (hasReleaseSigning) {
@@ -116,6 +131,9 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.animation)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.ui)
+    implementation(libs.androidx.media3.session)
 
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     implementation("org.rustls:rustls-platform-verifier:0.2.0")

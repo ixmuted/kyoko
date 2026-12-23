@@ -2,6 +2,7 @@ package com.kyoko.app.engine
 
 import android.content.Context
 import com.kyoko.app.util.PermissionHelper
+import com.kyoko.app.util.StorageRoots
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +35,7 @@ import uniffi.kyoko_core.TorrentBuildResult
 import uniffi.kyoko_core.UploadRecord
 import uniffi.kyoko_core.ZipBundleResult
 import java.io.File
+import kotlin.concurrent.thread
 
 class KyokoRepository(context: Context) : KyokoEngineClient {
     private val appContext = context.applicationContext
@@ -72,6 +74,20 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
 
     init {
         core.setListener(listener)
+        moveOffPrivateFolder()
+    }
+
+    /** Older installs saved into Android/data, which galleries cannot see. New downloads go public. */
+    private fun moveOffPrivateFolder() {
+        val privateDir = StorageRoots.privateDownloadDir(appContext).absolutePath
+        val current = _snapshot.value.settings
+        if (current.downloadDir.trimEnd('/') != privateDir || defaultDownloadDir == privateDir) return
+        thread(name = "kyoko-storage-migration") {
+            runCatching {
+                core.updateSettings(current.copy(downloadDir = defaultDownloadDir).toNative(), true)
+                _snapshot.value = core.snapshot().toUi()
+            }
+        }
     }
 
     override suspend fun refreshSnapshot() = withContext(Dispatchers.IO) {

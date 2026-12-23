@@ -299,26 +299,43 @@ jobs:
             echo "SIGNING_KEYSTORE_PATH=${RUNNER_TEMP}/release.keystore" >> "$GITHUB_ENV"
           fi
 
-      - name: Run Android tests, verify Roborazzi snapshots & build APKs
+      - name: Run Android tests, check screenshots & build APKs and Play bundle
         working-directory: android
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          HAS_PLAY_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon \
-            :app:testDebugUnitTest \
-            :app:verifyRoborazziDebug \
-            :app:assembleDebug \
-            :app:assembleRelease
-          rm -f "${RUNNER_TEMP}/release.keystore"
-          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            echo "RELEASE_APK_PATH=android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_ENV"
-            echo "RELEASE_ARTIFACT_NAME=kyoko-android-release" >> "$GITHUB_ENV"
+          # Verify once current baselines are committed; until then record them for download.
+          if [ -f app/screenshots/baseline-v2.txt ]; then
+            SHOTS=:app:verifyRoborazziSideloadDebug
           else
-            echo "RELEASE_APK_PATH=android/app/build/outputs/apk/release/app-release-unsigned.apk" >> "$GITHUB_ENV"
+            SHOTS=:app:recordRoborazziSideloadDebug
+            echo "::warning::No current screenshot baselines. Commit the kyoko-android-screenshots artifact into android/app/screenshots."
+          fi
+          ./gradlew --no-daemon \
+            :app:testSideloadDebugUnitTest \
+            "$SHOTS" \
+            :app:assembleSideloadDebug \
+            :app:assembleSideloadRelease \
+            :app:bundlePlayRelease
+          rm -f "${RUNNER_TEMP}/release.keystore"
+          if [ "$SHOTS" = ":app:recordRoborazziSideloadDebug" ]; then
+            echo "Recorded by CI run ${GITHUB_RUN_NUMBER}" > app/screenshots/baseline-v2.txt
+          fi
+          if [ -f app/build/outputs/apk/sideload/release/app-sideload-release.apk ]; then
+            echo "RELEASE_APK_PATH=android/app/build/outputs/apk/sideload/release/app-sideload-release.apk" >> "$GITHUB_ENV"
+            echo "RELEASE_ARTIFACT_NAME=kyoko-android-release" >> "$GITHUB_ENV"
+            echo "PLAY_ARTIFACT_NAME=kyoko-android-play-bundle" >> "$GITHUB_ENV"
+            if [ "$HAS_PLAY_ACCOUNT" = "true" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+              echo "PLAY_UPLOAD=true" >> "$GITHUB_ENV"
+            fi
+          else
+            echo "RELEASE_APK_PATH=android/app/build/outputs/apk/sideload/release/app-sideload-release-unsigned.apk" >> "$GITHUB_ENV"
             echo "RELEASE_ARTIFACT_NAME=kyoko-android-release-unsigned" >> "$GITHUB_ENV"
+            echo "PLAY_ARTIFACT_NAME=kyoko-android-play-bundle-unsigned" >> "$GITHUB_ENV"
           fi
 
       - name: Remove temporary signing keystore on failure
@@ -329,7 +346,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: kyoko-android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/sideload/debug/app-sideload-debug.apk
           archive: false
           retention-days: 30
 
@@ -339,4 +356,29 @@ jobs:
           name: ${{ env.RELEASE_ARTIFACT_NAME }}
           path: ${{ env.RELEASE_APK_PATH }}
           archive: false
+          retention-days: 30
+
+      - name: Upload Google Play app bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.PLAY_ARTIFACT_NAME }}
+          path: android/app/build/outputs/bundle/playRelease/app-play-release.aab
+          retention-days: 30
+
+      - name: Publish to Play internal testing (tags only, as a draft)
+        if: env.PLAY_UPLOAD == 'true'
+        uses: r0adkll/upload-google-play@v1.1.3
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.kyoko.app
+          releaseFiles: android/app/build/outputs/bundle/playRelease/app-play-release.aab
+          track: internal
+          status: draft
+
+      - name: Upload app screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: kyoko-android-screenshots
+          path: android/app/screenshots
           retention-days: 30

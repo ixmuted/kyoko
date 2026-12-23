@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.engine.EngineStatsUi
+import com.kyoko.app.engine.FileUi
 import com.kyoko.app.engine.JobDetailsUi
 import com.kyoko.app.engine.JobUi
 import com.kyoko.app.engine.SecurityScanUi
@@ -49,6 +50,8 @@ import com.kyoko.app.theme.KyokoMotion
 import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.components.KyokoConfirmDialog
+import com.kyoko.app.ui.components.KyokoMenuItem
+import com.kyoko.app.ui.files.KebabButton
 import com.kyoko.app.ui.components.M3EActionTile
 import com.kyoko.app.ui.components.M3ECardGroup
 import com.kyoko.app.ui.components.M3EPillButton
@@ -89,6 +92,9 @@ fun InspectorSheet(
     onAddTrackers: (jobId: String, raw: String) -> Unit,
     onShowQr: (title: String, magnet: String) -> Unit,
     onNotifyToast: (String) -> Unit,
+    offline: Boolean = false,
+    onRequestRemove: (() -> Unit)? = null,
+    fileMenu: ((FileUi, List<FileUi>) -> List<KyokoMenuItem>)? = null,
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -115,7 +121,7 @@ fun InspectorSheet(
 
     KyokoSnapBottomSheet(
         visible = visible && job != null,
-        initialDetent = SheetSnapDetent.HALF,
+        initialDetent = SheetSnapDetent.LARGE,
         onDismiss = onDismiss,
     ) { _, setDetent ->
         val j = job ?: return@KyokoSnapBottomSheet
@@ -195,7 +201,7 @@ fun InspectorSheet(
                                         subtitle = "${Formatters.formatPercent(j.pct / 100.0)} • ${Formatters.formatBytes(j.doneBytes)} / ${Formatters.formatBytes(j.totalBytes)}",
                                         icon = KyokoIconName.Info,
                                         index = 0,
-                                        count = 4,
+                                        count = if (offline) 2 else 4,
                                         onClick = {
                                             currentPage = InspectorPage.OVERVIEW
                                             setDetent(SheetSnapDetent.LARGE)
@@ -203,15 +209,16 @@ fun InspectorSheet(
                                     )
                                     M3EActionTile(
                                         title = "Files",
-                                        subtitle = "${det?.files?.size ?: j.fileCount} item(s) • Priority & Zip export",
+                                        subtitle = "${det?.files?.size ?: j.fileCount} item(s) • Open, save or zip",
                                         icon = KyokoIconName.Files,
                                         index = 1,
-                                        count = 4,
+                                        count = if (offline) 2 else 4,
                                         onClick = {
                                             currentPage = InspectorPage.FILES
                                             setDetent(SheetSnapDetent.LARGE)
                                         },
                                     )
+                                    if (!offline) {
                                     M3EActionTile(
                                         title = "Peers & Trackers",
                                         subtitle = "${det?.peers?.size ?: j.peers} peers • ${det?.trackers?.size ?: 0} trackers",
@@ -234,6 +241,7 @@ fun InspectorSheet(
                                             setDetent(SheetSnapDetent.LARGE)
                                         },
                                     )
+                                    }
                                 }
                             }
 
@@ -242,13 +250,15 @@ fun InspectorSheet(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    M3EPillButton(
-                                        text = if (isPaused) "Resume" else "Pause",
-                                        icon = if (isPaused) KyokoIconName.Play else KyokoIconName.Pause,
-                                        primary = true,
-                                        onClick = { onTogglePause(j) },
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                    if (!offline) {
+                                        M3EPillButton(
+                                            text = if (isPaused) "Resume" else "Pause",
+                                            icon = if (isPaused) KyokoIconName.Play else KyokoIconName.Pause,
+                                            primary = true,
+                                            onClick = { onTogglePause(j) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
                                     M3EPillButton(
                                         text = "Share QR",
                                         icon = KyokoIconName.QrCode,
@@ -276,7 +286,7 @@ fun InspectorSheet(
                                         text = "Remove",
                                         icon = KyokoIconName.Trash,
                                         danger = true,
-                                        onClick = { showRemoveConfirm = true },
+                                        onClick = { if (onRequestRemove != null) onRequestRemove() else showRemoveConfirm = true },
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
@@ -339,14 +349,16 @@ fun InspectorSheet(
                                     },
                                     modifier = Modifier.weight(1f),
                                 )
-                                M3EPillButton(
-                                    text = "Apply (${selectedIndices.size})",
-                                    compact = true,
-                                    primary = true,
-                                    enabled = files.isNotEmpty(),
-                                    onClick = { onSelectFiles(j.id, selectedIndices.sorted()) },
-                                    modifier = Modifier.weight(1f),
-                                )
+                                if (!offline) {
+                                    M3EPillButton(
+                                        text = "Apply (${selectedIndices.size})",
+                                        compact = true,
+                                        primary = true,
+                                        enabled = files.isNotEmpty(),
+                                        onClick = { onSelectFiles(j.id, selectedIndices.sorted()) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                                 M3EPillButton(
                                     text = "Zip & Share",
                                     compact = true,
@@ -411,6 +423,9 @@ fun InspectorSheet(
                                                     style = typo.monoMetric,
                                                     color = palette.inkMuted,
                                                 )
+                                            }
+                                            if (fileMenu != null) {
+                                                KebabButton(items = { fileMenu(f, files) })
                                             }
                                         }
                                     }
@@ -613,7 +628,7 @@ fun InspectorSheet(
                                     text = "Remove transfer",
                                     icon = KyokoIconName.Trash,
                                     danger = true,
-                                    onClick = { showRemoveConfirm = true },
+                                    onClick = { if (onRequestRemove != null) onRequestRemove() else showRemoveConfirm = true },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }

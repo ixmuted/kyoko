@@ -22,9 +22,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import com.kyoko.app.engine.EngineEvent
 import com.kyoko.app.engine.EngineStatsUi
+import com.kyoko.app.engine.FileUi
+import com.kyoko.app.engine.JobDetailsUi
 import com.kyoko.app.engine.HistoryItemUi
 import com.kyoko.app.engine.JobUi
 import com.kyoko.app.engine.KyokoEngineClient
@@ -34,7 +37,21 @@ import com.kyoko.app.engine.ToastMessage
 import com.kyoko.app.engine.UploadRecordUi
 import com.kyoko.app.theme.KyokoMotion
 import com.kyoko.app.theme.KyokoTheme
+import com.kyoko.app.ui.components.KyokoConfirmDialog
+import com.kyoko.app.ui.components.KyokoMenuItem
 import com.kyoko.app.ui.components.QrCodeDialog
+import com.kyoko.app.ui.files.FileActionsHost
+import com.kyoko.app.ui.files.FilesSheet
+import com.kyoko.app.ui.files.FilesTarget
+import com.kyoko.app.ui.files.SaveRequest
+import com.kyoko.app.ui.files.openFile
+import com.kyoko.app.ui.files.rememberFileActionsState
+import com.kyoko.app.ui.media.MediaActivity
+import com.kyoko.app.ui.media.PlaybackService
+import com.kyoko.app.util.ContentFiles
+import com.kyoko.app.util.MediaExportHelper
+import com.kyoko.app.util.MediaKind
+import com.kyoko.app.util.StorageRoots
 import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.ui.navigation.HeaderCircleButton
 import com.kyoko.app.ui.navigation.HeaderSegmentedPair
@@ -42,7 +59,11 @@ import com.kyoko.app.ui.navigation.KyokoShell
 import com.kyoko.app.ui.navigation.KyokoTab
 import com.kyoko.app.ui.navigation.WorkstationTopActions
 import com.kyoko.app.ui.screens.library.ClearRangeDialog
+import com.kyoko.app.ui.screens.library.LibraryDetailSheet
+import com.kyoko.app.ui.screens.library.LibraryHandlers
 import com.kyoko.app.ui.screens.library.LibraryScreen
+import com.kyoko.app.ui.screens.library.libraryMenu
+import com.kyoko.app.ui.screens.library.mergeLibrary
 import com.kyoko.app.ui.screens.settings.SettingsScreen
 import com.kyoko.app.ui.screens.settings.SettingsSubPage
 import com.kyoko.app.ui.screens.settings.UpdatesDialog
@@ -53,8 +74,11 @@ import com.kyoko.app.ui.sheets.AddTransferDialog
 import com.kyoko.app.ui.sheets.EngineStatusDialog
 import com.kyoko.app.ui.sheets.InspectorSheet
 import com.kyoko.app.ui.sheets.SearchTorrentsSheet
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @Composable
 fun KyokoAppRoot(
@@ -119,6 +143,16 @@ fun KyokoAppRoot(
     var qrModalState by remember { mutableStateOf<Triple<String, String, QrMatrixUi>?>(null) }
     var toast by remember { mutableStateOf<ToastMessage?>(null) }
 
+    val context = LocalContext.current
+    val actions = rememberFileActionsState()
+    var libraryDetail by remember { mutableStateOf<HistoryItemUi?>(null) }
+    var offlineInspect by remember { mutableStateOf<HistoryItemUi?>(null) }
+    var filesTarget by remember { mutableStateOf<FilesTarget?>(null) }
+    var pendingHistoryDelete by remember { mutableStateOf<List<HistoryItemUi>?>(null) }
+    var pendingUploadDelete by remember { mutableStateOf<List<UploadRecordUi>?>(null) }
+    var pendingJobRemove by remember { mutableStateOf<List<String>?>(null) }
+    var confirmClearFinished by remember { mutableStateOf(false) }
+
     fun showToast(text: String, isError: Boolean = false) {
         toast = ToastMessage(text = text, isError = isError)
     }
@@ -144,6 +178,7 @@ fun KyokoAppRoot(
             uploads = client.listUploads()
         } else if (selectedTab == KyokoTab.Library) {
             historyItems = client.listHistory()
+            uploads = client.listUploads()
         }
     }
 
@@ -165,6 +200,35 @@ fun KyokoAppRoot(
                         showToast("${ev.name}: ${ev.message}", isError = true)
                     }
                 }
+            }
+        }
+    }
+
+    fun protectedRoots(): List<String> = StorageRoots.all(context, client.snapshot.value.settings.downloadDir)
+
+    fun contentOf(jobDir: String, name: String): File? {
+        val roots = protectedRoots()
+        return ContentFiles.contentRoot(jobDir, name, roots)
+            // A shared folder can carry a custom torrent name; its upload record knows the real path.
+            ?: uploads.firstOrNull { it.name == name && it.targetPath.trimEnd('/') == jobDir.trimEnd('/') }
+                ?.let { File(it.targetPath) }
+                ?.takeIf { it.exists() && it.absolutePath.trimEnd('/') !in roots }
+    }
+
+    fun liveJobFor(infoHash: String): JobUi? =
+        client.snapshot.value.jobs.find { infoHash.isNotBlank() && it.infoHash.equals(infoHash, ignoreCase = true) }
+
+    fun playItem(item: HistoryItemUi) {
+        val root = contentOf(item.jobDir, item.name) ?: return showToast("Files were moved or deleted", true)
+        scope.launch {
+            val files = withContext(Dispatchers.IO) { ContentFiles.listFiles(root) }
+            val first = files.firstOrNull { ContentFiles.kindOf(it.name) == MediaKind.Video }
+                ?: files.firstOrNull { ContentFiles.kindOf(it.name) == MediaKind.Audio }
+                ?: files.firstOrNull { ContentFiles.kindOf(it.name) == MediaKind.Image }
+            if (first == null) {
+                filesTarget = FilesTarget(item.name, root)
+            } else {
+                openFile(context, first, files, !client.snapshot.value.settings.ephemeralMode)
             }
         }
     }
@@ -206,9 +270,15 @@ fun KyokoAppRoot(
 
     val showBack = selectedTab == KyokoTab.Settings && settingsSubPage != SettingsSubPage.ROOT
 
-    BackHandler(enabled = showBack || selectionCount > 0 || showSearchSheet || inspectJobId != null || inspectUpload != null) {
+    BackHandler(
+        enabled = showBack || selectionCount > 0 || showSearchSheet || inspectJobId != null || inspectUpload != null ||
+            libraryDetail != null || offlineInspect != null || filesTarget != null,
+    ) {
         when {
+            filesTarget != null -> filesTarget = null
             inspectJobId != null -> inspectJobId = null
+            offlineInspect != null -> offlineInspect = null
+            libraryDetail != null -> libraryDetail = null
             inspectUpload != null -> inspectUpload = null
             showSearchSheet -> showSearchSheet = false
             selectionCount > 0 -> {
@@ -219,6 +289,54 @@ fun KyokoAppRoot(
             showBack -> settingsSubPage = SettingsSubPage.ROOT
         }
     }
+
+    val libraryHandlers = LibraryHandlers(
+        play = ::playItem,
+        files = { item ->
+            val root = contentOf(item.jobDir, item.name)
+            if (root == null) showToast("Files were moved or deleted", true) else filesTarget = FilesTarget(item.name, root)
+        },
+        save = { item ->
+            val root = contentOf(item.jobDir, item.name)
+            if (root == null) {
+                showToast("Files were moved or deleted", true)
+            } else {
+                actions.requestSave(
+                    SaveRequest(item.id, item.name, root) {
+                        liveJobFor(item.infoHash)?.let { client.removeJob(it.id, false) }
+                    },
+                )
+            }
+        },
+        share = { item ->
+            val root = contentOf(item.jobDir, item.name)
+            if (root == null || !MediaExportHelper.shareFileOrFolder(context, root.absolutePath)) {
+                showToast("Nothing to share", true)
+            }
+        },
+        seed = { item ->
+            scope.launch {
+                val live = liveJobFor(item.infoHash)
+                val res = if (live != null) {
+                    client.setSeedingForHash(item.infoHash, !live.status.equals("seeding", ignoreCase = true))
+                } else {
+                    client.addBatch(item.magnet, category = item.category)
+                }
+                showToast(res.message ?: res.error ?: "Updated", !res.ok)
+            }
+        },
+        copyMagnet = { item ->
+            clipboard.setText(AnnotatedString(item.magnet))
+            showToast("Magnet URI copied")
+        },
+        shareMagnet = { item -> MediaExportHelper.shareText(context, item.magnet) },
+        qr = { item -> openQr(item.name, item.magnet) },
+        details = { item ->
+            val live = liveJobFor(item.infoHash)
+            if (live != null) inspectJobId = live.id else offlineInspect = item
+        },
+        delete = { pendingHistoryDelete = listOf(it) },
+    )
 
     KyokoTheme(themeMode = settings.theme, fontPresetKey = settings.uiFont) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -278,13 +396,7 @@ fun KyokoAppRoot(
                                     icon = KyokoIconName.Trash,
                                     contentDescription = "Remove selected",
                                     tintDanger = true,
-                                    onClick = {
-                                        scope.launch {
-                                            val res = client.bulkAction("remove", ids, deleteFiles = false)
-                                            selectedJobIds = emptySet()
-                                            showToast(res.message ?: res.error ?: "Removed", !res.ok)
-                                        }
-                                    },
+                                    onClick = { pendingJobRemove = ids },
                                 ),
                             ),
                         )
@@ -302,14 +414,7 @@ fun KyokoAppRoot(
                                     icon = KyokoIconName.Trash,
                                     contentDescription = "Delete selected",
                                     tintDanger = true,
-                                    onClick = {
-                                        scope.launch {
-                                            val res = client.removeUploads(ids)
-                                            uploads = client.listUploads()
-                                            selectedUploadIds = emptySet()
-                                            showToast(res.message ?: "Deleted", !res.ok)
-                                        }
-                                    },
+                                    onClick = { pendingUploadDelete = uploads.filter { it.id in ids } },
                                 ),
                             ),
                         )
@@ -321,19 +426,14 @@ fun KyokoAppRoot(
                                 HeaderSegmentedAction(
                                     icon = KyokoIconName.CheckAll,
                                     contentDescription = "Select all",
-                                    onClick = { selectedHistoryIds = historyItems.map { it.id }.toSet() },
+                                    onClick = { selectedHistoryIds = mergeLibrary(historyItems, snapshot.jobs).map { it.id }.toSet() },
                                 ),
                                 HeaderSegmentedAction(
                                     icon = KyokoIconName.Trash,
                                     contentDescription = "Delete selected",
                                     tintDanger = true,
                                     onClick = {
-                                        scope.launch {
-                                            val res = client.deleteHistoryItems(ids)
-                                            historyItems = client.listHistory()
-                                            selectedHistoryIds = emptySet()
-                                            showToast(res.message ?: "Deleted", !res.ok)
-                                        }
+                                        pendingHistoryDelete = mergeLibrary(historyItems, snapshot.jobs).filter { it.id in ids }
                                     },
                                 ),
                             ),
@@ -382,12 +482,7 @@ fun KyokoAppRoot(
                                     if (!res.ok) showToast(res.error ?: "Unable to resume", true)
                                 }
                             },
-                            onClearFinished = {
-                                scope.launch {
-                                    val res = client.clearFinished()
-                                    showToast(res.message ?: "Cleared finished", !res.ok)
-                                }
-                            },
+                            onClearFinished = { confirmClearFinished = true },
                             onSelectMultiple = {
                                 snapshot.jobs.firstOrNull()?.let { selectedJobIds = setOf(it.id) }
                             },
@@ -439,7 +534,8 @@ fun KyokoAppRoot(
             },
             toast = toast,
             onDismissToast = { toast = null },
-            hideDock = showSearchSheet || inspectJobId != null || inspectUpload != null,
+            hideDock = showSearchSheet || inspectJobId != null || inspectUpload != null ||
+                libraryDetail != null || offlineInspect != null || filesTarget != null,
             leadingBadgeAction = {
                 scope.launch {
                     engineStatsSnapshot = client.getEngineStats()
@@ -482,6 +578,7 @@ fun KyokoAppRoot(
                                 }
                             },
                             greetingOverride = emptyGreetingOverride,
+                            busy = actions.busy,
                         )
 
                         KyokoTab.Upload -> UploadScreen(
@@ -513,6 +610,7 @@ fun KyokoAppRoot(
                                 }
                             },
                             onInspectUpload = { inspectUpload = it },
+                            busy = actions.busy,
                         )
 
                         KyokoTab.Library -> LibraryScreen(
@@ -523,33 +621,22 @@ fun KyokoAppRoot(
                             heroProgress = heroProgress,
                             showSearchBar = librarySearchOpen,
                             selectedIds = selectedHistoryIds,
+                            busy = actions.busy,
                             onToggleSelect = { id ->
                                 selectedHistoryIds = if (id in selectedHistoryIds) selectedHistoryIds - id else selectedHistoryIds + id
                             },
                             onEnterSelection = { id -> selectedHistoryIds = setOf(id) },
-                            onReaddItem = { item ->
-                                scope.launch {
-                                    val res = client.addBatch(item.magnet, category = item.category)
-                                    showToast(res.message ?: res.error ?: "Re-added to workstation", !res.ok)
-                                    selectedTab = KyokoTab.Workstation
-                                }
+                            onOpenItem = { libraryDetail = it },
+                            itemMenu = { item ->
+                                val live = liveJobFor(item.infoHash)
+                                libraryMenu(
+                                    item = item,
+                                    hasFiles = contentOf(item.jobDir, item.name) != null,
+                                    isLive = live != null,
+                                    isSeeding = live?.status.equals("seeding", ignoreCase = true),
+                                    handlers = libraryHandlers,
+                                )
                             },
-                            onToggleSeeding = { hash, enable ->
-                                scope.launch {
-                                    val res = client.setSeedingForHash(hash, enable)
-                                    showToast(res.message ?: res.error ?: "Updated seeding", !res.ok)
-                                }
-                            },
-                            onDeleteItem = { id ->
-                                scope.launch {
-                                    client.deleteHistoryItems(listOf(id))
-                                    historyItems = client.listHistory()
-                                    showToast("Entry removed")
-                                }
-                            },
-                            onShareFolder = onShareFileOrFolder,
-                            onShowQr = ::openQr,
-                            onNotifyToast = { msg -> showToast(msg) },
                         )
 
                         KyokoTab.Settings -> SettingsScreen(
@@ -591,6 +678,9 @@ fun KyokoAppRoot(
                             onDeleteAllData = {
                                 scope.launch {
                                     val res = client.deleteAllUserData()
+                                    PlaybackService.stopAndForget()
+                                    MediaActivity.clearPlaybackHistory(context)
+                                    MediaExportHelper.forgetPublished(context)
                                     historyItems = emptyList()
                                     uploads = emptyList()
                                     showToast(res.message ?: "Data deleted", !res.ok)
@@ -599,6 +689,9 @@ fun KyokoAppRoot(
                             onPanicWipe = {
                                 scope.launch {
                                     val res = client.panicWipe()
+                                    PlaybackService.stopAndForget()
+                                    MediaActivity.clearPlaybackHistory(context)
+                                    MediaExportHelper.forgetPublished(context)
                                     historyItems = emptyList()
                                     uploads = emptyList()
                                     showToast(res.message ?: "Local traces wiped", !res.ok)
@@ -656,12 +749,61 @@ fun KyokoAppRoot(
                     },
                 )
 
+                val detailEntry = libraryDetail
+                val detailLive = detailEntry?.let { liveJobFor(it.infoHash) }
+                LibraryDetailSheet(
+                    item = detailEntry,
+                    hasFiles = detailEntry != null && contentOf(detailEntry.jobDir, detailEntry.name) != null,
+                    isLive = detailLive != null,
+                    isSeeding = detailLive?.status.equals("seeding", ignoreCase = true),
+                    handlers = libraryHandlers,
+                    onDismiss = { libraryDetail = null },
+                )
+
                 val inspectedJob: JobUi? = inspectJobId?.let { id -> snapshot.jobs.find { it.id == id } }
+                val offlineEntry = offlineInspect
+                val offlineJob = if (inspectedJob == null) offlineEntry?.toOfflineJob() else null
+                val shownJob = inspectedJob ?: offlineJob
                 InspectorSheet(
-                    visible = inspectedJob != null,
-                    job = inspectedJob,
-                    onDismiss = { inspectJobId = null },
-                    onLoadDetails = { id -> client.getJobDetails(id) },
+                    visible = shownJob != null,
+                    job = shownJob,
+                    offline = offlineJob != null,
+                    onDismiss = {
+                        inspectJobId = null
+                        offlineInspect = null
+                    },
+                    onLoadDetails = { id ->
+                        if (offlineJob != null && offlineJob.id == id && offlineEntry != null) {
+                            val root = contentOf(offlineEntry.jobDir, offlineEntry.name)
+                            withContext(Dispatchers.IO) { offlineEntry.toOfflineDetails(offlineJob, ContentFiles.listFiles(root)) }
+                        } else {
+                            client.getJobDetails(id)
+                        }
+                    },
+                    onRequestRemove = offlineEntry?.takeIf { offlineJob != null }?.let { entry ->
+                        { pendingHistoryDelete = listOf(entry) }
+                    },
+                    fileMenu = { file, all ->
+                        val target = File(file.full)
+                        val ready = file.pct >= 99.9 && target.isFile
+                        val playlist = all.filter { it.pct >= 99.9 }.map { File(it.full) }
+                        listOf(
+                            KyokoMenuItem("open", if (ready) "Play / open" else "Finish download first", KyokoIconName.Play, enabled = ready) {
+                                openFile(context, target, playlist, !settings.ephemeralMode)
+                            },
+                            KyokoMenuItem("save", "Save to…", KyokoIconName.Save, enabled = ready) {
+                                // Pause (not remove) before a move takes one file away; the other files stay queued.
+                                actions.requestSave(
+                                    SaveRequest(target.absolutePath, target.name, target) {
+                                        inspectedJob?.let { client.pauseJob(it.id) }
+                                    },
+                                )
+                            },
+                            KyokoMenuItem("share", "Share", KyokoIconName.UploadDrop, enabled = ready) {
+                                MediaExportHelper.shareFileOrFolder(context, target.absolutePath)
+                            },
+                        )
+                    },
                     onLoadEngineStats = { client.getEngineStats() },
                     onScanSecurity = { id -> client.scanJobSecurity(id) },
                     onTogglePause = { job ->
@@ -671,7 +813,8 @@ fun KyokoAppRoot(
                         }
                     },
                     onRemove = { id, del ->
-                        scope.launch {
+                        actions.runBusy(listOf(id)) {
+                            delay(350)
                             val res = client.removeJob(id, del)
                             showToast(res.message ?: res.error ?: "Removed", !res.ok)
                         }
@@ -749,9 +892,7 @@ fun KyokoAppRoot(
                     onShareTorrentFile = onShareFileOrFolder,
                     onDeleteRecord = { id ->
                         scope.launch {
-                            client.removeUploads(listOf(id))
-                            uploads = client.listUploads()
-                            showToast("Deleted published entry")
+                            pendingUploadDelete = uploads.filter { it.id == id }
                         }
                     },
                     onCopied = { showToast("Magnet URI copied") },
@@ -812,6 +953,132 @@ fun KyokoAppRoot(
                     onDismiss = { showUpdatesDialog = false },
                 )
 
+                FilesSheet(
+                    target = filesTarget,
+                    actions = actions,
+                    rememberPlayback = !settings.ephemeralMode,
+                    protectedRoots = ::protectedRoots,
+                    onDismiss = { filesTarget = null },
+                    onToast = ::showToast,
+                )
+
+                FileActionsHost(state = actions, protectedRoots = ::protectedRoots, onToast = ::showToast)
+
+                pendingHistoryDelete?.takeIf { it.isNotEmpty() }?.let { doomed ->
+                    val anyFiles = doomed.any { contentOf(it.jobDir, it.name) != null }
+                    KyokoConfirmDialog(
+                        title = if (doomed.size == 1) "Delete this entry?" else "Delete ${doomed.size} entries?",
+                        body = if (doomed.size == 1) {
+                            "\"${doomed.first().name}\" leaves your library and stops seeding."
+                        } else {
+                            "They leave your library and stop seeding."
+                        },
+                        confirmLabel = "Delete",
+                        danger = true,
+                        checkboxLabel = when {
+                            !anyFiles -> null
+                            doomed.any { it.category == "Uploads" } -> "Also delete the files, including your own originals"
+                            else -> "Also delete downloaded files"
+                        },
+                        onDismiss = { pendingHistoryDelete = null },
+                        onConfirm = { deleteFiles ->
+                            pendingHistoryDelete = null
+                            libraryDetail = null
+                            offlineInspect = null
+                            selectedHistoryIds = emptySet()
+                            actions.runBusy(doomed.map { it.id }) {
+                                var failed = 0
+                                doomed.forEach { entry ->
+                                    val root = contentOf(entry.jobDir, entry.name)
+                                    liveJobFor(entry.infoHash)?.let { client.removeJob(it.id, deleteFiles) }
+                                    if (deleteFiles && root != null) {
+                                        val ok = withContext(Dispatchers.IO) {
+                                            ContentFiles.safeDelete(root, protectedRoots()).also {
+                                                MediaExportHelper.scan(context, listOf(root.absolutePath))
+                                            }
+                                        }
+                                        if (!ok) failed++
+                                    }
+                                }
+                                val ids = doomed.map { it.id }.toSet()
+                                val hashes = doomed.map { it.infoHash.lowercase() }.filter { it.isNotBlank() }.toSet()
+                                val matching = client.listHistory()
+                                    .filter { it.id in ids || it.infoHash.lowercase() in hashes }
+                                    .map { it.id }
+                                delay(350)
+                                client.deleteHistoryItems(matching)
+                                historyItems = client.listHistory()
+                                showToast(if (failed == 0) "Deleted" else "Some files could not be deleted", failed > 0)
+                            }
+                        },
+                    )
+                }
+
+                pendingUploadDelete?.takeIf { it.isNotEmpty() }?.let { doomed ->
+                    KyokoConfirmDialog(
+                        title = if (doomed.size == 1) "Remove published torrent?" else "Remove ${doomed.size} published torrents?",
+                        body = "Seeding stops and the entry is removed. Your source files stay unless you tick the box.",
+                        confirmLabel = "Remove",
+                        danger = true,
+                        checkboxLabel = "Also delete the original source files",
+                        onDismiss = { pendingUploadDelete = null },
+                        onConfirm = { deleteFiles ->
+                            pendingUploadDelete = null
+                            selectedUploadIds = emptySet()
+                            actions.runBusy(doomed.map { it.id }) {
+                                doomed.forEach { record ->
+                                    liveJobFor(record.infoHash)?.let { client.removeJob(it.id, false) }
+                                    if (deleteFiles) {
+                                        withContext(Dispatchers.IO) {
+                                            ContentFiles.safeDelete(File(record.targetPath), protectedRoots())
+                                        }
+                                    }
+                                }
+                                delay(350)
+                                val res = client.removeUploads(doomed.map { it.id })
+                                uploads = client.listUploads()
+                                showToast(res.message ?: res.error ?: "Removed", !res.ok)
+                            }
+                        },
+                    )
+                }
+
+                pendingJobRemove?.takeIf { it.isNotEmpty() }?.let { ids ->
+                    KyokoConfirmDialog(
+                        title = if (ids.size == 1) "Remove transfer?" else "Remove ${ids.size} transfers?",
+                        body = "They are removed from your queue.",
+                        confirmLabel = "Remove",
+                        danger = true,
+                        checkboxLabel = "Also delete downloaded files from storage",
+                        onDismiss = { pendingJobRemove = null },
+                        onConfirm = { deleteFiles ->
+                            pendingJobRemove = null
+                            selectedJobIds = emptySet()
+                            actions.runBusy(ids) {
+                                delay(350)
+                                val res = client.bulkAction("remove", ids, deleteFiles = deleteFiles)
+                                showToast(res.message ?: res.error ?: "Removed", !res.ok)
+                            }
+                        },
+                    )
+                }
+
+                if (confirmClearFinished) {
+                    KyokoConfirmDialog(
+                        title = "Clear finished?",
+                        body = "Finished transfers leave the queue. Downloaded files are kept.",
+                        confirmLabel = "Clear",
+                        onDismiss = { confirmClearFinished = false },
+                        onConfirm = {
+                            confirmClearFinished = false
+                            scope.launch {
+                                val res = client.clearFinished()
+                                showToast(res.message ?: "Cleared finished", !res.ok)
+                            }
+                        },
+                    )
+                }
+
                 qrModalState?.let { (title, magnet, matrix) ->
                     QrCodeDialog(
                         title = title,
@@ -824,3 +1091,51 @@ fun KyokoAppRoot(
         }
     }
 }
+
+private fun HistoryItemUi.toOfflineJob() = JobUi(
+    id = "offline_$id",
+    name = name,
+    category = category,
+    status = status,
+    doneBytes = doneBytes,
+    totalBytes = totalBytes,
+    pct = if (totalBytes > 0) doneBytes * 100.0 / totalBytes else 0.0,
+    dlSpeed = 0L,
+    ulSpeed = 0L,
+    dlLimit = "0",
+    ulLimit = "0",
+    sequential = false,
+    superSeeding = false,
+    peers = 0,
+    seeders = 0,
+    ratio = 0.0,
+    etaSeconds = null,
+    infoHash = infoHash,
+    magnet = magnet,
+    jobDir = jobDir,
+    note = note,
+    fileCount = 0,
+    createdAt = addedAt,
+)
+
+private fun HistoryItemUi.toOfflineDetails(job: JobUi, files: List<File>) = JobDetailsUi(
+    ok = true,
+    id = job.id,
+    name = name,
+    status = status,
+    category = category,
+    infoHash = infoHash,
+    magnet = magnet,
+    jobDir = jobDir,
+    files = files.mapIndexed { index, file ->
+        FileUi(
+            index = index,
+            rel = file.absolutePath.removePrefix(jobDir.trimEnd('/') + "/"),
+            full = file.absolutePath,
+            size = file.length(),
+            done = file.length(),
+            pct = 100.0,
+            selected = true,
+        )
+    },
+)

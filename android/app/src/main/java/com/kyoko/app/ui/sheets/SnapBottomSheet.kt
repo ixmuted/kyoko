@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -134,8 +135,15 @@ fun KyokoSnapBottomSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(maxHeight)
                     .offset { IntOffset(0, sheetTopPx.value.roundToInt()) }
+                    // Size the sheet to what is on screen, so the end of its list is always reachable.
+                    .layout { measurable, constraints ->
+                        val full = constraints.maxHeight
+                        val minVisible = (full * SheetSnapDetent.HALF.fraction).roundToInt()
+                        val height = (full - sheetTopPx.value.roundToInt()).coerceIn(minVisible, full)
+                        val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                        layout(placeable.width, height) { placeable.place(0, 0) }
+                    }
                     .statusBarsPadding()
                     .clip(sheetShape)
                     .background(palette.bgSheet)

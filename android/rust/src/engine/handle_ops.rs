@@ -426,15 +426,18 @@ impl KyokoEngine {
         let Some(sess) = self.session.read().clone() else {
             return ActionResult::fail("Engine session not initialized.");
         };
-        let output_dir = target_path
-            .parent()
+        // With an explicit folder librqbit adds no sub-folder: a shared folder is its own
+        // output folder, a shared file lives in its parent.
+        let base = if target_path.is_dir() { Some(target_path) } else { target_path.parent() };
+        let output_dir = base
             .map(|p| p.to_string_lossy().to_string())
             .filter(|s| !s.is_empty());
         let res = self.runtime.block_on(sess.add_torrent(
             AddTorrent::from_bytes(torrent_bytes),
             Some(AddTorrentOptions {
                 paused: false,
-                overwrite: false,
+                // The files already exist; this opens and verifies them, it does not truncate.
+                overwrite: true,
                 output_folder: output_dir,
                 ..Default::default()
             }),
@@ -537,33 +540,84 @@ impl KyokoEngine {
         }
     }
 
+    /// librqbit fixes a torrent's trackers when it is added, so new ones are applied by
+    /// re-attaching the same torrent (same folder, selection and pause state, files kept).
     pub fn add_trackers(&self, job_id: &str, trackers_raw: &str) -> ActionResult {
         let jm = self.jobs.read().iter().find(|j| j.id == job_id).cloned();
         let Some(meta) = jm else {
             return ActionResult::fail("Transfer not found.");
         };
-        let mut count = 0u32;
-        if let Some(sess) = self.session.read().clone() {
-            for line in trackers_raw.lines() {
-                let t = line.trim();
-                if let Ok(u) = url::Url::parse(t) {
-                    if let Some(tid) = meta.rqbit_id {
-                        if let Some(mgr) = sess.get(tid.into()) {
-                            let _ = mgr; // Note: librqbit stores session/magnet trackers per torrent
-                            let _ = u;
-                            count += 1;
-                        }
-                    }
-                }
-            }
+        let wanted: HashSet<String> = trackers_raw
+            .split_whitespace()
+            .filter_map(|t| url::Url::parse(t).ok())
+            .filter(|u| matches!(u.scheme(), "http" | "https" | "udp") && u.host_str().is_some())
+            .map(|u| u.to_string())
+            .collect();
+        if wanted.is_empty() {
+            return ActionResult::fail("No valid tracker URLs provided");
         }
-        let mut res = ActionResult::success(if count > 0 {
-            format!("Queued {count} tracker(s)")
-        } else {
-            "No valid tracker URLs provided".to_string()
-        });
-        res.ok = count > 0;
-        res.count = count;
+        let (Some(sess), Some(tid)) = (self.session.read().clone(), meta.rqbit_id) else {
+            return ActionResult::fail("Transfer handle unavailable.");
+        };
+        let Some(handle) = sess.get(tid.into()) else {
+            return ActionResult::fail("Transfer handle unavailable.");
+        };
+        let Ok((private, bytes)) = handle.with_metadata(|m| (m.info.info().private, m.torrent_bytes.clone())) else {
+            return ActionResult::fail("Wait until the torrent details have loaded.");
+        };
+        if private {
+            return ActionResult::fail("Private torrents only use their own tracker.");
+        }
+
+        let existing: HashSet<String> = handle.shared().trackers.iter().map(|u| u.to_string()).collect();
+        let added = wanted.difference(&existing).count() as u32;
+        if added == 0 {
+            return ActionResult::fail("Those trackers are already added.");
+        }
+
+        let paused = handle.is_paused();
+        let only_files = handle.only_files();
+        let output = handle.output_folder().to_string_lossy().to_string();
+        drop(handle);
+
+        let attach = |trackers: &HashSet<String>| {
+            self.runtime.block_on(sess.add_torrent(
+                AddTorrent::from_bytes(bytes.to_vec()),
+                Some(AddTorrentOptions {
+                    paused,
+                    overwrite: true,
+                    only_files: only_files.clone(),
+                    output_folder: Some(output.clone()),
+                    trackers: Some(trackers.iter().cloned().collect()),
+                    ..Default::default()
+                }),
+            ))
+        };
+
+        if let Err(e) = self.runtime.block_on(sess.delete(tid.into(), false)) {
+            return ActionResult::fail(format!("Could not update trackers: {e}"));
+        }
+        let all: HashSet<String> = existing.union(&wanted).cloned().collect();
+        let mut failure = None;
+        let response = match attach(&all) {
+            Ok(response) => Some(response),
+            Err(e) => {
+                failure = Some(e.to_string());
+                attach(&existing).ok()
+            }
+        };
+        let new_id = response.and_then(|r| r.into_handle()).map(|h| h.id());
+        if let Some(job) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
+            job.rqbit_id = new_id;
+        }
+        self.persist_queue();
+
+        if let Some(e) = failure {
+            return ActionResult::fail(format!("Could not update trackers: {e}"));
+        }
+        self.log("info", &format!("Added {added} tracker(s) to {}", meta.name));
+        let mut res = ActionResult::success(format!("Added {added} tracker(s)"));
+        res.count = added;
         res
     }
 
