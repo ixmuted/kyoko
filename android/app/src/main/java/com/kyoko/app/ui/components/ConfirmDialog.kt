@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.kyoko.app.theme.KyokoShapes
@@ -82,6 +83,8 @@ fun KyokoConfirmDialog(
                 text = body,
                 style = typo.body,
                 color = palette.inkSecondary,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
             )
 
             if (!checkboxLabel.isNullOrBlank()) {
