@@ -10,7 +10,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
+import com.kyoko.app.MainActivity
+import com.kyoko.app.ui.components.LocalKyokoHapticsEnabled
+import com.kyoko.app.ui.navigation.KyokoToastBanner
+import com.kyoko.app.util.Formatters
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -82,6 +98,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+private object NoOpHapticFeedback : HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
+}
+
 @Composable
 fun KyokoAppRoot(
     client: KyokoEngineClient,
@@ -89,6 +109,9 @@ fun KyokoAppRoot(
     pickedUploadPath: String = "",
     initialTab: KyokoTab = KyokoTab.Workstation,
     initialAddText: String = "",
+    isOffline: Boolean = false,
+    shortcutAction: String? = null,
+    shortcutNonce: Int = 0,
     initialShowSearchSheet: Boolean = false,
     initialSearchQuery: String = "",
     initialSearchResults: List<SearchResultUi> = emptyList(),
@@ -115,12 +138,26 @@ fun KyokoAppRoot(
     var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
     var settingsSubPage by remember(initialSettingsSubPage) { mutableStateOf(initialSettingsSubPage) }
     var advancedSettings by remember { mutableStateOf(false) }
-    var settingsSearchOpen by remember { mutableStateOf(false) }
     var librarySearchOpen by remember { mutableStateOf(false) }
 
     var showSearchSheet by remember(initialShowSearchSheet) { mutableStateOf(initialShowSearchSheet) }
     var showAddDialog by remember(initialShowAddDialog, initialAddText) {
         mutableStateOf(initialShowAddDialog || initialAddText.isNotBlank())
+    }
+
+    LaunchedEffect(shortcutNonce) {
+        if (shortcutNonce > 0) {
+            when (shortcutAction) {
+                MainActivity.ACTION_ADD_TORRENT -> {
+                    selectedTab = KyokoTab.Workstation
+                    showAddDialog = true
+                }
+                MainActivity.ACTION_SEARCH_TORRENTS -> {
+                    selectedTab = KyokoTab.Workstation
+                    showSearchSheet = true
+                }
+            }
+        }
     }
     var addDialogText by remember(initialAddText) { mutableStateOf(initialAddText) }
     var inspectJobId by remember(initialInspectJobId) { mutableStateOf(initialInspectJobId) }
@@ -320,7 +357,9 @@ fun KyokoAppRoot(
             scope.launch {
                 val live = liveJobFor(item.infoHash)
                 val res = if (live != null) {
-                    client.setSeedingForHash(item.infoHash, !live.status.equals("seeding", ignoreCase = true))
+                    val enable = !live.status.equals("seeding", ignoreCase = true)
+                    val r = client.setSeedingForHash(item.infoHash, enable)
+                    if (!r.ok && !enable) client.pauseJob(live.id) else r
                 } else {
                     client.addBatch(item.magnet, category = item.category)
                 }
@@ -340,7 +379,13 @@ fun KyokoAppRoot(
         delete = { pendingHistoryDelete = listOf(it) },
     )
 
+    val systemHaptics = LocalHapticFeedback.current
+    val effectiveHaptics = if (settings.hapticsEnabled) systemHaptics else NoOpHapticFeedback
     KyokoTheme(themeMode = settings.theme, fontPresetKey = settings.uiFont) {
+        CompositionLocalProvider(
+            LocalHapticFeedback provides effectiveHaptics,
+            LocalKyokoHapticsEnabled provides settings.hapticsEnabled,
+        ) {
         Box(modifier = Modifier.fillMaxSize()) {
             KyokoShell(
             selectedTab = selectedTab,
@@ -525,17 +570,12 @@ fun KyokoAppRoot(
                         startEnabled = historyItems.isNotEmpty(),
                         endEnabled = historyItems.isNotEmpty(),
                     )
-                    KyokoTab.Settings -> if (settingsSubPage == SettingsSubPage.ROOT) {
-                        HeaderCircleButton(
-                            icon = KyokoIconName.Search,
-                            contentDescription = "Search settings",
-                            onClick = { settingsSearchOpen = !settingsSearchOpen },
-                        )
-                    }
+                    KyokoTab.Settings -> Unit
                 }
             },
             toast = toast,
             onDismissToast = { toast = null },
+            renderToastInsideShell = false,
             hideDock = showSearchSheet || inspectJobId != null || inspectUpload != null ||
                 libraryDetail != null || offlineInspect != null || filesTarget != null,
             leadingBadgeAction = {
@@ -581,6 +621,7 @@ fun KyokoAppRoot(
                             },
                             greetingOverride = emptyGreetingOverride,
                             busy = actions.busy,
+                            isOffline = isOffline,
                         )
 
                         KyokoTab.Upload -> UploadScreen(
@@ -613,6 +654,7 @@ fun KyokoAppRoot(
                             },
                             onInspectUpload = { inspectUpload = it },
                             busy = actions.busy,
+                            advancedMode = advancedSettings,
                         )
 
                         KyokoTab.Library -> LibraryScreen(
@@ -648,8 +690,9 @@ fun KyokoAppRoot(
                             listState = setListState,
                             heroProgress = heroProgress,
                             advancedMode = advancedSettings,
-                            showSearch = settingsSearchOpen,
                             hasAllFilesAccess = hasAllFilesAccess,
+                            storageUsed = snapshot.storageUsed,
+                            vmFree = snapshot.vmFree,
                             notificationsGranted = notificationsGranted,
                             onUpdate = { next, restart ->
                                 scope.launch {
@@ -822,7 +865,10 @@ fun KyokoAppRoot(
                         }
                     },
                     onMoveQueue = { id, dir ->
-                        scope.launch { client.moveJob(id, dir) }
+                        scope.launch {
+                            val res = client.moveJob(id, dir)
+                            showToast(res.message ?: res.error ?: "Queue updated", !res.ok)
+                        }
                     },
                     onForceStart = { id ->
                         scope.launch {
@@ -857,9 +903,8 @@ fun KyokoAppRoot(
                     onZipAndExport = { paths, archive ->
                         scope.launch {
                             val z = client.zipPaths(paths, archive)
-                            if (z.ok) {
-                                onShareFileOrFolder(z.zipPath)
-                                showToast("Packed ${z.filesCount} file(s) -> ${z.filename}")
+                            if (z.ok && z.zipPath.isNotBlank()) {
+                                actions.requestSaveZip(File(z.zipPath), z.filename)
                             } else {
                                 showToast(z.error ?: "ZIP creation failed", true)
                             }
@@ -886,7 +931,11 @@ fun KyokoAppRoot(
                     onToggleSeeding = { hash, enable ->
                         scope.launch {
                             val res = client.setSeedingForHash(hash, enable)
-                            showToast(res.message ?: res.error ?: "Updated seeding", !res.ok)
+                            val finalRes = if (!res.ok && !enable) {
+                                val live = liveJobFor(hash)
+                                if (live != null) client.pauseJob(live.id) else res
+                            } else res
+                            showToast(finalRes.message ?: finalRes.error ?: "Updated seeding", !finalRes.ok)
                         }
                     },
                     onDismiss = { inspectUpload = null },
@@ -971,7 +1020,7 @@ fun KyokoAppRoot(
                     KyokoConfirmDialog(
                         title = if (doomed.size == 1) "Delete this entry?" else "Delete ${doomed.size} entries?",
                         body = if (doomed.size == 1) {
-                            "\"${doomed.first().name}\" leaves your library and stops seeding."
+                            "\"${Formatters.truncateName(doomed.first().name)}\" leaves your library and stops seeding."
                         } else {
                             "They leave your library and stop seeding."
                         },
@@ -1087,8 +1136,25 @@ fun KyokoAppRoot(
                         magnet = magnet,
                         qr = matrix,
                         onDismiss = { qrModalState = null },
-                    onCopied = { showToast("Magnet URI copied") },
-                )
+                        onCopied = { showToast("Magnet URI copied") },
+                    )
+                }
+
+                // Hoisted toast overlay rendered above all bottom sheets
+                AnimatedVisibility(
+                    visible = toast != null,
+                    enter = fadeIn(KyokoMotion.fastFadeTween()) + slideInVertically { it / 2 },
+                    exit = fadeOut(KyokoMotion.fastFadeTween()) + slideOutVertically { it / 2 },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .widthIn(max = 520.dp)
+                        .padding(start = 18.dp, end = 18.dp, bottom = 76.dp),
+                ) {
+                    toast?.let { msg ->
+                        KyokoToastBanner(toast = msg, onDismiss = { toast = null })
+                    }
+                }
             }
         }
     }
