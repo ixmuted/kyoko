@@ -64,6 +64,7 @@ fun UploadScreen(
     ) -> Unit,
     onInspectUpload: (UploadRecordUi) -> Unit,
     busy: Map<String, Float> = emptyMap(),
+    advancedMode: Boolean = false,
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -88,6 +89,7 @@ fun UploadScreen(
                 pickedPath = pickedPath,
                 creating = creating,
                 hashProgress = hashProgress,
+                advancedMode = advancedMode,
                 onPickFolder = onPickFolder,
                 onPickFile = onPickFile,
                 onCreateAndSeed = onCreateAndSeed,
