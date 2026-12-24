@@ -602,5 +602,95 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn("setActionButtonsHidden(true);", SETTINGS_UPDATES_JS)
 
 
+
+    def test_all_settings_inputs_reject_invalid_and_revert(self):
+        """Every settings input rejects invalid/random values on backend, web JS, and Android."""
+        import tempfile
+        from unittest.mock import patch
+        from app.engine.manager import SettingsQueueMixin
+        from app.ui.scripts.settings import SETTINGS_JS
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("app.engine.manager.save_settings"):
+                mgr = SettingsQueueMixin.__new__(SettingsQueueMixin)
+                import threading
+                from app.core.config import DEFAULT_SETTINGS
+                mgr.lock = threading.RLock()
+                mgr.settings = dict(DEFAULT_SETTINGS)
+                mgr.settings["download_dir"] = tmp
+                mgr.max_parallel = 4
+                mgr.speed_limit = "0"
+                mgr.ul_limit = "0"
+                mgr.alt_speed_enabled = False
+                mgr.sequential = False
+                mgr.auto_drive = False
+                mgr._last_storage_scan = 0.0
+                mgr._auto_peer_tier = None
+                mgr.jobs = {}
+                mgr.rpc = None
+
+                bad_cases = [
+                    {"download_dir": "randomletters"},
+                    {"download_dir": "   "},
+                    {"max_parallel": "abc"},
+                    {"max_parallel": 99},
+                    {"max_parallel": 0},
+                    {"dl_limit": "abc"},
+                    {"dl_limit": "0K"},
+                    {"ul_limit": "10G"},
+                    {"dl_ul_limit": "xyz"},
+                    {"alt_dl_limit": "-5M"},
+                    {"alt_ul_limit": "123"},
+                    {"seed_ratio": "nope"},
+                    {"seed_ratio": -1},
+                    {"seed_ratio": 500},
+                    {"bt_port": "port"},
+                    {"bt_port": 80},
+                    {"max_peers": "banana"},
+                    {"max_peers": 5},
+                    {"max_peers": 999},
+                    {"proxy_url": "notaproxy"},
+                    {"tor_socks5_proxy": "ftp://1.2.3.4:21"},
+                    {"net_interface": "bad interface!"},
+                    {"lan_allowed_ips": "not-an-ip"},
+                    {"blocked_extensions": "hello world!"},
+                    {"min_split_size": "abc"},
+                    {"min_split_size": "5000M"},
+                    {"bt_request_peer_speed_limit": "fast"},
+                    {"alt_schedule_start": "99:99"},
+                    {"alt_schedule_end": "abc"},
+                    {"user_agent": "   "},
+                    {"disk_cache_mb": "big"},
+                    {"disk_cache_mb": 9999},
+                    {"rss_poll_minutes": "often"},
+                    {"rss_poll_minutes": 0},
+                    {"categories": ["bad/name"]},
+                    {"auto_cat_rules": [{"ext": "bad ext!!!", "category": "Videos"}]},
+                ]
+                for bad in bad_cases:
+                    before = dict(mgr.settings)
+                    res = mgr.update_settings(bad)
+                    self.assertFalse(res.get("ok"), f"Expected rejection for {bad}, got {res}")
+                    self.assertEqual(mgr.settings, before, f"Settings mutated on invalid {bad}")
+
+        # Web JS checks: revertCtl + silent mobile revert (no toast when isMobileUi())
+        self.assertIn("function isMobileUi()", SETTINGS_JS)
+        self.assertIn("function revertCtl(c)", SETTINGS_JS)
+        self.assertIn("function reportInvalidCtl(c, msg)", SETTINGS_JS)
+        self.assertIn("if (isMobileUi()) {", SETTINGS_JS)
+
+        # Android checks: SettingsValidators exists and invalid inputs revert without toast
+        v_src = Path("android/app/src/main/java/com/kyoko/app/ui/screens/settings/SettingsValidators.kt").read_text(encoding="utf-8")
+        self.assertIn("object SettingsValidators", v_src)
+        net_src = Path("android/app/src/main/java/com/kyoko/app/ui/screens/settings/SettingsNetworkNotify.kt").read_text(encoding="utf-8")
+        self.assertIn("SettingsValidators.normalizeSpeedLimit", net_src)
+        self.assertIn("SettingsValidators.parsePort", net_src)
+        self.assertIn("SettingsValidators.normalizeProxyUrl", net_src)
+        dl_src = Path("android/app/src/main/java/com/kyoko/app/ui/screens/settings/SettingsDownloadsEngine.kt").read_text(encoding="utf-8")
+        self.assertIn("SettingsValidators.parseParallelDownloads", dl_src)
+        self.assertIn("SettingsValidators.parseSeedRatio", dl_src)
+        self.assertIn("SettingsValidators.normalizeCategoryName", dl_src)
+        self.assertNotIn('onNotifyToast("Category name must be', dl_src)
+
 if __name__ == "__main__":
     unittest.main()

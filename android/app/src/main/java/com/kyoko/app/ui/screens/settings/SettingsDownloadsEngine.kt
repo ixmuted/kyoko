@@ -252,7 +252,11 @@ fun SettingsStorageEnginePage(
                         compact = true,
                         enabled = maxParDirty,
                         onClick = {
-                            val v = (maxParDraft.trim().toIntOrNull() ?: 4).coerceIn(1, 20)
+                            val v = SettingsValidators.parseParallelDownloads(maxParDraft)
+                            if (v == null) {
+                                maxParDraft = settings.maxParallel.toString()
+                                return@M3EPillButton
+                            }
                             maxParDraft = v.toString()
                             onUpdate(settings.copy(maxParallel = v), false)
                         },
@@ -292,7 +296,11 @@ fun SettingsStorageEnginePage(
                             compact = true,
                             enabled = seedRatioDirty,
                             onClick = {
-                                val r = (seedRatioDraft.trim().toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                                val r = SettingsValidators.parseSeedRatio(seedRatioDraft)
+                                if (r == null) {
+                                    seedRatioDraft = settings.seedRatio.toString()
+                                    return@M3EPillButton
+                                }
                                 seedRatioDraft = r.toString()
                                 onUpdate(settings.copy(seedRatio = r), false)
                             },
@@ -371,18 +379,14 @@ fun SettingsStorageEnginePage(
                         compact = true,
                         enabled = newCategory.isNotBlank(),
                         onClick = {
-                            val clean = newCategory.trim()
-                            when {
-                                clean.length < 3 -> onNotifyToast("Category name must be at least 3 characters", true)
-                                clean.length > 10 -> onNotifyToast("Category name must be at most 10 characters", true)
-                                clean.equals("Default", ignoreCase = true) -> onNotifyToast("\"Default\" is a reserved category", true)
-                                visibleCategories.any { it.equals(clean, ignoreCase = true) } -> onNotifyToast("Category \"$clean\" already exists", true)
-                                else -> {
-                                    onUpdate(settings.copy(categories = visibleCategories + clean), false)
-                                    if (selectedRuleCat.isBlank()) selectedRuleCat = clean
-                                    newCategory = ""
-                                }
+                            val clean = SettingsValidators.normalizeCategoryName(newCategory, visibleCategories)
+                            if (clean == null) {
+                                newCategory = ""
+                                return@M3EPillButton
                             }
+                            onUpdate(settings.copy(categories = visibleCategories + clean), false)
+                            if (selectedRuleCat.isBlank()) selectedRuleCat = clean
+                            newCategory = ""
                         },
                     )
                 }
@@ -459,21 +463,18 @@ fun SettingsStorageEnginePage(
                                 compact = true,
                                 enabled = newRuleExt.isNotBlank() && selectedRuleCat.isNotBlank(),
                                 onClick = {
-                                    val cleanExt = newRuleExt
-                                        .split(',')
-                                        .map { it.trim().trimStart('.').lowercase() }
-                                        .filter { it.isNotEmpty() }
-                                        .distinct()
-                                        .joinToString(",")
-                                    if (cleanExt.isNotEmpty() && selectedRuleCat.isNotBlank()) {
-                                        onUpdate(
-                                            settings.copy(
-                                                autoCatRules = visibleRules + AutoCatRuleUi(ext = cleanExt, category = selectedRuleCat),
-                                            ),
-                                            false,
-                                        )
+                                    val cleanExt = SettingsValidators.normalizeExtensions(newRuleExt)
+                                    if (cleanExt == null || selectedRuleCat.isBlank()) {
                                         newRuleExt = ""
+                                        return@M3EPillButton
                                     }
+                                    onUpdate(
+                                        settings.copy(
+                                            autoCatRules = visibleRules + AutoCatRuleUi(ext = cleanExt, category = selectedRuleCat),
+                                        ),
+                                        false,
+                                    )
+                                    newRuleExt = ""
                                 },
                             )
                         }
@@ -559,11 +560,16 @@ fun SettingsStorageEnginePage(
                         text = "Add",
                         primary = true,
                         compact = true,
-                        enabled = newFeedUrl.startsWith("http"),
+                        enabled = newFeedUrl.isNotBlank(),
                         onClick = {
+                            val validUrl = SettingsValidators.normalizeHttpUrl(newFeedUrl)
+                            if (validUrl == null) {
+                                newFeedUrl = ""
+                                return@M3EPillButton
+                            }
                             val feed = RssFeedUi(
                                 id = "rss_${System.currentTimeMillis() % 100000}",
-                                url = newFeedUrl.trim(),
+                                url = validUrl,
                             )
                             onUpdate(settings.copy(rssFeeds = settings.rssFeeds + feed), false)
                             newFeedUrl = ""
