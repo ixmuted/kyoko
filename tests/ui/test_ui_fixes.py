@@ -428,5 +428,76 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn("Kyoko-Web-Terminal.zip", ci_yml)
 
 
+    def test_clear_workstation_setting_and_1hr_auto_clear(self):
+        import tempfile, time, threading
+        from types import SimpleNamespace
+        from app.core.config import DEFAULT_SETTINGS
+        from app.ui.pages.settings import SECTIONS, ROW_ICONS, render_settings_page
+        from app.engine.manager import JobsBatchMixin, MonitorMixin
+        class _Mgr(JobsBatchMixin, MonitorMixin): pass
+
+        # 1. Setting default OFF, placed directly below auto_search_as_you_type in General with SVG icon
+        self.assertFalse(DEFAULT_SETTINGS.get("clear_workstation_on_complete"))
+        gen_rows = [r[0] for r in SECTIONS[0]["rows"]]
+        idx_auto = gen_rows.index("auto_search_as_you_type")
+        self.assertEqual(gen_rows[idx_auto + 1], "clear_workstation_on_complete")
+        self.assertEqual(ROW_ICONS.get("clear_workstation_on_complete"), "eraser")
+
+        mgr_ui = SimpleNamespace(settings=dict(DEFAULT_SETTINGS), download_dir="/tmp")
+        s_html = render_settings_page(mgr_ui, 6888, "tok")
+        self.assertIn('data-setting-row="clear_workstation_on_complete"', s_html)
+        i_auto = s_html.index('data-setting-row="auto_search_as_you_type"')
+        i_clr = s_html.index('data-setting-row="clear_workstation_on_complete"')
+        self.assertGreater(i_clr, i_auto)
+        row_chunk = s_html[i_clr:i_clr + 600]
+        self.assertIn("<svg", row_chunk)
+
+        # 2. 1-hour stale completed prune keeps recent, active, and seeding jobs while clearing >1h completed
+        mgr = _Mgr()
+        mgr.lock = threading.Lock()
+        mgr.settings = dict(DEFAULT_SETTINGS)
+        removed = []
+        mgr.remove_job = lambda jid, delete_files=False: (removed.append((jid, delete_files)), mgr.jobs.pop(jid, None), {"ok": True})[2]
+        now = time.time()
+        mgr.jobs = {
+            "old_done": {"id": "old_done", "status": "complete", "dedupe_key": "ih:1", "completed_at": now - 3700},
+            "new_done": {"id": "new_done", "status": "complete", "dedupe_key": "ih:2", "completed_at": now - 600},
+            "active_dl": {"id": "active_dl", "status": "downloading", "dedupe_key": "ih:3", "created_at": now - 7200},
+            "seeding_j": {"id": "seeding_j", "status": "seeding", "dedupe_key": "seed:4", "completed_at": now - 7200},
+        }
+        pruned = mgr._prune_stale_completed(max_age_sec=3600.0)
+        self.assertEqual(pruned, 1)
+        self.assertEqual(removed, [("old_done", False)])
+        self.assertNotIn("old_done", mgr.jobs)
+        self.assertIn("new_done", mgr.jobs)
+        self.assertIn("active_dl", mgr.jobs)
+        self.assertIn("seeding_j", mgr.jobs)
+
+        # 3. Immediate clear on download complete when clear_workstation_on_complete=True
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "sample.bin"
+            f.write_bytes(b"hello")
+            mgr2 = _Mgr()
+            mgr2.lock = threading.Lock()
+            mgr2.settings = dict(DEFAULT_SETTINGS, clear_workstation_on_complete=True)
+            mgr2.auto_drive = False
+            mgr2.engine = SimpleNamespace(rpc=lambda *a, **k: None)
+            hist_recorded = []
+            mgr2._record_history = lambda snap, ev: hist_recorded.append((snap["id"], ev))
+            mgr2._persist_queue = lambda force=False: None
+            removed2 = []
+            mgr2.remove_job = lambda jid, delete_files=False: (removed2.append((jid, delete_files)), mgr2.jobs.pop(jid, None), {"ok": True})[2]
+            mgr2.jobs = {
+                "j_done": {
+                    "id": "j_done", "gid": "g1", "job_dir": td, "dedupe_key": "ih:abc",
+                    "status": "downloading", "name": "sample", "files": [],
+                }
+            }
+            mgr2._on_job_download_complete("j_done")
+            self.assertEqual(hist_recorded, [("j_done", "complete")])
+            self.assertEqual(removed2, [("j_done", False)])
+            self.assertTrue(f.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

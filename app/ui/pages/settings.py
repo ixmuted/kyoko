@@ -64,6 +64,7 @@ SECTIONS = [
                 "options": [("0", "Any"), ("1", "1+"), ("5", "5+"), ("20", "20+"), ("50", "50+")], "int": True
             }),
             ("auto_search_as_you_type", "switch", "Auto-search torrents as you type", "Start searching automatically while typing; turn off to search only when you press Enter.", {}),
+            ("clear_workstation_on_complete", "switch", "Clear workstation when downloaded", "Automatically clear finished transfers from Workstation once downloaded; files stay on disk and in History.", {}),
             ("keep_running_in_background", "switch", "Run in background", "Keep downloads and seeding running when app is closed.", {}),
             ("auto_drive", "switch", "Copy finished files to Google Drive", "Automatically sync completed transfers in Colab.", {}),
         ],
@@ -241,6 +242,7 @@ ROW_ICONS = {
     "search_source_default": "search",
     "min_seeders_default": "sprout",
     "auto_search_as_you_type": "search",
+    "clear_workstation_on_complete": "eraser",
     "keep_running_in_background": "activity",
     "auto_drive": "cloud-upload",
     "theme": "palette",
