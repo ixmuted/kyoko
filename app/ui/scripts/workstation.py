@@ -1191,13 +1191,12 @@ DASH_JS_DRAWERS = r"""
 
   /* ---------- Event Wiring (Null-Safe for Colab) ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-job],[data-inspect],[data-kebab],[data-sb-job],[data-add-idx],[data-sr-copy],[data-use-src],[data-rm-src],[data-i],[data-itab],[data-iback],[data-tab]');
+    var t = e.target.closest('[data-job],[data-inspect],[data-kebab],[data-add-idx],[data-sr-copy],[data-use-src],[data-rm-src],[data-i],[data-itab],[data-iback],[data-tab]');
     if (!t) return;
     if (t.dataset.rmSrc) { e.stopPropagation(); act('remove_custom_search', { id: t.dataset.rmSrc }).then(function (r) { if (r.state) apply(r.state); toast('Source removed', 'success'); }); return; }
     if (t.dataset.useSrc) { el('sUrl').value = t.dataset.useSrc; runCustom(); return; }
     if (t.dataset.iback) { inspTab = 'menu'; renderInspBody(); return; }
     if (t.dataset.itab) { inspTab = t.dataset.itab; renderInspBody(); return; }
-    if (t.dataset.sbJob) { openInspector(t.dataset.sbJob); return; }
     if (t.dataset.inspect) { openInspector(t.dataset.inspect); return; }
     if (t.dataset.job) return t.dataset.job === 'save' ? saveToDevice([t.dataset.id], 'kyoko_' + t.dataset.id + '.zip') : run(t.dataset.job, t.dataset.id);
     if (t.dataset.kebab) return kebab(t, t.dataset.kebab);
@@ -1334,16 +1333,27 @@ DASH_JS_DRAWERS = r"""
 
   syncSourceDropdown(); syncComposerBtn(); runSearch(0, { recordHistory: false });
 
-  /* Sidebar recent transfer clicks open the Inspector directly on Workstation */
-  document.addEventListener('click', function (e) {
-    var sbJob = e.target.closest && e.target.closest('[data-sb-job]');
-    if (!sbJob) return;
-    var jid = sbJob.getAttribute('data-sb-job');
-    if (jid && typeof openInspector === 'function') {
-      e.preventDefault();
-      openInspector(jid);
+  /* Sidebar recent transfer clicks scroll up to that transfer (unless already visible at top) and open Inspector */
+  window.__kyFocusWorkstationRecent = function (jid) {
+    if (!jid) return;
+    var findRow = function () {
+      var rows = document.querySelectorAll('.job[data-id]');
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].getAttribute('data-id') === jid) return rows[i];
+      }
+      return null;
+    };
+    var row = findRow();
+    if (!row && tab !== 'all') {
+      var allTab = document.querySelector('[data-tab="all"]');
+      if (allTab) allTab.click();
+      row = findRow();
     }
-  });
+    if (row && typeof window.scrollToRecentRow === 'function') {
+      window.scrollToRecentRow(row);
+    }
+    if (typeof openInspector === 'function') openInspector(jid);
+  };
 
   /* Keyboard shortcuts on Workstation */
   document.addEventListener('kyoko:shortcut', function (e) {
@@ -1355,6 +1365,13 @@ DASH_JS_DRAWERS = r"""
   /* Handle ?search=1 or ?q=... deep links from Command Palette / Search */
   try {
     var usp = new URLSearchParams(location.search || '');
+    var initJob = (usp.get('job') || '').trim();
+    if (initJob) {
+      setTimeout(function () {
+        if (typeof window.__kyFocusWorkstationRecent === 'function') window.__kyFocusWorkstationRecent(initJob);
+      }, 450);
+      if (history.replaceState) history.replaceState(null, '', location.pathname);
+    }
     var initQ = (usp.get('q') || '').trim();
     if (usp.get('search') === '1' || initQ) {
       openSearch();
