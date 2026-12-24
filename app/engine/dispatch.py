@@ -1,8 +1,26 @@
 import os
+import socket
 import time
+import urllib.error
 import urllib.parse
 
 from app.core.config import CONFIG, IN_COLAB, colab_drive, is_drive_mounted, list_network_interfaces
+
+
+def _friendly_error(exc):
+    if isinstance(exc, (TimeoutError, socket.timeout)):
+        return "Request timed out — please try again."
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"Remote server returned HTTP {exc.code}."
+    if isinstance(exc, (urllib.error.URLError, socket.gaierror, ConnectionError)):
+        return "No internet connection — will work automatically once online."
+    msg = str(exc or "").strip()
+    low = msg.lower()
+    if any(k in low for k in ("temporary failure in name resolution", "nodename nor servname", "getaddrinfo failed", "network is unreachable", "no route to host", "connection refused")):
+        return "No internet connection — will work automatically once online."
+    if "timed out" in low or "timeout" in low:
+        return "Request timed out — please try again."
+    return msg or "Operation failed."
 
 def dispatch_api(manager, endpoint, payload):
     payload = payload or {}
@@ -27,7 +45,7 @@ def dispatch_api(manager, endpoint, payload):
             try:
                 colab_drive.mount(CONFIG["DRIVE_MOUNT"], force_remount=False)
             except Exception as e:
-                return {"ok": False, "error": f"Drive connection failed: {e}", "state": manager.snapshot()}
+                return {"ok": False, "error": f"Drive connection failed: {_friendly_error(e)}", "state": manager.snapshot()}
         res = manager.add_batch(
             raw_text=raw_text,
             uploaded_files=uploads,
@@ -301,7 +319,7 @@ def dispatch_api(manager, endpoint, payload):
                 from app.core.updater import get_update_progress
                 res = get_update_progress()
         except Exception as e:
-            res = {"ok": False, "error": str(e)}
+            res = {"ok": False, "error": _friendly_error(e)}
         res["state"] = manager.snapshot()
         return res
 
