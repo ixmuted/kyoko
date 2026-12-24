@@ -647,7 +647,7 @@ private fun SearchResultItem.toUi() = SearchResultUi(
 
 private fun SearchResponse.toUi() = SearchResponseUi(
     ok = ok,
-    error = error,
+    error = if (ok) error else friendlyError(error, "Search failed."),
     results = results.map { it.toUi() },
     total = total.toInt(),
     page = page.toInt(),
