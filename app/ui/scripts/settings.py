@@ -279,13 +279,17 @@ SETTINGS_UPDATES_JS = r"""
       return;
     }
     busy = true;
+    var keepCheckHidden = false;
+    if (btnCheck) btnCheck.classList.add('hidden');
     btnInstall.disabled = true;
     btnInstallLbl.textContent = latestData.is_git ? 'Updating…' : 'Downloading…';
     setBadge(latestData.is_git ? 'Updating…' : 'Downloading…', '');
+    if (typeof syncModalUi === 'function') syncModalUi();
     startProgPoll();
     postAction('apply_update', { asset_url: latestData.asset_url || '', asset_name: latestData.asset_name || '' })
       .then(function (res) {
         if (res && res.restarting) {
+          keepCheckHidden = true;
           stopProgPoll(false);
           if (progRow) progRow.classList.remove('hidden');
           if (progBar) progBar.style.width = '100%';
@@ -354,6 +358,7 @@ SETTINGS_UPDATES_JS = r"""
       })
       .finally(function () {
         busy = false;
+        if (!keepCheckHidden && btnCheck) btnCheck.classList.remove('hidden');
         btnInstall.disabled = false;
         if (btnInstallLbl.textContent !== 'Refresh page' && latestData && latestData.has_update) {
           btnInstallLbl.textContent = (latestData.can_self_update && !latestData.frozen) ? 'Update & restart' : 'Download & install';
@@ -387,7 +392,7 @@ SETTINGS_UPDATES_JS = r"""
     if (mobileSummary && badge) {
       mobileSummary.textContent = badge.textContent.trim();
     }
-    if (btnMCheck) btnMCheck.disabled = btnCheck.disabled;
+    if (btnMCheck && btnCheck) { btnMCheck.classList.toggle('hidden', btnCheck.classList.contains('hidden')); btnMCheck.disabled = btnCheck.disabled; }
     if (btnMInstall && btnInstall) {
       btnMInstall.classList.toggle('hidden', btnInstall.classList.contains('hidden'));
       btnMInstall.disabled = btnInstall.disabled;
