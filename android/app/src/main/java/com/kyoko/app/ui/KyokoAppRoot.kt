@@ -815,6 +815,25 @@ fun KyokoAppRoot(
                     onDismiss = { libraryDetail = null },
                 )
 
+                pendingHistoryRename?.let { target ->
+                    RenameHistoryDialog(
+                        item = target,
+                        onDismiss = { pendingHistoryRename = null },
+                        onConfirm = { newName ->
+                            pendingHistoryRename = null
+                            scope.launch {
+                                val res = client.renameHistoryEntry(target.id, newName)
+                                if (res.ok) {
+                                    historyItems = client.listHistory()
+                                    showToast("Renamed")
+                                } else {
+                                    showToast(res.error ?: "Could not rename entry", true)
+                                }
+                            }
+                        },
+                    )
+                }
+
                 val inspectedJob: JobUi? = inspectJobId?.let { id -> snapshot.jobs.find { it.id == id } }
                 val offlineEntry = offlineInspect
                 val offlineJob = if (inspectedJob == null) offlineEntry?.toOfflineJob() else null
