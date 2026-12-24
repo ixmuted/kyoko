@@ -428,11 +428,12 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn("Kyoko-Web-Terminal.zip", ci_yml)
 
 
-    def test_clear_workstation_setting_and_1hr_auto_clear(self):
-        import tempfile, time, threading
+    def test_clear_workstation_setting_and_skeleton_only_when_loading(self):
+        import tempfile, threading
         from types import SimpleNamespace
         from app.core.config import DEFAULT_SETTINGS
         from app.ui.pages.settings import SECTIONS, ROW_ICONS, render_settings_page
+        from app.ui.pages.workstation import build_ui_html
         from app.engine.manager import JobsBatchMixin, MonitorMixin
         class _Mgr(JobsBatchMixin, MonitorMixin): pass
 
@@ -452,26 +453,8 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         row_chunk = s_html[i_clr:i_clr + 600]
         self.assertIn("<svg", row_chunk)
 
-        # 2. 1-hour stale completed prune keeps recent, active, and seeding jobs while clearing >1h completed
-        mgr = _Mgr()
-        mgr.lock = threading.Lock()
-        mgr.settings = dict(DEFAULT_SETTINGS)
-        removed = []
-        mgr.remove_job = lambda jid, delete_files=False: (removed.append((jid, delete_files)), mgr.jobs.pop(jid, None), {"ok": True})[2]
-        now = time.time()
-        mgr.jobs = {
-            "old_done": {"id": "old_done", "status": "complete", "dedupe_key": "ih:1", "completed_at": now - 3700},
-            "new_done": {"id": "new_done", "status": "complete", "dedupe_key": "ih:2", "completed_at": now - 600},
-            "active_dl": {"id": "active_dl", "status": "downloading", "dedupe_key": "ih:3", "created_at": now - 7200},
-            "seeding_j": {"id": "seeding_j", "status": "seeding", "dedupe_key": "seed:4", "completed_at": now - 7200},
-        }
-        pruned = mgr._prune_stale_completed(max_age_sec=3600.0)
-        self.assertEqual(pruned, 1)
-        self.assertEqual(removed, [("old_done", False)])
-        self.assertNotIn("old_done", mgr.jobs)
-        self.assertIn("new_done", mgr.jobs)
-        self.assertIn("active_dl", mgr.jobs)
-        self.assertIn("seeding_j", mgr.jobs)
+        # 2. 1-hour auto-clear timer removed
+        self.assertFalse(hasattr(JobsBatchMixin, "_prune_stale_completed"))
 
         # 3. Immediate clear on download complete when clear_workstation_on_complete=True
         with tempfile.TemporaryDirectory() as td:
@@ -498,6 +481,17 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
             self.assertEqual(removed2, [("j_done", False)])
             self.assertTrue(f.exists())
 
+        # 4. Workstation shows empty state directly when no jobs exist, and skeleton only when jobs are loading
+        empty_html = build_ui_html(6888, "tok", settings=dict(DEFAULT_SETTINGS), initial_job_count=0)
+        q_empty = empty_html.split('id="queue"', 1)[1].split('id="qPager"', 1)[0]
+        self.assertIn("Your workstation is clear", q_empty)
+        self.assertIn("<svg", q_empty)
+        self.assertNotIn("sr-skel", q_empty)
+
+        loading_html = build_ui_html(6888, "tok", settings=dict(DEFAULT_SETTINGS), initial_job_count=2)
+        q_loading = loading_html.split('id="queue"', 1)[1].split('id="qPager"', 1)[0]
+        self.assertIn("sr-skel", q_loading)
+        self.assertNotIn("Your workstation is clear", q_loading)
 
 if __name__ == "__main__":
     unittest.main()

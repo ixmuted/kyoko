@@ -1,5 +1,5 @@
 from app.core.config import IN_COLAB
-from app.ui.assets import icon
+from app.ui.assets import icon, illustration
 from app.ui.tokens import page_shell
 from app.ui.scripts.workstation import DASH_JS
 from app.ui.scripts.workstation_offline import apply_workstation_patches
@@ -150,12 +150,21 @@ def _colab_bar_html(auto_sync_chk):
     </div>
   </div>"""
 
-def build_ui_html(port, token, standalone=True, default_theme="system", time_format="12h", settings=None):
+def build_ui_html(port, token, standalone=True, default_theme="system", time_format="12h", settings=None, initial_job_count=0):
     s = dict(settings or {})
     s.setdefault("theme", default_theme)
     s.setdefault("time_format", time_format)
     auto_sync_chk = " checked" if s.get("drive_auto_sync") else ""
     colab_bar = _colab_bar_html(auto_sync_chk) if (IN_COLAB or not standalone) else ""
+    has_initial_jobs = int(initial_job_count or 0) > 0
+    if has_initial_jobs:
+        queue_cls = "queue-list list-card"
+        queue_rk = ""
+        queue_inner = '<div class="sr-skel" style="padding:18px"><div class="sr-skel-card"><div class="sr-skel-bar" style="width:62%"></div><div class="sr-skel-bar" style="width:32%;height:9px"></div></div></div>'
+    else:
+        queue_cls = "queue-list"
+        queue_rk = ' data-render-key="empty-desk"'
+        queue_inner = f'<div class="empty">{illustration("workstation")}<h3>Your workstation is clear</h3><p>Add a magnet link or .torrent file, or use the search button to find public torrents.</p></div>'
 
     body = f"""
 <div class="page wide">
@@ -274,8 +283,8 @@ def build_ui_html(port, token, standalone=True, default_theme="system", time_for
     </div>
   </div>
 
-  <div class="queue-list list-card" id="queue" data-sel-heading="Transfers">
-    <div class="sr-skel" style="padding:18px"><div class="sr-skel-card"><div class="sr-skel-bar" style="width:62%"></div><div class="sr-skel-bar" style="width:32%;height:9px"></div></div></div>
+  <div class="{queue_cls}" id="queue" data-sel-heading="Transfers"{queue_rk}>
+    {queue_inner}
   </div>
   <div class="pager hidden" id="qPager">
     <button class="pager-btn" id="qPrev" type="button" aria-label="Previous page">{icon("chevron-left", 15)}</button>

@@ -49,12 +49,17 @@ def build_page_provider(manager, http_srv, desktop_mode=False):
     def page_provider(route):
         st = dict(manager.settings)
         port_val, tok_val = http_srv.port, http_srv.token
+        try:
+            with manager.lock:
+                job_cnt = len(manager.jobs)
+        except Exception:
+            job_cnt = len(getattr(manager, "jobs", None) or ())
         if desktop_mode and route in ("/", "/home", "/workstation", "/dashboard"):
-            return build_ui_html(port_val, tok_val, settings=st)
+            return build_ui_html(port_val, tok_val, settings=st, initial_job_count=job_cnt)
         if route in ("/", "/home"):
             return render_home_page(manager, port_val, tok_val)
         if route in ("/dashboard", "/workstation"):
-            return build_ui_html(port_val, tok_val, settings=st)
+            return build_ui_html(port_val, tok_val, settings=st, initial_job_count=job_cnt)
         if route == "/upload":
             return render_upload_page(manager, port_val, tok_val)
         if route == "/history":
@@ -73,7 +78,7 @@ def build_page_provider(manager, http_srv, desktop_mode=False):
             return render_info_page(st, port_val, tok_val)
         if route.startswith("__404__:"):
             return render_not_found_page(route[len("__404__:"):], st)
-        return build_ui_html(port_val, tok_val, standalone=True, settings=st)
+        return build_ui_html(port_val, tok_val, standalone=True, settings=st, initial_job_count=job_cnt)
 
     return page_provider
 
@@ -148,7 +153,7 @@ def run_colab():
             return JSON({"ok": False, "error": str(exc)})
 
     colab_output.register_callback("kyoko.colab_download", _colab_dl)
-    display(HTML(build_ui_html(http_srv.port, http_srv.token, standalone=False, settings=dict(manager.settings))))
+    display(HTML(build_ui_html(http_srv.port, http_srv.token, standalone=False, settings=dict(manager.settings), initial_job_count=len(getattr(manager, "jobs", None) or ()))))
 
 def parse_cli_args(saved_settings):
     parser = argparse.ArgumentParser(
