@@ -368,6 +368,10 @@ fun KyokoAppRoot(
         },
         shareMagnet = { item -> MediaExportHelper.shareText(context, item.magnet) },
         qr = { item -> openQr(item.name, item.magnet) },
+        rename = { item ->
+            libraryDetail = null
+            pendingHistoryRename = item
+        },
         details = { item ->
             val live = liveJobFor(item.infoHash)
             if (live != null) inspectJobId = live.id else offlineInspect = item
