@@ -321,7 +321,7 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         }.getOrElse { err ->
             SearchResponseUi(
                 ok = false,
-                error = err.message?.ifBlank { "Search failed." } ?: "Search failed.",
+                error = friendlyError(err.message, "Search failed."),
                 results = emptyList(),
                 total = 0,
                 page = 1,
@@ -344,7 +344,7 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         }.getOrElse { err ->
             SearchResponseUi(
                 ok = false,
-                error = err.message?.ifBlank { "Unable to fetch feed." } ?: "Unable to fetch feed.",
+                error = friendlyError(err.message, "Unable to fetch feed."),
                 results = emptyList(),
                 total = 0,
                 page = 1,
