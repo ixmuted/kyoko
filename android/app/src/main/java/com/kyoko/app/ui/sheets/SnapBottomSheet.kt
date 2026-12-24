@@ -57,6 +57,7 @@ fun KyokoSnapBottomSheet(
     initialDetent: SheetSnapDetent = SheetSnapDetent.LARGE,
     minDetent: SheetSnapDetent = SheetSnapDetent.HALF,
     maxDetent: SheetSnapDetent = SheetSnapDetent.FULL,
+    targetHeightPx: Float? = null,
     onDismiss: () -> Unit,
     onDetentChange: ((SheetSnapDetent) -> Unit)? = null,
     content: @Composable ColumnScope.(detent: SheetSnapDetent, setDetent: (SheetSnapDetent) -> Unit) -> Unit,
@@ -75,6 +76,12 @@ fun KyokoSnapBottomSheet(
             val topTargetFor: (SheetSnapDetent) -> Float = { d ->
                 (screenHeightPx * (1f - d.fraction)).coerceAtLeast(0f)
             }
+            val dynamicTopFor: (Float) -> Float = { hPx ->
+                val minPx = screenHeightPx * 0.28f
+                val maxPx = screenHeightPx * maxDetent.fraction
+                val clampedH = hPx.coerceIn(minPx, maxPx)
+                (screenHeightPx - clampedH).coerceAtLeast(topTargetFor(maxDetent))
+            }
 
             val allowedDetents = remember(minDetent, maxDetent) {
                 SheetSnapDetent.entries.filter { it.fraction in minDetent.fraction..maxDetent.fraction }
@@ -90,15 +97,30 @@ fun KyokoSnapBottomSheet(
             val sheetTopPx = remember { Animatable(screenHeightPx) }
             val currentDetent = remember { androidx.compose.runtime.mutableStateOf(clampedInitial) }
             val isDismissing = remember { androidx.compose.runtime.mutableStateOf(false) }
+            val hasOpened = remember { androidx.compose.runtime.mutableStateOf(false) }
 
             LaunchedEffect(visible, screenHeightPx) {
                 if (visible) {
                     isDismissing.value = false
                     val target = clampDetent(initialDetent)
                     currentDetent.value = target
+                    val openTop = targetHeightPx?.let(dynamicTopFor) ?: topTargetFor(target)
                     sheetTopPx.snapTo(screenHeightPx)
+                    hasOpened.value = true
                     sheetTopPx.animateTo(
-                        targetValue = topTargetFor(target),
+                        targetValue = openTop,
+                        animationSpec = KyokoMotion.sheetSnapSpring(),
+                    )
+                } else {
+                    hasOpened.value = false
+                }
+            }
+
+            LaunchedEffect(targetHeightPx, visible, screenHeightPx) {
+                val hPx = targetHeightPx ?: return@LaunchedEffect
+                if (visible && hasOpened.value && !isDismissing.value) {
+                    sheetTopPx.animateTo(
+                        targetValue = dynamicTopFor(hPx),
                         animationSpec = KyokoMotion.sheetSnapSpring(),
                     )
                 }
@@ -154,7 +176,11 @@ fun KyokoSnapBottomSheet(
                     // Size the sheet to what is on screen, so the end of its list is always reachable.
                     .layout { measurable, constraints ->
                         val full = constraints.maxHeight
-                        val minVisible = (full * SheetSnapDetent.HALF.fraction).roundToInt()
+                        val minVisible = if (targetHeightPx != null) {
+                            (full * 0.25f).roundToInt()
+                        } else {
+                            (full * SheetSnapDetent.HALF.fraction).roundToInt()
+                        }
                         val height = (full - sheetTopPx.value.roundToInt()).coerceIn(minVisible, full)
                         val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
                         layout(placeable.width, height) { placeable.place(0, 0) }
@@ -173,7 +199,7 @@ fun KyokoSnapBottomSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .pointerInput(screenHeightPx, minDetent, maxDetent) {
+                        .pointerInput(screenHeightPx, minDetent, maxDetent, targetHeightPx) {
                             var velocity = 0f
                             detectVerticalDragGestures(
                                 onDragStart = { velocity = 0f },
@@ -187,20 +213,39 @@ fun KyokoSnapBottomSheet(
                                 },
                                 onDragEnd = {
                                     val pos = sheetTopPx.value
-                                    val minTop = topTargetFor(minDetent)
-                                    val largeTop = topTargetFor(SheetSnapDetent.LARGE)
-
-                                    when {
-                                        velocity > 24f || pos > minTop + screenHeightPx * 0.16f -> dismissAnimated()
-                                        velocity < -20f -> {
-                                            if (pos < largeTop && maxDetent == SheetSnapDetent.FULL) snapTo(SheetSnapDetent.FULL)
-                                            else snapTo(clampDetent(SheetSnapDetent.LARGE))
+                                    if (targetHeightPx != null) {
+                                        val restTop = dynamicTopFor(targetHeightPx)
+                                        val fullTop = topTargetFor(maxDetent)
+                                        when {
+                                            velocity > 24f || pos > restTop + screenHeightPx * 0.16f -> dismissAnimated()
+                                            velocity < -20f -> snapTo(maxDetent)
+                                            abs(pos - fullTop) < abs(pos - restTop) -> snapTo(maxDetent)
+                                            else -> {
+                                                currentDetent.value = clampDetent(initialDetent)
+                                                scope.launch {
+                                                    sheetTopPx.animateTo(
+                                                        targetValue = restTop,
+                                                        animationSpec = KyokoMotion.sheetSnapSpring(),
+                                                    )
+                                                }
+                                            }
                                         }
-                                        else -> {
-                                            val nearest = allowedDetents
-                                                .map { it to abs(pos - topTargetFor(it)) }
-                                                .minBy { it.second }.first
-                                            snapTo(nearest)
+                                    } else {
+                                        val minTop = topTargetFor(minDetent)
+                                        val largeTop = topTargetFor(SheetSnapDetent.LARGE)
+
+                                        when {
+                                            velocity > 24f || pos > minTop + screenHeightPx * 0.16f -> dismissAnimated()
+                                            velocity < -20f -> {
+                                                if (pos < largeTop && maxDetent == SheetSnapDetent.FULL) snapTo(SheetSnapDetent.FULL)
+                                                else snapTo(clampDetent(SheetSnapDetent.LARGE))
+                                            }
+                                            else -> {
+                                                val nearest = allowedDetents
+                                                    .map { it to abs(pos - topTargetFor(it)) }
+                                                    .minBy { it.second }.first
+                                                snapTo(nearest)
+                                            }
                                         }
                                     }
                                 },

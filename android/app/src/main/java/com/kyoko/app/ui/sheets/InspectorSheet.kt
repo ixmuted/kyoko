@@ -28,11 +28,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,7 +43,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -105,6 +111,9 @@ fun InspectorSheet(
     val typo = KyokoTheme.typo
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }.coerceAtLeast(1f)
+    val chromePx = with(density) { 84.dp.toPx() }
 
     var currentPage by remember(job?.id, visible) { mutableStateOf(InspectorPage.MENU) }
     var details by remember(job?.id) { mutableStateOf<JobDetailsUi?>(null) }
@@ -115,6 +124,11 @@ fun InspectorSheet(
     var trackerDraft by remember(job?.id) { mutableStateOf("") }
     var showRemoveConfirm by remember { mutableStateOf(false) }
 
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    var menuContentPx by remember(job?.id, offline) { mutableIntStateOf(0) }
+    var overviewContentPx by remember(job?.id) { mutableIntStateOf(0) }
+    var actionsContentPx by remember(job?.id) { mutableIntStateOf(0) }
+
     LaunchedEffect(visible, job?.id) {
         if (visible && job != null) {
             val loaded = onLoadDetails(job.id)
@@ -124,13 +138,39 @@ fun InspectorSheet(
         }
     }
 
+    val desiredSheetHeightPx = when (currentPage) {
+        InspectorPage.MENU -> {
+            if (menuContentPx > 0) headerHeightPx + menuContentPx + chromePx
+            else screenHeightPx * (if (offline) 0.48f else 0.74f)
+        }
+        InspectorPage.OVERVIEW -> {
+            if (overviewContentPx > 0) headerHeightPx + overviewContentPx + chromePx
+            else screenHeightPx * 0.78f
+        }
+        InspectorPage.ACTIONS -> {
+            if (actionsContentPx > 0) headerHeightPx + actionsContentPx + chromePx
+            else screenHeightPx * 0.84f
+        }
+        InspectorPage.FILES -> {
+            val count = details?.files?.size ?: (job?.fileCount ?: 1)
+            val estRowsPx = with(density) { (92 + (count.coerceIn(1, 10) * 68) + 40).dp.toPx() }
+            (headerHeightPx + estRowsPx + chromePx).coerceAtMost(screenHeightPx * 0.90f)
+        }
+        InspectorPage.PEERS -> {
+            val totalRows = (details?.trackers?.size ?: 0) + (details?.peers?.size ?: 0)
+            val estRowsPx = with(density) { (180 + (totalRows.coerceIn(1, 8) * 58) + 40).dp.toPx() }
+            (headerHeightPx + estRowsPx + chromePx).coerceAtMost(screenHeightPx * 0.88f)
+        }
+    }
+
     KyokoSnapBottomSheet(
         visible = visible && job != null,
         initialDetent = SheetSnapDetent.LARGE,
-        minDetent = SheetSnapDetent.LARGE,
-        maxDetent = if (currentPage == InspectorPage.MENU) SheetSnapDetent.LARGE else SheetSnapDetent.FULL,
+        minDetent = SheetSnapDetent.HALF,
+        maxDetent = SheetSnapDetent.FULL,
+        targetHeightPx = desiredSheetHeightPx,
         onDismiss = onDismiss,
-    ) { _, setDetent ->
+    ) { _, _ ->
         val j = job ?: return@KyokoSnapBottomSheet
         val det = details
         val isPaused = j.status.lowercase() == "paused"
@@ -140,6 +180,7 @@ fun InspectorSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onSizeChanged { headerHeightPx = it.height }
                     .padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -162,7 +203,6 @@ fun InspectorSheet(
                             .background(palette.circleButton)
                             .clickable {
                                 currentPage = InspectorPage.MENU
-                                setDetent(SheetSnapDetent.LARGE)
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -210,12 +250,18 @@ fun InspectorSheet(
             ) { page ->
                 when (page) {
                     InspectorPage.MENU -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
                         ) {
-                            item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onSizeChanged { menuContentPx = it.height }
+                                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
                                 M3ECardGroup {
                                     M3EActionTile(
                                         title = "Overview",
@@ -225,7 +271,6 @@ fun InspectorSheet(
                                         count = if (offline) 2 else 4,
                                         onClick = {
                                             currentPage = InspectorPage.OVERVIEW
-                                            setDetent(SheetSnapDetent.LARGE)
                                         },
                                     )
                                     M3EActionTile(
@@ -236,7 +281,6 @@ fun InspectorSheet(
                                         count = if (offline) 2 else 4,
                                         onClick = {
                                             currentPage = InspectorPage.FILES
-                                            setDetent(SheetSnapDetent.LARGE)
                                         },
                                     )
                                     if (!offline) {
@@ -248,7 +292,6 @@ fun InspectorSheet(
                                         count = 4,
                                         onClick = {
                                             currentPage = InspectorPage.PEERS
-                                            setDetent(SheetSnapDetent.LARGE)
                                         },
                                     )
                                     M3EActionTile(
@@ -259,14 +302,11 @@ fun InspectorSheet(
                                         count = 4,
                                         onClick = {
                                             currentPage = InspectorPage.ACTIONS
-                                            setDetent(SheetSnapDetent.LARGE)
                                         },
                                     )
                                     }
                                 }
-                            }
 
-                            item {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -292,9 +332,7 @@ fun InspectorSheet(
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
-                            }
 
-                            item {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -321,12 +359,18 @@ fun InspectorSheet(
                     }
 
                     InspectorPage.OVERVIEW -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
                         ) {
-                            item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onSizeChanged { overviewContentPx = it.height }
+                                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 M3ECardGroup {
                                     InfoPairRow("Status", Formatters.stateBadgeLabel(j.status), 0, 7)
                                     InfoPairRow("Downloaded", "${Formatters.formatBytes(j.doneBytes)} / ${Formatters.formatBytes(j.totalBytes)}", 1, 7)
@@ -336,8 +380,6 @@ fun InspectorSheet(
                                     InfoPairRow("Pieces", "${det?.havePieces ?: 0} / ${det?.numPieces ?: 0} (${Formatters.formatBytes(det?.pieceLength ?: 0)})", 5, 7)
                                     InfoPairRow("Added", Formatters.formatDateTime(j.createdAt), 6, 7)
                                 }
-                            }
-                            item {
                                 Spacer(Modifier.height(6.dp))
                                 M3ESectionLabel("Metadata & Storage")
                                 M3ECardGroup {
@@ -534,12 +576,18 @@ fun InspectorSheet(
                     }
 
                     InspectorPage.ACTIONS -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
                         ) {
-                            item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onSizeChanged { actionsContentPx = it.height }
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
                                 M3ESectionLabel("Engine & Swarm Controls")
                                 M3ECardGroup {
                                     val refreshInspector: () -> Unit = {
@@ -589,10 +637,8 @@ fun InspectorSheet(
                                         onClick = { onMoveQueue(j.id, "down"); refreshInspector() },
                                     )
                                 }
-                            }
 
-                            engineStats?.let { st ->
-                                item {
+                                engineStats?.let { st ->
                                     M3ESectionLabel("Engine & Network Diagnostics")
                                     M3ECardGroup {
                                         InfoPairRow("Engine", st.engine, 0, 5)
@@ -602,9 +648,7 @@ fun InspectorSheet(
                                         InfoPairRow("Port", "${st.listenPort}", 4, 5)
                                     }
                                 }
-                            }
 
-                            item {
                                 M3ESectionLabel("Payload Malware & Integrity Guard")
                                 M3ECardGroup {
                                     M3EActionTile(
@@ -648,9 +692,7 @@ fun InspectorSheet(
                                         }
                                     }
                                 }
-                            }
 
-                            item {
                                 M3EPillButton(
                                     text = "Remove transfer",
                                     icon = KyokoIconName.Trash,
