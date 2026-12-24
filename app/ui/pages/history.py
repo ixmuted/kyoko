@@ -8,7 +8,7 @@ HISTORY_JS = r"""
 (function () {
   var el = function (id) { return document.getElementById(id); }, K = window.KYOKO;
   var ILL = __ILL_LIB__;
-  var hp = 1, q = '', statusFilter = 'all', items = [], loading = false, sel = new Set(), selecting = false;
+  var hp = 1, hasMore = true, loadSeq = 0, q = '', statusFilter = 'all', items = [], seenIds = new Set(), loading = false, sel = new Set(), selecting = false;
   var LIB_ST = {
     complete: ['Completed', 'ok', 'circle-check'],
     error: ['Failed', 'err', 'triangle-alert'],
@@ -20,6 +20,15 @@ HISTORY_JS = r"""
     '<circle cx="5" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/>' +
     '<circle cx="19" cy="12" r="1.25" fill="currentColor" stroke="none"/></svg>';
 
+  function libSkelHtml(n) {
+    var out = '';
+    for (var i = 0; i < (n || 3); i++) {
+      var w1 = 48 + ((i * 17) % 34);
+      var w2 = 24 + ((i * 11) % 22);
+      out += '<div class="sr-skel-card"><div class="sr-skel-bar" style="width:' + w1 + '%"></div><div class="sr-skel-bar" style="width:' + w2 + '%;height:9px"></div></div>';
+    }
+    return '<div class="sr-skel" style="padding:12px 0">' + out + '</div>';
+  }
   function dl(url) {
     var a = document.createElement('a');
     a.href = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(K.token);
@@ -74,6 +83,7 @@ HISTORY_JS = r"""
   function copied(ok, what) { toast(ok ? what + ' copied' : 'Copy failed', ok ? 'success' : 'error'); }
 
   async function readd(h) {
+    if (navigator.onLine === false) { toast('No internet connection', 'error'); return; }
     var s = source(h);
     if (!s) { toast('No source link saved for this transfer', 'error'); return; }
     var r = await api('add', { text: s, category: h.category || 'Default' });
@@ -86,7 +96,6 @@ HISTORY_JS = r"""
   }
 
   /* ---------- Selection ---------- */
-  function selectedItems() { return items.filter(function (h) { return sel.has(h.id); }); }
   function syncToolbar() {
     var emptyAll = !items.length && !q && statusFilter === 'all';
     el('hToolbar').classList.toggle('is-select', selecting);
@@ -160,7 +169,7 @@ HISTORY_JS = r"""
         '<button class="icon-btn sm" type="button" data-hk="' + esc(h.id) + '" title="More actions" aria-label="More actions">' + KEBAB_ICO + '</button>' +
       '</div></div>';
   }
-  function renderList() {
+  function renderList(animate) {
     var box = el('libList');
     var filtered = q || statusFilter !== 'all';
     document.body.classList.toggle('lib-is-empty', !items.length && !filtered); document.body.classList.toggle('lib-has-items', !!(items.length || filtered));
@@ -179,35 +188,89 @@ HISTORY_JS = r"""
       if (!byKey[k]) { byKey[k] = { label: dayLabel(d), tip: fmtFullDate(d), rows: [] }; groups.push(byKey[k]); }
       byKey[k].rows.push(h);
     });
-    box.classList.remove('ky-page-swap'); void box.offsetWidth; box.classList.add('ky-page-swap');
+    if (animate) { box.classList.remove('ky-page-swap'); void box.offsetWidth; box.classList.add('ky-page-swap'); }
     box.innerHTML = groups.map(function (g) {
       var n = g.rows.length;
       return '<div class="group-head"><span class="group-date"' + (g.tip ? ' data-tip="' + esc(g.tip) + '"' : '') + '>' + esc(g.label) + '</span><span class="group-dot" aria-hidden="true">·</span><span class="n">' + n + (n === 1 ? ' item' : ' items') + '</span></div>' + g.rows.map(rowHtml).join('');
     }).join('');
   }
 
-  async function load(p) {
-    if (loading) return;
+  function syncSentinel(busy) {
+    var s = el('libSentinel');
+    if (!s) return;
+    if (busy) {
+      s.classList.remove('hidden');
+      s.innerHTML = libSkelHtml(2);
+    } else if (hasMore && items.length) {
+      s.classList.remove('hidden');
+      s.innerHTML = '';
+    } else {
+      s.classList.add('hidden');
+      s.innerHTML = '';
+    }
+  }
+
+  async function load(reset) {
+    var isReset = reset !== false;
+    if (!isReset && (loading || !hasMore)) return;
+    var seq = ++loadSeq;
     loading = true;
-    hp = Math.max(1, p || 1);
-    var r = await act('get_history', { query: q, category: 'all', status: statusFilter, sort: el('hSort').value, page: hp, page_size: 20 });
-    loading = false;
-    var pager = el('hPager');
-    if (!r.ok) {
+    var nextPage = isReset ? 1 : (hp + 1);
+    if (isReset) {
+      hp = 1;
+      hasMore = true;
+      items = [];
+      seenIds = new Set();
       el('libList').className = '';
-      el('libList').innerHTML = '<div class="empty"><h3>Could not load the library</h3><p>' + esc(r.error || 'Check that the Kyoko engine is running.') + '</p></div>';
+      el('libList').innerHTML = libSkelHtml(4);
+      syncSentinel(false);
+    } else {
+      syncSentinel(true);
+    }
+    var r = await act('get_history', { query: q, category: 'all', status: statusFilter, sort: el('hSort').value, page: nextPage, page_size: 20 });
+    if (seq !== loadSeq) return;
+    loading = false;
+    if (!r.ok) {
+      hasMore = false;
+      syncSentinel(false);
+      if (isReset) {
+        el('libList').className = '';
+        el('libList').innerHTML = '<div class="empty"><h3>Could not load the library</h3><p>' + esc(r.error || 'Check that the Kyoko engine is running.') + '</p></div>';
+      }
       return;
     }
-    items = r.items || [];
-    var ids = new Set(items.map(function (h) { return h.id; }));
-    sel.forEach(function (id) { if (!ids.has(id)) sel.delete(id); });
-    renderList(); syncToolbar();
-    if ((r.total_pages || 1) > 1) {
-      pager.classList.remove('hidden');
-      el('hInfo').textContent = 'Page ' + hp + ' of ' + r.total_pages;
-      el('hPrev').disabled = hp <= 1;
-      el('hNext').disabled = hp >= r.total_pages;
-    } else pager.classList.add('hidden');
+    var batch = r.items || [];
+    hp = nextPage;
+    batch.forEach(function (h) {
+      if (h && h.id && !seenIds.has(h.id)) {
+        seenIds.add(h.id);
+        items.push(h);
+      }
+    });
+    hasMore = hp < (r.total_pages || 1) && batch.length > 0;
+    sel.forEach(function (id) { if (!seenIds.has(id)) sel.delete(id); });
+    renderList(isReset);
+    syncToolbar();
+    syncSentinel(false);
+  }
+
+  /* Infinite lazy loading observer */
+  var sentinelEl = el('libSentinel');
+  if (sentinelEl && typeof IntersectionObserver !== 'undefined') {
+    var io = new IntersectionObserver(function (entries) {
+      for (var i = 0; i < entries.length; i++) {
+        if (entries[i].isIntersecting && hasMore && !loading) {
+          load(false);
+          break;
+        }
+      }
+    }, { rootMargin: '260px 0px' });
+    io.observe(sentinelEl);
+  } else {
+    window.addEventListener('scroll', function () {
+      if (!hasMore || loading) return;
+      if ((window.innerHeight + window.scrollY) >= (document.documentElement.scrollHeight - 280)) load(false);
+    }, { passive: true });
   }
 
   function openLibraryDetails(h) {
@@ -244,7 +307,7 @@ HISTORY_JS = r"""
         t.classList.toggle('active', on);
         t.setAttribute('aria-selected', on ? 'true' : 'false');
       });
-      sel.clear(); load(1);
+      sel.clear(); load(true);
       return;
     }
     var tab = e.target.closest('[data-lib-status]');
@@ -255,7 +318,7 @@ HISTORY_JS = r"""
         t.classList.toggle('active', on);
         t.setAttribute('aria-selected', on ? 'true' : 'false');
       });
-      sel.clear(); load(1);
+      sel.clear(); load(true);
       return;
     }
     var sdL = e.target.closest('[data-lib-det-seed]');
@@ -268,7 +331,7 @@ HISTORY_JS = r"""
           if (r.ok) {
             var dm0 = document.querySelector('.modal-scrim.open .modal-close');
             if (dm0) dm0.click();
-            load(hp);
+            load(true);
           }
         })();
       }
@@ -297,10 +360,10 @@ HISTORY_JS = r"""
         { label: h.seeding ? 'Stop seeding' : 'Start seeding', icon: 'sprout', hidden: !src, onClick: async function () {
           var r = await act('toggle_history_seed', { entry_id: h.id, enable: !h.seeding });
           toast(r.ok ? (r.seeding ? 'Seeding started' : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error');
-          if (r.ok) load(hp);
+          if (r.ok) load(true);
         } },
         { label: 'Restore', icon: 'refresh-cw', hidden: !src, onClick: function () { readd(h); } },
-        { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename entry', label: 'Name', value: h.name, maxlength: 180 }); if (n && n.trim()) { var res = await act('rename_history', { entry_id: h.id, name: n.trim() }); toast(res.ok ? 'Renamed' : (res.error || 'Rename failed'), res.ok ? 'success' : 'error'); if (res.ok) load(hp); } } },
+        { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename entry', label: 'Name', value: h.name, maxlength: 180 }); if (n && n.trim()) { var res = await act('rename_history', { entry_id: h.id, name: n.trim() }); toast(res.ok ? 'Renamed' : (res.error || 'Rename failed'), res.ok ? 'success' : 'error'); if (res.ok) { load(true); if (window.refreshSidebarRecents) window.refreshSidebarRecents(); } } } },
         { label: 'Open folder', icon: 'folder-open', hidden: !h.save_path || !!K.inColab, onClick: function () { openFolder(h); } },
         { label: 'Copy magnet', icon: 'torrent', hidden: !src, onClick: function () { copyText(src).then(function (ok) { copied(ok, 'Magnet'); }); } },
         { label: 'Copy infohash', icon: 'hash', hidden: !ih, onClick: function () { copyText(ih).then(function (ok) { copied(ok, 'Infohash'); }); } },
@@ -309,14 +372,15 @@ HISTORY_JS = r"""
           var b = btoa(unescape(encodeURIComponent(h.torrent_path))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
           dl('/download?p=' + encodeURIComponent(b));
         } },
-        { label: 'Select', icon: 'list-checks', onClick: function () { selecting = true; sel.add(h.id); syncToolbar(); renderList(); } },
+        { label: 'Select', icon: 'list-checks', onClick: function () { selecting = true; sel.add(h.id); syncToolbar(); renderList(false); } },
         { sep: true },
         { label: 'Delete', icon: 'trash-2', danger: true, onClick: async function () {
           var ok = await dialog({ title: 'Delete history entry?', text: h.name, danger: true, confirm: 'Delete' });
           if (!ok) return;
           var res = await act('delete_history', { entry_id: h.id });
           toast(res.ok ? 'Entry deleted' : (res.error || 'Delete failed'), res.ok ? 'success' : 'error');
-          load(hp);
+          load(true);
+          if (window.refreshSidebarRecents) window.refreshSidebarRecents();
         } }
       ]);
       return;
@@ -333,8 +397,8 @@ HISTORY_JS = r"""
 
   el('hSelectMode').addEventListener('click', function () { setSelecting(!selecting); });
   el('hSelDone').addEventListener('click', function () { setSelecting(false); });
-  el('hSelAll').addEventListener('click', function () { items.forEach(function (h) { sel.add(h.id); }); syncToolbar(); renderList(); });
-  el('hSelNone').addEventListener('click', function () { sel.clear(); syncToolbar(); renderList(); });
+  el('hSelAll').addEventListener('click', function () { items.forEach(function (h) { sel.add(h.id); }); syncToolbar(); renderList(false); });
+  el('hSelNone').addEventListener('click', function () { sel.clear(); syncToolbar(); renderList(false); });
   el('hBulkDelete').addEventListener('click', async function () {
     var ids = Array.from(sel), n = ids.length;
     if (!n) return;
@@ -345,7 +409,8 @@ HISTORY_JS = r"""
     if (!ok) return;
     var r = await act('bulk_delete_history', { entry_ids: ids });
     toast(r.ok ? 'Deleted ' + (r.removed != null ? r.removed : n) : (r.error || 'Delete failed'), r.ok ? 'success' : 'error');
-    sel.clear(); selecting = false; load(hp);
+    sel.clear(); selecting = false; load(true);
+    if (window.refreshSidebarRecents) window.refreshSidebarRecents();
   });
 
   var CLEAR_RANGES = [['hour', 'Last hour'], ['day', 'Last 24 hours'], ['week', 'Last 7 days'], ['old', 'Older than 30 days'], ['all', 'All time']];
@@ -375,7 +440,8 @@ HISTORY_JS = r"""
       r = await act('delete_history_range', { start_ts: span[0], end_ts: span[1] });
     }
     toast(r.ok ? (range === 'all' ? 'History cleared' : 'Removed ' + (r.removed || 0) + ' entries') : (r.error || 'Could not clear history'), r.ok ? 'success' : 'error');
-    sel.clear(); load(1);
+    sel.clear(); load(true);
+    if (window.refreshSidebarRecents) window.refreshSidebarRecents();
   }
   ['hClearInline', 'hClear'].forEach(function (id) { if (el(id)) el(id).addEventListener('click', clearHistoryFlow); });
 
@@ -384,15 +450,15 @@ HISTORY_JS = r"""
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); searchIn.focus(); searchIn.select(); }
   });
   window.__escStack.push(function () { if (selecting) { setSelecting(false); return true; } return false; });
-  bindSearch(el('hSearchDesk'), function (v) { q = v; sel.clear(); load(1); }, 220);
+  bindSearch(el('hSearchDesk'), function (v) { q = v; sel.clear(); load(true); }, 220);
   /* phone top bar: search pill, sort/clear/select kebab (drives the same state as the desktop toolbar) */
   var barQ = el('hSearch'), barClr = el('hSearchClear'), barTimer = null;
   if (barQ) {
     barQ.addEventListener('input', function () {
       if (barClr) barClr.hidden = !barQ.value;
-      clearTimeout(barTimer); barTimer = setTimeout(function () { q = barQ.value.trim(); sel.clear(); load(1); }, 220);
+      clearTimeout(barTimer); barTimer = setTimeout(function () { q = barQ.value.trim(); sel.clear(); load(true); }, 220);
     });
-    if (barClr) barClr.addEventListener('click', function () { barQ.value = ''; barClr.hidden = true; q = ''; sel.clear(); load(1); barQ.focus(); });
+    if (barClr) barClr.addEventListener('click', function () { barQ.value = ''; barClr.hidden = true; q = ''; sel.clear(); load(true); barQ.focus(); });
   }
   var HSORT = { added_desc: 'newest', added_asc: 'oldest', name: 'name', size_desc: 'largest' };
   var sortWrap = el('hSortWrap');
@@ -405,9 +471,7 @@ HISTORY_JS = r"""
     }
     if (e.target.closest('[data-hselect]')) setSelecting(true);
   });
-  el('hSort').addEventListener('change', function () { load(1); });
-  el('hPrev').addEventListener('click', function () { load(hp - 1); });
-  el('hNext').addEventListener('click', function () { load(hp + 1); });
+  el('hSort').addEventListener('change', function () { load(true); });
 
   function findHistoryRow(hid, name) {
     if (hid) {
@@ -440,7 +504,7 @@ HISTORY_JS = r"""
     if (searchIn) searchIn.value = q;
     if (barQ) { barQ.value = q; if (barClr) barClr.hidden = !q; }
     sel.clear();
-    load(1).then(function () {
+    load(true).then(function () {
       var target = findHistoryRow(hid, name) || document.querySelector('.job[data-hid]');
       if (target && typeof window.scrollToRecentRow === 'function') window.scrollToRecentRow(target);
     });
@@ -461,7 +525,7 @@ HISTORY_JS = r"""
     }
   } catch (e) {}
 
-  load(1).then(function () {
+  load(true).then(function () {
     if (initHid || q) {
       var target = findHistoryRow(initHid, q) || document.querySelector('.job[data-hid]');
       if (target && typeof window.scrollToRecentRow === 'function') window.scrollToRecentRow(target);
@@ -472,12 +536,6 @@ HISTORY_JS = r"""
 
 def render_history_page(manager, port, token, search_box_fn=None, pager_fn=None):
     s = dict(manager.settings)
-    pager_html = (
-        pager_fn("hPager", "hPrev", "hNext", "hInfo")
-        if pager_fn
-        else '<div class="pager hidden" id="hPager"><button class="pager-btn" id="hPrev" type="button">&lsaquo;</button>'
-             '<span class="pager-info" id="hInfo">Page 1</span><button class="pager-btn" id="hNext" type="button">&rsaquo;</button></div>'
-    )
     body = f"""
 <div class="page">
   <header class="page-head">
@@ -534,9 +592,10 @@ def render_history_page(manager, port, token, search_box_fn=None, pager_fn=None)
   <div id="libList" data-sel-heading="Library">
     <div class="sr-skel" style="padding:12px 0">
       <div class="sr-skel-card"><div class="sr-skel-bar" style="width:52%"></div><div class="sr-skel-bar" style="width:28%;height:9px"></div></div>
+      <div class="sr-skel-card"><div class="sr-skel-bar" style="width:68%"></div><div class="sr-skel-bar" style="width:36%;height:9px"></div></div>
+      <div class="sr-skel-card"><div class="sr-skel-bar" style="width:44%"></div><div class="sr-skel-bar" style="width:22%;height:9px"></div></div>
     </div>
   </div>
-
-  {pager_html}
+  <div id="libSentinel" class="lib-sentinel hidden" aria-hidden="true"></div>
 </div>"""
     return page_shell("Library", "history", body, DETAILS_MODAL_JS + "\n" + HISTORY_JS, settings=s, token=token)

@@ -238,6 +238,8 @@ img, svg { display: block; max-width: 100%; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .cluster { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .ico { flex: none; }
+.ws-offline-ico { display: inline-flex; align-items: center; justify-content: center; margin-left: 9px; color: var(--status-danger); vertical-align: middle; opacity: 0.92; }
+.lib-sentinel { min-height: 24px; }
 .skip-link { position: fixed; left: 12px; top: -48px; z-index: 500; padding: 8px 14px; border-radius: 8px; background: var(--ink-primary); color: var(--bg-canvas); font-size: 13px; text-decoration: none; transition: top 150ms; }
 .skip-link:focus { top: 12px; }
 kbd {

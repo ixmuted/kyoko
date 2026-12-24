@@ -6,7 +6,10 @@ from app.ui.assets import KYOKO_LOGO_DATA_URI
 from app.core.config import IN_COLAB
 from app.ui.assets import icon, icon_json_map
 from app.ui.styles.bundle import CSS, UI_CSS, UI_TOKENS_CSS
-from app.ui.scripts.core import CORE_JS
+from app.ui.scripts.core import CORE_JS as _RAW_CORE_JS
+from app.ui.scripts.recents_cache import apply_recents_cache_patch
+
+CORE_JS = apply_recents_cache_patch(_RAW_CORE_JS)
 
 JS_ICON_NAMES = [
     "x", "check", "plus", "info", "triangle-alert", "circle-check", "circle-x", "chevron-down", "chevron-up",
@@ -35,7 +38,7 @@ _GOOGLE_FONTS_URL = (
     'https://fonts.googleapis.com/css2?'
     'family=Bricolage+Grotesque:opsz,wght@12..96,500;600;700'
     '&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400'
-    '&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400'
+    '&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,400'
     '&family=IBM+Plex+Mono:wght@400;500;600'
     '&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap'
 )

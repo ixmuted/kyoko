@@ -2,6 +2,7 @@ from app.core.config import IN_COLAB
 from app.ui.assets import icon
 from app.ui.tokens import page_shell
 from app.ui.scripts.workstation import DASH_JS
+from app.ui.scripts.workstation_offline import apply_workstation_patches
 
 def _drawers_html():
     return f"""
@@ -161,7 +162,7 @@ def build_ui_html(port, token, standalone=True, default_theme="system", time_for
   {colab_bar}
   <header class="page-head">
     <div class="page-head-text">
-      <h1 class="page-title">Workstation</h1>
+      <h1 class="page-title">Workstation<span id="wsOfflineIco" class="ws-offline-ico hidden" title="No internet connection" aria-label="No internet connection">{icon("wifi-off", 20)}</span></h1>
       <p class="page-sub">Queue, files and peers for every transfer, in one place.</p>
     </div>
     <div class="page-actions">
@@ -283,4 +284,4 @@ def build_ui_html(port, token, standalone=True, default_theme="system", time_for
   </div>
 </div>
 {_drawers_html()}"""
-    return page_shell("Workstation", "dashboard", body, DASH_JS, settings=s, token=token, standalone=standalone)
+    return page_shell("Workstation", "dashboard", body, apply_workstation_patches(DASH_JS), settings=s, token=token, standalone=standalone)
