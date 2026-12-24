@@ -52,6 +52,7 @@ data class AppSettingsUi(
     val rssPollMinutes: Int = 15,
     val dlLimit: String = "0",
     val ulLimit: String = "0",
+    val dlUlLimit: String = "64K",
     val altSpeedEnabled: Boolean = false,
     val altDlLimit: String = "2M",
     val altUlLimit: String = "512K",

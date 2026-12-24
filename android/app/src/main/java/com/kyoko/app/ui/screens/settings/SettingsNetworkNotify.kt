@@ -30,6 +30,7 @@ fun SettingsNetworkPage(
 ) {
     var dlDraft by remember(settings.dlLimit) { mutableStateOf(settings.dlLimit) }
     var ulDraft by remember(settings.ulLimit) { mutableStateOf(settings.ulLimit) }
+    var dlUlDraft by remember(settings.dlUlLimit) { mutableStateOf(settings.dlUlLimit) }
     var portDraft by remember(settings.btPort) { mutableStateOf(settings.btPort.toString()) }
     var maxPeersDraft by remember(settings.maxPeers) { mutableStateOf(settings.maxPeers) }
     var proxyDraft by remember(settings.proxyUrl) { mutableStateOf(settings.proxyUrl) }
@@ -68,7 +69,8 @@ fun SettingsNetworkPage(
 
         M3ESectionLabel("Bandwidth & Scheduler")
         M3ECardGroup {
-            M3ESegmentedItem(index = 0, count = if (advancedMode) 3 else 2) {
+            val bwCount = if (advancedMode) 4 else 3
+            M3ESegmentedItem(index = 0, count = bwCount) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -102,14 +104,68 @@ fun SettingsNetworkPage(
                     )
                 }
             }
+            M3ESegmentedItem(index = 1, count = bwCount) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        M3ETextField(
+                            value = dlUlDraft,
+                            onValueChange = { dlUlDraft = it },
+                            label = "Upload limit while downloading (not publishing)",
+                            modifier = Modifier.weight(1f),
+                        )
+                        val dlUlDirty = dlUlDraft.trim() != settings.dlUlLimit.trim()
+                        M3EPillButton(
+                            text = "Save",
+                            primary = true,
+                            compact = true,
+                            enabled = dlUlDirty,
+                            onClick = {
+                                val v = dlUlDraft.trim().ifEmpty { "0" }
+                                dlUlDraft = v
+                                onUpdate(settings.copy(dlUlLimit = v), false)
+                            },
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val presets = listOf(
+                            "32K" to "32K",
+                            "64K" to "64K",
+                            "128K" to "128K",
+                            "256K" to "256K",
+                            "0" to "Off",
+                        )
+                        val cur = settings.dlUlLimit.trim().uppercase()
+                        presets.forEach { (presetVal, presetLabel) ->
+                            val isSelected = cur == presetVal.uppercase() || (presetVal == "0" && cur.isEmpty())
+                            M3EPillButton(
+                                text = presetLabel,
+                                primary = isSelected,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    dlUlDraft = presetVal
+                                    onUpdate(settings.copy(dlUlLimit = presetVal), false)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
             M3EToggleRow(
                 title = "Alternative speed limits",
                 subtitle = "Reduced ${settings.altDlLimit} down / ${settings.altUlLimit} up cap",
                 checked = settings.altSpeedEnabled,
                 onCheckedChange = { onUpdate(settings.copy(altSpeedEnabled = it), false) },
                 icon = KyokoIconName.SlidersHorizontal,
-                index = 1,
-                count = if (advancedMode) 3 else 2,
+                index = 2,
+                count = bwCount,
             )
             if (advancedMode) {
                 M3EToggleRow(
@@ -118,8 +174,8 @@ fun SettingsNetworkPage(
                     checked = settings.altScheduleEnabled,
                     onCheckedChange = { onUpdate(settings.copy(altScheduleEnabled = it), false) },
                     icon = KyokoIconName.History,
-                    index = 2,
-                    count = 3,
+                    index = 3,
+                    count = bwCount,
                 )
             }
         }
