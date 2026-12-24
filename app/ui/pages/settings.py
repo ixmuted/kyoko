@@ -63,6 +63,7 @@ SECTIONS = [
             ("min_seeders_default", "select", "Minimum seeders", "Default filter in Search Torrents.", {
                 "options": [("0", "Any"), ("1", "1+"), ("5", "5+"), ("20", "20+"), ("50", "50+")], "int": True
             }),
+            ("auto_search_as_you_type", "switch", "Auto-search torrents as you type", "Start searching automatically while typing; turn off to search only when you press Enter.", {}),
             ("keep_running_in_background", "switch", "Run in background", "Keep downloads and seeding running when app is closed.", {}),
             ("auto_drive", "switch", "Copy finished files to Google Drive", "Automatically sync completed transfers in Colab.", {}),
         ],
@@ -73,7 +74,7 @@ SECTIONS = [
         "sub": "Theme and transfer row density.",
         "rows": [
             ("theme", "theme", "Theme", "Choose dark, light, or match your system.", {}),
-            ("ui_font", "select", "Typography", "Atelier pairs Fraunces display with DM Sans; pick Modern, Classic Serif, or System.", {"options": [("editorial", "Atelier (Fraunces + DM Sans)"), ("sans", "Modern (Bricolage + Jakarta)"), ("serif", "Classic Serif (Fraunces)"), ("system", "System")]}),
+            ("ui_font", "select", "Typography", "Choose the typeface used across headings and labels.", {"options": [("editorial", "Atelier"), ("sans", "Modern"), ("serif", "Classic Serif"), ("system", "System")]}),
             ("card_detail_level", "select", "Transfer row detail", "Minimal hides stats; detailed shows folder paths.", {
                 "options": [("minimal", "Minimal"), ("balanced", "Balanced"), ("detailed", "Detailed")]
             }),
@@ -239,6 +240,7 @@ ROW_ICONS = {
     "time_format": "clock",
     "search_source_default": "search",
     "min_seeders_default": "sprout",
+    "auto_search_as_you_type": "search",
     "keep_running_in_background": "activity",
     "auto_drive": "cloud-upload",
     "theme": "palette",
@@ -375,7 +377,7 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
         step = f' step="{ex["step"]}"' if ex.get("step") else ""
         ctl = f'<input class="input mono" type="number" style="width:240px" {data}{restart}{dis} min="{ex.get("min", 0)}" max="{ex.get("max", 999999)}"{step} value="{E(str(val if val is not None else ""))}" aria-label="{E(title)}">'
     elif kind == "time":
-        ctl = f'<input class="input mono" type="time" style="width:240px" {data}{restart}{dis} value="{E(str(val or ""))}" aria-label="{E(title)}">'
+        ctl = f'<input class="input mono" type="time" style="width:132px" {data}{restart}{dis} value="{E(str(val or ""))}" aria-label="{E(title)}">'
     elif kind == "path":
         p_val = E(str(val or ""))
         ctl = (

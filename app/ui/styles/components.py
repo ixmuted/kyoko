@@ -86,6 +86,10 @@ UI_CSS_COMPONENTS = r"""
 .sb-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-hairline); }
 .sb-status-pill { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; height: 40px; padding: 0 10px; border-radius: var(--rad-md); color: var(--ink-secondary); text-decoration: none; transition: background-color 130ms; }
 .sb-status-pill:hover { background: var(--hover); color: var(--ink-primary); }
+.sb-conn-ico { display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--status-ok); transition: color 150ms; }
+.sb-conn-ico[data-state="active"] { color: var(--accent-brand); }
+.sb-conn-ico[data-state="warn"] { color: var(--status-warn); }
+.sb-conn-ico[data-state="err"] { color: var(--status-danger); }
 .sb-status-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; font-size: 13px; }
 .sb-status-text small { font-size: 11.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .sb-foot-actions { display: flex; align-items: center; flex: none; }
