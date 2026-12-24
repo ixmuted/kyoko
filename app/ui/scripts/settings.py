@@ -586,7 +586,7 @@ SETTINGS_JS = r"""
     if (c.dataset.kind === 'switch') c.checked = !!v; else c.value = v == null ? '' : v;
     if (c.tagName === 'SELECT') refreshSelect(c);
     if (c.dataset.key === 'theme') syncThemeCards(c.value || 'system');
-    if (c.dataset.key === 'download_dir' && el('downloadDirDisplay')) el('downloadDirDisplay').textContent = String(v || '');
+    if (c.dataset.key === 'download_dir') c.title = String(v || '');
   }
   function syncThemeCards(m) { $$('#themePicker .theme-opt').forEach(function (b) { b.classList.toggle('active', b.dataset.themeVal === m); }); }
   function setFieldErr(c, msg) {
@@ -681,7 +681,7 @@ SETTINGS_JS = r"""
   if (el('pickDir')) el('pickDir').onclick = async function () {
     var i = document.querySelector('[data-key="download_dir"]');
     var p = await pickPath({ start: i ? i.value : '', title: 'Select download folder' });
-    if (p && i) { i.value = p; if (el('downloadDirDisplay')) el('downloadDirDisplay').textContent = p; savePatch({ download_dir: p }); }
+    if (p && i) { i.value = p; i.title = p; savePatch({ download_dir: p }); }
   };
   var SC_LABELS = [
     ['go_home', 'Go to Home'], ['go_hub', 'Go to Workstation'], ['go_upload', 'Go to Upload'],

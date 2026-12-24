@@ -53,11 +53,15 @@ def seed_created_torrent(mgr, torrent_path, src_path, rec, seed_minutes=0):
     gid = mgr.engine.rpc("aria2.addTorrent", [b64, [], opts])
     job_id = uuid.uuid4().hex[:8]
     sz = int(rec.get("size") or 0)
+    now_ts = time.time()
     job = {
         "id": job_id,
         "gid": gid,
         "source_uri": rec.get("magnet", ""),
+        "info_hash": str(rec.get("info_hash") or "").strip().lower(),
         "dedupe_key": f"seed:{rec.get('info_hash') or job_id}",
+        "manual_seed_override": True,
+        "seed_started_at": now_ts,
         "job_dir": seed_dir,
         "name": rec.get("name") or os.path.basename(src_path),
         "category": "Uploads",
@@ -195,7 +199,9 @@ def toggle_history_seed(mgr, entry_id, enable=None):
                 if active_is_seed_job:
                     mgr.jobs.pop(active_jid, None)
                 elif active_jid in mgr.jobs:
-                    mgr.jobs[active_jid]["status"] = "paused"
+                    mgr.jobs[active_jid]["manual_seed_override"] = False
+                    mgr.jobs[active_jid]["ul_speed"] = 0
+                    mgr.jobs[active_jid]["status"] = "complete"
                     mgr.jobs[active_jid]["note"] = "Seeding stopped."
             mgr._persist_queue(force=True)
         return {"ok": True, "seeding": False}
@@ -207,8 +213,10 @@ def toggle_history_seed(mgr, entry_id, enable=None):
             mgr.engine.rpc("aria2.unpause", [active_gid])
             with mgr.lock:
                 if active_jid in mgr.jobs:
+                    mgr.jobs[active_jid]["manual_seed_override"] = True
+                    mgr.jobs[active_jid]["seed_started_at"] = time.time()
                     mgr.jobs[active_jid]["status"] = "seeding"
-                    mgr.jobs[active_jid]["note"] = "Seeding to peers."
+                    mgr.jobs[active_jid]["note"] = (f"Seeding ({int(seed_mins // 60)}h timer)." if seed_mins >= 60 else "Seeding to peers.")
             mgr._persist_queue(force=True)
             return {"ok": True, "seeding": True, "minutes": seed_mins}
         except Exception:
@@ -244,6 +252,8 @@ def toggle_history_seed(mgr, entry_id, enable=None):
             "source_uri": src,
             "info_hash": ih,
             "dedupe_key": f"seed:{ih or job_id}",
+            "manual_seed_override": True,
+            "seed_started_at": time.time(),
             "job_dir": seed_dir,
             "name": rec.get("name") or "Seeding transfer",
             "category": rec.get("category") or "Default",
@@ -274,6 +284,75 @@ def toggle_history_seed(mgr, entry_id, enable=None):
         }
     mgr._persist_queue(force=True)
     return {"ok": True, "seeding": True, "minutes": seed_mins}
+
+
+def toggle_job_seed(mgr, job_id, enable=None):
+    """Start (using Settings seed_time, default 6h) or stop seeding a Workstation transfer."""
+    import time
+    from app.core.config import load_uploads, save_uploads
+    jid = str(job_id or "").strip()
+    if not jid:
+        return {"ok": False, "error": "Missing job_id"}
+    with mgr.lock:
+        job = mgr.jobs.get(jid)
+        if not job:
+            return {"ok": False, "error": "Transfer not found"}
+        gid = job.get("gid")
+        cur_status = str(job.get("status") or "").lower()
+        is_seed_job = str(job.get("dedupe_key") or "").startswith("seed:")
+        ih = str(job.get("info_hash") or "").strip().lower()
+    if cur_status not in ("complete", "seeding"):
+        return {"ok": False, "error": "Only completed transfers can be seeded."}
+    want = (cur_status != "seeding") if enable is None else bool(enable)
+    if not want:
+        if gid:
+            try:
+                mgr.engine.rpc("aria2.forceRemove" if is_seed_job else "aria2.forcePause", [gid])
+            except Exception:
+                pass
+        with mgr.lock:
+            if is_seed_job:
+                mgr.jobs.pop(jid, None)
+            elif jid in mgr.jobs:
+                mgr.jobs[jid]["manual_seed_override"] = False
+                mgr.jobs[jid]["ul_speed"] = 0
+                mgr.jobs[jid]["status"] = "complete"
+                mgr.jobs[jid]["note"] = "Seeding stopped."
+                mgr.jobs[jid]["note_level"] = "ok"
+        if is_seed_job and ih:
+            try:
+                ups = load_uploads()
+                changed = False
+                for u in ups:
+                    if str(u.get("info_hash") or "").strip().lower() == ih:
+                        u["seeding"] = False
+                        u["seed_until"] = 0
+                        changed = True
+                if changed:
+                    save_uploads(ups)
+            except Exception:
+                pass
+        mgr._persist_queue(force=True)
+        return {"ok": True, "seeding": False}
+
+    seed_mins = max(0, min(525600, int(mgr.settings.get("seed_time", 360) or 0)))
+    seed_ratio = str(mgr.settings.get("seed_ratio", 0.0) or 0.0)
+    if not gid:
+        return {"ok": False, "error": "Engine handle unavailable — try Start seeding from Library."}
+    try:
+        mgr.engine.rpc("aria2.changeOption", [gid, {"seed-time": str(seed_mins), "seed-ratio": seed_ratio}])
+        mgr.engine.rpc("aria2.unpause", [gid])
+    except Exception as exc:
+        return {"ok": False, "error": f"Could not start seeding: {exc}"}
+    with mgr.lock:
+        if jid in mgr.jobs:
+            mgr.jobs[jid]["manual_seed_override"] = True
+            mgr.jobs[jid]["seed_started_at"] = time.time()
+            mgr.jobs[jid]["status"] = "seeding"
+            mgr.jobs[jid]["note"] = (f"Seeding ({int(seed_mins // 60)}h timer)." if seed_mins >= 60 else ("Seeding (unlimited)." if seed_mins == 0 else f"Seeding ({seed_mins}m timer)."))
+            mgr.jobs[jid]["note_level"] = "ok"
+    mgr._persist_queue(force=True)
+    return {"ok": True, "seeding": True, "minutes": seed_mins, "hours": round(seed_mins / 60.0, 2) if seed_mins else 0}
 
 def compute_auto_peer_opts(settings, speed_history, last_tier=None):
     """Compute (tier, rpc_opts) for adaptive peer scaling, or (None, None) if unchanged."""

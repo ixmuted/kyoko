@@ -142,7 +142,8 @@ span.set-section-title { font-size: 18px; }
 .set-section-head .row-desc { margin-top: 4px; }
 .set-rows { padding: 4px 26px 8px; border: 1px solid var(--border-subtle); border-radius: var(--rad-xl); background: var(--bg-surface); }
 .set-rows .set-section-head { margin: 0; padding: 20px 0 10px; }
-.row { display: flex; align-items: center; justify-content: space-between; gap: 28px; padding: 18px 0; border-bottom: 1px solid var(--border-hairline); transition: opacity 180ms var(--ease); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; border-bottom: 1px solid var(--border-hairline); transition: opacity 180ms var(--ease); }
+.row-ico { display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--bg-surface-1); border: 1px solid var(--border-hairline); color: var(--ink-muted); }
 .row.colab-disabled { opacity: 0.56; }
 .row:last-child { border-bottom: 0; }
 .row-main { flex: 1; min-width: 0; }
@@ -150,7 +151,11 @@ span.set-section-title { font-size: 18px; }
 .row-desc { margin-top: 2px; font-size: 13px; line-height: 1.5; color: var(--ink-muted); }
 .row-ctl { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; }
 .row-ctl > .btn { min-width: 148px; justify-content: center; }
-.row-ctl.fill { flex: 1; max-width: 480px; }
+.row-ctl > .kdd, .row-ctl > .input { width: 240px !important; min-width: 240px; max-width: 100%; box-sizing: border-box; }
+.row-ctl.fill { flex: 1 1 320px; max-width: 480px; min-width: 240px; }
+.dir-path-wrap { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; width: 100%; min-width: 0; }
+.dir-path-input { flex: 1 1 0; min-width: 0; width: 100% !important; overflow: hidden; text-overflow: ellipsis; }
+.dir-path-wrap > .btn { flex: none; }
 .set-rows > div:last-child:not(.row) { padding-bottom: 22px; }
 .custom-sources-card > .row, .categories-card > .row { border-bottom: 0; padding-bottom: 10px; }
 .custom-sources-card .src-form { margin-top: 10px; padding-bottom: 20px; gap: 10px; }
@@ -216,7 +221,8 @@ body.mode-standard .adv-only { display: none !important; }
   .set-nav-sep { display: none; }
   .set-rows { padding: 0 16px; }
   .row { flex-direction: column; align-items: stretch; gap: 12px; }
-  .row-ctl, .row-ctl.fill { width: 100%; justify-content: flex-start; max-width: none; flex-wrap: wrap; }
+  .row-ctl, .row-ctl.fill { width: 100%; justify-content: flex-start; max-width: none; min-width: 0; flex-wrap: wrap; }
+  .row-ctl > .kdd, .row-ctl > .input { width: 100% !important; min-width: 0; }
   .row-ctl > .btn { flex: 1 1 0; min-width: 0; height: 42px; }
   .theme-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
   .theme-opt { width: 100%; }
