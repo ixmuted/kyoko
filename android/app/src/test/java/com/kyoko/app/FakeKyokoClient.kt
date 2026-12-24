@@ -326,6 +326,7 @@ class FakeKyokoClient(
         ),
     )
 
+    override suspend fun renameHistoryEntry(entryId: String, newName: String) = ActionOutcome(ok = true, message = "Renamed")
     override suspend fun deleteHistoryItems(ids: List<String>) = ActionOutcome(ok = true, message = "Deleted")
     override suspend fun deleteHistoryRange(hours: Long) = ActionOutcome(ok = true, message = "Cleared")
     override suspend fun clearHistory() = ActionOutcome(ok = true, message = "Cleared")
