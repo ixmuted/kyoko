@@ -352,29 +352,59 @@ impl KyokoCore {
                 }
             }
             let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-            let mut ups = self.engine.uploads.write();
-            ups.insert(
-                0,
-                UploadRecord {
-                    id: format!("up_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
-                    name: res.name.clone(),
-                    info_hash: res.info_hash.clone(),
-                    magnet: res.magnet.clone(),
-                    torrent_path: res.torrent_path.clone(),
-                    target_path,
-                    total_size: res.total_size,
-                    piece_length: res.piece_length,
-                    piece_count: res.piece_count,
-                    file_count: res.file_count,
-                    files: res.files.clone(),
-                    trackers: res.trackers.clone(),
-                    comment: res.comment.clone(),
-                    private: res.private,
-                    created_at: now,
-                    job_id,
-                },
-            );
-            let _ = save_json_vec(&self.engine.state_dir, "uploads.json", &*ups);
+            let up_id = format!("up_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+            {
+                let mut ups = self.engine.uploads.write();
+                ups.insert(
+                    0,
+                    UploadRecord {
+                        id: up_id.clone(),
+                        name: res.name.clone(),
+                        info_hash: res.info_hash.clone(),
+                        magnet: res.magnet.clone(),
+                        torrent_path: res.torrent_path.clone(),
+                        target_path: target_path.clone(),
+                        total_size: res.total_size,
+                        piece_length: res.piece_length,
+                        piece_count: res.piece_count,
+                        file_count: res.file_count,
+                        files: res.files.clone(),
+                        trackers: res.trackers.clone(),
+                        comment: res.comment.clone(),
+                        private: res.private,
+                        created_at: now,
+                        job_id,
+                    },
+                );
+                let _ = save_json_vec(&self.engine.state_dir, "uploads.json", &*ups);
+            }
+            {
+                let mut hist = self.engine.history.write();
+                hist.retain(|existing| {
+                    !(existing.id == up_id || (!res.info_hash.is_empty() && existing.info_hash == res.info_hash))
+                });
+                hist.insert(
+                    0,
+                    HistoryItem {
+                        id: up_id,
+                        name: res.name.clone(),
+                        category: "Uploads".to_string(),
+                        status: "uploaded".to_string(),
+                        total_bytes: res.total_size,
+                        done_bytes: res.total_size,
+                        info_hash: res.info_hash.clone(),
+                        magnet: res.magnet.clone(),
+                        job_dir: target_path,
+                        added_at: now,
+                        finished_at: now,
+                        note: "Published".to_string(),
+                    },
+                );
+                if hist.len() > 2000 {
+                    hist.truncate(2000);
+                }
+                let _ = save_json_vec(&self.engine.state_dir, "history.json", &*hist);
+            }
         }
 
         res

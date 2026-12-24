@@ -407,6 +407,21 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn('<color name="widget_bg">#FFF0EDE6</color>', colors_light)
         self.assertIn('<color name="widget_bg">#FF252422</color>', colors_dark)
 
+        # Custom notification sound layout, generous 5 MB limit, 10s cap & notification truncation
+        self.assertIn('[data-setting-row="custom_sound"] #soundStatus', s_html)
+        self.assertIn('text-overflow: ellipsis;', s_html)
+        self.assertIn('MAX_SOUND_BYTES = 5 * 1024 * 1024', s_html)
+        self.assertIn('audio.currentTime >= 10', s_html)
+        self.assertIn('MAX_SOUND_MS = 10000', s_html)
+        self.assertIn('window.truncateNotifText', s_html)
+
+        notif_kt = (repo_root / "android/app/src/main/java/com/kyoko/app/service/NotificationHelper.kt").read_text(encoding="utf-8")
+        self.assertIn('private fun truncateName(', notif_kt)
+        self.assertIn('truncateName(activeJobs.first().name)', notif_kt)
+
+        uniffi_rs = (repo_root / "android/rust/src/uniffi_api.rs").read_text(encoding="utf-8")
+        self.assertIn('status: "uploaded".to_string()', uniffi_rs)
+
         # CI minimal browser/terminal ZIP job
         ci_yml = (repo_root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn("package-web-terminal:", ci_yml)
