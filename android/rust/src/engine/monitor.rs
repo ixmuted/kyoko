@@ -120,10 +120,34 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                 let _ = crate::config::save_json_vec(&core.state_dir, "history.json", &*hist);
             }
 
-            for id in auto_pause_ids {
-                let res = core.pause_job(&id);
-                if !res.ok {
-                    core.log("warn", &format!("Auto-stop seeding retry pending for {id}: {}", res.message.as_deref().unwrap_or("pause failed")));
+            if !auto_pause_ids.is_empty() {
+                let sess_opt = core.session.read().clone();
+                let mut paused_any = false;
+                for id in auto_pause_ids {
+                    let tid = core.jobs.read().iter().find(|j| j.id == id).and_then(|j| j.rqbit_id);
+                    if let (Some(ref sess), Some(rq_id)) = (&sess_opt, tid) {
+                        if let Some(handle) = sess.get(rq_id.into()) {
+                            let pause_res = if matches!(handle.stats().state, librqbit::TorrentStatsState::Paused) {
+                                Ok(())
+                            } else {
+                                sess.pause(&handle).await
+                            };
+                            match pause_res {
+                                Ok(()) => {
+                                    if let Some(jm) = core.jobs.write().iter_mut().find(|j| j.id == id) {
+                                        jm.user_paused = true;
+                                    }
+                                    paused_any = true;
+                                }
+                                Err(e) => {
+                                    core.log("warn", &format!("Auto-stop seeding retry pending for {id}: {e}"));
+                                }
+                            }
+                        }
+                    }
+                }
+                if paused_any {
+                    core.persist_queue();
                 }
             }
             core.apply_runtime_limits();
