@@ -385,7 +385,7 @@ CORE_JS_PART2 = r"""
   window.upgradeSelect = function (sel) {
     if (!sel || sel.__kdd || sel.multiple || sel.size > 1) return;
     var wrap = document.createElement('div'); wrap.className = 'kdd' + (sel.classList.contains('sm') ? ' sm' : '') + (sel.classList.contains('block') ? ' block' : '');
-    if (sel.dataset.w) wrap.style.minWidth = sel.dataset.w;
+    if (sel.dataset.w) { wrap.style.width = sel.dataset.w; wrap.style.minWidth = sel.dataset.w; }
     var trigger = document.createElement('button'); trigger.type = 'button'; trigger.className = 'kdd-trigger';
     trigger.setAttribute('aria-haspopup', 'listbox'); trigger.setAttribute('aria-expanded', 'false');
     if (sel.getAttribute('aria-label')) trigger.setAttribute('aria-label', sel.getAttribute('aria-label'));
@@ -877,7 +877,7 @@ CORE_JS_PART3 = r"""
     var touch = !!(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches);
     var cmds = [
       { cat: 'Actions', grp: 'Actions', label: 'New transfer', meta: 'N', icon: 'plus', run: function () { focusComposer(); } },
-      { cat: 'Actions', grp: 'Actions', label: 'Create torrent', meta: 'C', icon: 'sprout', run: function () { if (window.openCreateTorrentSheet) window.openCreateTorrentSheet(); else location.href = '/upload?create=1'; } },
+      { cat: 'Actions', grp: 'Actions', label: 'Create torrent', meta: 'C', icon: 'sprout', run: function () { if (window.focusCreateTorrent) window.focusCreateTorrent(); else location.href = '/upload?create=1'; } },
       { cat: 'Actions', grp: 'Actions', label: 'Search public torrents', meta: '7 indexes', icon: 'search', run: function () { location.href = '/workstation?search=1'; } },
       { cat: 'Pages', grp: 'Pages', label: 'Workstation', meta: 'Queue', icon: 'workstation', run: function () { location.href = '/workstation'; } },
       { cat: 'Pages', grp: 'Pages', label: 'Upload & create torrent', meta: 'Page', icon: 'upload', run: function () { location.href = '/upload'; } },

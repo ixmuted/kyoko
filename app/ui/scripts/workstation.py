@@ -90,7 +90,7 @@ DASH_JS_QUEUE = r"""
   var STATUS = {
     downloading: ['Downloading', 'active'], resolving: ['Fetching metadata', 'active'],
     queued: ['Queued', 'warn'], paused: ['Paused', 'warn'],
-    complete: ['Completed', 'ok'], error: ['Error', 'err'],
+    complete: ['Completed', 'ok'], seeding: ['Seeding', 'ok'], error: ['Error', 'err'],
     syncing_drive: ['Syncing to Drive', 'active'], packaging: ['Packaging', 'active'],
     webrtc: ['WebRTC', 'active']
   };
@@ -587,6 +587,7 @@ DASH_JS_QUEUE = r"""
       { label: 'Transfer details', icon: 'sliders-horizontal', onClick: function () { openInspector(id); } },
       { label: 'Open folder', icon: 'folder', hidden: !!(K.inColab), onClick: function () { openFolder(id); } },
       { label: 'Save to device', icon: 'download', hidden: !canSave, onClick: function () { saveToDevice([id], 'kyoko_' + id + '.zip'); } },
+      { label: j.status === 'seeding' ? 'Stop seeding' : 'Start seeding', icon: j.status === 'seeding' ? 'pause' : 'sprout', hidden: !(j.status === 'complete' || j.status === 'seeding'), onClick: async function () { var rs = await run('toggle_job_seed', id, { enable: j.status !== 'seeding' }); if (rs.ok) toast(rs.seeding ? (rs.hours ? 'Seeding for ' + rs.hours + 'h' : 'Seeding started') : 'Seeding stopped', 'success'); } },
       { sep: true },
       { label: 'Copy magnet', icon: 'torrent', hidden: !mag, onClick: function () { copyText(mag).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
       { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename transfer', label: 'Name', value: j.name, maxlength: 180 }); if (n) { var r = await run('rename', id, { name: n }); if (r.ok) toast('Renamed', 'success'); } } },
@@ -650,14 +651,26 @@ DASH_JS_SEARCH = r"""
     saveSCache(o);
   }
   function clearSCache() { try { localStorage.removeItem(SCACHE_KEY); } catch (e) {} }
-  function recentViewed() {
-    var o = loadSCache(), out = [], seen = {};
-    Object.keys(o).sort(function (a, b) { return o[b].t - o[a].t; }).forEach(function (k) {
-      ((o[k].d && o[k].d.results) || []).forEach(function (it) {
-        var m = String(it.magnet || '').slice(0, 90); if (!m || seen[m] || out.length >= 5) return; seen[m] = 1; out.push(it);
-      });
+  var SVIEW_KEY = 'kyoko_session_viewed_v1:' + String((K && K.sessionId) || 'local');
+  function loadSessionViewed() {
+    try { var arr = JSON.parse(sessionStorage.getItem(SVIEW_KEY) || '[]'); return Array.isArray(arr) ? arr : []; } catch (e) { return []; }
+  }
+  function saveSessionViewed(list) {
+    try { sessionStorage.setItem(SVIEW_KEY, JSON.stringify((list || []).slice(0, 5))); } catch (e) {}
+  }
+  function recordSessionViewed(items) {
+    if (!Array.isArray(items) || !items.length) return;
+    var cur = loadSessionViewed(), merged = [], seen = {};
+    items.concat(cur).forEach(function (it) {
+      if (!it || typeof it !== 'object') return;
+      var k = String(it.magnet || it.name || '').slice(0, 90);
+      if (!k || seen[k] || merged.length >= 5) return;
+      seen[k] = 1; merged.push(it);
     });
-    return out;
+    saveSessionViewed(merged);
+  }
+  function recentViewed() {
+    return loadSessionViewed();
   }
   function ageLabel(ms) { var m = Math.round(ms / 60000); return m < 1 ? 'just now' : (m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'); }
   function renderSHist() {
@@ -854,6 +867,7 @@ DASH_JS_SEARCH = r"""
     var hit = memHit || ((opts && opts.force) ? null : getSCache(ck));
     function paint(r, cachedAge) {
       searchItems = r.results || [];
+      if (searchItems.length) recordSessionViewed(searchItems.slice(0, 5));
       sPage = Math.max(1, Number(r.page || reqPage || 1));
       var totalPages = Math.max(1, Number(r.loaded_pages || r.total_pages || 1)), moreAvail = !!r.more_available;
       var isMobP = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
@@ -912,6 +926,7 @@ DASH_JS_SEARCH = r"""
     setSearchBusy(false); if (r.state) apply(r.state);
     if (!r.ok) { searchItems = []; el('sResults').innerHTML = '<div class="empty">' + esc(r.error || 'Could not read URL') + '</div>'; return; }
     searchItems = r.results || [];
+    if (searchItems.length) recordSessionViewed(searchItems.slice(0, 5));
     syncStatusBar(searchItems.length + (searchItems.length === 1 ? ' result' : ' results') + ' from custom URL', null, false);
     el('sResults').innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="empty"><h3>No torrents found at that URL</h3></div>';
     if (!isMob && el('sSave') && el('sSave').checked) toast('Custom source saved', 'success');
@@ -1050,6 +1065,7 @@ DASH_JS_DRAWERS = r"""
           (dir ? '<button class="icon-btn sm" type="button" data-copy="' + esc(dir) + '" title="Copy folder path" aria-label="Copy folder path">' + I('copy', 14) + '</button>' : '') + '</span></div>' +
         (h ? '<div class="insp-row"><span>Infohash</span><span class="insp-val-wrap"><span class="mono insp-val-trunc" title="' + esc(h) + '">' + esc(h) + '</span><button class="icon-btn sm" type="button" data-copy="' + esc(h) + '" title="Copy Infohash" aria-label="Copy Infohash">' + I('hash', 14) + '</button></span></div>' : '') +
         '</div><div class="insp-btn-grid">' +
+        ((j.status === 'complete' || j.status === 'seeding') ? '<button class="btn' + (j.status === 'seeding' ? '' : ' primary') + '" data-i="seed" type="button">' + I(j.status === 'seeding' ? 'pause' : 'sprout', 15) + '<span>' + (j.status === 'seeding' ? 'Stop seeding' : 'Start seeding') + '</span></button>' : '') +
         '<button class="btn" data-i="save" type="button">' + I('download', 15) + '<span>Save to device</span></button>' +
         ((K.inColab) ? '' : '<button class="btn" data-i="folder" type="button">' + I('folder', 15) + '<span>Open folder</span></button>') +
         (mag || h ? '<button class="btn" data-i="qr" type="button">' + I('qr-code', 15) + '<span>Share QR</span></button>' : '') +
@@ -1073,14 +1089,19 @@ DASH_JS_DRAWERS = r"""
           (inspScan.sha512 ? '<button class="btn" type="button" data-copy="' + esc(inspScan.sha512) + '">' + I('copy', 15) + '<span>Copy SHA-512</span></button>' : '') + '</div>' +
           (finds || '<div class="text-muted" style="font-size:12.5px">No suspicious files detected.</div>');
       }
+      var advMode = false;
+      try { advMode = localStorage.getItem('kyoko-settings-mode') === 'advanced'; } catch (e) {}
+      var advControlsHtml = advMode
+        ? '<div class="insp-act-card" data-adv-controls="true"><div class="row-title">Advanced engine controls</div><div class="row-desc">libtorrent tracker reannounce, super-seeding, and live DHT/UPnP status.</div>' +
+          '<div class="insp-act-grid"><button class="btn" data-i="reannounce" type="button">' + I('force-restart', 15) + '<span>Force reannounce</span></button><button class="btn" data-i="super_seed" type="button">' + I('share-2', 15) + '<span>' + (j.super_seeding ? 'Super-seed: ON' : 'Super-seed: OFF') + '</span></button></div>' +
+          '<div class="insp-act-grid single"><button class="btn" data-i="eng_stats" type="button">' + I('activity', 15) + '<span>Engine &amp; DHT status</span></button></div>' +
+          '<div id="iEngOut" class="text-muted" style="font-size:12px;margin-top:4px"></div></div>'
+        : '';
       content = '<div class="insp-pane stack" style="gap:12px">' +
         '<div class="insp-act-card"><div class="row-title">Queue order</div><div class="row-desc">Adjust priority in the active download queue.</div><div class="insp-act-grid"><button class="btn" data-i="move_up" type="button">' + I('arrow-up', 15) + '<span>Move up</span></button><button class="btn" data-i="move_down" type="button">' + I('arrow-down', 15) + '<span>Move down</span></button></div></div>' +
-        '<div class="insp-act-card"><div class="row-title">Engine override</div><div class="row-desc">Bypass queue limits or re-verify downloaded pieces.</div><div class="insp-act-grid"><button class="btn" data-i="force_start" type="button">' + I('zap', 15) + '<span>Force start</span></button><button class="btn" data-i="recheck" type="button">' + I('refresh-cw', 15) + '<span>Recheck</span></button></div></div>' +
+        '<div class="insp-act-card"><div class="row-title">Engine override</div><div class="row-desc">Bypass queue limits or re-verify downloaded pieces.</div><div class="insp-act-grid"><button class="btn" data-i="force_start" type="button">' + I('force-start', 15) + '<span>Force start</span></button><button class="btn" data-i="recheck" type="button">' + I('refresh-cw', 15) + '<span>Recheck</span></button></div></div>' +
         '<div class="insp-act-card"><div class="row-title">Safety scan (SHA-512)</div><div class="row-desc">Compute SHA-512 digest and check for suspicious executables.</div><div class="insp-act-grid single"><button class="btn primary" data-i="scan" type="button">' + I('scan-search', 15) + '<span>Run scan</span></button></div></div>' +
-        '<details class="insp-act-card"><summary class="row-title" style="cursor:pointer;list-style:none">Advanced engine controls</summary><div class="row-desc" style="margin-top:4px">libtorrent tracker reannounce, super-seeding, and live DHT/UPnP status.</div>' +
-        '<div class="insp-act-grid" style="margin-top:10px"><button class="btn" data-i="reannounce" type="button">' + I('radio', 15) + '<span>Force reannounce</span></button><button class="btn" data-i="super_seed" type="button">' + I('share-2', 15) + '<span>' + (j.super_seeding ? 'Super-seed: ON' : 'Super-seed: OFF') + '</span></button></div>' +
-        '<div class="insp-act-grid single" style="margin-top:8px"><button class="btn" data-i="eng_stats" type="button">' + I('activity', 15) + '<span>Engine &amp; DHT status</span></button></div>' +
-        '<div id="iEngOut" class="text-muted" style="font-size:12px;margin-top:8px"></div></details>' +
+        advControlsHtml +
         '<div id="iScanOut" class="stack" style="gap:8px">' + scanHtml + '</div></div>';
     }
     var bodyEl = el('insp').querySelector('.drawer-body');
@@ -1117,6 +1138,7 @@ DASH_JS_DRAWERS = r"""
   }
   async function inspAction(a) {
     var id = inspId, boxes = $$('.fsel', el('insp')), j = jobById(id) || {};
+    if (a === 'seed') { var rs = await run('toggle_job_seed', id, { enable: j.status !== 'seeding' }); if (rs.ok) { toast(rs.seeding ? (rs.hours ? 'Seeding for ' + rs.hours + 'h' : 'Seeding started') : 'Seeding stopped', 'success'); renderInspBody(); } return; }
     if (a === 'save') return saveToDevice([id], 'kyoko_' + id + '.zip');
     if (a === 'folder') return openFolder(id);
     if (a === 'qr') return openQrModal(j.name || 'Transfer', jobMagnet(j), jobHash(j));
@@ -1125,7 +1147,7 @@ DASH_JS_DRAWERS = r"""
     if (a === 'force_start') { var rf = await run('force_start', id); if (rf.ok) toast('Force start requested', 'success'); return; }
     if (a === 'recheck') { var rc = await run('recheck', id); if (rc.ok) toast('Recheck started', 'success'); return; }
     if (a === 'reannounce') { var ra = await run('force_reannounce', id); toast(ra.ok ? 'Reannounce sent to trackers' : (ra.error || 'Unavailable'), ra.ok ? 'success' : 'error'); return; }
-    if (a === 'super_seed') { var ss = await run('toggle_super_seeding', id); if (ss.ok) { toast('Super-seeding ' + (ss.super_seeding ? 'ON' : 'OFF'), 'success'); renderInsp(); } else toast(ss.error || 'Unavailable', 'error'); return; }
+    if (a === 'super_seed') { var ss = await run('toggle_super_seeding', id); if (ss.ok) { toast('Super-seeding ' + (ss.super_seeding ? 'ON' : 'OFF'), 'success'); renderInspBody(); } else toast(ss.error || 'Unavailable', 'error'); return; }
     if (a === 'eng_stats') { var es = await act('engine_stats', {}); var o = el('iEngOut'); if (es.ok && es.stats && o) { var st = es.stats; o.textContent = 'Engine: ' + (st.engine || 'aria2') + (st.dht_nodes != null ? ' · DHT nodes: ' + st.dht_nodes : '') + (st.has_incoming_connections != null ? ' · Incoming: ' + (st.has_incoming_connections ? 'Open' : 'Firewalled') : ''); } return; }
     if (a === 'scan') {
       var sBtn = el('insp') && el('insp').querySelector('[data-i="scan"]');
@@ -1185,6 +1207,7 @@ DASH_JS_DRAWERS = r"""
     if (t.dataset.addIdx != null) {
       var item = searchItems[Number(t.dataset.addIdx)];
       if (!item || !item.magnet) { toast('Missing magnet link', 'error'); return; }
+      recordSessionViewed([item]);
       if (el('sInput') && el('sInput').value.trim()) commitSHist(el('sInput').value);
       t.disabled = true; t.classList.add('is-adding');
       addText(item.magnet).then(function (r) {
