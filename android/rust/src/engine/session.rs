@@ -413,7 +413,7 @@ impl KyokoEngine {
             if let (Some(sess), Some(tid)) = (sess_opt, jm.rqbit_id) {
                 if let Some(mgr) = sess.get(tid.into()) {
                     if let Some(real_name) = mgr.name() {
-                        if !real_name.is_empty() {
+                        if !real_name.is_empty() && (name.is_empty() || name.eq_ignore_ascii_case(&jm.info_hash)) {
                             name = real_name;
                         }
                     }
@@ -430,7 +430,8 @@ impl KyokoEngine {
                         note = err;
                     } else if st.finished {
                         if matches!(st.state, librqbit::TorrentStatsState::Paused) {
-                            status = "paused".to_string();
+                            let is_seed_job = jm.category.eq_ignore_ascii_case("Uploads") || jm.manual_seed_override;
+                            status = if is_seed_job { "paused".to_string() } else { "complete".to_string() };
                         } else {
                             status = "seeding".to_string();
                             if let Some(live) = st.live {
