@@ -14,7 +14,7 @@ import zipfile
 APP_VERSION = "1.2.0"
 GITHUB_REPO = "ixmuted/kyoko"
 RELEASES_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
+RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
 COMMITS_API = f"https://api.github.com/repos/{GITHUB_REPO}/commits/main"
 COMMITS_URL = f"https://github.com/{GITHUB_REPO}/commits/main"
 CACHE_TTL_SEC = 600

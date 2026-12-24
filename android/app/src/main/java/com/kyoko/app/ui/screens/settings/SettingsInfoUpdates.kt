@@ -214,7 +214,7 @@ fun UpdatesDialog(
                             val target = if (BuildConfig.PLAY_BUILD) {
                                 "https://play.google.com/store/apps/details?id=${context.packageName}"
                             } else {
-                                releases.firstOrNull()?.htmlUrl ?: "https://github.com/ixmuted/kyoko/releases"
+                                "https://github.com/ixmuted/kyoko/releases"
                             }
                             openLink(context, target)
                         },
