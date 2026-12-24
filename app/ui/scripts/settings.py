@@ -119,6 +119,7 @@ SETTINGS_UPDATES_JS = r"""
   var K = window.KYOKO || {};
   var latestData = null;
   var busy = false;
+  var restartingNow = false;
   var autoTriggered = false;
   var pendingAutoInstall = false;
 
@@ -263,8 +264,15 @@ SETTINGS_UPDATES_JS = r"""
     }, 350);
   }
 
+  function setActionButtonsHidden(hidden) {
+    if (btnCheck) btnCheck.classList.toggle('hidden', !!hidden);
+    if (btnInstall) btnInstall.classList.toggle('hidden', !!hidden);
+    if (relLink) relLink.classList.toggle('hidden', !!hidden);
+    if (typeof syncModalUi === 'function') syncModalUi();
+  }
+
   function runInstall() {
-    if (!latestData || busy) return;
+    if (!latestData || busy || restartingNow) return;
     if (latestData.platform === 'colab') {
       if (window.toast) window.toast('In-app updates are disabled in Google Colab.', 'info');
       return;
@@ -279,59 +287,80 @@ SETTINGS_UPDATES_JS = r"""
       return;
     }
     busy = true;
-    var keepCheckHidden = false;
-    if (btnCheck) btnCheck.classList.add('hidden');
+    restartingNow = false;
+    setActionButtonsHidden(true);
     btnInstall.disabled = true;
-    btnInstallLbl.textContent = latestData.is_git ? 'Updating…' : 'Downloading…';
+    if (progRow) {
+      progRow.classList.remove('hidden');
+      progRow.classList.remove('is-restarting');
+    }
+    if (progLbl) progLbl.textContent = latestData.is_git ? 'Pulling latest update…' : 'Downloading update…';
+    if (progPct) progPct.textContent = '0%';
+    if (progBar) progBar.style.width = '12%';
     setBadge(latestData.is_git ? 'Updating…' : 'Downloading…', '');
     if (typeof syncModalUi === 'function') syncModalUi();
     startProgPoll();
     postAction('apply_update', { asset_url: latestData.asset_url || '', asset_name: latestData.asset_name || '' })
       .then(function (res) {
         if (res && res.restarting) {
-          keepCheckHidden = true;
+          restartingNow = true;
           stopProgPoll(false);
-          if (progRow) progRow.classList.remove('hidden');
+          setActionButtonsHidden(true);
+          if (progRow) {
+            progRow.classList.remove('hidden');
+            progRow.classList.add('is-restarting');
+          }
           if (progBar) progBar.style.width = '100%';
           if (progPct) progPct.textContent = '100%';
-          if (progLbl) progLbl.textContent = 'Restarting KYOKO…';
+          if (progLbl) progLbl.textContent = 'Restarting KYOKO… please wait';
           setBadge('Restarting…', 'ok');
-          desc.textContent = res.msg || 'Update applied. Restarting KYOKO…';
-          if (window.toast) window.toast(desc.textContent, 'success');
+          desc.textContent = 'Update applied. Restarting KYOKO — this page will reload automatically once ready.';
+          if (window.toast) window.toast('Update applied. Restarting KYOKO…', 'success');
+          if (typeof syncModalUi === 'function') syncModalUi();
           if (!latestData.frozen) {
             var attempts = 0;
-            var fallbackToRefresh = function () {
+            var sawDown = false;
+            var showManualReload = function () {
+              restartingNow = false;
+              busy = false;
               stopProgPoll(true);
-              if (progRow) progRow.classList.add('hidden');
-              setBadge('Update installed', 'ok');
+              if (progRow) {
+                progRow.classList.add('hidden');
+                progRow.classList.remove('is-restarting');
+              }
+              setBadge('Restart complete', 'ok');
               desc.textContent = 'Update installed — please refresh this page.';
               if (btnInstall && btnInstallLbl) {
-                btnInstallLbl.textContent = 'Refresh page';
+                btnInstallLbl.textContent = 'Reload page';
                 btnInstall.classList.remove('hidden');
                 btnInstall.disabled = false;
                 btnInstall.onclick = function () { window.location.reload(); };
               }
               if (typeof syncModalUi === 'function') syncModalUi();
             };
-            var tryCloseOrFallback = function () {
-              try { window.close(); } catch (e) {}
-              setTimeout(function () {
-                if (!window.closed) fallbackToRefresh();
-              }, 450);
-            };
             setTimeout(function waitUp() {
               attempts += 1;
               fetch('/health', { cache: 'no-store' })
                 .then(function (r) {
-                  if (r.ok) tryCloseOrFallback();
-                  else if (attempts < 18) setTimeout(waitUp, 1000);
-                  else fallbackToRefresh();
+                  if (r.ok && (sawDown || attempts >= 2)) {
+                    if (progLbl) progLbl.textContent = 'Update complete — reloading…';
+                    setBadge('Reloading…', 'ok');
+                    if (typeof syncModalUi === 'function') syncModalUi();
+                    setTimeout(function () { window.location.reload(); }, 400);
+                  } else if (attempts < 25) {
+                    setTimeout(waitUp, 1000);
+                  } else {
+                    showManualReload();
+                  }
                 })
                 .catch(function () {
-                  if (attempts < 18) setTimeout(waitUp, 1000);
-                  else fallbackToRefresh();
+                  sawDown = true;
+                  if (attempts < 25) setTimeout(waitUp, 1000);
+                  else showManualReload();
                 });
-            }, 1600);
+            }, 1800);
+          } else {
+            setTimeout(function () { try { window.close(); } catch (e) {} }, 1200);
           }
         } else if (res && res.manual && res.open_url) {
           stopProgPoll(true);
@@ -357,10 +386,13 @@ SETTINGS_UPDATES_JS = r"""
         if (window.toast) window.toast('Failed to apply update', 'error');
       })
       .finally(function () {
+        if (restartingNow) return;
         busy = false;
-        if (!keepCheckHidden && btnCheck) btnCheck.classList.remove('hidden');
+        if (btnCheck) btnCheck.classList.remove('hidden');
+        if (relLink) relLink.classList.remove('hidden');
         btnInstall.disabled = false;
-        if (btnInstallLbl.textContent !== 'Refresh page' && latestData && latestData.has_update) {
+        if (latestData && latestData.has_update) {
+          btnInstall.classList.remove('hidden');
           btnInstallLbl.textContent = (latestData.can_self_update && !latestData.frozen) ? 'Update & restart' : 'Download & install';
         }
         if (typeof syncModalUi === 'function') syncModalUi();
@@ -398,7 +430,7 @@ SETTINGS_UPDATES_JS = r"""
       btnMInstall.disabled = btnInstall.disabled;
       if (btnMInstallLbl && btnInstallLbl) btnMInstallLbl.textContent = btnInstallLbl.textContent;
     }
-    if (mRelLink && relLink) mRelLink.href = relLink.href;
+    if (mRelLink && relLink) { mRelLink.href = relLink.href; mRelLink.classList.toggle('hidden', relLink.classList.contains('hidden')); }
     if (mNotes && notesRow && notesBody) {
       mNotes.classList.toggle('hidden', notesRow.classList.contains('hidden'));
       mNotes.textContent = notesBody.textContent || '';
@@ -651,7 +683,23 @@ SETTINGS_JS = r"""
     if (r.restart_needed || restartHint) toast('Restart Kyoko to apply', 'info');
     return true;
   }
+  function syncSpeedPresets(key, val) {
+    var cur = String(val || '').trim().toUpperCase();
+    $$('[data-preset-key="' + key + '"]').forEach(function (btn) {
+      btn.classList.toggle('active', String(btn.dataset.speedPreset || '').toUpperCase() === cur);
+    });
+  }
   document.addEventListener('click', function (e) {
+    var pb = e.target.closest('[data-speed-preset]');
+    if (pb && !pb.disabled) {
+      var pk = pb.dataset.presetKey, pv = pb.dataset.speedPreset;
+      var inp = document.querySelector('[data-key="' + pk + '"]');
+      if (inp) inp.value = pv;
+      syncSpeedPresets(pk, pv);
+      var patch = {}; patch[pk] = pv;
+      savePatch(patch);
+      return;
+    }
     var b = e.target.closest('[data-theme-val]'); if (!b) return;
     var val = b.dataset.themeVal, inp = document.querySelector('[data-key="theme"]');
     if (inp) inp.value = val; syncThemeCards(val); applyTheme(val); savePatch({ theme: val });
@@ -690,7 +738,7 @@ SETTINGS_JS = r"""
     if (!validateCtl(c)) return;
     var val = readCtl(c), key = c.dataset.key;
     if (JSON.stringify(val) === JSON.stringify(serverSettings[key])) return;
-    var p = {}; p[key] = val; savePatch(p, !!c.dataset.restart);
+    var p = {}; p[key] = val; syncSpeedPresets(key, val); savePatch(p, !!c.dataset.restart);
   }
   document.addEventListener('blur', function (e) { if (e.target && e.target.dataset && e.target.dataset.key) commitTextCtl(e.target); }, true);
   document.addEventListener('keydown', function (e) {
