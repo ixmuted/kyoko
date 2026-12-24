@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import com.kyoko.app.engine.AppSettingsUi
+import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.components.M3EActionTile
 import com.kyoko.app.ui.components.M3ECardGroup
 import com.kyoko.app.ui.components.M3EPillButton
@@ -32,6 +35,8 @@ fun SettingsNetworkPage(
     advancedMode: Boolean,
     onUpdate: (AppSettingsUi, Boolean) -> Unit,
 ) {
+    val palette = KyokoTheme.palette
+    val typo = KyokoTheme.typo
     var dlDraft by remember(settings.dlLimit) { mutableStateOf(settings.dlLimit) }
     var ulDraft by remember(settings.ulLimit) { mutableStateOf(settings.ulLimit) }
     var dlUlDraft by remember(settings.dlUlLimit) { mutableStateOf(settings.dlUlLimit) }

@@ -388,6 +388,7 @@ interface KyokoEngineClient {
     suspend fun refreshSnapshot()
     suspend fun getEngineStats(): EngineStatsUi
     suspend fun setPowerNetworkState(batterySaver: Boolean, metered: Boolean)
+    fun setBatteryState(level: Int, charging: Boolean) {}
     suspend fun updateSettings(next: AppSettingsUi, restartEngine: Boolean): ActionOutcome
     suspend fun resetSettings(): AppSettingsUi
     suspend fun addBatch(

@@ -420,12 +420,12 @@ fun KyokoIconName.toImageVector(): ImageVector = iconCache.getOrPut(this) {
     }
 }
 
-@Composable
 private val KyokoIconVectorCache = java.util.concurrent.ConcurrentHashMap<KyokoIconName, ImageVector>()
 
 private fun cachedImageVector(icon: KyokoIconName): ImageVector =
     KyokoIconVectorCache.getOrPut(icon) { icon.toImageVector() }
 
+@Composable
 fun KyokoIcon(
     icon: KyokoIconName,
     modifier: Modifier = Modifier,

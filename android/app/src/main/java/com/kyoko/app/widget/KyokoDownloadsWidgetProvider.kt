@@ -82,7 +82,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                     val f = java.io.File(context.filesDir, "kyoko_state/settings.json")
                     if (f.isFile) {
                         val txt = f.readText()
-                        Regex("\"theme\"\s*:\s*\"([a-zA-Z]+)\"").find(txt)?.groupValues?.getOrNull(1)?.lowercase()
+                        Regex("\"theme\"\\s*:\\s*\"([a-zA-Z]+)\"").find(txt)?.groupValues?.getOrNull(1)?.lowercase()
                     } else null
                 }.getOrNull() ?: "system"
             }

@@ -103,6 +103,10 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         _snapshot.value = core.snapshot().toUi()
     }
 
+    override fun setBatteryState(level: Int, charging: Boolean) {
+        runCatching { core.setBatteryState(level.coerceAtLeast(0).toUInt(), charging) }
+    }
+
     override suspend fun updateSettings(next: AppSettingsUi, restartEngine: Boolean): ActionOutcome = withContext(Dispatchers.IO) {
         val prev = _snapshot.value
         _snapshot.value = prev.copy(settings = next)

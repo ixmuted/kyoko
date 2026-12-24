@@ -392,7 +392,7 @@ fun SettingsSecurityPage(
     if (showDisableSecurityConfirm) {
         KyokoConfirmDialog(
             title = "Disable security protection?",
-            message = "This turns off real-time malware scanning, executable download hardening, and extra safety checks. Only disable protection if you trust every torrent you download.",
+            body = "This turns off real-time malware scanning, executable download hardening, and extra safety checks. Only disable protection if you trust every torrent you download.",
             confirmLabel = "Disable protection",
             danger = true,
             onDismiss = { showDisableSecurityConfirm = false },
