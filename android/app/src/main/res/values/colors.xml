@@ -16,6 +16,7 @@
     <color name="widget_surface2">#EFECE5</color>
     <color name="widget_border">#E3DFD6</color>
     <color name="widget_accent">#C6613F</color>
+    <color name="widget_accent_soft">#1AC6613F</color>
     <color name="widget_ink_primary">#141413</color>
     <color name="widget_ink_muted">#6B6860</color>
 </resources>
