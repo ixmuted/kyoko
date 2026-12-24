@@ -78,6 +78,7 @@ fun SettingsScreen(
     onExportPlainJson: suspend () -> String,
     onLoadLogs: suspend () -> List<String>,
     onResetSettings: () -> Unit,
+    onClearDownloadedFiles: () -> Unit,
     onDeleteAllData: () -> Unit,
     onPanicWipe: () -> Unit,
     onOpenUpdates: () -> Unit,
