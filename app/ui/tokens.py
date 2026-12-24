@@ -1,4 +1,5 @@
 import json
+import secrets
 import html as html_lib
 
 from app.ui.assets import KYOKO_LOGO_DATA_URI
@@ -21,6 +22,7 @@ JS_ICON_NAMES = [
     "workstation", "library", "package", "list-checks", "eraser", "arrow-up-down", "inbox", "square", "disc",
     "filter", "sprout", "queue", "check-all", "check-square", "radio-tower", "hard-drive",
     "sort-lines", "more-vertical", "sparkles", "arrow-left", "refresh", "trash", "sliders", "help-circle", "shield",
+    "force-start", "force-restart", "radio", "share-2", "port-forward", "peer-exchange",
 ]
 
 APP_ROUTES = ("dashboard", "upload", "history", "settings")
@@ -75,11 +77,6 @@ def _render_sidebar(active):
       {icon("sidebar", 17)}
     </button>
   </div>
-  <div class="sb-cta">
-    <button type="button" class="sb-item sb-item-primary" id="sbNewTransfer" data-tip="New transfer" data-kbd="N">
-      <span class="sb-plus">{icon("plus", 15)}</span><span class="sb-label">New transfer</span><span class="sb-kbd" aria-hidden="true">N</span>
-    </button>
-  </div>
   <nav class="sb-nav" aria-label="Pages">
     <button type="button" class="sb-item" id="sbSearch" data-action="open-search" data-tip="Search" data-kbd="Ctrl+K">
       {icon("search", 17)}<span class="sb-label">Search</span><span class="sb-kbd" aria-hidden="true">Ctrl+K</span>
@@ -111,7 +108,6 @@ def _render_sidebar(active):
       <span class="status-dot" id="sbConnDot" data-state="ok"></span>
       <span class="sb-status-text"><span id="sbStatusText">Local</span><small id="sbSpeed">Idle</small></span>
     </a>
-    <button type="button" class="sb-fab" id="sbNewFab" aria-label="New transfer">{icon("plus", 20)}</button>
     <div class="sb-foot-actions">
       <a href="/help" class="icon-btn" aria-label="Help center" data-tip="Help center" data-kbd="?">{icon("circle-help", 17)}</a>
     </div>
@@ -193,7 +189,7 @@ def _render_mobile_bar(active="dashboard"):
         )
     elif active == "upload":
         title = '<span class="mb-title" id="mbTitle">Upload</span>'
-        actions = circle("mbCreateTorrent", "plus", "Create a torrent")
+        actions = ""
     elif active == "settings":
         back = f'<button type="button" class="icon-btn mb-circle-btn mb-back" id="mbBack" aria-label="Back to settings">{icon("arrow-left", 20)}</button>'
         title = '<span class="mb-title" id="mbTitle" data-root-title="Settings">Settings</span>'
@@ -286,6 +282,8 @@ def render_footer(active, standalone=True):
         '</footer>'
     )
 
+_SERVER_SESSION_ID = secrets.token_hex(8)
+
 def page_shell(title, active, body, script="", settings=None, token="", standalone=True,
                surface_app=True, page_class="", right_html="", head_extra=""):
     s = settings or {}
@@ -297,6 +295,7 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
         ui_font = "editorial"
     cfg = {
         "token": str(token or ""),
+        "sessionId": _SERVER_SESSION_ID,
         "standalone": bool(standalone),
         "inColab": bool(IN_COLAB),
         "theme": theme,

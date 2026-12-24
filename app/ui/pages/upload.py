@@ -8,27 +8,16 @@ def render_upload_body(trackers, search_box_fn, pager_fn):
   <header class="page-head">
     <div class="page-head-text">
       <h1 class="page-title">Upload</h1>
-      <p class="page-sub">Package files into a torrent and start seeding in one step.</p>
-    </div>
-    <div class="page-actions">
-      <button type="button" class="btn primary" id="btnCreateTorrent" data-tip="Create torrent" data-kbd="C">{icon("plus", 16)}<span>Create torrent</span></button>
+      <p class="page-sub">Package files into a torrent and manage seeding with your auto-stop timer.</p>
     </div>
   </header>
 
-  <div class="ky-scrim" id="createTorrentScrim" aria-hidden="true"></div>
-  <section class="form-card ky-bottom-sheet" id="createTorrentSheet" role="dialog" aria-modal="true" aria-label="Create a torrent" aria-hidden="true">
-    <div class="sheet-drag-zone" id="createDragZone"><span class="sheet-grabber"></span></div>
-    <div class="ky-sheet-head" id="createHead">
-      <button type="button" class="icon-btn" id="createClose" aria-label="Close">{icon("x", 20)}</button>
-      <h2 class="ky-sheet-title">Create a torrent</h2>
-      <button type="button" class="sheet-chevron-btn mb-only" data-sheet-chevron aria-label="Expand or minimize sheet">{icon("chevron-up", 18)}</button>
-    </div>
-    <div class="ky-sheet-body">
+  <section class="form-card up-create-card" id="createTorrentCard" aria-label="Create a torrent">
     <div class="form-card-head">
       <span class="tile">{icon("package", 22)}</span>
       <div>
         <div class="form-card-title">Create a torrent</div>
-        <div class="form-card-sub">Choose what to share, then Kyoko builds the .torrent and magnet link.</div>
+        <div class="form-card-sub">Choose files or a folder, then Kyoko builds the .torrent and magnet link (seeding starts when you choose).</div>
       </div>
     </div>
 
@@ -48,7 +37,7 @@ def render_upload_body(trackers, search_box_fn, pager_fn):
     <div class="field desktop-only">
       <label for="path">Or use a path on this machine</label>
       <div class="cluster" style="flex-wrap:nowrap">
-        <input id="path" class="input mono" placeholder="/path/to/file-or-folder" autocomplete="off">
+        <input id="path" class="input mono" style="flex:1;min-width:0" placeholder="/path/to/file-or-folder" autocomplete="off">
         <button class="btn" id="browse" type="button">{icon("folder-open", 16)}<span>Browse</span></button>
       </div>
       <div class="form-hint">Use a path for files larger than the browser limit.</div>
@@ -102,10 +91,9 @@ def render_upload_body(trackers, search_box_fn, pager_fn):
       </div></div>
     </div>
 
-    </div>
-    <div class="ky-sheet-foot form-foot">
+    <div class="form-foot">
       <span class="form-hint">Saved to <span class="mono" id="storage">~/.kyoko/created</span></span>
-      <button class="btn primary lg" id="create" type="button">{icon("sprout", 16)}<span>Create</span></button>
+      <button class="btn primary lg" id="create" type="button">{icon("sprout", 16)}<span>Create torrent</span></button>
     </div>
   </section>
 
@@ -237,15 +225,7 @@ UPLOAD_JS = r"""
       advBody.classList.toggle('is-open', next);
       advBtn.setAttribute('aria-expanded', next ? 'true' : 'false');
       var wrap = advBtn.closest('.accordion'); if (wrap) wrap.classList.toggle('open', next);
-      if (next && window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) {
-        if (KYOKO_UI.createSheetSnap && KYOKO_UI.createSheetSnap.getMode() !== 'full') {
-          KYOKO_UI.createSheetSnap.snapTo('full', true);
-        }
-        setTimeout(function () {
-          var sheetBody = document.querySelector('#createTorrentSheet .ky-sheet-body');
-          if (sheetBody) sheetBody.scrollTo({ top: Math.max(0, advBtn.offsetTop - 12), behavior: 'smooth' });
-        }, 120);
-      }
+
     });
   }
   if (window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone()) {
@@ -282,6 +262,16 @@ UPLOAD_JS = r"""
     if (udq) { var uq = findUpload(udq.dataset.upDetQr); if (uq) { var dm = document.querySelector('.modal-backdrop [data-dlg-close]'); if (dm) dm.click(); setTimeout(function () { openQrModal(uq.name, uq.magnet, uq.info_hash || extractInfoHash(uq.magnet || '')); }, 180); } return; }
     var udd = e.target.closest('[data-up-det-dl]');
     if (udd) { var udl = findUpload(udd.dataset.upDetDl); if (udl && udl.download_url) dl(udl.download_url); return; }
+    var upSeedBtn = e.target.closest('[data-up-seed]');
+    if (upSeedBtn) {
+      var u0 = findUpload(upSeedBtn.dataset.upSeed);
+      if (u0) {
+        var r0 = await act('toggle_upload_seed', { upload_id: u0.id, enable: !u0.seeding });
+        toast(r0.ok ? (r0.seeding ? (r0.hours ? 'Seeding for ' + r0.hours + 'h' : 'Seeding started') : 'Seeding stopped') : (r0.error || 'Action failed'), r0.ok ? 'success' : 'error');
+        if (r0.ok) loadUploads(upPage);
+      }
+      return;
+    }
     var uds = e.target.closest('[data-up-det-seed]');
     if (uds) {
       var us = findUpload(uds.dataset.upDetSeed);
@@ -375,7 +365,7 @@ UPLOAD_JS = r"""
     } finally {
       submitting = false;
       btn.disabled = false;
-      btn.innerHTML = I('sprout', 16) + '<span>Create</span>';
+      btn.innerHTML = I('sprout', 16) + '<span>Create torrent</span>';
     }
     if (!r.ok) { toast(r.error || 'Could not create torrent', 'error'); return; }
     var pubName = (r.upload && r.upload.name) || el('tname').value.trim() || 'Torrent';
@@ -383,7 +373,6 @@ UPLOAD_JS = r"""
     picked = [];
     renderPicked();
     toast(pubName + ' created (seeding off)', 'success');
-    closeCreateSheet();
     loadUploads(1);
   });
 
@@ -431,10 +420,7 @@ UPLOAD_JS = r"""
     document.body.classList.toggle('up-is-empty', !items.length && !upQuery); document.body.classList.toggle('up-has-items', !!(items.length || upQuery));
     if (!items.length) {
       box.className = '';
-      var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());
-      box.innerHTML = isMob && !upQuery
-        ? '<div class="empty"><div class="empty-ico-circle">' + I('upload', 24) + '</div><h3>Nothing published yet</h3><p>Package files into a torrent and start seeding in one step.</p><div class="empty-cta-row"><button type="button" class="btn primary" data-open-create>' + I('plus', 16) + '<span>Create torrent</span></button></div></div>'
-        : '<div class="empty">' + ILL_PUB + '<h3>' + (upQuery ? 'No matching torrents' : 'Nothing published yet') + '</h3><p>' + (upQuery ? 'Try a different search term.' : 'Torrents you create above will be listed here while they seed.') + '</p></div>';
+      box.innerHTML = '<div class="empty">' + ILL_PUB + '<h3>' + (upQuery ? 'No matching torrents' : 'Nothing published yet') + '</h3><p>' + (upQuery ? 'Try a different search term.' : 'Torrents you create above will appear here.') + '</p></div>';
       return;
     }
     box.className = 'list-card' + (upSelecting ? ' selecting' : '');
@@ -442,12 +428,15 @@ UPLOAD_JS = r"""
       var h = u.info_hash || extractInfoHash(u.magnet || '');
       var meta = '<span class="m"><b>' + esc(u.size_h || fmtBytes(u.size)) + '</b></span><span class="m">' + esc(fmtDate(u.created_at)) + '</span>' +
         (h ? '<span class="m mono">' + esc(h.slice(0, 6)) + '\u2026' + esc(h.slice(-4)) + '</span>' : '');
-      return '<div class="job st-ok' + (upSel.has(u.id) ? ' selected' : '') + '" data-uid="' + esc(u.id) + '">' +
+      var isSeed = !!u.seeding;
+      var seedPill = isSeed ? '<span class="pill ok">Seeding</span>' : '<span class="pill">Seeding off</span>';
+      return '<div class="job ' + (isSeed ? 'st-ok' : 'st-idle') + (upSel.has(u.id) ? ' selected' : '') + '" data-uid="' + esc(u.id) + '">' +
         '<span class="job-check"><input type="checkbox" data-usel="' + esc(u.id) + '"' + (upSel.has(u.id) ? ' checked' : '') + ' aria-label="Select torrent"></span>' +
         '<span class="job-ico">' + I(u.private ? 'lock' : 'package', 18) + '</span>' +
         '<div class="job-info"><div class="job-line"><span class="job-name" title="' + esc(u.name) + '">' + esc(u.name) + '</span>' +
-          '<span class="pill ok">Seeding</span>' + (u.private ? '<span class="badge">Private</span>' : '') + '</div><div class="job-meta">' + meta + '</div></div>' +
+          seedPill + (u.private ? '<span class="badge">Private</span>' : '') + '</div><div class="job-meta">' + meta + '</div></div>' +
         '<div class="job-actions">' +
+          '<button class="icon-btn sm" type="button" data-up-seed="' + esc(u.id) + '" data-tip="' + (isSeed ? 'Stop seeding' : 'Start seeding') + '" aria-label="' + (isSeed ? 'Stop seeding' : 'Start seeding') + '">' + I(isSeed ? 'pause' : 'sprout', 16) + '</button>' +
           (u.magnet ? '<button class="icon-btn sm" type="button" data-copy="' + esc(u.magnet) + '" data-tip="Copy magnet" aria-label="Copy magnet">' + I('torrent', 16) + '</button>' : '') +
           '<button class="icon-btn sm" type="button" data-uk="' + esc(u.id) + '" data-tip="More actions" aria-label="More actions">' + I('ellipsis-vertical', 16) + '</button>' +
         '</div></div>';
@@ -511,54 +500,24 @@ UPLOAD_JS = r"""
   });
   window.__escStack.push(function () { if (upSelecting) { setUpSelecting(false); return true; } return false; });
 
-  /* Create Torrent popup / sheet open & close */
-  var createSheet = el('createTorrentSheet'), createScrim = el('createTorrentScrim'), createPrevFocus = null;
-  function openCreateSheet() {
-    if (!createSheet) return;
-    createPrevFocus = document.activeElement;
-    createSheet.classList.add('is-open');
-    createSheet.setAttribute('aria-hidden', 'false');
-    if (createScrim) {
-      createScrim.classList.add('is-open');
-      createScrim.setAttribute('aria-hidden', 'false');
-    }
-    document.body.classList.add('sheet-open');
+  /* Focus inline Create a torrent card on shortcut or ?create=1 */
+  function focusCreateTorrent() {
+    var card = el('createTorrentCard');
+    if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
     setTimeout(function () {
       var tgt = el('tname') || el('pickFileBtn');
       if (tgt && typeof safeFocus === 'function') safeFocus(tgt);
       else if (tgt && tgt.focus) tgt.focus();
     }, 60);
   }
-  function closeCreateSheet() {
-    if (!createSheet || !createSheet.classList.contains('is-open')) return;
-    createSheet.classList.remove('is-open');
-    createSheet.setAttribute('aria-hidden', 'true');
-    if (createScrim) {
-      createScrim.classList.remove('is-open');
-      createScrim.setAttribute('aria-hidden', 'true');
-    }
-    document.body.classList.remove('sheet-open');
-    if (createPrevFocus && createPrevFocus.focus) { try { createPrevFocus.focus(); } catch (e) {} }
-  }
-  window.openCreateTorrentSheet = openCreateSheet;
-  window.closeCreateTorrentSheet = closeCreateSheet;
-  if (el('btnCreateTorrent')) el('btnCreateTorrent').addEventListener('click', openCreateSheet);
-  if (el('createClose')) el('createClose').addEventListener('click', closeCreateSheet);
-  if (createScrim) createScrim.addEventListener('click', closeCreateSheet);
-  document.addEventListener('click', function (e) {
-    if (e.target.closest && e.target.closest('[data-open-create]')) { e.preventDefault(); openCreateSheet(); }
-  });
-  window.__escStack.push(function () {
-    if (createSheet && createSheet.classList.contains('is-open')) { closeCreateSheet(); return true; }
-    return false;
-  });
+  window.focusCreateTorrent = focusCreateTorrent;
   document.addEventListener('kyoko:shortcut', function (e) {
-    if (e && e.detail && e.detail.action === 'create_torrent') { e.preventDefault(); openCreateSheet(); }
+    if (e && e.detail && e.detail.action === 'create_torrent') { e.preventDefault(); focusCreateTorrent(); }
   });
   try {
     var usp = new URLSearchParams(location.search || '');
     if (usp.get('create') === '1') {
-      openCreateSheet();
+      focusCreateTorrent();
       if (history.replaceState) history.replaceState(null, '', location.pathname);
     }
   } catch (e) {}

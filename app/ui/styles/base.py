@@ -359,8 +359,10 @@ input[type="checkbox"]:not(.sw input):not([role="switch"]):indeterminate {
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .chip {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 1px solid var(--border-subtle); border-radius: var(--rad-pill);
-  background: var(--bg-surface-1); color: var(--ink-secondary); font-size: 12.5px; font-weight: 500; cursor: pointer; transition: background-color 130ms, border-color 130ms, color 130ms;
+  background: var(--bg-surface-1); color: var(--ink-secondary); font-size: 12.5px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; transition: background-color 130ms, border-color 130ms, color 130ms;
 }
+.chip-lbl { display: inline-flex; align-items: center; gap: 6px; min-width: 0; line-height: 1; }
+.chip > svg, .chip > .ico, .chip-lbl > svg, .chip-lbl > .ico { flex: none; display: block; }
 .chip:hover { background: var(--bg-surface-2); color: var(--ink-primary); border-color: var(--border-medium); }
 .chip .x { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: -6px; border: 0; border-radius: 50%; background: transparent; color: var(--ink-muted); cursor: pointer; }
 .chip .x:hover { background: var(--hover); color: var(--ink-primary); }

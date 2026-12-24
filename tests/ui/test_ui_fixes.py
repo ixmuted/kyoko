@@ -66,16 +66,18 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn("[data-sb-job]", html)
         self.assertIn("sbRecentSearchClear", html)
 
-    def test_upload_create_torrent_sheet_and_shortcut_wired(self):
+    def test_upload_create_torrent_inline_and_shortcut_wired(self):
         mgr = _DummyManager()
         html = render_upload_page(mgr, 6888, "tok")
-        self.assertIn("function openCreateSheet()", html)
-        self.assertIn("function closeCreateSheet()", html)
-        self.assertIn("el('btnCreateTorrent').addEventListener('click', openCreateSheet)", html)
+        self.assertIn('id="createTorrentCard"', html)
+        self.assertNotIn('id="btnCreateTorrent"', html)
+        self.assertNotIn('id="createTorrentSheet"', html)
+        self.assertNotIn('id="createTorrentScrim"', html)
+        self.assertIn("function focusCreateTorrent()", html)
         self.assertIn("action === 'create_torrent'", html)
         self.assertIn("usp.get('create') === '1'", html)
-        self.assertIn('data-kbd="C"', html)
-        self.assertNotIn(".modal-scrim.open .modal-close", html)
+        self.assertIn("Seeding off", html)
+        self.assertIn("data-up-seed=", html)
 
     def test_updates_page_redesigned_without_duplicate_blocks(self):
         mgr = _DummyManager()
@@ -183,6 +185,109 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         with open("app/engine/factory.py", encoding="utf-8") as fh:
             fsrc = fh.read()
         self.assertNotIn("self._restore_queue()", fsrc)
+
+
+    def test_settings_alignment_path_input_and_session_recently_viewed(self):
+        from app.ui.styles.base import UI_CSS_BASE
+        from app.ui.styles.pages import UI_CSS_PAGES
+        from app.ui.pages.settings import render_settings_page
+        from app.ui.scripts.workstation import DASH_JS
+        from app.ui.scripts.core import CORE_JS
+        from app.ui.tokens import page_shell
+
+        # 1. Category chip label aligns icon and text inline
+        self.assertIn(".chip-lbl { display: inline-flex; align-items: center;", UI_CSS_BASE)
+
+        # 2. Download path input shows path directly without separate duplicate text span
+        html = render_settings_page(__import__("types").SimpleNamespace(settings={"download_dir": "/tmp/downloads", "max_parallel": 4}), 6888, "test-token")
+        self.assertNotIn("downloadDirDisplay", html)
+        self.assertIn('class="input mono dir-path-input"', html)
+        self.assertIn('value="/tmp/downloads"', html)
+        self.assertIn(".dir-path-input { flex: 1 1 0;", UI_CSS_PAGES)
+
+        # 3. Equal-width Settings controls across select/num/time/text (240px)
+        self.assertIn(".row-ctl > .kdd, .row-ctl > .input { width: 240px !important;", UI_CSS_PAGES)
+        self.assertIn('data-w="240px"', html)
+        self.assertIn('type="number" style="width:240px"', html)
+        self.assertIn("wrap.style.width = sel.dataset.w;", CORE_JS)
+
+        # 4. Recently viewed is scoped to current sessionStorage + server sessionId
+        shell = page_shell("Workstation", "hub", "<div></div>")
+        self.assertIn('"sessionId":', shell)
+        self.assertIn("kyoko_session_viewed_v1:", DASH_JS)
+        self.assertIn("sessionStorage.getItem(SVIEW_KEY)", DASH_JS)
+        self.assertIn("function recentViewed() {\n    return loadSessionViewed();\n  }", DASH_JS)
+
+    def test_sidebar_removes_new_transfer_button(self):
+        html = build_ui_html(6888, "tok", settings=dict(cfg.DEFAULT_SETTINGS))
+        self.assertNotIn('id="sbNewTransfer"', html)
+        self.assertNotIn('id="sbNewFab"', html)
+
+    def test_advanced_engine_controls_not_toggle_and_gated_on_advanced_mode(self):
+        html = build_ui_html(6888, "tok", settings=dict(cfg.DEFAULT_SETTINGS))
+        self.assertNotIn('<details class="insp-act-card">', html)
+        self.assertIn("kyoko-settings-mode", html)
+        self.assertIn('data-adv-controls="true"', html)
+        self.assertIn("I('force-start', 15)", html)
+        self.assertIn("I('force-restart', 15)", html)
+        self.assertNotIn("renderInsp();", html)
+        self.assertIn("toggle_job_seed", html)
+
+    def test_settings_has_distinct_row_icons_and_auto_stop_seeding_6h_default(self):
+        mgr = _DummyManager()
+        mgr.settings["seed_time"] = 360
+        html = render_settings_page(mgr, 6888, "tok")
+        self.assertIn('class="row-ico"', html)
+        self.assertIn("Auto-stop seeding", html)
+        self.assertIn('value="360" selected>6 hours (Default)', html)
+
+    def test_toggle_job_seed_starts_and_stops_with_6h_default(self):
+        import threading
+        from app.engine.helpers import toggle_job_seed
+
+        calls = []
+
+        class DummyEngine:
+            def rpc(self, method, params):
+                calls.append((method, params))
+                return "ok"
+
+        class DummyMgr:
+            def __init__(self):
+                self.lock = threading.Lock()
+                self.engine = DummyEngine()
+                self.settings = {"seed_time": 360, "seed_ratio": 0.0}
+                self.jobs = {
+                    "j1": {
+                        "id": "j1",
+                        "gid": "g1",
+                        "status": "complete",
+                        "dedupe_key": "ih:abc",
+                        "info_hash": "abc",
+                        "ul_speed": 0,
+                        "note": "",
+                    }
+                }
+            def _persist_queue(self, force=False):
+                pass
+
+        mgr = DummyMgr()
+        r1 = toggle_job_seed(mgr, "j1", enable=True)
+        self.assertTrue(r1["ok"])
+        self.assertTrue(r1["seeding"])
+        self.assertEqual(r1["minutes"], 360)
+        self.assertEqual(mgr.jobs["j1"]["status"], "seeding")
+        self.assertTrue(mgr.jobs["j1"]["manual_seed_override"])
+        self.assertEqual(calls[0][0], "aria2.changeOption")
+        self.assertEqual(calls[1][0], "aria2.unpause")
+
+        r2 = toggle_job_seed(mgr, "j1", enable=False)
+        self.assertTrue(r2["ok"])
+        self.assertFalse(r2["seeding"])
+        self.assertEqual(mgr.jobs["j1"]["status"], "complete")
+        self.assertFalse(mgr.jobs["j1"]["manual_seed_override"])
+        self.assertEqual(calls[2][0], "aria2.forcePause")
+
 
 if __name__ == "__main__":
     unittest.main()

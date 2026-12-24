@@ -138,7 +138,7 @@ def dispatch_api(manager, endpoint, payload):
                     piece_length=payload.get("piece_length", 0),
                     private=bool(payload.get("private", False)),
                     web_seeds=payload.get("web_seeds", ""),
-                    auto_seed=bool(payload.get("auto_seed", True)),
+                    auto_seed=bool(payload.get("auto_seed", False)),
                 )
             elif act == "browse_dir":
                 res = manager.browse_dir(payload.get("path"), include_files=bool(payload.get("include_files", False)))
@@ -197,6 +197,8 @@ def dispatch_api(manager, endpoint, payload):
                 res = manager.force_reannounce_job(jid)
             elif act == "toggle_super_seeding":
                 res = manager.toggle_super_seeding(jid, payload.get("enabled"))
+            elif act == "toggle_job_seed":
+                res = manager.toggle_job_seed(jid, payload.get("enable"))
             elif act == "engine_stats":
                 res = manager.get_engine_stats()
             elif act == "move_location":
