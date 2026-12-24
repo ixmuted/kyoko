@@ -155,7 +155,7 @@ DASH_JS_QUEUE = r"""
     if (badge) { badge.textContent = String(actCnt); badge.hidden = actCnt === 0; }
     var dot = el('sbConnDot'), stxt = el('sbStatusText'), sp = el('sbSpeed');
     if (dot) dot.setAttribute('data-state', connState === 'offline' ? 'warn' : 'ok');
-    if (stxt) stxt.textContent = connState === 'offline' ? 'Offline \u00b7 WebRTC' : (getEnginePref() === 'webtorrent' ? 'WebRTC' : 'Local');
+    if (stxt) stxt.textContent = connState === 'offline' ? 'Offline \u00b7 WebRTC' : (getEnginePref() === 'webtorrent' ? 'WebRTC' : 'Your Desktop');
     if (sp) sp.textContent = (r && (r.agg_dl > 0 || r.agg_ul > 0)) ? '\u2193 ' + fmtRate(r.agg_dl) + '  \u2191 ' + fmtRate(r.agg_ul) : 'Idle';
     if (window.renderSidebarRecents) window.renderSidebarRecents(list);
   }
@@ -1308,7 +1308,9 @@ DASH_JS_DRAWERS = r"""
     sInput.addEventListener('input', function () {
       if (sClearBtn) sClearBtn.hidden = sInput.value.length === 0;
       clearTimeout(sTimer); var q = sInput.value.trim();
-      if (q.length < 3) { if (!q) runSearch(0, { recordHistory: false }); return; }
+      if (!q) { runSearch(0, { recordHistory: false }); return; }
+      if (!(S && S.auto_search_as_you_type)) return;
+      if (q.length < 3) return;
       sTimer = setTimeout(function () { runSearch(1, { recordHistory: false }); }, 420);
     });
     sInput.addEventListener('keydown', function (e) { if (e.key === 'Escape' && sInput.value) { clearTimeout(sTimer); sInput.value = ''; if (sClearBtn) sClearBtn.hidden = true; runSearch(0, { recordHistory: false }); e.stopPropagation(); } });
