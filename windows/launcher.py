@@ -9,8 +9,63 @@ _ROOT = sys._MEIPASS if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from app import APP_NAME, APP_VERSION
-from app.desktop.launcher import DEFAULT_PORT, run_desktop_app
+class _OverlayAppFinder:
+    def __init__(self, root):
+        self.root = root
+
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname != "app" and not fullname.startswith("app."):
+            return None
+        from importlib.machinery import PathFinder
+        return PathFinder.find_spec(fullname, list(path) if path is not None else [self.root], target)
+
+def _bootstrap_app_overlay():
+    if not getattr(sys, "frozen", False):
+        return None, ""
+    state_dir = (os.environ.get("KYOKO_STATE_DIR") or "").strip()
+    if state_dir:
+        ov_root = os.path.join(os.path.abspath(state_dir), "app_overlay")
+    else:
+        home = os.path.expanduser("~")
+        local_app = os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
+        ov_root = os.path.join(local_app, "Kyoko", "app_overlay")
+    if not os.path.isfile(os.path.join(ov_root, "app", "__init__.py")):
+        return None, ""
+    try:
+        st = os.stat(os.path.abspath(sys.executable))
+        cur_fp = f"{st.st_mtime_ns}:{st.st_size}"
+        fp_file = os.path.join(ov_root, ".kyoko_base_bin")
+        saved_fp = ""
+        if os.path.isfile(fp_file):
+            with open(fp_file, "r", encoding="utf-8") as fh:
+                saved_fp = fh.read().strip()
+        if saved_fp and saved_fp != cur_fp:
+            shutil.rmtree(ov_root, ignore_errors=True)
+            return None, ""
+    except OSError:
+        return None, ""
+    finder = _OverlayAppFinder(ov_root)
+    sys.meta_path.insert(0, finder)
+    os.environ["KYOKO_APP_OVERLAY"] = ov_root
+    return finder, ov_root
+
+_OV_FINDER, _OV_ROOT = _bootstrap_app_overlay()
+try:
+    from app import APP_NAME, APP_VERSION
+    from app.desktop.launcher import DEFAULT_PORT, run_desktop_app
+except Exception:
+    if _OV_FINDER is not None:
+        if _OV_FINDER in sys.meta_path:
+            sys.meta_path.remove(_OV_FINDER)
+        for _k in [k for k in sys.modules if k == "app" or k.startswith("app.")]:
+            sys.modules.pop(_k, None)
+        os.environ.pop("KYOKO_APP_OVERLAY", None)
+        if _OV_ROOT:
+            shutil.rmtree(_OV_ROOT, ignore_errors=True)
+        from app import APP_NAME, APP_VERSION
+        from app.desktop.launcher import DEFAULT_PORT, run_desktop_app
+    else:
+        raise
 
 def default_dirs():
     home = os.path.expanduser("~")
