@@ -8,6 +8,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -17,12 +18,25 @@ RELEASES_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
 COMMITS_API = f"https://api.github.com/repos/{GITHUB_REPO}/commits/main"
 COMMITS_URL = f"https://github.com/{GITHUB_REPO}/commits/main"
+COMPARE_API = f"https://api.github.com/repos/{GITHUB_REPO}/compare/{{base}}...{{head}}"
+RAW_FILE_URL = f"https://raw.githubusercontent.com/{GITHUB_REPO}/{{ref}}/{{path}}"
 CACHE_TTL_SEC = 600
+DELTA_MAX_FILES = 80
 SLIM_WEB_KEEP_TOP = frozenset({"main.py", "requirements.txt", "app", "extension"})
 SLIM_WEB_PRESERVE_RUNTIME = frozenset({
     ".kyoko_commit", ".kyoko", ".venv", "venv", ".env",
     "__pycache__", "downloads", "kyoko_downloads",
 })
+RUNTIME_REBUILD_PATHS = frozenset({
+    "windows/requirements.txt",
+    "linux/requirements.txt",
+    "windows/launcher.py",
+    "linux/launcher.py",
+    "windows/build.bat",
+    "linux/build.sh",
+    "pyproject.toml",
+})
+_SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
 
 _cache_lock = threading.Lock()
 _cache = {"ts": 0.0, "data": None}
@@ -52,6 +66,53 @@ def detect_platform():
 def _repo_root():
     return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
+def _current_exe_path():
+    if detect_platform() == "linux" and os.environ.get("APPIMAGE"):
+        return os.path.abspath(os.environ["APPIMAGE"])
+    return os.path.abspath(sys.executable)
+
+def _binary_fingerprint(exe_path=None):
+    target = exe_path or _current_exe_path()
+    try:
+        st = os.stat(target)
+        return f"{st.st_mtime_ns}:{st.st_size}"
+    except OSError:
+        return ""
+
+def _overlay_root(plat=None):
+    env_ov = (os.environ.get("KYOKO_APP_OVERLAY") or "").strip()
+    if env_ov:
+        return os.path.abspath(env_ov)
+    state_dir = (os.environ.get("KYOKO_STATE_DIR") or "").strip()
+    if state_dir:
+        return os.path.join(os.path.abspath(state_dir), "app_overlay")
+    p = plat or detect_platform()
+    home = os.path.expanduser("~")
+    if p == "windows" or os.name == "nt":
+        local_app = os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
+        return os.path.join(local_app, "Kyoko", "app_overlay")
+    xdg_state = os.environ.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state")
+    return os.path.join(xdg_state, "kyoko", "app_overlay")
+
+def _bundled_app_dir():
+    meipass = getattr(sys, "_MEIPASS", "")
+    if meipass:
+        cand = os.path.join(meipass, "app")
+        if os.path.isdir(cand):
+            return cand
+    cand = os.path.join(_repo_root(), "app")
+    return cand if os.path.isdir(cand) else ""
+
+def _bundled_commit():
+    bdir = _bundled_app_dir()
+    if not bdir:
+        return ""
+    try:
+        with open(os.path.join(bdir, ".kyoko_commit"), "r", encoding="utf-8") as fh:
+            return fh.read().strip().lower()
+    except Exception:
+        return ""
+
 def _is_git_checkout():
     if getattr(sys, "frozen", False):
         return False
@@ -61,6 +122,16 @@ def _commit_marker_path():
     return os.path.join(_repo_root(), ".kyoko_commit")
 
 def _local_commit():
+    if getattr(sys, "frozen", False):
+        ov_marker = os.path.join(_overlay_root(), ".kyoko_commit")
+        try:
+            with open(ov_marker, "r", encoding="utf-8") as fh:
+                val = fh.read().strip().lower()
+                if val:
+                    return val
+        except Exception:
+            pass
+        return _bundled_commit()
     if _is_git_checkout():
         try:
             r = subprocess.run(["git", "-C", _repo_root(), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5)
@@ -74,12 +145,13 @@ def _local_commit():
     except Exception:
         return ""
 
-def _save_local_commit(sha):
+def _save_local_commit(sha, target_dir=None):
     sha = str(sha or "").strip().lower()
     if not sha:
         return
+    marker = os.path.join(target_dir, ".kyoko_commit") if target_dir else _commit_marker_path()
     try:
-        with open(_commit_marker_path(), "w", encoding="utf-8") as fh:
+        with open(marker, "w", encoding="utf-8") as fh:
             fh.write(sha + "\n")
     except Exception:
         pass
@@ -104,6 +176,131 @@ def _handle_remove_readonly(func, path, _exc_info):
         func(path)
     except Exception:
         pass
+
+def _is_safe_rel_path(rel_path):
+    raw = str(rel_path or "").replace("\\", "/")
+    if not raw or "\x00" in raw or raw.startswith("/") or re.match(r"^[A-Za-z]:", raw):
+        return False
+    parts = raw.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        return False
+    return True
+
+def _fetch_compare_diff(base_sha, head_ref):
+    base = str(base_sha or "").strip().lower()
+    head = str(head_ref or "").strip()
+    if not _SHA_RE.match(base) or not head:
+        return None
+    url = COMPARE_API.format(
+        base=urllib.parse.quote(base, safe=""),
+        head=urllib.parse.quote(head, safe=""),
+    )
+    hdrs = {"Accept": "application/vnd.github+json", "User-Agent": f"KYOKO/{APP_VERSION}"}
+    req = urllib.request.Request(url, headers=hdrs)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    if data.get("status") == "diverged":
+        return None
+    files = data.get("files")
+    if not isinstance(files, list) or len(files) >= 250:
+        return None
+    commits = data.get("commits") or []
+    head_sha = ""
+    if commits and isinstance(commits[-1], dict):
+        head_sha = str(commits[-1].get("sha") or "").strip().lower()
+    return {
+        "status": str(data.get("status") or ""),
+        "files": files,
+        "head_sha": head_sha,
+        "ahead_by": int(data.get("ahead_by") or 0),
+        "behind_by": int(data.get("behind_by") or 0),
+    }
+
+def _requires_full_binary_rebuild(diff_files):
+    for entry in diff_files or []:
+        if not isinstance(entry, dict):
+            continue
+        for key in ("filename", "previous_filename"):
+            fn = str(entry.get(key) or "").replace("\\", "/").strip()
+            if fn in RUNTIME_REBUILD_PATHS:
+                return True
+    return False
+
+def _partition_diff_files(diff_files, allowed_fn):
+    to_fetch = []
+    to_delete = []
+    seen_fetch = set()
+    seen_del = set()
+    for entry in diff_files or []:
+        if not isinstance(entry, dict):
+            continue
+        st = str(entry.get("status") or "").lower()
+        fn = str(entry.get("filename") or "").replace("\\", "/").strip()
+        prev = str(entry.get("previous_filename") or "").replace("\\", "/").strip()
+        if st == "removed":
+            if fn and _is_safe_rel_path(fn) and allowed_fn(fn) and fn not in seen_del:
+                seen_del.add(fn)
+                to_delete.append(fn)
+        elif st in ("added", "modified", "renamed", "changed"):
+            if st == "renamed" and prev and _is_safe_rel_path(prev) and allowed_fn(prev) and prev != fn and prev not in seen_del:
+                seen_del.add(prev)
+                to_delete.append(prev)
+            if fn and _is_safe_rel_path(fn) and allowed_fn(fn) and fn not in seen_fetch:
+                seen_fetch.add(fn)
+                to_fetch.append(fn)
+    return to_fetch, to_delete
+
+def _download_changed_files(head_ref, rel_paths, staging_dir):
+    total = len(rel_paths)
+    _set_prog("downloading", 0, max(1, total), f"Downloading {total} updated file{'s' if total != 1 else ''}…")
+    base_real = os.path.realpath(staging_dir)
+    for idx, rel in enumerate(rel_paths, 1):
+        if not _is_safe_rel_path(rel):
+            raise ValueError(f"Unsafe delta file path: {rel}")
+        dest = os.path.realpath(os.path.join(base_real, *rel.split("/")))
+        if dest != base_real and not dest.startswith(base_real + os.sep):
+            raise ValueError(f"Delta path escape blocked: {rel}")
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        enc_path = "/".join(urllib.parse.quote(seg, safe="") for seg in rel.split("/"))
+        url = RAW_FILE_URL.format(ref=urllib.parse.quote(str(head_ref), safe=""), path=enc_path)
+        req = urllib.request.Request(url, headers={"User-Agent": f"KYOKO/{APP_VERSION}"})
+        with urllib.request.urlopen(req, timeout=30) as resp, open(dest, "wb") as out:
+            shutil.copyfileobj(resp, out, length=65536)
+        _set_prog("downloading", idx, total, f"Updated {idx}/{total} files…")
+
+def _apply_staged_changes(staging_dir, dest_root, fetched_paths, delete_paths):
+    dest_real = os.path.realpath(dest_root)
+    _set_prog("extracting", 1, 1, "Applying updated files…")
+    for rel in fetched_paths:
+        src = os.path.join(staging_dir, *rel.split("/"))
+        dst = os.path.realpath(os.path.join(dest_real, *rel.split("/")))
+        if dst != dest_real and not dst.startswith(dest_real + os.sep):
+            raise ValueError(f"Destination path escape blocked: {rel}")
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(src, dst)
+    for rel in delete_paths:
+        if rel in fetched_paths:
+            continue
+        dst = os.path.realpath(os.path.join(dest_real, *rel.split("/")))
+        if dst == dest_real or not dst.startswith(dest_real + os.sep):
+            continue
+        try:
+            if os.path.isfile(dst) or os.path.islink(dst):
+                os.unlink(dst)
+                parent = os.path.dirname(dst)
+                while parent != dest_real and parent.startswith(dest_real + os.sep):
+                    try:
+                        os.rmdir(parent)
+                        parent = os.path.dirname(parent)
+                    except OSError:
+                        break
+        except OSError:
+            pass
 
 def prune_non_web_files(root=None, silent=False):
     """Remove non-web/terminal/extension files when launched in --web mode from a full clone.
@@ -245,6 +442,7 @@ def check_update(force=False):
             "latest": short_r or APP_VERSION,
             "tag": "main",
             "update_channel": "commit",
+            "update_mode": "git" if info["is_git"] else ("delta" if local_sha else "full"),
             "current_commit": short_l,
             "latest_commit": short_r,
             "latest_commit_full": remote_sha,
@@ -276,10 +474,12 @@ def check_update(force=False):
         tag = str(rel.get("tag_name") or "").strip()
         latest = tag.lstrip("vV") or APP_VERSION
         asset = _asset_match(rel.get("assets") or [], plat)
+        rel_has_upd = parse_version(latest) > parse_version(APP_VERSION)
         info.update({
             "latest": latest,
             "tag": tag or f"v{latest}",
-            "has_update": parse_version(latest) > parse_version(APP_VERSION),
+            "update_mode": "full",
+            "has_update": rel_has_upd,
             "notes": str(rel.get("body") or "").strip()[:2400],
             "published_at": str(rel.get("published_at") or ""),
             "html_url": str(rel.get("html_url") or RELEASES_URL),
@@ -288,6 +488,41 @@ def check_update(force=False):
             "asset_size": int(asset.get("size") or 0) if asset else 0,
             "checked_at": int(now),
         })
+
+        # On frozen Windows/Linux builds with a recorded build/overlay commit, check if a
+        # changed-files-only app/ overlay delta update is available.
+        if info["frozen"] and plat in ("windows", "linux"):
+            local_sha = _local_commit()
+            if _SHA_RE.match(local_sha):
+                try:
+                    cm_req = urllib.request.Request(COMMITS_API, headers=hdrs)
+                    with urllib.request.urlopen(cm_req, timeout=8) as cm_resp:
+                        cm = json.loads(cm_resp.read().decode("utf-8"))
+                    remote_sha = str(cm.get("sha") or "").strip().lower()
+                    same = bool(remote_sha and (remote_sha.startswith(local_sha) or local_sha.startswith(remote_sha)))
+                    if remote_sha and not same:
+                        diff = _fetch_compare_diff(local_sha, remote_sha)
+                        if diff is not None and not _requires_full_binary_rebuild(diff["files"]):
+                            to_fetch, to_delete = _partition_diff_files(
+                                diff["files"],
+                                lambda fn: fn.startswith("app/"),
+                            )
+                            total_delta = len(to_fetch) + len(to_delete)
+                            if 0 < len(to_fetch) <= DELTA_MAX_FILES or (len(to_fetch) == 0 and len(to_delete) > 0):
+                                info.update({
+                                    "update_mode": "delta",
+                                    "delta_files": total_delta,
+                                    "current_commit": local_sha[:7],
+                                    "latest_commit": remote_sha[:7],
+                                    "latest_commit_full": remote_sha,
+                                    "has_update": True,
+                                })
+                                if not rel_has_upd:
+                                    cm_msg = str(((cm.get("commit") or {}).get("message") or "")).strip()
+                                    if cm_msg:
+                                        info["notes"] = cm_msg[:2400]
+                except Exception:
+                    pass
     with _cache_lock:
         _cache["ts"] = now
         _cache["data"] = dict(info)
@@ -361,6 +596,46 @@ def _safe_before_exit(cb):
         except Exception:
             pass
 
+def _schedule_process_restart(plat, on_before_exit=None):
+    _set_prog("restarting", 1, 1, "Restarting KYOKO…")
+    if getattr(sys, "frozen", False) and plat == "windows":
+        exe_path = _current_exe_path()
+        app_dir = os.path.dirname(exe_path)
+        pid = os.getpid()
+        tmp_dir = tempfile.mkdtemp(prefix="kyoko_restart_")
+        bat = os.path.join(tmp_dir, "restart_kyoko.bat")
+        with open(bat, "w", encoding="utf-8") as fh:
+            fh.write(
+                "@echo off\n"
+                f"set PID={pid}\n"
+                ":wait\n"
+                "tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\n"
+                "if %ERRORLEVEL%==0 (timeout /t 1 /nobreak >NUL & goto wait)\n"
+                f'cd /d "{app_dir}"\n'
+                f'start "" "{exe_path}"\n'
+                f'rmdir /S /Q "{tmp_dir}"\n'
+            )
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        subprocess.Popen(["cmd.exe", "/c", bat], creationflags=flags, close_fds=True)
+
+        def _finish_win():
+            _safe_before_exit(on_before_exit)
+            os._exit(0)
+
+        threading.Timer(0.8, _finish_win).start()
+        return
+
+    def _reexec():
+        _safe_before_exit(on_before_exit)
+        try:
+            exe = _current_exe_path() if getattr(sys, "frozen", False) else sys.executable
+            argv = [exe] + sys.argv[1:] if getattr(sys, "frozen", False) else [sys.executable] + sys.argv
+            os.execv(exe, argv)
+        except Exception:
+            os._exit(0)
+
+    threading.Timer(0.8, _reexec).start()
+
 def _apply_git_update(on_before_exit=None):
     root = _repo_root()
     stashed = False
@@ -399,14 +674,7 @@ def _apply_git_update(on_before_exit=None):
         if "already up to date" in (pull.stdout or "").lower():
             _set_prog("done", 1, 1, "Already up to date.")
             return {"ok": True, "restarting": False, "msg": "Already up to date." + stash_note}
-        _set_prog("restarting", 1, 1, "Restarting KYOKO…")
-        def _reexec():
-            _safe_before_exit(on_before_exit)
-            try:
-                os.execv(sys.executable, [sys.executable] + sys.argv)
-            except Exception:
-                os._exit(0)
-        threading.Timer(0.8, _reexec).start()
+        _schedule_process_restart(detect_platform(), on_before_exit)
         return {"ok": True, "restarting": True, "msg": "Updated via git pull. Restarting KYOKO…" + stash_note}
     except Exception as exc:
         if stashed:
@@ -415,13 +683,89 @@ def _apply_git_update(on_before_exit=None):
         _set_prog("idle", 0, 0, "")
         return {"ok": False, "error": f"Git update failed: {exc}"}
 
+def _try_source_delta_update(root, local_sha, remote_ref, slim_web, label, on_before_exit=None):
+    """Attempt changed-files-only update for Slim Web / non-git source installs.
+
+    Returns a result dict if delta update handled the update (or confirmed no relevant
+    files changed), or None to fall back to the full source ZIP.
+    """
+    skip = {".git", ".kyoko", "__pycache__", "venv", ".venv", "node_modules", ".env"}
+    diff = _fetch_compare_diff(local_sha, remote_ref)
+    if diff is None:
+        return None
+
+    def _allowed(fn):
+        top = fn.split("/", 1)[0]
+        if top in skip:
+            return False
+        if slim_web and top not in SLIM_WEB_KEEP_TOP:
+            return False
+        return True
+
+    to_fetch, to_delete = _partition_diff_files(diff["files"], _allowed)
+    if len(to_fetch) > DELTA_MAX_FILES:
+        return None
+
+    final_sha = diff.get("head_sha") or (remote_ref if _SHA_RE.match(str(remote_ref or "")) else "")
+    if not to_fetch and not to_delete:
+        if final_sha:
+            _save_local_commit(final_sha, target_dir=root)
+        _set_prog("done", 1, 1, "Already up to date.")
+        return {
+            "ok": True,
+            "restarting": False,
+            "delta": True,
+            "files_updated": 0,
+            "msg": "Already up to date (no web files changed).",
+        }
+
+    tmp_dir = tempfile.mkdtemp(prefix="kyoko_delta_")
+    try:
+        if to_fetch:
+            _download_changed_files(final_sha or remote_ref, to_fetch, tmp_dir)
+        _apply_staged_changes(tmp_dir, root, to_fetch, to_delete)
+        if final_sha:
+            _save_local_commit(final_sha, target_dir=root)
+        _schedule_process_restart("web", on_before_exit)
+        n = len(to_fetch) + len(to_delete)
+        return {
+            "ok": True,
+            "restarting": True,
+            "delta": True,
+            "files_updated": n,
+            "msg": f"Updated {n} changed file{'s' if n != 1 else ''} ({label}). Restarting KYOKO…",
+        }
+    except Exception:
+        return None
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
 def _apply_source_zip_update(on_before_exit=None):
     root = _repo_root()
     skip = {".git", ".kyoko", "__pycache__", "venv", ".venv", "node_modules", ".env"}
     slim_web = detect_platform() == "web" and not getattr(sys, "frozen", False) and not _is_git_checkout()
     status = check_update(force=True)
     ref = "main" if status.get("update_channel") == "commit" else (str(status.get("tag") or "").strip() or "main")
+    remote_sha = str(status.get("latest_commit_full") or "").strip().lower()
+    local_sha = _local_commit()
     label = status.get("latest_commit") or ref
+
+    if local_sha and remote_sha and (remote_sha.startswith(local_sha) or local_sha.startswith(remote_sha)):
+        _set_prog("done", 1, 1, "Already up to date.")
+        return {"ok": True, "restarting": False, "delta": True, "files_updated": 0, "msg": "Already up to date."}
+
+    if _SHA_RE.match(local_sha):
+        delta_res = _try_source_delta_update(
+            root,
+            local_sha,
+            remote_sha or ref,
+            slim_web=slim_web,
+            label=label,
+            on_before_exit=on_before_exit,
+        )
+        if delta_res is not None:
+            return delta_res
+
     zip_url = f"https://api.github.com/repos/{GITHUB_REPO}/zipball/{ref}"
     try:
         tmp_dir = tempfile.mkdtemp(prefix="kyoko_src_upd_")
@@ -452,16 +796,95 @@ def _apply_source_zip_update(on_before_exit=None):
             prune_non_web_files(root=root, silent=True)
         shutil.rmtree(tmp_dir, ignore_errors=True)
         if status.get("latest_commit_full"): _save_local_commit(status["latest_commit_full"])
-        _set_prog("restarting", 1, 1, "Restarting KYOKO…")
-        def _reexec():
-            _safe_before_exit(on_before_exit)
-            try: os.execv(sys.executable, [sys.executable] + sys.argv)
-            except Exception: os._exit(0)
-        threading.Timer(0.8, _reexec).start()
-        return {"ok": True, "restarting": True, "msg": f"Updated to {label}. Restarting KYOKO…"}
+        _schedule_process_restart("web", on_before_exit)
+        return {"ok": True, "restarting": True, "delta": False, "msg": f"Updated to {label}. Restarting KYOKO…"}
     except Exception as exc:
         _set_prog("idle", 0, 0, "")
         return {"ok": False, "error": f"Source ZIP update failed: {exc}", "open_url": status.get("html_url") or RELEASES_URL}
+
+def _try_overlay_delta_update(plat, status, on_before_exit=None):
+    """Apply changed-files-only app/ overlay update for frozen Windows/Linux binaries.
+
+    Returns a result dict if handled via overlay delta, or None to fall back to a
+    full binary download (e.g., when native dependencies or launcher files changed).
+    """
+    local_sha = _local_commit()
+    remote_sha = str((status or {}).get("latest_commit_full") or "").strip().lower()
+    if not _SHA_RE.match(local_sha) or not _SHA_RE.match(remote_sha):
+        return None
+    if remote_sha.startswith(local_sha) or local_sha.startswith(remote_sha):
+        _set_prog("done", 1, 1, "Already up to date.")
+        return {"ok": True, "restarting": False, "delta": True, "files_updated": 0, "msg": "Already up to date."}
+
+    diff = _fetch_compare_diff(local_sha, remote_sha)
+    if diff is None or _requires_full_binary_rebuild(diff["files"]):
+        return None
+
+    to_fetch, to_delete = _partition_diff_files(diff["files"], lambda fn: fn.startswith("app/"))
+    if len(to_fetch) > DELTA_MAX_FILES:
+        return None
+
+    bundled = _bundled_app_dir()
+    if not bundled:
+        return None
+
+    ov_root = _overlay_root(plat)
+    ov_app = os.path.join(ov_root, "app")
+    fp = _binary_fingerprint()
+    final_sha = diff.get("head_sha") or remote_sha
+
+    if not to_fetch and not to_delete:
+        if os.path.isdir(ov_app):
+            _save_local_commit(final_sha, target_dir=ov_root)
+        _set_prog("done", 1, 1, "Already up to date.")
+        return {
+            "ok": True,
+            "restarting": False,
+            "delta": True,
+            "files_updated": 0,
+            "msg": "Already up to date (no app files changed).",
+        }
+
+    tmp_dir = tempfile.mkdtemp(prefix="kyoko_ov_delta_")
+    try:
+        if to_fetch:
+            _download_changed_files(final_sha, to_fetch, tmp_dir)
+        os.makedirs(ov_root, exist_ok=True)
+        # Seed overlay from bundled app/ on first delta update (or if binary changed)
+        need_seed = not os.path.isfile(os.path.join(ov_app, "__init__.py"))
+        fp_path = os.path.join(ov_root, ".kyoko_base_bin")
+        if not need_seed and fp:
+            try:
+                old_fp = open(fp_path, "r", encoding="utf-8").read().strip()
+                if old_fp and old_fp != fp:
+                    need_seed = True
+            except OSError:
+                need_seed = True
+        if need_seed:
+            if os.path.isdir(ov_app):
+                shutil.rmtree(ov_app, onerror=_handle_remove_readonly)
+            shutil.copytree(bundled, ov_app)
+        _apply_staged_changes(tmp_dir, ov_root, to_fetch, to_delete)
+        _save_local_commit(final_sha, target_dir=ov_root)
+        if fp:
+            try:
+                with open(fp_path, "w", encoding="utf-8") as fh:
+                    fh.write(fp + "\n")
+            except OSError:
+                pass
+        _schedule_process_restart(plat, on_before_exit)
+        n = len(to_fetch) + len(to_delete)
+        return {
+            "ok": True,
+            "restarting": True,
+            "delta": True,
+            "files_updated": n,
+            "msg": f"Updated {n} changed file{'s' if n != 1 else ''} ({final_sha[:7]}). Restarting KYOKO…",
+        }
+    except Exception:
+        return None
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 def apply_update(asset_url="", asset_name="", on_before_exit=None):
     _set_prog("idle", 0, 0, "")
@@ -472,8 +895,19 @@ def apply_update(asset_url="", asset_name="", on_before_exit=None):
     if not getattr(sys, "frozen", False) and plat != "android":
         return _apply_git_update(on_before_exit) if _is_git_checkout() else _apply_source_zip_update(on_before_exit)
 
-    if not asset_url:
+    if asset_url and not asset_url.startswith(f"https://github.com/{GITHUB_REPO}/"):
+        return {"ok": False, "error": "Refused untrusted update URL."}
+
+    status = None
+    if plat in ("windows", "linux") and getattr(sys, "frozen", False):
         status = check_update(force=True)
+        if status.get("update_mode") == "delta":
+            delta_res = _try_overlay_delta_update(plat, status, on_before_exit=on_before_exit)
+            if delta_res is not None:
+                return delta_res
+
+    if not asset_url:
+        status = status or check_update(force=True)
         asset_url = status.get("asset_url") or ""
         asset_name = status.get("asset_name") or ""
         if not asset_url:
@@ -517,7 +951,12 @@ def apply_update(asset_url="", asset_name="", on_before_exit=None):
         else:
             return {"ok": True, "manual": True, "open_url": asset_url, "msg": "Downloaded installer — opening release page…"}
 
-        exe_path = os.path.abspath(os.environ.get("APPIMAGE") or sys.executable) if (plat == "linux" and os.environ.get("APPIMAGE")) else os.path.abspath(sys.executable)
+        # Clear any old app_overlay so the newly downloaded full binary starts clean
+        ov_root = _overlay_root(plat)
+        if os.path.isdir(ov_root):
+            shutil.rmtree(ov_root, onerror=_handle_remove_readonly)
+
+        exe_path = _current_exe_path()
         app_dir = os.path.dirname(exe_path)
         exe_name = os.path.basename(exe_path)
         src_dir = _find_extracted_root(extract_dir, exe_name) if not single_file_replace else tmp_dir
@@ -572,7 +1011,7 @@ def apply_update(asset_url="", asset_name="", on_before_exit=None):
             os._exit(0)
 
         threading.Timer(0.8, _finish_exit).start()
-        return {"ok": True, "restarting": True, "msg": "Update downloaded. Restarting KYOKO…"}
+        return {"ok": True, "restarting": True, "delta": False, "msg": "Update downloaded. Restarting KYOKO…"}
     except Exception as exc:
         _set_prog("idle", 0, 0, "")
         return {"ok": False, "error": f"Update failed: {exc}", "open_url": asset_url}
