@@ -963,7 +963,12 @@ fun KyokoAppRoot(
                                 showToast("Low storage: ${com.kyoko.app.util.Formatters.formatBytes(free)} free", true)
                             }
                             val res = client.addBatch(raw, emptyList(), cat, paused)
-                            showToast(res.message ?: res.error ?: "Processed input", !res.ok)
+                            val toastMsg = if (res.ok && isOffline) {
+                                "Added to queue — will start when internet returns"
+                            } else {
+                                res.message ?: res.error ?: "Processed input"
+                            }
+                            showToast(toastMsg, !res.ok)
                         }
                     },
                 )
