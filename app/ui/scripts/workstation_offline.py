@@ -1,5 +1,5 @@
 def apply_workstation_patches(dash_js):
-    """Apply search zero-result, offline indicator, offline skeleton retry, and offline download toast patches."""
+    """Apply search zero-result, offline indicator, offline skeleton retry, and non-blocking offline queuing patches."""
     js = dash_js
 
     # 1. Fix "0 results · more available" and hide pager on 0 results
@@ -33,7 +33,7 @@ def apply_workstation_patches(dash_js):
     if old_clear in js:
         js = js.replace(old_clear, new_clear, 1)
 
-    # 3. Keep skeleton animation forever while offline and auto-retry when internet returns
+    # 3. Keep skeleton animation while offline and auto-retry when internet returns
     old_search_net = (
         "      setSearchBusy(true);\n"
         "      syncStatusBar(reqPage > 1 ? ('Loading page ' + reqPage + '...') : 'Searching indexes...', null, true);\n"
@@ -71,7 +71,7 @@ def apply_workstation_patches(dash_js):
         "      return;\n"
         "    }\n"
         "    setSearchBusy(false);\n"
-        "    if (!r.ok) { if (hit) return; syncStatusBar('', null, false); searchItems = []; box.innerHTML = '<div class=\"empty\">' + esc(r.error || 'Search unavailable offline') + '</div>'; return; }"
+        "    if (!r.ok) { if (hit) return; syncStatusBar('', null, false); searchItems = []; box.innerHTML = '<div class=\"empty\">' + esc(r.error || 'Search unavailable right now') + '</div>'; return; }"
     )
     if old_search_net in js:
         js = js.replace(old_search_net, new_search_net, 1)
@@ -107,11 +107,11 @@ def apply_workstation_patches(dash_js):
     if old_custom in js:
         js = js.replace(old_custom, new_custom, 1)
 
-    # 5. Toast "No internet connection" when attempting to add/download while offline
+    # 5. Allow queuing magnets and .torrent files while offline; inform user it will start automatically when online
     old_add_text = "  async function addText(text, extra) {\n    var pref = getEnginePref(), useWr = (pref === 'webtorrent' || pref === 'both' || !!S.webtorrent_enabled);"
     new_add_text = (
         "  async function addText(text, extra) {\n"
-        "    if (navigator.onLine === false) { toast('No internet connection', 'error'); return { ok: false, offline: true }; }\n"
+        "    if (navigator.onLine === false) { toast('Offline — queued and will start when internet returns'); }\n"
         "    var pref = getEnginePref(), useWr = (pref === 'webtorrent' || pref === 'both' || !!S.webtorrent_enabled);"
     )
     if old_add_text in js:
@@ -120,13 +120,13 @@ def apply_workstation_patches(dash_js):
     old_import = "  async function importFiles(files) {\n    files = Array.prototype.filter.call(files || [], function (f) { return /\\.torrent$/i.test(f.name); });"
     new_import = (
         "  async function importFiles(files) {\n"
-        "    if (navigator.onLine === false) { toast('No internet connection', 'error'); return; }\n"
+        "    if (navigator.onLine === false) { toast('Offline — queued and will start when internet returns'); }\n"
         "    files = Array.prototype.filter.call(files || [], function (f) { return /\\.torrent$/i.test(f.name); });"
     )
     if old_import in js:
         js = js.replace(old_import, new_import, 1)
 
-    # 6. Live wifi-off icon next to Workstation title + auto-retry pending search on reconnect
+    # 6. Live wifi-off icon next to Workstation title + auto-retry pending search & refresh queue on reconnect
     old_poll_boot = "  /* Initial poll + live polling loop (also populates Sidebar Recents on Workstation) */\n  poll();"
     new_poll_boot = (
         "  /* Live offline wifi-off icon next to Workstation title + auto-retry pending search on reconnect */\n"
@@ -138,6 +138,7 @@ def apply_workstation_patches(dash_js):
         "  window.addEventListener('offline', syncWsOnlineUi);\n"
         "  window.addEventListener('online', function () {\n"
         "    syncWsOnlineUi();\n"
+        "    poll();\n"
         "    var pending = window.__kyOfflineSearchPending;\n"
         "    if (pending) {\n"
         "      window.__kyOfflineSearchPending = null;\n"
