@@ -39,6 +39,7 @@ import com.kyoko.app.ui.components.M3ESegmentedItem
 import com.kyoko.app.ui.icons.EmptyStateIllustration
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
+import com.kyoko.app.ui.screens.workstation.StatusPill
 import com.kyoko.app.util.Formatters
 
 @Composable
@@ -63,6 +64,7 @@ fun UploadScreen(
         privateTorrent: Boolean,
     ) -> Unit,
     onInspectUpload: (UploadRecordUi) -> Unit,
+    seedingHashes: Set<String> = emptySet(),
     busy: Map<String, Float> = emptyMap(),
     advancedMode: Boolean = false,
 ) {
@@ -168,14 +170,25 @@ fun UploadScreen(
                             ) {
                                 KyokoIcon(KyokoIconName.UploadDrop, size = 18.dp, tint = palette.brandPebble)
                             }
+                            val isRowSeeding = u.infoHash.lowercase() in seedingHashes
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    u.name,
-                                    style = typo.cardTitle,
-                                    color = palette.inkPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        u.name,
+                                        style = typo.cardTitle,
+                                        color = palette.inkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (isRowSeeding) {
+                                        StatusPill(status = "seeding")
+                                    }
+                                }
                                 Text(
                                     "${Formatters.formatBytes(u.totalSize)} • ${u.fileCount} files • ${Formatters.formatRelativeTime(u.createdAt)}",
                                     style = typo.monoMetric,

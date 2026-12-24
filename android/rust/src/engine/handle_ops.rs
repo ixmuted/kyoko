@@ -643,7 +643,14 @@ impl KyokoEngine {
         if !enable {
             if let (Some(sess), Some(id)) = (self.session.read().clone(), tid) {
                 if let Some(handle) = sess.get(id.into()) {
-                    let _ = self.runtime.block_on(sess.pause(&handle));
+                    if let Err(e) = self.runtime.block_on(sess.pause(&handle)) {
+                        if !matches!(handle.stats().state, librqbit::TorrentStatsState::Paused) {
+                            return ActionResult::fail(format!("Stop seeding failed: {e}"));
+                        }
+                    }
+                    if !matches!(handle.stats().state, librqbit::TorrentStatsState::Paused) {
+                        return ActionResult::fail("Stop seeding failed: engine remained active.");
+                    }
                 }
             }
             if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {

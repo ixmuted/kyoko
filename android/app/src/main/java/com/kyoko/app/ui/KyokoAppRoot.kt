@@ -623,6 +623,10 @@ fun KyokoAppRoot(
 
                         KyokoTab.Upload -> UploadScreen(
                             uploads = uploads,
+                            seedingHashes = snapshot.jobs
+                                .filter { it.status.equals("seeding", ignoreCase = true) }
+                                .map { it.infoHash.lowercase() }
+                                .toSet(),
                             listState = upListState,
                             heroProgress = heroProgress,
                             pickedPath = pickedUploadPath,

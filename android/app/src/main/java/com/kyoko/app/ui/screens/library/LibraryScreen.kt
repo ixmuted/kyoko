@@ -69,7 +69,7 @@ fun mergeLibrary(items: List<HistoryItemUi>, liveJobs: List<JobUi>): List<Histor
                     id = j.id,
                     name = j.name,
                     category = j.category.ifBlank { "Uploads" },
-                    status = if (j.status.lowercase() == "paused") "complete" else "seeding",
+                    status = if (j.status.lowercase() == "seeding") "seeding" else "complete",
                     totalBytes = j.totalBytes,
                     doneBytes = j.doneBytes,
                     infoHash = j.infoHash,
