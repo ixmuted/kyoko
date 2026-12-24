@@ -2864,6 +2864,50 @@ class RssSecurityMixin:
         res = panic_wipe_traces()
         return res
 
+    def clear_downloaded_files(self):
+        """Delete all stored files inside DOWNLOAD_DIR while keeping settings and history intact."""
+        dl_dir = CONFIG.get("DOWNLOAD_DIR")
+        state_dir = CONFIG.get("STATE_DIR")
+        if not dl_dir or not os.path.isdir(dl_dir):
+            return {"ok": True, "removed": 0, "freed_bytes": 0, "message": "Download folder is already empty."}
+        dl_real = os.path.realpath(dl_dir)
+        state_real = os.path.realpath(state_dir) if state_dir else ""
+        if state_real and (dl_real == state_real or state_real.startswith(dl_real + os.sep)):
+            return {"ok": False, "error": "Refused to clear app state directory."}
+        removed = 0
+        freed_bytes = 0
+        errors = 0
+        for name in os.listdir(dl_real):
+            if name.startswith(".kyoko"):
+                continue
+            fp = os.path.join(dl_real, name)
+            try:
+                if os.path.islink(fp) or os.path.isfile(fp):
+                    try:
+                        freed_bytes += os.path.getsize(fp)
+                    except OSError:
+                        pass
+                    os.unlink(fp)
+                    removed += 1
+                elif os.path.isdir(fp):
+                    for root_d, _dirs, files_d in os.walk(fp):
+                        for fn in files_d:
+                            try:
+                                freed_bytes += os.path.getsize(os.path.join(root_d, fn))
+                            except OSError:
+                                pass
+                    shutil.rmtree(fp)
+                    removed += 1
+            except OSError:
+                errors += 1
+        if removed == 0 and errors == 0:
+            msg = "No stored files to delete."
+        elif errors > 0:
+            msg = f"Deleted {removed} stored item{'s' if removed != 1 else ''} ({errors} skipped)."
+        else:
+            msg = f"Deleted {removed} stored item{'s' if removed != 1 else ''}."
+        return {"ok": True, "removed": removed, "freed_bytes": freed_bytes, "message": msg}
+
     def delete_all_user_data(self):
         """Permanently delete KYOKO history, search history, saved uploads, temp zips, and logs."""
         with self.lock:
