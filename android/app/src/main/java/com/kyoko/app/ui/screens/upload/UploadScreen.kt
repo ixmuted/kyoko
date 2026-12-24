@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.kyoko.app.engine.UploadRecordUi
 import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
+import com.kyoko.app.ui.components.BusyOverlay
 import com.kyoko.app.ui.components.M3ECardGroup
 import com.kyoko.app.ui.components.M3ESectionLabel
 import com.kyoko.app.ui.components.M3ESegmentedItem
@@ -62,6 +63,8 @@ fun UploadScreen(
         privateTorrent: Boolean,
     ) -> Unit,
     onInspectUpload: (UploadRecordUi) -> Unit,
+    busy: Map<String, Float> = emptyMap(),
+    advancedMode: Boolean = false,
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -70,7 +73,7 @@ fun UploadScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 92.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "hero") {
@@ -86,6 +89,7 @@ fun UploadScreen(
                 pickedPath = pickedPath,
                 creating = creating,
                 hashProgress = hashProgress,
+                advancedMode = advancedMode,
                 onPickFolder = onPickFolder,
                 onPickFile = onPickFile,
                 onCreateAndSeed = onCreateAndSeed,
@@ -117,8 +121,9 @@ fun UploadScreen(
                 }
             }
         } else {
-            itemsIndexed(uploads, key = { idx, u -> "${u.id}_$idx" }) { idx, u ->
+            itemsIndexed(uploads, key = { _, u -> u.id }) { idx, u ->
                 val isSelected = u.id in selectedUploadIds
+                BusyOverlay(progress = busy[u.id], modifier = Modifier.animateItem()) {
                 M3ECardGroup {
                     M3ESegmentedItem(
                         index = idx,
@@ -180,6 +185,7 @@ fun UploadScreen(
                             KyokoIcon(KyokoIconName.ChevronRight, size = 16.dp, tint = palette.inkSubtle)
                         }
                     }
+                }
                 }
             }
         }

@@ -1812,7 +1812,22 @@ class HistoryUploadsMixin:
             filtered.sort(key=lambda x: float(x.get("finished_at") or x.get("ts") or x.get("added_at") or 0), reverse=True)
         total = len(filtered)
         pg, ps, total_pages, start = clamp_page(raw_pg, raw_ps, total, min_ps=5, max_ps=100, default_ps=15)
-        chunk = filtered[start:start + ps]
+        chunk = [dict(x) for x in filtered[start:start + ps]]
+        active_seed_hashes = set()
+        with self.lock:
+            for j in self.jobs.values():
+                st_j = str(j.get("status") or "").lower()
+                if st_j != "seeding":
+                    continue
+                dk = str(j.get("dedupe_key") or "")
+                if dk.startswith("seed:"):
+                    active_seed_hashes.add(dk[5:].lower())
+                ih_j = str(j.get("info_hash") or "").strip().lower()
+                if ih_j:
+                    active_seed_hashes.add(ih_j)
+        for it in chunk:
+            ih_h = str(it.get("info_hash") or "").strip().lower()
+            it["seeding"] = bool(ih_h and ih_h in active_seed_hashes)
         return {
             "ok": True,
             "items": chunk,
@@ -1998,7 +2013,8 @@ class HistoryUploadsMixin:
         if auto_seed:
             try:
                 from app.engine.helpers import seed_created_torrent
-                res["seeding_queued"] = bool(seed_created_torrent(self, res["torrent_path"], src_path, rec))
+                seed_mins = max(0, min(525600, int(self.settings.get("seed_time", 360) or 0)))
+                res["seeding_queued"] = bool(seed_created_torrent(self, res["torrent_path"], src_path, rec, seed_minutes=seed_mins))
             except Exception:
                 res["seeding_queued"] = False
         return res

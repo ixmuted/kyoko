@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.theme.KyokoTheme
 
@@ -230,4 +231,22 @@ fun SearchEmptyIllustration(modifier: Modifier = Modifier) {
             cap = StrokeCap.Round,
         )
     }
+}
+
+@Composable
+fun SkeletonBlock(
+    alpha: Float,
+    height: Dp,
+    modifier: Modifier = Modifier,
+    width: Dp? = null,
+    corner: Dp = 8.dp,
+) {
+    val palette = KyokoTheme.palette
+    val sized = if (width != null) modifier.width(width).height(height) else modifier.fillMaxWidth().height(height)
+    Box(
+        modifier = sized
+            .clip(RoundedCornerShape(corner))
+            .background(palette.bgSurface2)
+            .alpha(alpha),
+    )
 }

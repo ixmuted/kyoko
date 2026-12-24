@@ -99,6 +99,20 @@ object UpdateChecker {
             .trim()
     }
 
+    /** The first few points of a release note, with an ellipsis when there is more. */
+    fun summarize(notes: String, maxPoints: Int = 3, maxChars: Int = 110): String {
+        val lines = notes.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val bullets = lines.filter { it.startsWith("- ") || it.startsWith("* ") || it.startsWith("• ") }
+        val source = bullets.ifEmpty { lines }
+        val shown = source.take(maxPoints).map { line ->
+            val text = line.removePrefix("- ").removePrefix("* ").removePrefix("• ")
+            val clipped = if (text.length > maxChars) text.take(maxChars).trimEnd() + "…" else text
+            "• $clipped"
+        }
+        val more = if (source.size > maxPoints) "\n…" else ""
+        return shown.joinToString("\n") + more
+    }
+
     fun compareSemVer(a: String, b: String): Int {
         val pa = a.split(".", "-", "+").mapNotNull { it.toIntOrNull() }
         val pb = b.split(".", "-", "+").mapNotNull { it.toIntOrNull() }

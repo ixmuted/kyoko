@@ -258,6 +258,22 @@ HISTORY_JS = r"""
       sel.clear(); load(1);
       return;
     }
+    var sdL = e.target.closest('[data-lib-det-seed]');
+    if (sdL) {
+      var hs = find(sdL.dataset.libDetSeed);
+      if (hs) {
+        (async function () {
+          var r = await act('toggle_history_seed', { entry_id: hs.id, enable: !hs.seeding });
+          toast(r.ok ? (r.seeding ? 'Seeding started' : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error');
+          if (r.ok) {
+            var dm0 = document.querySelector('.modal-scrim.open .modal-close');
+            if (dm0) dm0.click();
+            load(hp);
+          }
+        })();
+      }
+      return;
+    }
     var re = e.target.closest('[data-readd], [data-lib-det-readd]');
     if (re) { var h1 = find(re.dataset.readd || re.dataset.libDetReadd); if (h1) { var dm = document.querySelector('.modal-scrim.open .modal-close'); if (dm) dm.click(); readd(h1); } return; }
     var cpL = e.target.closest('[data-lib-det-copy]');
@@ -278,6 +294,11 @@ HISTORY_JS = r"""
       KMenu.open(k, [
         { label: 'Transfer details', icon: 'info', onClick: function () { openLibraryDetails(h); } },
         { sep: true },
+        { label: h.seeding ? 'Stop seeding' : 'Start seeding', icon: 'sprout', hidden: !src, onClick: async function () {
+          var r = await act('toggle_history_seed', { entry_id: h.id, enable: !h.seeding });
+          toast(r.ok ? (r.seeding ? 'Seeding started' : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error');
+          if (r.ok) load(hp);
+        } },
         { label: 'Restore', icon: 'refresh-cw', hidden: !src, onClick: function () { readd(h); } },
         { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename entry', label: 'Name', value: h.name, maxlength: 180 }); if (n && n.trim()) { var res = await act('rename_history', { entry_id: h.id, name: n.trim() }); toast(res.ok ? 'Renamed' : (res.error || 'Rename failed'), res.ok ? 'success' : 'error'); if (res.ok) load(hp); } } },
         { label: 'Open folder', icon: 'folder-open', hidden: !h.save_path || !!K.inColab, onClick: function () { openFolder(h); } },

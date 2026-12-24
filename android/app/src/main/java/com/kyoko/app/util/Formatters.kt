@@ -8,6 +8,12 @@ import kotlin.math.abs
 object Formatters {
     private val units = arrayOf("B", "KB", "MB", "GB", "TB", "PB")
 
+    fun formatStorageSize(bytes: Long): String {
+        val safe = bytes.coerceAtLeast(0L)
+        if (safe < 1024L) return if (safe == 1L) "1 Byte" else "$safe Bytes"
+        return formatBytes(safe)
+    }
+
     fun formatBytes(bytes: Long): String {
         val safe = bytes.coerceAtLeast(0L)
         if (safe < 1024L) return "$safe B"
@@ -87,6 +93,16 @@ object Formatters {
         if (epochSeconds <= 0L) return "—"
         val fmt = SimpleDateFormat("MMM d, HH:mm", Locale.US)
         return fmt.format(Date(epochSeconds * 1000L))
+    }
+
+    /** Truncates long filenames cleanly while preserving short file extensions (e.g. ".mkv"). */
+    fun truncateName(name: String, maxChars: Int = 34): String {
+        val clean = name.trim()
+        if (clean.length <= maxChars || maxChars < 8) return clean
+        val dot = clean.lastIndexOf('.')
+        val ext = if (dot > 0 && clean.length - dot in 2..6) clean.substring(dot) else ""
+        val keep = (maxChars - ext.length - 1).coerceAtLeast(4)
+        return clean.take(keep).trimEnd('.', ' ', '-', '_') + "…" + ext
     }
 
     fun stateBadgeLabel(state: String): String = when (state.trim().lowercase()) {

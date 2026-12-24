@@ -49,7 +49,8 @@ DEFAULT_SETTINGS = {
     "auto_drive": False,
     "keep_running_in_background": True,
     "seed_ratio": 0.0,
-    "seed_time": 0,
+    "seed_time": 360,
+    "seed_downloads": False,
     "bt_port": 6881,
     "max_peers": "auto",
     "enable_dht": True,
@@ -67,7 +68,7 @@ DEFAULT_SETTINGS = {
     "rss_poll_minutes": 15,
     "custom_search_urls": [],
     "auto_cat_rules": [
-        {"ext": "mkv,mp4,avi,mov,webm", "category": "Movies"},
+        {"ext": "mkv,mp4,avi,mov,webm", "category": "Videos"},
         {"ext": "iso,dmg,exe,msi,deb,rpm,AppImage", "category": "Software"},
         {"ext": "flac,mp3,wav,ogg,m4a", "category": "Music"},
     ],

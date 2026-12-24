@@ -143,6 +143,15 @@ pub fn append_log_line(state_dir: &Path, filename: &str, line: &str) {
     if let Some(parent) = p.parent() {
         let _ = fs::create_dir_all(parent);
     }
+    const MAX_LOG_BYTES: u64 = 512 * 1024;
+    if let Ok(meta) = fs::metadata(&p) {
+        if meta.len() > MAX_LOG_BYTES {
+            if let Ok(bytes) = fs::read(&p) {
+                let keep = bytes.len().saturating_sub(128 * 1024);
+                let _ = fs::write(&p, &bytes[keep..]);
+            }
+        }
+    }
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(p) {
         use std::io::Write;
         let _ = writeln!(f, "{line}");

@@ -20,8 +20,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.kyoko.app.engine.ActionOutcome
@@ -55,7 +63,7 @@ fun SettingsSecurityPage(
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var showE2eeExport by remember { mutableStateOf(false) }
@@ -111,7 +119,7 @@ fun SettingsSecurityPage(
         M3ECardGroup {
             M3EActionTile(
                 title = "Export encrypted backup",
-                subtitle = "AES-256-GCM passphrase vault",
+                subtitle = "Protect settings with a passphrase",
                 icon = KyokoIconName.KeyRound,
                 index = 0,
                 count = 4,
@@ -134,7 +142,7 @@ fun SettingsSecurityPage(
                 onClick = {
                     scope.launch {
                         val raw = onExportPlainJson()
-                        clipboard.setText(AnnotatedString(raw))
+                        copySensitiveToClipboard(context, "Kyoko settings backup", raw)
                         onNotifyToast("Settings copied", false)
                     }
                 },
@@ -203,11 +211,13 @@ fun SettingsSecurityPage(
                     onValueChange = { passphrase = it },
                     label = "Vault passphrase (6+ chars)",
                     placeholder = "Enter strong passphrase",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    visualTransformation = PasswordVisualTransformation(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     M3EPillButton(text = "Cancel", onClick = { showE2eeExport = false }, modifier = Modifier.weight(1f))
                     M3EPillButton(
-                        text = "Encrypt & Copy",
+                        text = "Encrypt",
                         primary = true,
                         enabled = passphrase.length >= 6,
                         onClick = {
@@ -215,8 +225,8 @@ fun SettingsSecurityPage(
                                 val res = onExportE2ee(passphrase)
                                 showE2eeExport = false
                                 if (res.ok) {
-                                    clipboard.setText(AnnotatedString(res.text))
-                                    onNotifyToast("Encrypted E2EE vault copied", false)
+                                    copySensitiveToClipboard(context, "Kyoko encrypted vault", res.text)
+                                    onNotifyToast("Encrypted backup copied", false)
                                 } else {
                                     onNotifyToast(res.error ?: "Encryption failed", true)
                                 }
@@ -256,6 +266,8 @@ fun SettingsSecurityPage(
                     label = "Passphrase",
                     placeholder = "Enter vault passphrase",
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    visualTransformation = PasswordVisualTransformation(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     M3EPillButton(text = "Cancel", onClick = { showE2eeImport = false }, modifier = Modifier.weight(1f))
@@ -354,4 +366,18 @@ fun SettingsSecurityPage(
             },
         )
     }
+}
+
+private fun copySensitiveToClipboard(context: Context, label: String, text: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    val clip = ClipData.newPlainText(label, text).apply {
+        description.extras = PersistableBundle().apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            } else {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+        }
+    }
+    cm.setPrimaryClip(clip)
 }

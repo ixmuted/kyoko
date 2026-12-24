@@ -43,7 +43,15 @@ pub fn scan_dir_bytes(path: &Path, max_entries: usize) -> u64 {
             if meta.is_dir() {
                 stack.push(p);
             } else if meta.is_file() {
-                total = total.saturating_add(meta.len());
+                #[cfg(unix)]
+                let disk_bytes = {
+                    use std::os::unix::fs::MetadataExt;
+                    let blocks_bytes = meta.blocks().saturating_mul(512);
+                    if blocks_bytes > 0 { blocks_bytes.min(meta.len()) } else { meta.len() }
+                };
+                #[cfg(not(unix))]
+                let disk_bytes = meta.len();
+                total = total.saturating_add(disk_bytes);
             }
         }
     }

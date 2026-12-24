@@ -23,13 +23,15 @@ pub fn is_non_public_ip(ip: IpAddr) -> bool {
     }
 }
 
-pub fn validate_safe_external_url(raw_url: &str) -> Result<String, String> {
+pub fn validate_and_resolve_external_url(
+    raw_url: &str,
+) -> Result<(String, String, Vec<std::net::SocketAddr>), String> {
     let mut s = raw_url.trim().to_string();
     if s.is_empty() {
         return Err("Empty URL.".to_string());
     }
     if s.to_ascii_lowercase().starts_with("magnet:?") {
-        return Ok(s);
+        return Ok((s, String::new(), Vec::new()));
     }
     if !s.contains("://") {
         s = format!("https://{s}");
@@ -45,19 +47,39 @@ pub fn validate_safe_external_url(raw_url: &str) -> Result<String, String> {
         .trim()
         .trim_matches(|c| c == '[' || c == ']')
         .to_ascii_lowercase();
-    if host.is_empty() || host == "localhost" || host == "localhost.localdomain" || host.ends_with(".local") {
+    if host.is_empty()
+        || host == "localhost"
+        || host == "localhost.localdomain"
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+        || host.ends_with(".localhost")
+    {
         return Err("Blocked local/internal hostname (SSRF protection).".to_string());
     }
-    if let Ok(ip) = host.parse::<IpAddr>() {
+    let port = parsed.port_or_known_default().unwrap_or(443);
+    let resolved = if let Ok(ip) = host.parse::<IpAddr>() {
         if is_non_public_ip(ip) {
             return Err(format!("Blocked non-public IP ({ip}) by SSRF guard."));
         }
-    } else if let Ok(addrs) = (host.as_str(), parsed.port_or_known_default().unwrap_or(443)).to_socket_addrs() {
-        for addr in addrs {
+        vec![std::net::SocketAddr::new(ip, port)]
+    } else {
+        let addrs: Vec<_> = (host.as_str(), port)
+            .to_socket_addrs()
+            .map_err(|_| "Could not resolve hostname (SSRF protection).".to_string())?
+            .collect();
+        if addrs.is_empty() {
+            return Err("Could not resolve hostname (SSRF protection).".to_string());
+        }
+        for addr in &addrs {
             if is_non_public_ip(addr.ip()) {
                 return Err(format!("Blocked non-public IP ({}) by SSRF guard.", addr.ip()));
             }
         }
-    }
-    Ok(s)
+        addrs
+    };
+    Ok((s, host, resolved))
+}
+
+pub fn validate_safe_external_url(raw_url: &str) -> Result<String, String> {
+    validate_and_resolve_external_url(raw_url).map(|(s, _, _)| s)
 }

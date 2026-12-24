@@ -1,6 +1,11 @@
 package com.kyoko.app.ui.sheets
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -42,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.engine.EngineStatsUi
+import com.kyoko.app.engine.FileUi
 import com.kyoko.app.engine.JobDetailsUi
 import com.kyoko.app.engine.JobUi
 import com.kyoko.app.engine.SecurityScanUi
@@ -49,6 +55,8 @@ import com.kyoko.app.theme.KyokoMotion
 import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.components.KyokoConfirmDialog
+import com.kyoko.app.ui.components.KyokoMenuItem
+import com.kyoko.app.ui.files.KebabButton
 import com.kyoko.app.ui.components.M3EActionTile
 import com.kyoko.app.ui.components.M3ECardGroup
 import com.kyoko.app.ui.components.M3EPillButton
@@ -89,6 +97,9 @@ fun InspectorSheet(
     onAddTrackers: (jobId: String, raw: String) -> Unit,
     onShowQr: (title: String, magnet: String) -> Unit,
     onNotifyToast: (String) -> Unit,
+    offline: Boolean = false,
+    onRequestRemove: (() -> Unit)? = null,
+    fileMenu: ((FileUi, List<FileUi>) -> List<KyokoMenuItem>)? = null,
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -115,7 +126,9 @@ fun InspectorSheet(
 
     KyokoSnapBottomSheet(
         visible = visible && job != null,
-        initialDetent = SheetSnapDetent.HALF,
+        initialDetent = SheetSnapDetent.LARGE,
+        minDetent = SheetSnapDetent.LARGE,
+        maxDetent = if (currentPage == InspectorPage.MENU) SheetSnapDetent.LARGE else SheetSnapDetent.FULL,
         onDismiss = onDismiss,
     ) { _, setDetent ->
         val j = job ?: return@KyokoSnapBottomSheet
@@ -131,7 +144,17 @@ fun InspectorSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (currentPage != InspectorPage.MENU) {
+                AnimatedVisibility(
+                    visible = currentPage != InspectorPage.MENU,
+                    enter = fadeIn(KyokoMotion.fastFadeTween()) + expandHorizontally(
+                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
+                        expandFrom = Alignment.Start,
+                    ),
+                    exit = fadeOut(KyokoMotion.fastFadeTween()) + shrinkHorizontally(
+                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
+                        shrinkTowards = Alignment.Start,
+                    ),
+                ) {
                     Box(
                         modifier = Modifier
                             .size(40.dp)
@@ -139,7 +162,7 @@ fun InspectorSheet(
                             .background(palette.circleButton)
                             .clickable {
                                 currentPage = InspectorPage.MENU
-                                setDetent(SheetSnapDetent.HALF)
+                                setDetent(SheetSnapDetent.LARGE)
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -171,8 +194,12 @@ fun InspectorSheet(
                 targetState = currentPage,
                 transitionSpec = {
                     val forward = targetState != InspectorPage.MENU
-                    val inSlide = slideInHorizontally(KyokoMotion.intOffsetSlideTween()) { if (forward) it / 3 else -it / 3 }
-                    val outSlide = slideOutHorizontally(KyokoMotion.intOffsetSlideTween()) { if (forward) -it / 4 else it / 4 }
+                    val slideSpec = spring<androidx.compose.ui.unit.IntOffset>(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = 440f,
+                    )
+                    val inSlide = slideInHorizontally(slideSpec) { if (forward) it / 4 else -it / 4 }
+                    val outSlide = slideOutHorizontally(slideSpec) { if (forward) -it / 5 else it / 5 }
                     (fadeIn(KyokoMotion.fastFadeTween()) + inSlide) togetherWith
                         (fadeOut(KyokoMotion.fastFadeTween()) + outSlide)
                 },
@@ -195,7 +222,7 @@ fun InspectorSheet(
                                         subtitle = "${Formatters.formatPercent(j.pct / 100.0)} • ${Formatters.formatBytes(j.doneBytes)} / ${Formatters.formatBytes(j.totalBytes)}",
                                         icon = KyokoIconName.Info,
                                         index = 0,
-                                        count = 4,
+                                        count = if (offline) 2 else 4,
                                         onClick = {
                                             currentPage = InspectorPage.OVERVIEW
                                             setDetent(SheetSnapDetent.LARGE)
@@ -203,15 +230,16 @@ fun InspectorSheet(
                                     )
                                     M3EActionTile(
                                         title = "Files",
-                                        subtitle = "${det?.files?.size ?: j.fileCount} item(s) • Priority & Zip export",
+                                        subtitle = "${det?.files?.size ?: j.fileCount} item(s) • Open, save or zip",
                                         icon = KyokoIconName.Files,
                                         index = 1,
-                                        count = 4,
+                                        count = if (offline) 2 else 4,
                                         onClick = {
                                             currentPage = InspectorPage.FILES
                                             setDetent(SheetSnapDetent.LARGE)
                                         },
                                     )
+                                    if (!offline) {
                                     M3EActionTile(
                                         title = "Peers & Trackers",
                                         subtitle = "${det?.peers?.size ?: j.peers} peers • ${det?.trackers?.size ?: 0} trackers",
@@ -225,7 +253,7 @@ fun InspectorSheet(
                                     )
                                     M3EActionTile(
                                         title = "Actions & Safety",
-                                        subtitle = "Queue, force reannounce, super-seed, SHA-512 check",
+                                        subtitle = "Queue, force reannounce, security check",
                                         icon = KyokoIconName.ShieldCheck,
                                         index = 3,
                                         count = 4,
@@ -234,6 +262,7 @@ fun InspectorSheet(
                                             setDetent(SheetSnapDetent.LARGE)
                                         },
                                     )
+                                    }
                                 }
                             }
 
@@ -242,13 +271,20 @@ fun InspectorSheet(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    M3EPillButton(
-                                        text = if (isPaused) "Resume" else "Pause",
-                                        icon = if (isPaused) KyokoIconName.Play else KyokoIconName.Pause,
-                                        primary = true,
-                                        onClick = { onTogglePause(j) },
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                    if (!offline) {
+                                        val isSeedingNow = j.status.equals("seeding", ignoreCase = true)
+                                        M3EPillButton(
+                                            text = when {
+                                                isPaused -> "Resume"
+                                                isSeedingNow -> "Stop seeding"
+                                                else -> "Pause"
+                                            },
+                                            icon = if (isPaused) KyokoIconName.Play else KyokoIconName.Pause,
+                                            primary = true,
+                                            onClick = { onTogglePause(j) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
                                     M3EPillButton(
                                         text = "Share QR",
                                         icon = KyokoIconName.QrCode,
@@ -276,7 +312,7 @@ fun InspectorSheet(
                                         text = "Remove",
                                         icon = KyokoIconName.Trash,
                                         danger = true,
-                                        onClick = { showRemoveConfirm = true },
+                                        onClick = { if (onRequestRemove != null) onRequestRemove() else showRemoveConfirm = true },
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
@@ -339,21 +375,26 @@ fun InspectorSheet(
                                     },
                                     modifier = Modifier.weight(1f),
                                 )
+                                if (!offline) {
+                                    M3EPillButton(
+                                        text = "Apply (${selectedIndices.size})",
+                                        compact = true,
+                                        primary = true,
+                                        enabled = files.isNotEmpty(),
+                                        onClick = { onSelectFiles(j.id, selectedIndices.sorted()) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                val readyFiles = remember(files) {
+                                    files.filter { it.full.isNotBlank() && it.pct >= 100.0 && java.io.File(it.full).exists() }
+                                }
                                 M3EPillButton(
-                                    text = "Apply (${selectedIndices.size})",
+                                    text = "Zip & Save",
                                     compact = true,
-                                    primary = true,
-                                    enabled = files.isNotEmpty(),
-                                    onClick = { onSelectFiles(j.id, selectedIndices.sorted()) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                M3EPillButton(
-                                    text = "Zip & Share",
-                                    compact = true,
-                                    enabled = files.isNotEmpty(),
+                                    enabled = readyFiles.isNotEmpty(),
                                     onClick = {
-                                        val chosen = files.filter { it.index in selectedIndices }.map { it.full }
-                                            .ifEmpty { files.map { it.full } }
+                                        val chosen = readyFiles.filter { it.index in selectedIndices }.map { it.full }
+                                            .ifEmpty { readyFiles.map { it.full } }
                                         onZipAndExport(chosen, j.name)
                                     },
                                     modifier = Modifier.weight(1f),
@@ -411,6 +452,9 @@ fun InspectorSheet(
                                                     style = typo.monoMetric,
                                                     color = palette.inkMuted,
                                                 )
+                                            }
+                                            if (fileMenu != null) {
+                                                KebabButton(items = { fileMenu(f, files) })
                                             }
                                         }
                                     }
@@ -498,53 +542,51 @@ fun InspectorSheet(
                             item {
                                 M3ESectionLabel("Engine & Swarm Controls")
                                 M3ECardGroup {
+                                    val refreshInspector: () -> Unit = {
+                                        scope.launch {
+                                            details = onLoadDetails(j.id)
+                                            engineStats = onLoadEngineStats()
+                                        }
+                                    }
                                     M3EActionTile(
                                         title = "Force reannounce",
                                         subtitle = "Broadcast immediate announce to all active trackers & DHT",
-                                        icon = KyokoIconName.Refresh,
+                                        icon = KyokoIconName.ForceRestart,
                                         index = 0,
-                                        count = 6,
-                                        onClick = { onForceReannounce(j.id) },
-                                    )
-                                    M3EActionTile(
-                                        title = if (j.superSeeding) "Super-seeding: Enabled" else "Super-seeding: Disabled",
-                                        subtitle = "Optimize rare-piece distribution when initial seeding",
-                                        icon = KyokoIconName.Sprout,
-                                        index = 1,
-                                        count = 6,
-                                        onClick = { onToggleSuperSeeding(j.id) },
+                                        count = 5,
+                                        onClick = { onForceReannounce(j.id); refreshInspector() },
                                     )
                                     M3EActionTile(
                                         title = "Force start",
                                         subtitle = "Bypass parallel queue limit and activate immediately",
                                         icon = KyokoIconName.Zap,
-                                        index = 2,
-                                        count = 6,
-                                        onClick = { onForceStart(j.id) },
+                                        index = 1,
+                                        count = 5,
+                                        onClick = { onForceStart(j.id); refreshInspector() },
                                     )
                                     M3EActionTile(
                                         title = "Recheck piece hashes",
                                         subtitle = "Verify downloaded files against SHA-1/v2 piece hashes",
                                         icon = KyokoIconName.Shield,
-                                        index = 3,
-                                        count = 6,
-                                        onClick = { onRecheck(j.id) },
+                                        index = 2,
+                                        count = 5,
+                                        onClick = { onRecheck(j.id); refreshInspector() },
                                     )
                                     M3EActionTile(
                                         title = "Move higher in queue",
                                         subtitle = "Prioritize this transfer above preceding queued jobs",
                                         icon = KyokoIconName.ArrowUp,
-                                        index = 4,
-                                        count = 6,
-                                        onClick = { onMoveQueue(j.id, "up") },
+                                        index = 3,
+                                        count = 5,
+                                        onClick = { onMoveQueue(j.id, "up"); refreshInspector() },
                                     )
                                     M3EActionTile(
                                         title = "Move lower in queue",
                                         subtitle = "Deprioritize in favor of other queued items",
                                         icon = KyokoIconName.ArrowDown,
-                                        index = 5,
-                                        count = 6,
-                                        onClick = { onMoveQueue(j.id, "down") },
+                                        index = 4,
+                                        count = 5,
+                                        onClick = { onMoveQueue(j.id, "down"); refreshInspector() },
                                     )
                                 }
                             }
@@ -566,7 +608,7 @@ fun InspectorSheet(
                                 M3ESectionLabel("Payload Malware & Integrity Guard")
                                 M3ECardGroup {
                                     M3EActionTile(
-                                        title = if (scanning) "Scanning payload..." else "Run SHA-512 & Magic Header Scan",
+                                        title = if (scanning) "Scanning payload..." else "Run Security Check",
                                         subtitle = scanResult?.let { "Risk: ${it.risk.uppercase()} • ${it.filesScanned} file(s) scanned" }
                                             ?: "Inspect double-extensions and binary magic headers (MZ/ELF/Mach-O/shebang)",
                                         icon = KyokoIconName.ShieldAlert,
@@ -613,7 +655,7 @@ fun InspectorSheet(
                                     text = "Remove transfer",
                                     icon = KyokoIconName.Trash,
                                     danger = true,
-                                    onClick = { showRemoveConfirm = true },
+                                    onClick = { if (onRequestRemove != null) onRequestRemove() else showRemoveConfirm = true },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
@@ -627,7 +669,7 @@ fun InspectorSheet(
     if (showRemoveConfirm && job != null) {
         KyokoConfirmDialog(
             title = "Remove Transfer",
-            body = "Remove \"${job.name}\" from your workstation queue?",
+            body = "Remove \"${Formatters.truncateName(job.name)}\" from your workstation queue?",
             confirmLabel = "Remove",
             danger = true,
             checkboxLabel = "Also delete downloaded files from storage",

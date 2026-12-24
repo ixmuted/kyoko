@@ -286,8 +286,8 @@ UPLOAD_JS = r"""
     if (uds) {
       var us = findUpload(uds.dataset.upDetSeed);
       if (us) {
-        var r = await act('toggle_upload_seed', { upload_id: us.id, enable: !us.seeding, hours: 6 });
-        toast(r.ok ? (r.seeding ? 'Seeding for 6 hours' : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error');
+        var r = await act('toggle_upload_seed', { upload_id: us.id, enable: !us.seeding });
+        toast(r.ok ? (r.seeding ? (r.hours ? 'Seeding for ' + r.hours + 'h' : 'Seeding started') : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error');
         var dm2 = document.querySelector('.modal-scrim.open .modal-close'); if (dm2) dm2.click();
         if (r.ok) loadUploads(upPage);
       }
@@ -307,7 +307,7 @@ UPLOAD_JS = r"""
         { label: 'Download .torrent', icon: 'download', hidden: !u.download_url, onClick: function () { dl(u.download_url); } },
         { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename publication', label: 'Name', value: u.name, maxlength: 180 }); if (n && n.trim()) { var r = await act('rename_upload', { upload_id: u.id, name: n.trim() }); toast(r.ok ? 'Renamed' : (r.error || 'Rename failed'), r.ok ? 'success' : 'error'); if (r.ok) loadUploads(upPage); } } },
         { label: 'Select', icon: 'list-checks', onClick: function () { upSelecting = true; upSel.add(u.id); syncUpToolbar(); renderUploads(); } },
-        { label: u.seeding ? 'Stop seeding' : 'Seed (6h)', icon: 'sprout', onClick: async function () { var r = await act('toggle_upload_seed', { upload_id: u.id, enable: !u.seeding, hours: 6 }); toast(r.ok ? (r.seeding ? 'Seeding for 6 hours' : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error'); if (r.ok) loadUploads(upPage); } },
+        { label: u.seeding ? 'Stop seeding' : 'Start seeding', icon: 'sprout', onClick: async function () { var r = await act('toggle_upload_seed', { upload_id: u.id, enable: !u.seeding }); toast(r.ok ? (r.seeding ? (r.hours ? 'Seeding for ' + r.hours + 'h' : 'Seeding started') : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error'); if (r.ok) loadUploads(upPage); } },
         { sep: true }, { label: 'Delete', icon: 'trash-2', danger: true, onClick: function () { stopSeeding(u); } }
       ]);
       return;

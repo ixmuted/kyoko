@@ -40,6 +40,26 @@ pub fn create_safe_zip(
     compression_level: &str,
 ) -> ZipBundleResult {
     let _ = fs::create_dir_all(tmp_zips_dir);
+    // Prune stale temp zip bundles older than 1 hour so storage never accumulates
+    if let Ok(rd) = fs::read_dir(tmp_zips_dir) {
+        let cutoff = std::time::SystemTime::now()
+            .checked_sub(std::time::Duration::from_secs(3600));
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.is_file() {
+                let stale = entry
+                    .metadata()
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .zip(cutoff)
+                    .map(|(m, c)| m < c)
+                    .unwrap_or(false);
+                if stale {
+                    let _ = fs::remove_file(&p);
+                }
+            }
+        }
+    }
     let norm_roots = canonicalize_roots(allowed_roots);
 
     let safe_base = archive_name

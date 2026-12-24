@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kyoko.app.BuildConfig
 import com.kyoko.app.theme.KyokoMotion
 import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
@@ -398,9 +399,10 @@ fun WorkstationTopActions(
             onClick = onOpenAdd,
         )
         HeaderSegmentedPair(
-            startIcon = KyokoIconName.Search,
-            startContentDescription = "Search torrents",
-            onStartClick = onOpenSearch,
+            // Built-in torrent search is a common reason for Play rejection, so that build offers Add instead.
+            startIcon = if (BuildConfig.PLAY_BUILD) KyokoIconName.Plus else KyokoIconName.Search,
+            startContentDescription = if (BuildConfig.PLAY_BUILD) "Add transfer" else "Search torrents",
+            onStartClick = if (BuildConfig.PLAY_BUILD) onOpenAdd else onOpenSearch,
             endIcon = KyokoIconName.MoreVertical,
             endContentDescription = "More actions",
             onEndClick = { onToggleMenu(!menuOpen) },

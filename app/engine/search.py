@@ -758,7 +758,7 @@ import urllib.error
 import xml.etree.ElementTree as ET
 
 from app.core.guards import is_safe_xml
-from app.core.security import validate_safe_external_url
+from app.core.security import validate_safe_external_url, open_safe_external_url
 
 def _extract_hash_from_uri(uri):
     s = str(uri or "")
@@ -886,8 +886,7 @@ class SearchCustomMixin:
                 last_err = verr or "Blocked URL"
                 continue
             try:
-                req = urllib.request.Request(safe_t, headers=headers)
-                with urllib.request.urlopen(req, timeout=10) as resp:
+                with open_safe_external_url(safe_t, headers=headers, timeout=10) as resp:
                     ctype = (resp.headers.get("Content-Type") or "").lower()
                     raw = resp.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
                     fetched_any = True

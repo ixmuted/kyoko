@@ -33,8 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,19 +40,53 @@ import com.kyoko.app.engine.HistoryItemUi
 import com.kyoko.app.engine.JobUi
 import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
+import com.kyoko.app.ui.components.BusyOverlay
+import com.kyoko.app.ui.components.KyokoMenuItem
 import com.kyoko.app.ui.components.M3ECardGroup
-import com.kyoko.app.ui.components.M3EPillButton
-import com.kyoko.app.ui.components.M3ESectionLabel
 import com.kyoko.app.ui.components.M3ESegmentedItem
 import com.kyoko.app.ui.components.M3ETextField
 import com.kyoko.app.ui.components.StatusSkeletonRows
 import com.kyoko.app.ui.icons.EmptyStateIllustration
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
+import com.kyoko.app.ui.files.KebabButton
 import com.kyoko.app.ui.screens.workstation.StatusPill
-import com.kyoko.app.ui.sheets.KyokoSnapBottomSheet
-import com.kyoko.app.ui.sheets.SheetSnapDetent
 import com.kyoko.app.util.Formatters
+
+/** Finished and seeding transfers first (they carry live state), then everything from history. */
+fun mergeLibrary(items: List<HistoryItemUi>, liveJobs: List<JobUi>): List<HistoryItemUi> {
+    val doneOrSeedingLive = liveJobs.filter {
+        val st = it.status.lowercase()
+        st == "seeding" || st == "complete" || st == "completed" || it.pct >= 99.9
+    }
+    val seenHashes = mutableSetOf<String>()
+    return buildList {
+        doneOrSeedingLive.forEach { j ->
+            val h = j.infoHash.lowercase()
+            if (h.isNotEmpty()) seenHashes.add(h)
+            add(
+                HistoryItemUi(
+                    id = j.id,
+                    name = j.name,
+                    category = j.category.ifBlank { "Uploads" },
+                    status = if (j.status.lowercase() == "paused") "complete" else "seeding",
+                    totalBytes = j.totalBytes,
+                    doneBytes = j.doneBytes,
+                    infoHash = j.infoHash,
+                    magnet = j.magnet,
+                    jobDir = j.jobDir,
+                    addedAt = j.createdAt,
+                    finishedAt = j.createdAt,
+                    note = if (j.status.lowercase() == "seeding" && j.ulSpeed > 0) "↑ ${Formatters.formatSpeed(j.ulSpeed.toDouble())}" else "",
+                ),
+            )
+        }
+        items.forEach { item ->
+            val h = item.infoHash.lowercase()
+            if (h.isEmpty() || seenHashes.add(h)) add(item)
+        }
+    }.distinctBy { "${it.id}_${it.infoHash}" }
+}
 
 @Composable
 fun LibraryScreen(
@@ -65,64 +97,22 @@ fun LibraryScreen(
     heroProgress: Float,
     showSearchBar: Boolean,
     selectedIds: Set<String>,
+    busy: Map<String, Float>,
     onToggleSelect: (String) -> Unit,
     onEnterSelection: (String) -> Unit,
-    onReaddItem: (HistoryItemUi) -> Unit,
-    onToggleSeeding: (infoHash: String, enable: Boolean) -> Unit = { _, _ -> },
-    onDeleteItem: (String) -> Unit,
-    onShareFolder: (String) -> Unit,
-    onShowQr: (title: String, magnet: String) -> Unit,
-    onNotifyToast: (String) -> Unit,
+    onOpenItem: (HistoryItemUi) -> Unit,
+    itemMenu: (HistoryItemUi) -> List<KyokoMenuItem>,
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
-    val clipboard = LocalClipboardManager.current
 
     var query by remember { mutableStateOf("") }
     var categoryFilter by remember { mutableStateOf("all") }
     var statusFilter by remember { mutableStateOf("all") }
     var sortMode by remember { mutableStateOf("newest") }
-    var detailItem by remember { mutableStateOf<HistoryItemUi?>(null) }
     var visibleLimit by remember { mutableIntStateOf(20) }
 
-    // Map live completed/seeding jobs by lowercase infoHash for live status & seeding controls
-    val liveJobByHash = remember(liveJobs) {
-        liveJobs.associateBy { it.infoHash.lowercase() }
-    }
-
-    val mergedItems = remember(items, liveJobs) {
-        val doneOrSeedingLive = liveJobs.filter {
-            val st = it.status.lowercase()
-            st == "seeding" || st == "complete" || st == "completed" || it.pct >= 99.9
-        }
-        val seenHashes = mutableSetOf<String>()
-        buildList {
-            doneOrSeedingLive.forEach { j ->
-                val h = j.infoHash.lowercase()
-                if (h.isNotEmpty()) seenHashes.add(h)
-                add(
-                    HistoryItemUi(
-                        id = j.id,
-                        name = j.name,
-                        category = j.category.ifBlank { "Uploads" },
-                        status = if (j.status.lowercase() == "paused") "complete" else "seeding",
-                        totalBytes = j.totalBytes,
-                        doneBytes = j.doneBytes,
-                        infoHash = j.infoHash,
-                        magnet = j.magnet,
-                        jobDir = j.jobDir,
-                        addedAt = j.createdAt,
-                        finishedAt = j.createdAt,
-                        note = if (j.status.lowercase() == "seeding" && j.ulSpeed > 0) "↑ ${Formatters.formatSpeed(j.ulSpeed.toDouble())}" else "",
-                    ),
-                )
-            }
-            items.forEach { it ->
-                val h = it.infoHash.lowercase()
-                if (h.isEmpty() || seenHashes.add(h)) add(it)
-            }
-        }
-    }
+    val mergedItems = remember(items, liveJobs) { mergeLibrary(items, liveJobs) }
 
     val filtered = remember(mergedItems, query, categoryFilter, statusFilter, sortMode) {
         val q = query.trim().lowercase()
@@ -161,7 +151,7 @@ fun LibraryScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "hero") {
@@ -245,15 +235,16 @@ fun LibraryScreen(
                 }
             }
         } else {
-            itemsIndexed(displayed, key = { idx, item -> "${item.id}_${item.infoHash}_$idx" }) { idx, item ->
+            itemsIndexed(displayed, key = { _, item -> "${item.id}_${item.infoHash}" }) { idx, item ->
                 val isSelected = item.id in selectedIds
+                BusyOverlay(progress = busy[item.id], modifier = Modifier.animateItem()) {
                 M3ECardGroup {
                     M3ESegmentedItem(
                         index = idx,
                         count = displayed.size,
                         selected = isSelected,
                         onClick = {
-                            if (selectionMode) onToggleSelect(item.id) else detailItem = item
+                            if (selectionMode) onToggleSelect(item.id) else onOpenItem(item)
                         },
                         onLongClick = {
                             if (selectionMode) onToggleSelect(item.id) else onEnterSelection(item.id)
@@ -305,103 +296,18 @@ fun LibraryScreen(
                                     color = palette.inkMuted,
                                 )
                             }
+                            if (!selectionMode) {
+                                KebabButton(items = { itemMenu(item) })
+                            }
                         }
                     }
+                }
                 }
             }
             if (hasMoreToLoad) {
                 item(key = "lazy_skeleton") {
                     StatusSkeletonRows(count = 2)
                 }
-            }
-        }
-    }
-
-    KyokoSnapBottomSheet(
-        visible = detailItem != null,
-        initialDetent = SheetSnapDetent.HALF,
-        onDismiss = { detailItem = null },
-    ) { _, _ ->
-        val item = detailItem ?: return@KyokoSnapBottomSheet
-        val liveJob = liveJobByHash[item.infoHash.lowercase()]
-        val isCurrentlySeeding = liveJob?.status?.lowercase() == "seeding"
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(item.name, style = typo.sheetTitle, color = palette.inkPrimary)
-                    Text(
-                        "${Formatters.formatBytes(item.totalBytes)} • ${item.category} • Finished ${Formatters.formatDateTime(item.finishedAt)}",
-                        style = typo.caption,
-                        color = palette.inkMuted,
-                    )
-                }
-            }
-            item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    M3EPillButton(
-                        text = if (isCurrentlySeeding) "Stop seed" else "Seed",
-                        icon = if (isCurrentlySeeding) KyokoIconName.Pause else KyokoIconName.Sprout,
-                        primary = true,
-                        compact = true,
-                        onClick = {
-                            if (liveJob != null) {
-                                onToggleSeeding(item.infoHash, !isCurrentlySeeding)
-                            } else {
-                                onReaddItem(item)
-                                detailItem = null
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    M3EPillButton(
-                        text = "QR",
-                        icon = KyokoIconName.QrCode,
-                        compact = true,
-                        onClick = { onShowQr(item.name, item.magnet) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (item.jobDir.isNotBlank()) {
-                        M3EPillButton(
-                            text = "Share",
-                            icon = KyokoIconName.UploadDrop,
-                            compact = true,
-                            onClick = { onShareFolder(item.jobDir) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-            item {
-                M3ESectionLabel("Entry Details")
-                M3ECardGroup {
-                    M3ESegmentedItem(index = 0, count = 2, onClick = {
-                        clipboard.setText(AnnotatedString(item.infoHash))
-                        onNotifyToast("InfoHash copied")
-                    }) {
-                        Text("InfoHash", style = typo.caption, color = palette.inkMuted)
-                        Text(item.infoHash, style = typo.monoCode, color = palette.inkPrimary)
-                    }
-                    M3ESegmentedItem(index = 1, count = 2) {
-                        Text("Saved directory", style = typo.caption, color = palette.inkMuted)
-                        Text(item.jobDir.ifBlank { "—" }, style = typo.monoCode, color = palette.inkSecondary)
-                    }
-                }
-            }
-            item {
-                M3EPillButton(
-                    text = "Remove from library",
-                    icon = KyokoIconName.Trash,
-                    danger = true,
-                    onClick = {
-                        onDeleteItem(item.id)
-                        detailItem = null
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
         }
     }

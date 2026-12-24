@@ -182,9 +182,23 @@ pub fn extract_torrents_from_feed_or_html(
 }
 
 pub async fn fetch_custom_url(url: &str, filter_q: &str) -> Result<Vec<SearchResultItem>, String> {
-    let safe = crate::security::validate_safe_external_url(url)?;
-    let client = crate::search::indexers::shared_client()
-        .ok_or_else(|| "Network client unavailable.".to_string())?;
+    let (safe, host, addrs) = crate::security::validate_and_resolve_external_url(url)?;
+    let mut builder = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .user_agent("Kyoko/1.2")
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                attempt.error("Too many redirects (SSRF guard).")
+            } else if let Err(msg) = crate::security::validate_safe_external_url(attempt.url().as_str()) {
+                attempt.error(msg)
+            } else {
+                attempt.follow()
+            }
+        }));
+    if !host.is_empty() && !addrs.is_empty() {
+        builder = builder.resolve_to_addrs(&host, &addrs);
+    }
+    let client = builder.build().map_err(|e| format!("Network client error: {e}"))?;
     let resp = client.get(&safe).send().await.map_err(|e| format!("Fetch failed: {e}"))?;
     if !resp.status().is_success() {
         return Err(format!("Source returned HTTP {}", resp.status().as_u16()));

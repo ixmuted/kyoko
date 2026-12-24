@@ -1,6 +1,13 @@
 package com.kyoko.app.ui.screens.settings
 
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.kyoko.app.util.Formatters
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +37,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kyoko.app.BuildConfig
+import com.kyoko.app.ui.components.KyokoConfirmDialog
 import com.kyoko.app.engine.AppSettingsUi
 import com.kyoko.app.engine.AutoCatRuleUi
 import com.kyoko.app.engine.RssFeedUi
@@ -53,14 +62,31 @@ fun SettingsStorageEnginePage(
     settings: AppSettingsUi,
     hasAllFilesAccess: Boolean,
     advancedMode: Boolean,
+    storageUsed: Long = 0L,
+    vmFree: Long = 0L,
     onUpdate: (AppSettingsUi, Boolean) -> Unit,
     onPickDownloadFolder: () -> Unit,
     onRequestAllFilesAccess: () -> Unit,
     onPollRssNow: () -> Unit,
+    onNotifyToast: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
 
+    var pendingRemoval by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    pendingRemoval?.let { (label, remove) ->
+        KyokoConfirmDialog(
+            title = "Remove?",
+            body = "Remove $label?",
+            confirmLabel = "Remove",
+            danger = true,
+            onDismiss = { pendingRemoval = null },
+            onConfirm = {
+                pendingRemoval = null
+                remove()
+            },
+        )
+    }
     var newCategory by remember { mutableStateOf("") }
     var newRuleExt by remember { mutableStateOf("") }
     var selectedRuleCat by remember(settings.categories) {
@@ -78,25 +104,99 @@ fun SettingsStorageEnginePage(
     }
 
     Column(
-        modifier = Modifier.animateContentSize(animationSpec = KyokoMotion.sheetSnapSpring()),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         M3ESectionLabel("Storage")
+        val storageCardCount = if (BuildConfig.PLAY_BUILD) 2 else 3
+        val totalPool = (storageUsed + vmFree).coerceAtLeast(1L)
+        val rawFraction = if (storageUsed <= 0L) 0f else (storageUsed.toFloat() / totalPool.toFloat()).coerceIn(0.02f, 1f)
+        val animatedSweep by animateFloatAsState(
+            targetValue = rawFraction * 360f,
+            animationSpec = tween(durationMillis = 520),
+            label = "storageRingSweep",
+        )
+        val pctLabel = if (storageUsed <= 0L) "0%" else "${((storageUsed.toDouble() / totalPool.toDouble()) * 100.0).toInt().coerceIn(1, 100)}%"
         M3ECardGroup {
+            M3ESegmentedItem(index = 0, count = storageCardCount) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Box(
+                        modifier = Modifier.size(64.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val ringTrack = palette.bgSurface2
+                        val ringFill = when {
+                            rawFraction >= 0.85f -> palette.statusDanger
+                            rawFraction >= 0.65f -> palette.statusWarn
+                            else -> palette.accent
+                        }
+                        Canvas(modifier = Modifier.size(64.dp)) {
+                            val strokeW = 7.dp.toPx()
+                            val inset = strokeW / 2f
+                            val arcSize = Size(size.width - strokeW, size.height - strokeW)
+                            drawArc(
+                                color = ringTrack,
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                            )
+                            if (animatedSweep > 0.5f) {
+                                drawArc(
+                                    color = ringFill,
+                                    startAngle = -90f,
+                                    sweepAngle = animatedSweep,
+                                    useCenter = false,
+                                    topLeft = Offset(inset, inset),
+                                    size = arcSize,
+                                    style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                                )
+                            }
+                        }
+                        Text(
+                            text = pctLabel,
+                            style = typo.monoMetric.copy(fontWeight = FontWeight.SemiBold),
+                            color = palette.inkPrimary,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = "Kyoko Storage",
+                            style = typo.cardTitle,
+                            color = palette.inkPrimary,
+                        )
+                        Text(
+                            text = "${Formatters.formatStorageSize(storageUsed)} occupied",
+                            style = typo.bodyMedium,
+                            color = palette.accent,
+                        )
+                        Text(
+                            text = "${Formatters.formatBytes(vmFree)} available on device",
+                            style = typo.caption,
+                            color = palette.inkMuted,
+                        )
+                    }
+                }
+            }
             M3EActionTile(
                 title = "Download folder",
                 subtitle = settings.downloadDir.ifBlank { "App downloads folder" },
                 icon = KyokoIconName.FolderOpen,
-                index = 0,
-                count = 2,
+                index = 1,
+                count = storageCardCount,
                 onClick = onPickDownloadFolder,
             )
-            M3EActionTile(
+            if (!BuildConfig.PLAY_BUILD) M3EActionTile(
                 title = if (hasAllFilesAccess) "All files access granted" else "Grant all files access",
                 subtitle = if (hasAllFilesAccess) "Ready to save directly to public folders" else "Optional for saving to shared Download folders",
                 icon = if (hasAllFilesAccess) KyokoIconName.ShieldCheck else KyokoIconName.ShieldAlert,
-                index = 1,
-                count = 2,
+                index = 2,
+                count = storageCardCount,
                 onClick = onRequestAllFilesAccess,
             )
         }
@@ -145,11 +245,15 @@ fun SettingsStorageEnginePage(
                         label = "Max active downloads",
                         modifier = Modifier.weight(1f),
                     )
+                    val maxParDirty = maxParDraft.trim() != settings.maxParallel.toString()
                     M3EPillButton(
                         text = "Save",
+                        primary = true,
                         compact = true,
+                        enabled = maxParDirty,
                         onClick = {
                             val v = (maxParDraft.trim().toIntOrNull() ?: 4).coerceIn(1, 20)
+                            maxParDraft = v.toString()
                             onUpdate(settings.copy(maxParallel = v), false)
                         },
                     )
@@ -181,11 +285,15 @@ fun SettingsStorageEnginePage(
                             label = "Stop seeding at ratio (0 = unlimited)",
                             modifier = Modifier.weight(1f),
                         )
+                        val seedRatioDirty = seedRatioDraft.trim() != settings.seedRatio.toString()
                         M3EPillButton(
                             text = "Save",
+                            primary = true,
                             compact = true,
+                            enabled = seedRatioDirty,
                             onClick = {
                                 val r = (seedRatioDraft.trim().toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                                seedRatioDraft = r.toString()
                                 onUpdate(settings.copy(seedRatio = r), false)
                             },
                         )
@@ -208,12 +316,13 @@ fun SettingsStorageEnginePage(
                         Text(curLabel, style = typo.monoMetric, color = palette.accent)
                     }
                     Text(
-                        "Stops seeding automatically after completion to save battery. You can re-enable seeding per file in Library.",
+                        "Downloads do not seed automatically (use Start seeding in Library). Published torrents and manual seeding stop after this limit.",
                         style = typo.caption,
                         color = palette.inkMuted,
                     )
                     val options = listOf(60 to "1h", 180 to "3h", 360 to "6h", 720 to "12h", 1440 to "24h", 0 to "Off")
-                    val selectedIdx = options.indexOfFirst { it.first == settings.seedTime }.coerceAtLeast(2)
+                    val rawSeedIdx = options.indexOfFirst { it.first == settings.seedTime }
+                    val selectedIdx = if (rawSeedIdx >= 0) rawSeedIdx else 2
                     M3ESegmentedControl(
                         options = options.map { it.second },
                         selectedIndex = selectedIdx,
@@ -253,7 +362,7 @@ fun SettingsStorageEnginePage(
                     M3ETextField(
                         value = newCategory,
                         onValueChange = { newCategory = it },
-                        placeholder = "Add category (e.g. Movies)",
+                        placeholder = "Add category (3–10 chars)",
                         modifier = Modifier.weight(1f),
                     )
                     M3EPillButton(
@@ -263,10 +372,16 @@ fun SettingsStorageEnginePage(
                         enabled = newCategory.isNotBlank(),
                         onClick = {
                             val clean = newCategory.trim()
-                            if (clean.isNotEmpty() && !clean.equals("Default", ignoreCase = true) && visibleCategories.none { it.equals(clean, ignoreCase = true) }) {
-                                onUpdate(settings.copy(categories = visibleCategories + clean), false)
-                                if (selectedRuleCat.isBlank()) selectedRuleCat = clean
-                                newCategory = ""
+                            when {
+                                clean.length < 3 -> onNotifyToast("Category name must be at least 3 characters", true)
+                                clean.length > 10 -> onNotifyToast("Category name must be at most 10 characters", true)
+                                clean.equals("Default", ignoreCase = true) -> onNotifyToast("\"Default\" is a reserved category", true)
+                                visibleCategories.any { it.equals(clean, ignoreCase = true) } -> onNotifyToast("Category \"$clean\" already exists", true)
+                                else -> {
+                                    onUpdate(settings.copy(categories = visibleCategories + clean), false)
+                                    if (selectedRuleCat.isBlank()) selectedRuleCat = clean
+                                    newCategory = ""
+                                }
                             }
                         },
                     )
@@ -302,10 +417,12 @@ fun SettingsStorageEnginePage(
                                         .background(palette.circleButton)
                                         .semantics { contentDescription = "Remove $cat" }
                                         .clickable {
-                                            val nextCats = visibleCategories.filterNot { it == cat }
-                                            val nextRules = settings.autoCatRules.filterNot { it.category == cat }
-                                            if (selectedRuleCat == cat) selectedRuleCat = nextCats.firstOrNull() ?: ""
-                                            onUpdate(settings.copy(categories = nextCats, autoCatRules = nextRules), false)
+                                            pendingRemoval = "the category \"$cat\" and its rules" to {
+                                                val nextCats = visibleCategories.filterNot { it == cat }
+                                                val nextRules = settings.autoCatRules.filterNot { it.category == cat }
+                                                if (selectedRuleCat == cat) selectedRuleCat = nextCats.firstOrNull() ?: ""
+                                                onUpdate(settings.copy(categories = nextCats, autoCatRules = nextRules), false)
+                                            }
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -410,10 +527,12 @@ fun SettingsStorageEnginePage(
                                     .background(palette.circleButton)
                                     .semantics { contentDescription = "Remove rule ${rule.ext}" }
                                     .clickable {
-                                        onUpdate(
-                                            settings.copy(autoCatRules = visibleRules.filterIndexed { i, _ -> i != idx }),
-                                            false,
-                                        )
+                                        pendingRemoval = "this auto-category rule" to {
+                                            onUpdate(
+                                                settings.copy(autoCatRules = visibleRules.filterIndexed { i, _ -> i != idx }),
+                                                false,
+                                            )
+                                        }
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -479,7 +598,9 @@ fun SettingsStorageEnginePage(
                                 .background(palette.circleButton)
                                 .semantics { contentDescription = "Remove RSS feed" }
                                 .clickable {
-                                    onUpdate(settings.copy(rssFeeds = settings.rssFeeds.filterNot { it.id == feed.id }), false)
+                                    pendingRemoval = "this RSS feed" to {
+                                        onUpdate(settings.copy(rssFeeds = settings.rssFeeds.filterNot { it.id == feed.id }), false)
+                                    }
                                 },
                             contentAlignment = Alignment.Center,
                         ) {

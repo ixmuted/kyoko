@@ -1,6 +1,9 @@
 import gzip
 import hmac
 import json
+import os
+import re
+import secrets
 import urllib.parse
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler
@@ -28,11 +31,13 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         self.send_header("X-DNS-Prefetch-Control", "off")
         self.send_header("Permissions-Policy", "geolocation=(), microphone=(), camera=(), usb=()")
         if st.get("csp_strict", True):
+            nonce = getattr(self, "_csp_nonce", "")
+            script_src = f"script-src 'self' 'nonce-{nonce}'; " if nonce else "script-src 'self'; "
             self.send_header(
                 "Content-Security-Policy",
                 "default-src 'self' data: blob: https://cdn.jsdelivr.net; "
-                "script-src 'self' 'unsafe-inline'; "
-                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
+                + script_src
+                + "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
                 "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; "
                 "img-src 'self' data: blob:; media-src 'self' data: blob:; "
                 "connect-src 'self'; "
@@ -49,6 +54,21 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
         self._send_security_headers()
 
+    def _allowed_extension_ids(self, st):
+        raw = st.get("allowed_extension_ids") or os.environ.get("KYOKO_ALLOWED_EXTENSIONS", "")
+        if isinstance(raw, (list, tuple, set)):
+            return {str(x).strip().lower() for x in raw if str(x).strip()}
+        return {x.strip().lower() for x in str(raw).split(",") if x.strip()}
+
+    def _is_pinned_extension_origin(self, origin, st):
+        if not (origin.startswith("chrome-extension://") or origin.startswith("moz-extension://")):
+            return False
+        allowed = self._allowed_extension_ids(st)
+        if not allowed:
+            return False
+        ext_id = (urllib.parse.urlparse(origin).hostname or "").strip().lower()
+        return bool(ext_id) and ext_id in allowed
+
     def _is_valid_origin(self):
         st = self.server_ref._get_settings()
         if not st.get("strict_origin_guard", True):
@@ -56,12 +76,9 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin", "").strip()
         if not origin:
             return True
-        if (
-            origin.startswith("http://127.0.0.1")
-            or origin.startswith("http://localhost")
-            or origin.startswith("chrome-extension://")
-            or origin.startswith("moz-extension://")
-        ):
+        if origin.startswith("http://127.0.0.1") or origin.startswith("http://localhost"):
+            return True
+        if self._is_pinned_extension_origin(origin, st):
             return True
         if st.get("lan_enabled", False):
             try:
@@ -124,7 +141,10 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _send_html(self, html_text, code=200, head_only=False, set_cookie=False):
-        raw = html_text.encode("utf-8")
+        nonce = secrets.token_urlsafe(16)
+        self._csp_nonce = nonce
+        stamped = re.sub(r"<script(?=\s|>)", f'<script nonce="{nonce}"', html_text, flags=re.IGNORECASE)
+        raw = stamped.encode("utf-8")
         body, gz = self._maybe_gzip(raw)
         self.send_response(code)
         self._send_cors()

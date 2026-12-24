@@ -32,6 +32,7 @@ import com.kyoko.app.engine.EngineSnapshotUi
 import com.kyoko.app.engine.JobUi
 import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
+import com.kyoko.app.ui.components.BusyOverlay
 import com.kyoko.app.ui.components.KyokoMenuItem
 import com.kyoko.app.ui.components.KyokoPopoverMenu
 import com.kyoko.app.ui.components.M3ECardGroup
@@ -55,6 +56,8 @@ fun WorkstationScreen(
     onInspectJob: (JobUi) -> Unit,
     onTogglePauseJob: (JobUi) -> Unit,
     greetingOverride: String? = null,
+    busy: Map<String, Float> = emptyMap(),
+    isOffline: Boolean = false,
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -143,7 +146,7 @@ fun WorkstationScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "hero") {
@@ -165,7 +168,7 @@ fun WorkstationScreen(
             }
 
             item(key = "stats") {
-                WorkstationStatsGrid(snapshot = snapshot)
+                WorkstationStatsGrid(snapshot = snapshot, isOffline = isOffline)
             }
 
             item(key = "list_header") {
@@ -268,7 +271,7 @@ fun WorkstationScreen(
                     items = filteredJobs,
                     key = { _, job -> job.id },
                 ) { idx, job ->
-                    Box(modifier = Modifier.animateItem()) {
+                    BusyOverlay(progress = busy[job.id], modifier = Modifier.animateItem()) {
                         M3ECardGroup {
                             TransferRow(
                                 job = job,

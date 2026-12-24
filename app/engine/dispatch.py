@@ -254,7 +254,10 @@ def dispatch_api(manager, endpoint, payload):
                 res = manager.get_upload_details(payload.get("upload_id", ""))
             elif act == "toggle_upload_seed":
                 from app.engine.helpers import toggle_upload_seed
-                res = toggle_upload_seed(manager, payload.get("upload_id", ""), enable=payload.get("enable"), hours=payload.get("hours", 6))
+                res = toggle_upload_seed(manager, payload.get("upload_id", ""), enable=payload.get("enable"), hours=payload.get("hours"))
+            elif act == "toggle_history_seed":
+                from app.engine.helpers import toggle_history_seed
+                res = toggle_history_seed(manager, payload.get("entry_id", ""), enable=payload.get("enable"))
             elif act == "rename_upload":
                 res = manager.rename_upload(payload.get("upload_id", ""), payload.get("name", ""))
             elif act == "delete_upload":

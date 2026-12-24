@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">Kyoko</string>
+    <string name="shortcut_add_torrent_short">Add torrent</string>
+    <string name="shortcut_add_torrent_long">Add magnet or torrent</string>
+    <string name="shortcut_search_torrents_short">Search torrents</string>
+    <string name="shortcut_search_torrents_long">Search public torrents</string>
 </resources>

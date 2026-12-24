@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add_torrent"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_torrent"
+        android:shortcutShortLabel="@string/shortcut_add_torrent_short"
+        android:shortcutLongLabel="@string/shortcut_add_torrent_long">
+        <intent
+            android:action="com.kyoko.app.ACTION_ADD_TORRENT"
+            android:targetPackage="com.kyoko.app"
+            android:targetClass="com.kyoko.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="search_torrents"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search_torrents_short"
+        android:shortcutLongLabel="@string/shortcut_search_torrents_long">
+        <intent
+            android:action="com.kyoko.app.ACTION_SEARCH_TORRENTS"
+            android:targetPackage="com.kyoko.app"
+            android:targetClass="com.kyoko.app.MainActivity" />
+    </shortcut>
+</shortcuts>

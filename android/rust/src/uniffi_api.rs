@@ -86,6 +86,11 @@ impl KyokoCore {
 
         if restart_engine {
             let queue: Vec<crate::config::PersistedQueueEntry> = crate::config::load_json_vec(&self.engine.state_dir, "queue.json");
+            // Release the listen port and files before the replacement session starts.
+            let previous = self.engine.session.write().take();
+            if let Some(sess) = previous {
+                self.engine.runtime.block_on(sess.stop());
+            }
             if let Err(e) = self.engine.start_or_restart_session(queue) {
                 return ActionResult::fail(e);
             }
@@ -314,7 +319,9 @@ impl KyokoCore {
         web_seeds: Vec<String>,
     ) -> TorrentBuildResult {
         let out_dir = self.engine.state_dir.join("created_torrents");
-        let name_opt = if name.trim().is_empty() { None } else { Some(name.as_str()) };
+        // A single-file torrent's name is its file name on disk, so renaming it would break seeding.
+        let keep_file_name = name.trim().is_empty() || PathBuf::from(&target_path).is_file();
+        let name_opt = if keep_file_name { None } else { Some(name.as_str()) };
         let listener = self.engine.listener.read().clone();
 
         let res = build_torrent_from_path(

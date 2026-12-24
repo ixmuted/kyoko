@@ -12,6 +12,7 @@ import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import com.kyoko.app.KyokoApplication
 import com.kyoko.app.engine.EngineSnapshotUi
+import com.kyoko.app.util.MediaExportHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +40,7 @@ class KyokoService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var collectorJob: Job? = null
+    private var cleanupJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var powerObserver: PowerNetworkObserver? = null
@@ -68,11 +70,21 @@ class KyokoService : Service() {
             setReferenceCounted(false)
         }
 
-        powerObserver = PowerNetworkObserver(this) { batterySaver, metered ->
-            serviceScope.launch {
-                app.client.setPowerNetworkState(batterySaver, metered)
+        powerObserver = PowerNetworkObserver(
+            context = this,
+            onChange = { batterySaver, metered ->
+                serviceScope.launch {
+                    app.client.setPowerNetworkState(batterySaver, metered)
+                }
+            },
+        ).also { it.start() }
+
+        cleanupJob = serviceScope.launch(Dispatchers.IO) {
+            while (true) {
+                delay(30L * 60L * 1000L)
+                runCatching { MediaExportHelper.cleanupTempStorage(this@KyokoService) }
             }
-        }.also { it.start() }
+        }
 
         collectorJob = serviceScope.launch {
             var lastNotifMs = 0L
@@ -150,11 +162,23 @@ class KyokoService : Service() {
         super.onTaskRemoved(rootIntent)
     }
 
+    /** Android 15+ ends dataSync services after their daily budget; not stopping here crashes the app. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        releaseLocks()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     override fun onDestroy() {
         powerObserver?.stop()
         releaseLocks()
+        cleanupJob?.cancel()
         collectorJob?.cancel()
         serviceScope.cancel()
+        val appCtx = applicationContext
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching { MediaExportHelper.cleanupTempStorage(appCtx) }
+        }
         super.onDestroy()
     }
 

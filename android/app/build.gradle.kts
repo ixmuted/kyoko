@@ -1,7 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.roborazzi)
 }
 
 android {
@@ -44,6 +43,21 @@ android {
                 keyAlias = keyAliasName
                 keyPassword = keyPass
             }
+        }
+    }
+
+    flavorDimensions += "store"
+    productFlavors {
+        create("sideload") {
+            dimension = "store"
+            isDefault = true
+            buildConfigField("boolean", "PLAY_BUILD", "false")
+        }
+        create("play") {
+            dimension = "store"
+            buildConfigField("boolean", "PLAY_BUILD", "true")
+            // Play rejects a version code it has already seen, so each CI run gets a higher one.
+            versionCode = 12000 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
         }
     }
 
@@ -130,8 +144,5 @@ dependencies {
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(libs.robolectric)
-    testImplementation(libs.roborazzi)
-    testImplementation(libs.roborazzi.compose)
-    testImplementation(libs.roborazzi.junit.rule)
     testImplementation(libs.jna.jvm)
 }

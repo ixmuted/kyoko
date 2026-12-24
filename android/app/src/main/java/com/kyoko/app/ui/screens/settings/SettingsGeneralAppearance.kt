@@ -179,7 +179,7 @@ fun SettingsAppearancePage(
                 subtitle = "Subtle vibrations on taps and actions",
                 checked = settings.hapticsEnabled,
                 onCheckedChange = { onUpdate(settings.copy(hapticsEnabled = it), false) },
-                icon = KyokoIconName.Zap,
+                icon = KyokoIconName.Vibrate,
                 index = 3,
                 count = 4,
             )

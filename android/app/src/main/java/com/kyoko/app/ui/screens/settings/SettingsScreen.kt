@@ -1,11 +1,5 @@
 package com.kyoko.app.ui.screens.settings
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.kyoko.app.BuildConfig
 import com.kyoko.app.engine.ActionOutcome
 import com.kyoko.app.engine.AppSettingsUi
 import com.kyoko.app.engine.TextOutcome
@@ -40,6 +36,7 @@ import com.kyoko.app.theme.KyokoFontPreset
 import com.kyoko.app.theme.KyokoMotion
 import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
+import com.kyoko.app.ui.components.KyokoConfirmDialog
 import com.kyoko.app.ui.components.M3EActionTile
 import com.kyoko.app.ui.components.M3ECardGroup
 import com.kyoko.app.ui.components.M3ESectionLabel
@@ -66,8 +63,10 @@ fun SettingsScreen(
     listState: LazyListState,
     heroProgress: Float,
     advancedMode: Boolean,
-    showSearch: Boolean,
+    showSearch: Boolean = false,
     hasAllFilesAccess: Boolean,
+    storageUsed: Long = 0L,
+    vmFree: Long = 0L,
     notificationsGranted: Boolean,
     onUpdate: (AppSettingsUi, Boolean) -> Unit,
     onPickDownloadFolder: () -> Unit,
@@ -88,57 +87,37 @@ fun SettingsScreen(
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
     var searchQuery by remember { mutableStateOf("") }
+    var showHelp by remember { mutableStateOf(false) }
+    if (showHelp) HelpDialog(onDismiss = { showHelp = false })
+    var showAdvancedConfirm by remember { mutableStateOf(false) }
+    if (showAdvancedConfirm) {
+        KyokoConfirmDialog(
+            title = "Enable Advanced Options?",
+            body = "Unlocks extra queue limits, proxy and port controls, and torrent creation options (piece size, custom trackers, and private tracker mode).",
+            confirmLabel = "Enable",
+            onDismiss = { showAdvancedConfirm = false },
+            onConfirm = {
+                showAdvancedConfirm = false
+                onToggleAdvancedMode(true)
+            },
+        )
+    }
 
-    AnimatedContent(
-        targetState = currentPage,
-        transitionSpec = {
-            fadeIn(animationSpec = androidx.compose.animation.core.tween(160)) togetherWith
-                fadeOut(animationSpec = androidx.compose.animation.core.tween(120))
-        },
-        label = "settingsDrill",
-        modifier = Modifier.fillMaxSize(),
-    ) { page ->
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.bgSheet),
+    ) {
+        val page = currentPage
         if (page == SettingsSubPage.ROOT) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.bgSheet),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (advancedMode) {
-                    item(key = "adv_banner") {
-                        Text(
-                            "Advanced options enabled",
-                            style = typo.caption,
-                            color = palette.accent,
-                            modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
-                        )
-                    }
-                }
-
-                if (showSearch || searchQuery.isNotEmpty()) {
-                    item(key = "search_settings") {
-                        M3ETextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = "Search settings…",
-                            leadingIcon = KyokoIconName.Search,
-                            trailingContent = {
-                                if (searchQuery.isNotEmpty()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .clip(KyokoShapes.Pill)
-                                            .clickable { searchQuery = "" },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        KyokoIcon(KyokoIconName.X, size = 14.dp, tint = palette.inkMuted)
-                                    }
-                                }
-                            },
-                        )
-                    }
-                }
 
                 // Clean unboxed brand card
                 item(key = "app_identity") {
@@ -156,7 +135,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("Kyoko", style = typo.cardTitle, color = palette.inkPrimary)
                             Text(
-                                "Version 1.2.0 • Check for updates",
+                                "Version ${BuildConfig.VERSION_NAME}",
                                 style = typo.caption,
                                 color = palette.inkMuted,
                             )
@@ -222,9 +201,15 @@ fun SettingsScreen(
                             if (showAdvToggle) {
                                 com.kyoko.app.ui.components.M3EToggleRow(
                                     title = "Advanced options",
-                                    subtitle = "Extra queue, proxy, and port controls",
+                                    subtitle = "Extra queue, proxy, port, and torrent controls",
                                     checked = advancedMode,
-                                    onCheckedChange = onToggleAdvancedMode,
+                                    onCheckedChange = { wantOn ->
+                                        if (wantOn && !advancedMode) {
+                                            showAdvancedConfirm = true
+                                        } else {
+                                            onToggleAdvancedMode(false)
+                                        }
+                                    },
                                     icon = KyokoIconName.SlidersHorizontal,
                                     index = menuSections.size,
                                     count = totalCount,
@@ -268,25 +253,43 @@ fun SettingsScreen(
                         }
                     }
                 }
+
+                if (q.isEmpty() || "help docs github support".contains(q)) {
+                    item(key = "sec_help") {
+                        M3ECardGroup {
+                            M3EActionTile(
+                                title = "Help",
+                                subtitle = "GitHub, documentation and issues",
+                                icon = KyokoIconName.Help,
+                                onClick = { showHelp = true },
+                            )
+                        }
+                    }
+                }
             }
         } else {
-            val scrollState = remember(page) { androidx.compose.foundation.ScrollState(0) }
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
-            ) {
+            key(page) {
+                val scrollState = rememberScrollState()
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(palette.bgSheet)
+                        .verticalScroll(scrollState)
+                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp),
+                ) {
                 when (page) {
                     SettingsSubPage.APPEARANCE -> SettingsAppearancePage(settings, onUpdate)
                     SettingsSubPage.STORAGE -> SettingsStorageEnginePage(
                         settings = settings,
                         hasAllFilesAccess = hasAllFilesAccess,
                         advancedMode = advancedMode,
+                        storageUsed = storageUsed,
+                        vmFree = vmFree,
                         onUpdate = onUpdate,
                         onPickDownloadFolder = onPickDownloadFolder,
                         onRequestAllFilesAccess = onRequestAllFilesAccess,
                         onPollRssNow = onPollRssNow,
+                        onNotifyToast = onNotifyToast,
                     )
                     SettingsSubPage.NETWORK -> SettingsNetworkPage(settings, advancedMode, onUpdate)
                     SettingsSubPage.NOTIFICATIONS -> SettingsNotificationsPage(
@@ -307,8 +310,9 @@ fun SettingsScreen(
                         onPanicWipe = onPanicWipe,
                         onNotifyToast = onNotifyToast,
                     )
-                    SettingsSubPage.INFO -> SettingsInfoPage()
-                    SettingsSubPage.ROOT -> Unit
+                        SettingsSubPage.INFO -> SettingsInfoPage()
+                        SettingsSubPage.ROOT -> Unit
+                    }
                 }
             }
         }

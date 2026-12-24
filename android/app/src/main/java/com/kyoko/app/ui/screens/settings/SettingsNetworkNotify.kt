@@ -51,7 +51,7 @@ fun SettingsNetworkPage(
                 subtitle = "Caps speeds automatically when Android Battery Saver is active",
                 checked = settings.batterySaverThrottle,
                 onCheckedChange = { onUpdate(settings.copy(batterySaverThrottle = it), false) },
-                icon = KyokoIconName.Zap,
+                icon = KyokoIconName.BatteryLow,
                 index = 1,
                 count = 3,
             )
@@ -86,10 +86,19 @@ fun SettingsNetworkPage(
                         label = "Upload limit",
                         modifier = Modifier.weight(1f),
                     )
+                    val bwDirty = dlDraft.trim() != settings.dlLimit.trim() || ulDraft.trim() != settings.ulLimit.trim()
                     M3EPillButton(
                         text = "Save",
+                        primary = true,
                         compact = true,
-                        onClick = { onUpdate(settings.copy(dlLimit = dlDraft.trim(), ulLimit = ulDraft.trim()), false) },
+                        enabled = bwDirty,
+                        onClick = {
+                            val dl = dlDraft.trim()
+                            val ul = ulDraft.trim()
+                            dlDraft = dl
+                            ulDraft = ul
+                            onUpdate(settings.copy(dlLimit = dl, ulLimit = ul), false)
+                        },
                     )
                 }
             }
@@ -117,7 +126,7 @@ fun SettingsNetworkPage(
 
         M3ESectionLabel("BitTorrent Session & Discovery")
         M3ECardGroup {
-            val totalDiscovery = if (advancedMode) 9 else 5
+            val totalDiscovery = if (advancedMode) 8 else 5
             M3EToggleRow(
                 title = "DHT Peer Discovery",
                 subtitle = "Distributed hash table (restarts engine)",
@@ -141,7 +150,7 @@ fun SettingsNetworkPage(
                 subtitle = "RFC 6886 gateway traversal",
                 checked = settings.enableNatpmp,
                 onCheckedChange = { onUpdate(settings.copy(enableNatpmp = it), true) },
-                icon = KyokoIconName.Globe,
+                icon = KyokoIconName.PortForward,
                 index = 2,
                 count = totalDiscovery,
             )
@@ -159,7 +168,7 @@ fun SettingsNetworkPage(
                 subtitle = "Share swarm peer lists & LAN discovery",
                 checked = settings.enablePex,
                 onCheckedChange = { onUpdate(settings.copy(enablePex = it, enableLpd = it), true) },
-                icon = KyokoIconName.Network,
+                icon = KyokoIconName.PeerExchange,
                 index = 4,
                 count = totalDiscovery,
             )
@@ -170,19 +179,11 @@ fun SettingsNetworkPage(
                     subtitle = "Enable IPv6 DHT routing table",
                     checked = settings.enableDht6,
                     onCheckedChange = { onUpdate(settings.copy(enableDht6 = it), true) },
+                    icon = KyokoIconName.Radio,
                     index = 5,
                     count = totalDiscovery,
                 )
-                M3EToggleRow(
-                    title = "Require encrypted peers",
-                    subtitle = "Drops unencrypted MSE connections",
-                    checked = settings.requireCrypto,
-                    onCheckedChange = { onUpdate(settings.copy(requireCrypto = it), true) },
-                    icon = KyokoIconName.Lock,
-                    index = 6,
-                    count = totalDiscovery,
-                )
-                M3ESegmentedItem(index = 7, count = totalDiscovery) {
+                M3ESegmentedItem(index = 6, count = totalDiscovery) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -200,17 +201,23 @@ fun SettingsNetworkPage(
                             label = "Max peers",
                             modifier = Modifier.weight(1f),
                         )
+                        val portPeersDirty = portDraft.trim() != settings.btPort.toString() || maxPeersDraft.trim() != settings.maxPeers.trim()
                         M3EPillButton(
                             text = "Apply",
+                            primary = true,
                             compact = true,
+                            enabled = portPeersDirty,
                             onClick = {
                                 val port = (portDraft.trim().toIntOrNull() ?: 6881).coerceIn(1024, 65535)
-                                onUpdate(settings.copy(btPort = port, maxPeers = maxPeersDraft.trim()), true)
+                                val peers = maxPeersDraft.trim()
+                                portDraft = port.toString()
+                                maxPeersDraft = peers
+                                onUpdate(settings.copy(btPort = port, maxPeers = peers), true)
                             },
                         )
                     }
                 }
-                M3ESegmentedItem(index = 8, count = totalDiscovery) {
+                M3ESegmentedItem(index = 7, count = totalDiscovery) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -223,10 +230,17 @@ fun SettingsNetworkPage(
                             placeholder = "socks5://127.0.0.1:9050",
                             modifier = Modifier.weight(1f),
                         )
+                        val proxyDirty = proxyDraft.trim() != settings.proxyUrl.trim()
                         M3EPillButton(
                             text = "Save",
+                            primary = true,
                             compact = true,
-                            onClick = { onUpdate(settings.copy(proxyUrl = proxyDraft.trim()), true) },
+                            enabled = proxyDirty,
+                            onClick = {
+                                val proxy = proxyDraft.trim()
+                                proxyDraft = proxy
+                                onUpdate(settings.copy(proxyUrl = proxy), true)
+                            },
                         )
                     }
                 }
@@ -273,6 +287,7 @@ fun SettingsNotificationsPage(
                 title = "App icon badge",
                 checked = settings.notifyBadge,
                 onCheckedChange = { onUpdate(settings.copy(notifyBadge = it), false) },
+                icon = KyokoIconName.CircleCheck,
                 index = 3,
                 count = 5,
             )
@@ -280,6 +295,7 @@ fun SettingsNotificationsPage(
                 title = "Sound",
                 checked = settings.notifySound,
                 onCheckedChange = { onUpdate(settings.copy(notifySound = it), false) },
+                icon = KyokoIconName.Bell,
                 index = 4,
                 count = 5,
             )

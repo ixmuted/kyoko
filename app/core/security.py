@@ -518,7 +518,8 @@ def decrypt_e2ee_vault(vault_obj, passphrase):
         salt = base64.b64decode(vault_obj["salt_b64"])
         nonce = base64.b64decode(vault_obj["nonce_b64"])
         ct = base64.b64decode(vault_obj["ciphertext_b64"])
-        key = hashlib.pbkdf2_hmac("sha512", str(passphrase or "").encode("utf-8"), salt, int(vault_obj.get("kdf_iterations") or 200000), dklen=32)
+        iters = max(10_000, min(1_000_000, int(vault_obj.get("kdf_iterations") or 200000)))
+        key = hashlib.pbkdf2_hmac("sha512", str(passphrase or "").encode("utf-8"), salt, iters, dklen=32)
         pt = AESGCM(key).decrypt(nonce, ct, b"KYOKO-E2EE-V1")
         return {"ok": True, "data": json.loads(pt.decode("utf-8"))}
     except Exception:
@@ -536,10 +537,18 @@ def validate_safe_external_url(url):
     if parsed.scheme.lower() not in ("http", "https"):
         return False, "", "Only http:// and https:// URLs are allowed."
     host = (parsed.hostname or "").strip().lower()
-    if not host or host in ("localhost", "localhost.localdomain") or host.endswith(".local"):
+    if (
+        not host
+        or host in ("localhost", "localhost.localdomain")
+        or host.endswith(".local")
+        or host.endswith(".internal")
+        or host.endswith(".localhost")
+    ):
         return False, "", "Blocked local/internal hostname (SSRF protection)."
     try:
         infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+        if not infos:
+            return False, "", "Could not resolve hostname (SSRF protection)."
         for info in infos:
             ip = ipaddress.ip_address(info[4][0])
             if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
@@ -547,13 +556,58 @@ def validate_safe_external_url(url):
     except socket.gaierror:
         try:
             ip = ipaddress.ip_address(host)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
                 return False, "", f"Blocked non-public IP ({ip}) by SSRF guard."
         except ValueError:
-            pass
+            return False, "", "Could not resolve hostname (SSRF protection)."
     except Exception as e:
         return False, "", f"Invalid URL: {e}"
     return True, raw, ""
+
+def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5):
+    """Fetch an external HTTP(S) URL while re-validating every redirect hop and verifying the connected peer IP."""
+    import ipaddress, urllib.parse, urllib.request, urllib.error
+
+    ok, clean, err = validate_safe_external_url(url)
+    if not ok:
+        raise urllib.error.URLError(err or "Blocked URL")
+
+    hops = {"count": 0}
+
+    class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, hdrs, newurl):
+            hops["count"] += 1
+            if hops["count"] > max_redirects:
+                raise urllib.error.URLError("Too many redirects (SSRF guard).")
+            resolved = urllib.parse.urljoin(req.full_url, newurl)
+            ok_r, clean_r, err_r = validate_safe_external_url(resolved)
+            if not ok_r:
+                raise urllib.error.URLError(err_r or "Blocked redirect target (SSRF guard).")
+            return super().redirect_request(req, fp, code, msg, hdrs, clean_r)
+
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    req = urllib.request.Request(clean, headers=headers or {})
+    resp = opener.open(req, timeout=timeout)
+    try:
+        sock = getattr(getattr(resp, "fp", None), "raw", None)
+        raw_sock = getattr(sock, "_sock", None)
+        if raw_sock is not None and hasattr(raw_sock, "getpeername"):
+            peer_ip = ipaddress.ip_address(raw_sock.getpeername()[0])
+            if (
+                peer_ip.is_private
+                or peer_ip.is_loopback
+                or peer_ip.is_link_local
+                or peer_ip.is_multicast
+                or peer_ip.is_reserved
+                or peer_ip.is_unspecified
+            ):
+                resp.close()
+                raise urllib.error.URLError(f"Blocked rebinding to non-public peer IP ({peer_ip}).")
+    except urllib.error.URLError:
+        raise
+    except Exception:
+        pass
+    return resp
 
 def panic_wipe_traces():
     """Atomically purge history, search history, temp zips, and security audit logs."""

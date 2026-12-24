@@ -204,7 +204,6 @@ fun TransferRow(
                     val secondaryLine = buildString {
                         append("${job.peers} peers (${job.seeders} seeds)")
                         if (job.category.isNotBlank() && job.category != "Default") append(" • ${job.category}")
-                        if (job.superSeeding) append(" • Super-seed")
                     }
                     Text(
                         text = secondaryLine,

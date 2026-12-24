@@ -114,3 +114,88 @@ fn test_ssrf_and_feed_extractor() {
     assert_eq!(res.len(), 1);
     assert_eq!(res[0].seeders, 42);
 }
+
+fn offline_core(dir: &std::path::Path) -> std::sync::Arc<kyoko_core::KyokoCore> {
+    let downloads = dir.join("downloads");
+    fs::create_dir_all(&downloads).unwrap();
+    let core = kyoko_core::KyokoCore::new(
+        dir.join("state").to_string_lossy().to_string(),
+        downloads.to_string_lossy().to_string(),
+    );
+    // CI runners and sandboxes may block discovery, which these tests do not need.
+    let mut settings = core.snapshot().settings;
+    settings.enable_dht = false;
+    settings.enable_dht6 = false;
+    settings.enable_upnp = false;
+    settings.enable_natpmp = false;
+    settings.enable_lpd = false;
+    let applied = core.update_settings(settings, true);
+    assert!(applied.ok, "{:?}", applied.error);
+    core
+}
+
+// One test, because the engine keeps its state directory in a process-wide cell.
+#[test]
+fn test_seeding_existing_files_and_adding_trackers() {
+    let dir = std::env::temp_dir().join(format!("kyoko_seed_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let core = offline_core(&dir);
+
+    let folder = dir.join("downloads").join("album");
+    fs::create_dir_all(folder.join("disc1")).unwrap();
+    fs::write(folder.join("cover.bin"), vec![1u8; 40 * 1024]).unwrap();
+    fs::write(folder.join("disc1").join("track.bin"), vec![2u8; 90 * 1024]).unwrap();
+    let single = dir.join("downloads").join("sample.bin");
+    fs::write(&single, vec![7u8; 64 * 1024]).unwrap();
+
+    let share = |path: &std::path::Path, name: &str| {
+        let built = core.create_and_seed_torrent(
+            path.to_string_lossy().to_string(),
+            name.to_string(),
+            vec!["udp://tracker.example.com:1337/announce".to_string()],
+            String::new(),
+            0,
+            false,
+            Vec::new(),
+        );
+        assert!(built.ok);
+        core.snapshot()
+            .jobs
+            .into_iter()
+            .find(|j| j.info_hash == built.info_hash)
+            .expect("seeding job")
+    };
+    let album = share(&folder, "Renamed album");
+    let file = share(&single, "Renamed file");
+
+    // Every piece must verify against the files already on disk.
+    for id in [&album.id, &file.id] {
+        let mut complete = false;
+        for _ in 0..100 {
+            let details = core.get_job_details(id.clone());
+            if !details.files.is_empty() && details.files.iter().all(|f| f.done == f.size) {
+                complete = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert!(complete, "seed did not verify: {:?}", core.get_job_details(id.clone()).files);
+    }
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 2, "no stray files in the shared folder");
+
+    let extra = "http://tracker.example.org/announce";
+    let res = core.add_trackers(file.id.clone(), extra.to_string());
+    assert!(res.ok, "{:?}", res.error);
+    assert_eq!(res.count, 1);
+
+    let details = core.get_job_details(file.id.clone());
+    assert!(details.trackers.iter().any(|t| t == extra));
+    assert!(details.trackers.iter().any(|t| t.starts_with("udp://tracker.example.com")));
+    assert_eq!(details.files.len(), 1);
+    assert_eq!(fs::read(&single).unwrap(), vec![7u8; 64 * 1024]);
+    assert!(!core.add_trackers(file.id.clone(), extra.to_string()).ok);
+    assert!(!core.add_trackers(file.id.clone(), "not-a-url".to_string()).ok);
+
+    core.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}

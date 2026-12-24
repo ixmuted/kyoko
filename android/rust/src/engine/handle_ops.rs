@@ -356,22 +356,50 @@ impl KyokoEngine {
         let Some(pos) = guard.iter().position(|j| j.id == job_id) else {
             return ActionResult::fail("Transfer not found.");
         };
-        if direction == "up" && pos > 0 {
+        let moved = if direction == "up" && pos > 0 {
             guard.swap(pos, pos - 1);
+            true
         } else if direction == "down" && pos + 1 < guard.len() {
             guard.swap(pos, pos + 1);
-        }
+            true
+        } else {
+            false
+        };
         drop(guard);
+        if !moved {
+            return ActionResult::success(if direction == "up" {
+                "Already at top of queue"
+            } else {
+                "Already at bottom of queue"
+            });
+        }
         self.persist_queue();
-        ActionResult::success(format!("Moved {direction}"))
+        ActionResult::success(if direction == "up" { "Moved up in queue" } else { "Moved down in queue" })
     }
 
     pub fn force_start(&self, job_id: &str) -> ActionResult {
+        let tid = {
+            let mut guard = self.jobs.write();
+            let Some(jm) = guard.iter_mut().find(|j| j.id == job_id) else {
+                return ActionResult::fail("Transfer not found.");
+            };
+            jm.user_paused = false;
+            jm.manual_seed_override = true;
+            jm.rqbit_id
+        };
+        self.persist_queue();
+        if let (Some(sess), Some(id)) = (self.session.read().clone(), tid) {
+            if let Some(mgr) = sess.get(id.into()) {
+                let _ = self.runtime.block_on(sess.unpause(&mgr));
+                self.log("info", &format!("Force-started transfer {job_id}"));
+                return ActionResult::success("Force-started transfer");
+            }
+        }
         self.resume_job(job_id)
     }
 
     pub fn recheck_job(&self, job_id: &str) -> ActionResult {
-        // Re-verify existing files cleanly via librqbit overwrite/check
+        // Re-verify existing files cleanly via librqbit pause/unpause cycle
         let jm = self.jobs.read().iter().find(|j| j.id == job_id).cloned();
         let Some(meta) = jm else {
             return ActionResult::fail("Transfer not found.");
@@ -379,10 +407,14 @@ impl KyokoEngine {
         if let Some(sess) = self.session.read().clone() {
             if let Some(tid) = meta.rqbit_id {
                 if let Some(mgr) = sess.get(tid.into()) {
+                    let was_paused = meta.user_paused;
                     let _ = self.runtime.block_on(sess.pause(&mgr));
-                    let _ = self.runtime.block_on(sess.unpause(&mgr));
+                    std::thread::sleep(std::time::Duration::from_millis(120));
+                    if !was_paused {
+                        let _ = self.runtime.block_on(sess.unpause(&mgr));
+                    }
                     self.log("info", &format!("Piece verification requested for {}", meta.name));
-                    return ActionResult::success("Recheck started");
+                    return ActionResult::success("Piece recheck triggered");
                 }
             }
         }
@@ -398,7 +430,10 @@ impl KyokoEngine {
             if let Some(tid) = meta.rqbit_id {
                 if let Some(mgr) = sess.get(tid.into()) {
                     let _ = self.runtime.block_on(sess.pause(&mgr));
-                    let _ = self.runtime.block_on(sess.unpause(&mgr));
+                    std::thread::sleep(std::time::Duration::from_millis(120));
+                    if !meta.user_paused {
+                        let _ = self.runtime.block_on(sess.unpause(&mgr));
+                    }
                     self.log("info", &format!("Tracker reannounce triggered for {}", meta.name));
                     return ActionResult::success("Reannounce sent to trackers");
                 }
@@ -416,6 +451,7 @@ impl KyokoEngine {
         let state = jm.super_seeding;
         let name = jm.name.clone();
         drop(guard);
+        self.persist_queue();
         self.log("info", &format!("Super-seeding {} for {}", if state { "ON" } else { "OFF" }, name));
         let mut res = ActionResult::success(if state { "Super-seeding ON" } else { "Super-seeding OFF" });
         res.value_flag = state;
@@ -426,15 +462,18 @@ impl KyokoEngine {
         let Some(sess) = self.session.read().clone() else {
             return ActionResult::fail("Engine session not initialized.");
         };
-        let output_dir = target_path
-            .parent()
+        // With an explicit folder librqbit adds no sub-folder: a shared folder is its own
+        // output folder, a shared file lives in its parent.
+        let base = if target_path.is_dir() { Some(target_path) } else { target_path.parent() };
+        let output_dir = base
             .map(|p| p.to_string_lossy().to_string())
             .filter(|s| !s.is_empty());
         let res = self.runtime.block_on(sess.add_torrent(
             AddTorrent::from_bytes(torrent_bytes),
             Some(AddTorrentOptions {
                 paused: false,
-                overwrite: false,
+                // The files already exist; this opens and verifies them, it does not truncate.
+                overwrite: true,
                 output_folder: output_dir,
                 ..Default::default()
             }),
@@ -488,35 +527,122 @@ impl KyokoEngine {
             .find(|j| !target_hash.is_empty() && j.info_hash.to_ascii_lowercase() == target_hash)
             .map(|j| (j.id.clone(), j.rqbit_id));
         let Some((job_id, tid)) = entry else {
-            return ActionResult::fail(if enable {
-                "Torrent files not loaded — re-add to seed."
-            } else {
-                "Transfer not active."
-            });
+            if !enable {
+                return ActionResult::fail("Transfer not active.");
+            }
+            // Re-mount from Published uploads if the .torrent & payload still exist on disk.
+            let upload_match = self
+                .uploads
+                .read()
+                .iter()
+                .find(|u| !target_hash.is_empty() && u.info_hash.to_ascii_lowercase() == target_hash)
+                .cloned();
+            if let Some(up) = upload_match {
+                let tpath = std::path::Path::new(&up.torrent_path);
+                let target = std::path::Path::new(&up.target_path);
+                if tpath.is_file() && target.exists() {
+                    if let Ok(bytes) = std::fs::read(tpath) {
+                        let res = self.add_seed_torrent(bytes, target, "Uploads".to_string());
+                        if res.ok {
+                            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                            if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.info_hash.to_ascii_lowercase() == target_hash) {
+                                jm.manual_seed_override = true;
+                                jm.completed_at = now;
+                            }
+                            self.persist_queue();
+                        }
+                        return res;
+                    }
+                }
+            }
+            // Re-mount from Library history if its files still exist on disk.
+            let hist_match = self
+                .history
+                .read()
+                .iter()
+                .find(|h| !target_hash.is_empty() && h.info_hash.to_ascii_lowercase() == target_hash)
+                .cloned();
+            if let Some(hist) = hist_match {
+                let jdir = std::path::Path::new(&hist.job_dir);
+                if !hist.magnet.trim().is_empty() && jdir.exists() {
+                    if let Some(sess) = self.session.read().clone() {
+                        let add_res = self.runtime.block_on(sess.add_torrent(
+                            AddTorrent::from_url(hist.magnet.trim()),
+                            Some(AddTorrentOptions {
+                                paused: false,
+                                overwrite: true,
+                                output_folder: Some(hist.job_dir.clone()),
+                                ..Default::default()
+                            }),
+                        ));
+                        match add_res {
+                            Ok(resp) => {
+                                if let Some(handle) = resp.into_handle() {
+                                    let ih = handle.info_hash().as_string();
+                                    let nm = handle.name().unwrap_or_else(|| hist.name.clone());
+                                    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                                    if !self.jobs.read().iter().any(|j| j.info_hash.eq_ignore_ascii_case(&ih)) {
+                                        self.jobs.write().push(JobMeta {
+                                            id: format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
+                                            rqbit_id: Some(handle.id()),
+                                            name: nm,
+                                            category: hist.category.clone(),
+                                            source_uri: hist.magnet.clone(),
+                                            torrent_path: String::new(),
+                                            info_hash: ih,
+                                            job_dir: handle.output_folder().to_string_lossy().to_string(),
+                                            sequential: false,
+                                            super_seeding: false,
+                                            dl_limit: "0".to_string(),
+                                            ul_limit: "0".to_string(),
+                                            user_paused: false,
+                                            created_at: now,
+                                            completed_at: now,
+                                            manual_seed_override: true,
+                                            notified_complete: true,
+                                            notified_error: false,
+                                            last_note: "Seeding".to_string(),
+                                        });
+                                    }
+                                    self.persist_queue();
+                                    return ActionResult::success("Seeding started");
+                                }
+                            }
+                            Err(e) => return ActionResult::fail(format!("Seed start failed: {e}")),
+                        }
+                    }
+                }
+            }
+            return ActionResult::fail("Files not found on disk — re-add to seed.");
         };
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        if !enable {
+            if let (Some(sess), Some(id)) = (self.session.read().clone(), tid) {
+                if let Some(handle) = sess.get(id.into()) {
+                    let _ = self.runtime.block_on(sess.pause(&handle));
+                }
+            }
+            if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
+                jm.user_paused = true;
+                jm.manual_seed_override = false;
+                jm.last_note = "Seeding stopped".to_string();
+            }
+            self.persist_queue();
+            return ActionResult::success("Seeding stopped");
+        }
         let (Some(sess), Some(id)) = (self.session.read().clone(), tid) else {
             return ActionResult::fail("Engine session unavailable.");
         };
         if let Some(handle) = sess.get(id.into()) {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-            if enable {
-                let _ = self.runtime.block_on(sess.unpause(&handle));
-                if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
-                    jm.user_paused = false;
-                    jm.manual_seed_override = true;
-                    jm.completed_at = now;
-                }
-                self.persist_queue();
-                ActionResult::success("Seeding started")
-            } else {
-                let _ = self.runtime.block_on(sess.pause(&handle));
-                if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
-                    jm.user_paused = true;
-                    jm.manual_seed_override = false;
-                }
-                self.persist_queue();
-                ActionResult::success("Seeding stopped")
+            let _ = self.runtime.block_on(sess.unpause(&handle));
+            if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
+                jm.user_paused = false;
+                jm.manual_seed_override = true;
+                jm.completed_at = now;
+                jm.last_note = "Seeding".to_string();
             }
+            self.persist_queue();
+            ActionResult::success("Seeding started")
         } else {
             ActionResult::fail("Torrent handle unavailable.")
         }
@@ -537,33 +663,84 @@ impl KyokoEngine {
         }
     }
 
+    /// librqbit fixes a torrent's trackers when it is added, so new ones are applied by
+    /// re-attaching the same torrent (same folder, selection and pause state, files kept).
     pub fn add_trackers(&self, job_id: &str, trackers_raw: &str) -> ActionResult {
         let jm = self.jobs.read().iter().find(|j| j.id == job_id).cloned();
         let Some(meta) = jm else {
             return ActionResult::fail("Transfer not found.");
         };
-        let mut count = 0u32;
-        if let Some(sess) = self.session.read().clone() {
-            for line in trackers_raw.lines() {
-                let t = line.trim();
-                if let Ok(u) = url::Url::parse(t) {
-                    if let Some(tid) = meta.rqbit_id {
-                        if let Some(mgr) = sess.get(tid.into()) {
-                            let _ = mgr; // Note: librqbit stores session/magnet trackers per torrent
-                            let _ = u;
-                            count += 1;
-                        }
-                    }
-                }
-            }
+        let wanted: HashSet<String> = trackers_raw
+            .split_whitespace()
+            .filter_map(|t| url::Url::parse(t).ok())
+            .filter(|u| matches!(u.scheme(), "http" | "https" | "udp") && u.host_str().is_some())
+            .map(|u| u.to_string())
+            .collect();
+        if wanted.is_empty() {
+            return ActionResult::fail("No valid tracker URLs provided");
         }
-        let mut res = ActionResult::success(if count > 0 {
-            format!("Queued {count} tracker(s)")
-        } else {
-            "No valid tracker URLs provided".to_string()
-        });
-        res.ok = count > 0;
-        res.count = count;
+        let (Some(sess), Some(tid)) = (self.session.read().clone(), meta.rqbit_id) else {
+            return ActionResult::fail("Transfer handle unavailable.");
+        };
+        let Some(handle) = sess.get(tid.into()) else {
+            return ActionResult::fail("Transfer handle unavailable.");
+        };
+        let Ok((private, bytes)) = handle.with_metadata(|m| (m.info.info().private, m.torrent_bytes.clone())) else {
+            return ActionResult::fail("Wait until the torrent details have loaded.");
+        };
+        if private {
+            return ActionResult::fail("Private torrents only use their own tracker.");
+        }
+
+        let existing: HashSet<String> = handle.shared().trackers.iter().map(|u| u.to_string()).collect();
+        let added = wanted.difference(&existing).count() as u32;
+        if added == 0 {
+            return ActionResult::fail("Those trackers are already added.");
+        }
+
+        let paused = handle.is_paused();
+        let only_files = handle.only_files();
+        let output = handle.output_folder().to_string_lossy().to_string();
+        drop(handle);
+
+        let attach = |trackers: &HashSet<String>| {
+            self.runtime.block_on(sess.add_torrent(
+                AddTorrent::from_bytes(bytes.to_vec()),
+                Some(AddTorrentOptions {
+                    paused,
+                    overwrite: true,
+                    only_files: only_files.clone(),
+                    output_folder: Some(output.clone()),
+                    trackers: Some(trackers.iter().cloned().collect()),
+                    ..Default::default()
+                }),
+            ))
+        };
+
+        if let Err(e) = self.runtime.block_on(sess.delete(tid.into(), false)) {
+            return ActionResult::fail(format!("Could not update trackers: {e}"));
+        }
+        let all: HashSet<String> = existing.union(&wanted).cloned().collect();
+        let mut failure = None;
+        let response = match attach(&all) {
+            Ok(response) => Some(response),
+            Err(e) => {
+                failure = Some(e.to_string());
+                attach(&existing).ok()
+            }
+        };
+        let new_id = response.and_then(|r| r.into_handle()).map(|h| h.id());
+        if let Some(job) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
+            job.rqbit_id = new_id;
+        }
+        self.persist_queue();
+
+        if let Some(e) = failure {
+            return ActionResult::fail(format!("Could not update trackers: {e}"));
+        }
+        self.log("info", &format!("Added {added} tracker(s) to {}", meta.name));
+        let mut res = ActionResult::success(format!("Added {added} tracker(s)"));
+        res.count = added;
         res
     }
 

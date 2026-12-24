@@ -64,7 +64,7 @@ class Aria2Engine:
 
         active_dl = cfg["alt_dl_limit"] if cfg.get("alt_speed_enabled") else cfg.get("dl_limit", "0")
         active_ul = cfg["alt_ul_limit"] if cfg.get("alt_speed_enabled") else cfg.get("ul_limit", "0")
-        seed_time = max(0, int(cfg.get("seed_time", 0) or 0))
+        seed_time = max(0, int(cfg.get("seed_time", 360) or 0)) if cfg.get("seed_downloads", False) else 0
         seed_ratio = max(0.0, float(cfg.get("seed_ratio", 0.0) or 0.0))
         bt_port = int(cfg.get("bt_port", 6881) or 6881)
         raw_mp = str(cfg.get("max_peers", "auto") or "auto").strip().lower()

@@ -12,7 +12,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -31,17 +33,24 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -53,6 +62,8 @@ import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
 import kotlin.math.roundToInt
+
+val LocalKyokoHapticsEnabled = compositionLocalOf { true }
 
 @Composable
 fun M3ESectionLabel(
@@ -151,6 +162,7 @@ fun M3ESegmentedItem(
         Modifier
     }
 
+    val hapticsAllowed = LocalKyokoHapticsEnabled.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -163,6 +175,7 @@ fun M3ESegmentedItem(
                     Modifier.combinedClickable(
                         interactionSource = interaction,
                         indication = null,
+                        hapticFeedbackEnabled = hapticsAllowed,
                         onClick = { onClick?.invoke() },
                         onLongClick = onLongClick,
                     )
@@ -408,52 +421,76 @@ fun M3ESegmentedControl(
     if (options.isEmpty()) return
     val clamped = selectedIndex.coerceIn(0, options.lastIndex)
 
-    Row(
+    val animatedIndex by animateFloatAsState(
+        targetValue = clamped.toFloat(),
+        animationSpec = spring(
+            dampingRatio = 0.86f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "segIndicatorIndex",
+    )
+    val indicatorFill = palette.bgSheet
+    val indicatorStroke = palette.borderSubtle
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(40.dp)
             .clip(KyokoShapes.Pill)
             .background(palette.bgSurface2)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        options.forEachIndexed { idx, label ->
-            val active = idx == clamped
-            val pillBg by animateColorAsState(
-                targetValue = if (active) palette.bgSheet else Color.Transparent,
-                animationSpec = androidx.compose.animation.core.tween(160),
-                label = "segBg_$idx",
-            )
-            val txtColor by animateColorAsState(
-                targetValue = if (active) palette.inkPrimary else palette.inkMuted,
-                animationSpec = androidx.compose.animation.core.tween(160),
-                label = "segTxt_$idx",
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(34.dp)
-                    .clip(KyokoShapes.Pill)
-                    .background(pillBg)
-                    .then(
-                        if (active) Modifier.border(1.dp, palette.borderSubtle, KyokoShapes.Pill) else Modifier,
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onSelect(idx) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = typo.caption.copy(
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    ),
-                    color = txtColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            .padding(3.dp)
+            .drawBehind {
+                val slotW = size.width / options.size
+                val radius = CornerRadius(size.height / 2f, size.height / 2f)
+                val left = slotW * animatedIndex
+                val pillSize = Size(slotW, size.height)
+                drawRoundRect(
+                    color = indicatorFill,
+                    topLeft = Offset(left, 0f),
+                    size = pillSize,
+                    cornerRadius = radius,
                 )
+                drawRoundRect(
+                    color = indicatorStroke,
+                    topLeft = Offset(left, 0f),
+                    size = pillSize,
+                    cornerRadius = radius,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            options.forEachIndexed { idx, label ->
+                val active = idx == clamped
+                val txtColor by animateColorAsState(
+                    targetValue = if (active) palette.inkPrimary else palette.inkMuted,
+                    animationSpec = androidx.compose.animation.core.tween(180),
+                    label = "segTxt_$idx",
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(KyokoShapes.Pill)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onSelect(idx) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = typo.caption.copy(
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = txtColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -472,6 +509,7 @@ fun M3ETextField(
     leadingIcon: KyokoIconName? = null,
     trailingContent: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -515,6 +553,7 @@ fun M3ETextField(
                     maxLines = maxLines,
                     cursorBrush = SolidColor(palette.accent),
                     keyboardOptions = keyboardOptions,
+                    visualTransformation = visualTransformation,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
