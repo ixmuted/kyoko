@@ -129,6 +129,57 @@ class TestWebSlimAndFixes(unittest.TestCase):
             finally:
                 config.CONFIG["WORK_DIR"] = orig_work
 
+    def test_storage_used_drops_when_file_deleted_or_moved(self):
+        import shutil, time
+        with tempfile.TemporaryDirectory(prefix="kyoko_move_test_") as td:
+            # Dedicated KYOKO folder (like default ~/Downloads/KYOKO)
+            kyoko_root = Path(td) / "KYOKO"
+            job_dir = kyoko_root / "job_abc123"
+            job_dir.mkdir(parents=True)
+            dl_file = job_dir / "movie.mkv"
+            dl_file.write_bytes(b"x" * 4096)
+
+            # Pre-existing user file published via Upload (should not count)
+            pub_file = Path(td) / "my_upload.zip"
+            pub_file.write_bytes(b"u" * 9999)
+
+            orig_work = config.CONFIG["WORK_DIR"]
+            try:
+                config.CONFIG["WORK_DIR"] = str(kyoko_root)
+                mgr = MonitorMixin.__new__(MonitorMixin)
+                mgr.lock = __import__("threading").RLock()
+                mgr.jobs = {
+                    "abc123": {"id": "abc123", "job_dir": str(job_dir), "files": [{"full": str(dl_file), "size": 4096}]},
+                    "seed1": {"id": "seed1", "dedupe_key": "seed:deadbeef", "job_dir": str(pub_file.parent), "files": [{"full": str(pub_file)}]},
+                }
+                mgr.history = [
+                    {"id": "abc123", "status": "complete", "save_path": str(job_dir)},
+                    {"id": "up1", "status": "uploaded", "save_path": str(pub_file)},
+                ]
+                mgr._last_storage_scan = 0.0
+                mgr._storage_used = 0
+
+                # Initially counts only the downloaded file (4096), not the uploaded file
+                self.assertEqual(mgr._compute_storage_used(), 4096)
+
+                # Move file to another folder inside KYOKO root -> no longer at downloaded path -> 0
+                moved_inside = kyoko_root / "Watched"
+                moved_inside.mkdir()
+                shutil.move(str(dl_file), str(moved_inside / "movie.mkv"))
+                mgr._last_storage_scan = time.time() - 3.0  # > 2.5s TTL
+                self.assertEqual(mgr._compute_storage_used(), 0)
+
+                # Move file back, verify it counts again, then delete it -> 0
+                shutil.move(str(moved_inside / "movie.mkv"), str(dl_file))
+                mgr._last_storage_scan = 0.0
+                self.assertEqual(mgr._compute_storage_used(), 4096)
+
+                dl_file.unlink()
+                mgr._last_storage_scan = time.time() - 3.0
+                self.assertEqual(mgr._compute_storage_used(), 0)
+            finally:
+                config.CONFIG["WORK_DIR"] = orig_work
+
     def test_asset_match_never_picks_web_slim_for_desktop(self):
         assets = [
             {"name": "kyoko-web-slim.zip", "browser_download_url": "https://github.com/ixmuted/kyoko/releases/download/v1.2.0/kyoko-web-slim.zip"},

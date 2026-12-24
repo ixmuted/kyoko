@@ -174,6 +174,7 @@ class SettingsQueueMixin:
                 os.makedirs(new_dir, exist_ok=True)
                 s["download_dir"] = new_dir
                 CONFIG["WORK_DIR"] = new_dir
+                self._last_storage_scan = 0.0
 
             if "max_parallel" in patch:
                 s["max_parallel"] = max(1, min(16, int(patch["max_parallel"])))
@@ -582,6 +583,7 @@ class JobsControlMixin:
                 if job_id in self.jobs:
                     self.jobs[job_id]["job_dir"] = dest_job_dir
                     self.jobs[job_id]["files"] = list_job_files(dest_job_dir)
+                self._last_storage_scan = 0.0
             self._log("info", f"Moved {job['name']} to {dest_job_dir}")
             self._persist_queue(force=True)
             return {"ok": True, "job_dir": dest_job_dir}
@@ -1639,6 +1641,7 @@ class MonitorMixin:
 
         if done_snap is not None:
             self._record_history(done_snap, "complete")
+        self._last_storage_scan = 0.0
         self._persist_queue(force=True)
         if should_auto_drive:
             self.start_drive_sync(job_id)
@@ -1740,73 +1743,69 @@ class MonitorMixin:
 
     def _compute_storage_used(self):
         now = time.time()
-        if (now - self._last_storage_scan) < 60.0 and self._last_storage_scan > 0:
+        if (now - self._last_storage_scan) < 2.5 and self._last_storage_scan > 0:
             return self._storage_used
         self._last_storage_scan = now
-        from app.engine.helpers import scan_directory_size
         with self.lock:
-            has_jobs = bool(self.jobs)
             job_paths = []
             for j in self.jobs.values():
+                if str(j.get("dedupe_key") or "").startswith("seed:"):
+                    continue
                 if j.get("job_dir"):
                     job_paths.append(j["job_dir"])
                 for f in (j.get("files") or []):
-                    if isinstance(f, dict) and f.get("path"):
-                        job_paths.append(f["path"])
+                    if isinstance(f, dict):
+                        fp = f.get("full") or f.get("path")
+                        if fp:
+                            job_paths.append(fp)
             hist_paths = [
                 h.get("save_path")
                 for h in self.history
-                if isinstance(h, dict) and h.get("save_path")
+                if isinstance(h, dict) and h.get("save_path") and str(h.get("status") or "").lower() != "uploaded"
             ]
 
         work_dir = os.path.abspath(CONFIG["WORK_DIR"])
-        state_dir = os.path.abspath(CONFIG.get("STATE_DIR") or "")
-        base_name = os.path.basename(work_dir).lower()
-        is_dedicated = base_name in ("kyoko", "kyoko_downloads", "kyoko-downloads") or (
-            bool(state_dir) and (work_dir == state_dir or work_dir.startswith(state_dir + os.sep))
-        )
+        work_real = os.path.realpath(work_dir)
+        seen_dirs = set()
+        seen_files = set()
+        total = 0
 
-        if is_dedicated:
-            total = scan_directory_size(work_dir, has_jobs)
-        else:
-            seen_dirs = set()
-            seen_files = set()
-            total = 0
-            work_real = os.path.realpath(work_dir)
-            for raw in job_paths + hist_paths:
-                if not raw:
+        for raw in job_paths + hist_paths:
+            if not raw:
+                continue
+            try:
+                real = os.path.realpath(str(raw))
+            except Exception:
+                continue
+            if real == work_real or not os.path.exists(real):
+                continue
+            if os.path.isdir(real):
+                if any(real == d or real.startswith(d + os.sep) for d in seen_dirs):
                     continue
+                seen_dirs.add(real)
                 try:
-                    real = os.path.realpath(str(raw))
-                except Exception:
+                    for root_d, _dirs, files in os.walk(real):
+                        for fn in files:
+                            if fn.endswith(".aria2"):
+                                continue
+                            fp = os.path.join(root_d, fn)
+                            if fp in seen_files:
+                                continue
+                            seen_files.add(fp)
+                            try:
+                                total += os.path.getsize(fp)
+                            except OSError:
+                                pass
+                except OSError:
+                    pass
+            elif os.path.isfile(real):
+                if real in seen_files or any(real.startswith(d + os.sep) for d in seen_dirs):
                     continue
-                if real == work_real:
-                    continue
-                if os.path.isdir(real):
-                    if any(real == d or real.startswith(d + os.sep) for d in seen_dirs):
-                        continue
-                    seen_dirs.add(real)
-                    try:
-                        for root_d, _dirs, files in os.walk(real):
-                            for fn in files:
-                                fp = os.path.join(root_d, fn)
-                                if fp in seen_files:
-                                    continue
-                                seen_files.add(fp)
-                                try:
-                                    total += os.path.getsize(fp)
-                                except OSError:
-                                    pass
-                    except OSError:
-                        pass
-                elif os.path.isfile(real):
-                    if real in seen_files or any(real.startswith(d + os.sep) for d in seen_dirs):
-                        continue
-                    seen_files.add(real)
-                    try:
-                        total += os.path.getsize(real)
-                    except OSError:
-                        pass
+                seen_files.add(real)
+                try:
+                    total += os.path.getsize(real)
+                except OSError:
+                    pass
 
         self._storage_used = total
         return total
