@@ -168,6 +168,8 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
 
     def test_library_date_comma_dot_plural_and_aligned_columns(self):
         html = render_history_page(_DummyManager(), 6888, "tok")
+        self.assertIn("if (!hasLoadedOnce)", html)
+        self.assertIn("if (tab.dataset.libStatus === statusFilter) return;", html)
         self.assertIn("return wk + ', ' + d.getDate() + ' ' + mo + yr;", html)
         self.assertIn("group-dot", html)
         self.assertIn("n === 1 ? ' item' : ' items'", html)
@@ -181,10 +183,69 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertNotIn('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage', html.split("<noscript>")[0])
         self.assertTrue(getattr(KyokoHandlerBase, "disable_nagle_algorithm", False))
 
-    def test_workstation_current_session_only(self):
+    def test_workstation_restores_unfinished_queue_across_restarts(self):
+        import tempfile
+        from app.engine.factory import ParallelTorrentManager
+
         with open("app/engine/factory.py", encoding="utf-8") as fh:
             fsrc = fh.read()
-        self.assertNotIn("self._restore_queue()", fsrc)
+        self.assertIn("self._restore_queue()", fsrc)
+
+        rpc_calls = []
+
+        class _FakeEngine:
+            def rpc(self, method, params=None):
+                rpc_calls.append((method, params))
+                if method == "aria2.addUri":
+                    return f"gid_{len(rpc_calls)}"
+                if method == "aria2.tellStatus":
+                    gid = (params or [""])[0]
+                    if gid == "gid_2":
+                        return {"status": "paused", "completedLength": "250", "totalLength": "1000"}
+                    return {"status": "active", "completedLength": "500", "totalLength": "1000"}
+                return "ok"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            qfile = Path(tmp) / "queue.json"
+            qfile.write_text(json.dumps([
+                {
+                    "id": "j_dl",
+                    "source_uri": "magnet:?xt=urn:btih:" + "a" * 40,
+                    "name": "Active Download",
+                    "status": "downloading",
+                    "done_bytes": 500,
+                    "total_bytes": 1000,
+                    "pct": 50.0,
+                    "job_dir": str(Path(tmp) / "job_dl"),
+                },
+                {
+                    "id": "j_paused",
+                    "source_uri": "magnet:?xt=urn:btih:" + "b" * 40,
+                    "name": "Paused Download",
+                    "status": "paused",
+                    "done_bytes": 250,
+                    "total_bytes": 1000,
+                    "pct": 25.0,
+                    "job_dir": str(Path(tmp) / "job_paused"),
+                },
+                {
+                    "id": "j_done",
+                    "source_uri": "magnet:?xt=urn:btih:" + "c" * 40,
+                    "name": "Completed Transfer",
+                    "status": "complete",
+                    "job_dir": str(Path(tmp) / "job_done"),
+                },
+            ]), encoding="utf-8")
+            with mock.patch.dict(cfg.CONFIG, {"QUEUE_FILE": str(qfile), "STATE_DIR": tmp, "WORK_DIR": tmp}):
+                mgr = ParallelTorrentManager(_FakeEngine(), [], settings=dict(cfg.DEFAULT_SETTINGS))
+                try:
+                    self.assertIn("j_dl", mgr.jobs)
+                    self.assertIn("j_paused", mgr.jobs)
+                    self.assertNotIn("j_done", mgr.jobs)
+                    self.assertEqual(mgr.jobs["j_paused"]["status"], "paused")
+                    self.assertEqual(mgr.jobs["j_dl"]["name"], "Active Download")
+                finally:
+                    mgr.shutdown()
 
 
     def test_settings_alignment_path_input_and_session_recently_viewed(self):

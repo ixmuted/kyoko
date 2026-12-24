@@ -103,7 +103,8 @@ class ParallelTorrentManager(
         self._search_cache = {}
         self._log("info", "KYOKO engine initialized")
 
-        # Workstation shows only the current session's transfers; past sessions remain in Library (/history).
+        # Restore unfinished transfers (resolving/downloading/queued/paused) across restarts; completed transfers stay in Library (/history).
+        self._restore_queue()
 
         self.monitor_thread = threading.Thread(target=self._monitor_loop, daemon=True)
         self.monitor_thread.start()

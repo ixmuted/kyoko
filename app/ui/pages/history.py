@@ -8,7 +8,7 @@ HISTORY_JS = r"""
 (function () {
   var el = function (id) { return document.getElementById(id); }, K = window.KYOKO;
   var ILL = __ILL_LIB__;
-  var hp = 1, hasMore = true, loadSeq = 0, q = '', statusFilter = 'all', items = [], seenIds = new Set(), loading = false, sel = new Set(), selecting = false;
+  var hp = 1, hasMore = true, loadSeq = 0, hasLoadedOnce = false, q = '', statusFilter = 'all', items = [], seenIds = new Set(), loading = false, sel = new Set(), selecting = false;
   var LIB_ST = {
     complete: ['Completed', 'ok', 'circle-check'],
     error: ['Failed', 'err', 'triangle-alert'],
@@ -217,12 +217,10 @@ HISTORY_JS = r"""
     loading = true;
     var nextPage = isReset ? 1 : (hp + 1);
     if (isReset) {
-      hp = 1;
-      hasMore = true;
-      items = [];
-      seenIds = new Set();
-      el('libList').className = '';
-      el('libList').innerHTML = libSkelHtml(4);
+      if (!hasLoadedOnce) {
+        el('libList').className = '';
+        el('libList').innerHTML = libSkelHtml(4);
+      }
       syncSentinel(false);
     } else {
       syncSentinel(true);
@@ -239,7 +237,12 @@ HISTORY_JS = r"""
       }
       return;
     }
+    hasLoadedOnce = true;
     var batch = r.items || [];
+    if (isReset) {
+      items = [];
+      seenIds = new Set();
+    }
     hp = nextPage;
     batch.forEach(function (h) {
       if (h && h.id && !seenIds.has(h.id)) {
@@ -312,6 +315,7 @@ HISTORY_JS = r"""
     }
     var tab = e.target.closest('[data-lib-status]');
     if (tab) {
+      if (tab.dataset.libStatus === statusFilter) return;
       statusFilter = tab.dataset.libStatus;
       $$('[data-lib-status]').forEach(function (t) {
         var on = t === tab;
