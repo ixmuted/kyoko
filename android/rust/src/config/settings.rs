@@ -89,6 +89,9 @@ pub struct AppSettings {
     pub dl_limit: String,
     pub ul_limit: String,
     pub dl_ul_limit: String,
+    pub max_storage_limit: String,
+    pub daily_data_limit: String,
+    pub min_battery_percent: u32,
     pub alt_speed_enabled: bool,
     pub alt_dl_limit: String,
     pub alt_ul_limit: String,
@@ -107,6 +110,14 @@ pub struct AppSettings {
     pub announce_to_all_trackers: bool,
     pub require_crypto: bool,
     pub proxy_url: String,
+    pub anonymous_mode: bool,
+    pub privacy_mask_ip: bool,
+    pub privacy_kill_switch: bool,
+    pub tor_socks5_proxy: String,
+    pub disable_dht_anon: bool,
+    pub disable_lpd_pex_anon: bool,
+    pub doh_enabled: bool,
+    pub ip_blocklist_enabled: bool,
     pub disk_cache_mb: u32,
     pub file_allocation: String,
     pub save_metadata: bool,
@@ -126,6 +137,8 @@ pub struct AppSettings {
 
     pub ephemeral_mode: bool,
     pub dedupe_downloads: bool,
+    pub safe_search: bool,
+    pub security_protection_level: String,
     pub malware_guard: bool,
     pub malware_magic_scan: bool,
     pub auto_update_check: bool,
@@ -164,6 +177,9 @@ impl Default for AppSettings {
             dl_limit: "0".to_string(),
             ul_limit: "0".to_string(),
             dl_ul_limit: "64K".to_string(),
+            max_storage_limit: "0".to_string(),
+            daily_data_limit: "0".to_string(),
+            min_battery_percent: 5,
             alt_speed_enabled: false,
             alt_dl_limit: "2M".to_string(),
             alt_ul_limit: "512K".to_string(),
@@ -181,6 +197,14 @@ impl Default for AppSettings {
             announce_to_all_trackers: true,
             require_crypto: false,
             proxy_url: String::new(),
+            anonymous_mode: false,
+            privacy_mask_ip: false,
+            privacy_kill_switch: false,
+            tor_socks5_proxy: String::new(),
+            disable_dht_anon: true,
+            disable_lpd_pex_anon: true,
+            doh_enabled: false,
+            ip_blocklist_enabled: false,
             disk_cache_mb: 64,
             file_allocation: "trunc".to_string(),
             save_metadata: true,
@@ -198,6 +222,8 @@ impl Default for AppSettings {
             haptics_enabled: false,
             ephemeral_mode: false,
             dedupe_downloads: true,
+            safe_search: false,
+            security_protection_level: "normal".to_string(),
             malware_guard: true,
             malware_magic_scan: true,
             auto_update_check: true,
@@ -259,6 +285,43 @@ impl AppSettings {
         self.dl_limit = sanitize_speed(&self.dl_limit, "0");
         self.ul_limit = sanitize_speed(&self.ul_limit, "0");
         self.dl_ul_limit = sanitize_speed(&self.dl_ul_limit, "64K");
+        fn sanitize_size_limit(val: &str) -> String {
+            let s = val.trim().to_ascii_uppercase();
+            if s.is_empty() || s == "0" || s == "OFF" || s == "NONE" || s == "UNLIMITED" {
+                return "0".to_string();
+            }
+            if s.len() >= 2 && (s.ends_with('M') || s.ends_with('G') || s.ends_with('T')) {
+                let num = &s[..s.len() - 1];
+                if !num.starts_with('0') && num.chars().all(|c| c.is_ascii_digit()) {
+                    if let Ok(n) = num.parse::<u64>() {
+                        let mult: u64 = match s.as_bytes()[s.len() - 1] {
+                            b'M' => 1024 * 1024,
+                            b'G' => 1024 * 1024 * 1024,
+                            _ => 1024 * 1024 * 1024 * 1024,
+                        };
+                        if let Some(total) = n.checked_mul(mult) {
+                            if total >= 10 * 1024 * 1024 && total <= 100 * 1024 * 1024 * 1024 * 1024 {
+                                return s;
+                            }
+                        }
+                    }
+                }
+            }
+            "0".to_string()
+        }
+        self.max_storage_limit = sanitize_size_limit(&self.max_storage_limit);
+        self.daily_data_limit = sanitize_size_limit(&self.daily_data_limit);
+        self.security_protection_level = self.security_protection_level.trim().to_ascii_lowercase();
+        if !matches!(self.security_protection_level.as_str(), "off" | "normal" | "strict") {
+            self.security_protection_level = if self.malware_guard { "normal".to_string() } else { "off".to_string() };
+        }
+        if self.security_protection_level == "off" {
+            self.malware_guard = false;
+        } else if self.security_protection_level == "strict" {
+            self.malware_guard = true;
+            self.malware_magic_scan = true;
+        }
+        self.min_battery_percent = self.min_battery_percent.min(50);
         self.alt_dl_limit = sanitize_speed(&self.alt_dl_limit, "2M");
         self.alt_ul_limit = sanitize_speed(&self.alt_ul_limit, "512K");
         let mp = self.max_peers.trim().to_ascii_lowercase();
@@ -284,6 +347,21 @@ impl AppSettings {
         } else {
             self.proxy_url = px.to_string();
         }
+        let tpx = self.tor_socks5_proxy.trim();
+        let tpx_ok = tpx.is_empty()
+            || (!tpx.chars().any(|c| c.is_whitespace())
+                && ["http://", "https://", "socks4://", "socks4a://", "socks5://", "socks5h://"]
+                    .iter()
+                    .any(|scheme| {
+                        tpx.len() > scheme.len()
+                            && tpx[..scheme.len()].eq_ignore_ascii_case(scheme)
+                            && !tpx[scheme.len()..].is_empty()
+                    }));
+        if !tpx_ok {
+            self.tor_socks5_proxy.clear();
+        } else {
+            self.tor_socks5_proxy = tpx.to_string();
+        }
         let mut seen = std::collections::HashSet::new();
         self.categories.retain(|c| {
             let trimmed = c.trim();
@@ -293,6 +371,37 @@ impl AppSettings {
             *c = c.trim().to_string();
         }
     }
+    pub fn effective_proxy_url(&self) -> String {
+        let px = self.proxy_url.trim();
+        if !px.is_empty() {
+            return px.to_string();
+        }
+        if self.privacy_mask_ip || self.anonymous_mode {
+            let tor = self.tor_socks5_proxy.trim();
+            if !tor.is_empty() {
+                return tor.to_string();
+            }
+        }
+        String::new()
+    }
+}
+
+pub fn parse_size_limit_bytes(raw: &str) -> u64 {
+    let s = raw.trim().to_ascii_uppercase();
+    if s.is_empty() || s == "0" {
+        return 0;
+    }
+    if s.len() >= 2 && (s.ends_with('M') || s.ends_with('G') || s.ends_with('T')) {
+        if let Ok(n) = s[..s.len() - 1].parse::<u64>() {
+            let mult: u64 = match s.as_bytes()[s.len() - 1] {
+                b'M' => 1024 * 1024,
+                b'G' => 1024 * 1024 * 1024,
+                _ => 1024 * 1024 * 1024 * 1024,
+            };
+            return n.saturating_mul(mult);
+        }
+    }
+    0
 }
 
 pub fn atomic_write_json<T: Serialize>(path: &Path, val: &T) -> anyhow::Result<()> {

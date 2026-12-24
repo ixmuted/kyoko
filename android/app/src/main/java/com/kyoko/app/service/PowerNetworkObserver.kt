@@ -7,12 +7,15 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.BatteryManager
 import android.os.PowerManager
 
 data class PowerNetworkState(
     val batterySaver: Boolean = false,
     val metered: Boolean = false,
     val offline: Boolean = false,
+    val batteryLevel: Int = 100,
+    val isCharging: Boolean = true,
 )
 
 class PowerNetworkObserver(
@@ -45,7 +48,10 @@ class PowerNetworkObserver(
         if (registered) return
         registered = true
         runCatching {
-            val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            val filter = IntentFilter().apply {
+                addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                addAction(Intent.ACTION_BATTERY_CHANGED)
+            }
             context.registerReceiver(powerReceiver, filter)
         }
         runCatching {
@@ -113,7 +119,26 @@ class PowerNetworkObserver(
                 }
             }
         }.getOrDefault(false to false)
-        return PowerNetworkState(batterySaver = batterySaver, metered = metered, offline = offline)
+        val (batLevel, charging) = runCatching {
+            val bi = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            if (bi != null) {
+                val lvl = bi.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = bi.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                val st = bi.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val pct = if (lvl >= 0) ((lvl * 100) / scale).coerceIn(0, 100) else 100
+                val chg = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+                pct to chg
+            } else {
+                100 to true
+            }
+        }.getOrDefault(100 to true)
+        return PowerNetworkState(
+            batterySaver = batterySaver,
+            metered = metered,
+            offline = offline,
+            batteryLevel = batLevel,
+            isCharging = charging,
+        )
     }
 
     fun currentState(): Pair<Boolean, Boolean> {

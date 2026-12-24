@@ -95,6 +95,7 @@ fun SettingsStorageEnginePage(
     var newFeedUrl by remember { mutableStateOf("") }
     var maxParDraft by remember(settings.maxParallel) { mutableStateOf(settings.maxParallel.toString()) }
     var seedRatioDraft by remember(settings.seedRatio) { mutableStateOf(settings.seedRatio.toString()) }
+    var maxStorageDraft by remember(settings.maxStorageLimit) { mutableStateOf(settings.maxStorageLimit) }
 
     val visibleCategories = remember(settings.categories) {
         settings.categories.filter { it.isNotBlank() && it != "Default" }
@@ -107,7 +108,7 @@ fun SettingsStorageEnginePage(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         M3ESectionLabel("Storage")
-        val storageCardCount = if (BuildConfig.PLAY_BUILD) 2 else 3
+        val storageCardCount = if (BuildConfig.PLAY_BUILD) 3 else 4
         val totalPool = (storageUsed + vmFree).coerceAtLeast(1L)
         val rawFraction = if (storageUsed <= 0L) 0f else (storageUsed.toFloat() / totalPool.toFloat()).coerceIn(0.02f, 1f)
         val animatedSweep by animateFloatAsState(
@@ -183,11 +184,74 @@ fun SettingsStorageEnginePage(
                     }
                 }
             }
+            M3ESegmentedItem(index = 1, count = storageCardCount) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        M3ETextField(
+                            value = maxStorageDraft,
+                            onValueChange = { maxStorageDraft = it },
+                            label = "Maximum storage limit (0 = No limit, e.g. 10G, 50G)",
+                            modifier = Modifier.weight(1f),
+                        )
+                        val storDirty = maxStorageDraft.trim().uppercase() != settings.maxStorageLimit.trim().uppercase()
+                        M3EPillButton(
+                            text = "Save",
+                            primary = true,
+                            compact = true,
+                            enabled = storDirty,
+                            onClick = {
+                                val v = SettingsValidators.normalizeSizeLimit(maxStorageDraft)
+                                if (v == null) {
+                                    onNotifyToast("Use 0 (No limit) or a valid size like 500M, 10G, or 1T", true)
+                                    maxStorageDraft = settings.maxStorageLimit
+                                    return@M3EPillButton
+                                }
+                                maxStorageDraft = v
+                                onUpdate(settings.copy(maxStorageLimit = v), false)
+                            },
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val presets = listOf("10G" to "10G", "25G" to "25G", "50G" to "50G", "100G" to "100G", "0" to "None")
+                        val cur = settings.maxStorageLimit.trim().uppercase()
+                        presets.forEach { (presetVal, presetLabel) ->
+                            val isSelected = cur == presetVal || (presetVal == "0" && (cur.isEmpty() || cur == "0"))
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(KyokoShapes.Pill)
+                                    .background(if (isSelected) palette.btnPrimaryBg else palette.bgSurface2)
+                                    .clickable {
+                                        maxStorageDraft = presetVal
+                                        onUpdate(settings.copy(maxStorageLimit = presetVal), false)
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 9.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = presetLabel,
+                                    style = typo.caption.copy(fontWeight = FontWeight.Medium),
+                                    color = if (isSelected) palette.btnPrimaryInk else palette.inkSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             M3EActionTile(
                 title = "Download folder",
                 subtitle = settings.downloadDir.ifBlank { "App downloads folder" },
                 icon = KyokoIconName.FolderOpen,
-                index = 1,
+                index = 2,
                 count = storageCardCount,
                 onClick = onPickDownloadFolder,
             )
@@ -195,7 +259,7 @@ fun SettingsStorageEnginePage(
                 title = if (hasAllFilesAccess) "All files access granted" else "Grant all files access",
                 subtitle = if (hasAllFilesAccess) "Ready to save directly to public folders" else "Optional for saving to shared Download folders",
                 icon = if (hasAllFilesAccess) KyokoIconName.ShieldCheck else KyokoIconName.ShieldAlert,
-                index = 2,
+                index = 3,
                 count = storageCardCount,
                 onClick = onRequestAllFilesAccess,
             )

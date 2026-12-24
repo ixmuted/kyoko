@@ -83,7 +83,7 @@ object Formatters {
             diff < 86400L -> "${diff / 3600L}h ago"
             diff < 604800L -> "${diff / 86400L}d ago"
             else -> {
-                val fmt = SimpleDateFormat("MMM d", Locale.US)
+                val fmt = SimpleDateFormat("MMM d, yyyy", Locale.US)
                 fmt.format(Date(epochSeconds * 1000L))
             }
         }
@@ -91,7 +91,7 @@ object Formatters {
 
     fun formatDateTime(epochSeconds: Long): String {
         if (epochSeconds <= 0L) return "—"
-        val fmt = SimpleDateFormat("MMM d, HH:mm", Locale.US)
+        val fmt = SimpleDateFormat("MMM d, yyyy, HH:mm", Locale.US)
         return fmt.format(Date(epochSeconds * 1000L))
     }
 

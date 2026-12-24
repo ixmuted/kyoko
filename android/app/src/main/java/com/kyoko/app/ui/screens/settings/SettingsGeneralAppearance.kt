@@ -148,7 +148,7 @@ fun SettingsAppearancePage(
                     val levels = listOf("minimal", "balanced", "detailed")
                     val cur = levels.indexOf(settings.cardDetailLevel.lowercase()).takeIf { it >= 0 } ?: 1
                     M3ESegmentedControl(
-                        options = listOf("Minimal", "Balanced", "Detailed"),
+                        options = listOf("Compact", "Balanced", "Detailed"),
                         selectedIndex = cur,
                         onSelect = { onUpdate(settings.copy(cardDetailLevel = levels[it]), false) },
                     )

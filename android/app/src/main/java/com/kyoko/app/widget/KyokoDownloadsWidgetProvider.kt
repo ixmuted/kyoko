@@ -56,9 +56,9 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
 
             // Everything the widget shows is in the signature, so unchanged content is never redrawn.
             val active = activeDownloads(snapshot)
-            val nightMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            val isDark = resolveAppDarkTheme(context, snapshot)
             val sig = buildString {
-                append(nightMode).append(':').append(active.size).append(':').append(isOffline(context))
+                append(if (isDark) "dark" else "light").append(':').append(active.size).append(':').append(isOffline(context))
                 active.take(MAX_ROWS).forEach { j ->
                     append('|').append(j.id).append(':').append(j.name).append(':')
                     append(j.pct.roundToInt()).append(':').append(j.status)
@@ -69,6 +69,27 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
             lastSignature = sig
             for (id in ids) {
                 manager.updateAppWidget(id, buildViews(context, snapshot))
+            }
+        }
+
+        private fun resolveAppDarkTheme(context: Context, snapshot: EngineSnapshotUi?): Boolean {
+            val fromSnap = snapshot?.settings?.theme?.lowercase()
+            val themeMode = if (!fromSnap.isNullOrBlank()) {
+                fromSnap
+            } else {
+                // Fallback to persisted settings.json if process just started for a widget refresh
+                runCatching {
+                    val f = java.io.File(context.filesDir, "kyoko_state/settings.json")
+                    if (f.isFile) {
+                        val txt = f.readText()
+                        Regex("\"theme\"\s*:\s*\"([a-zA-Z]+)\"").find(txt)?.groupValues?.getOrNull(1)?.lowercase()
+                    } else null
+                }.getOrNull() ?: "system"
+            }
+            return when (themeMode) {
+                "dark" -> true
+                "light" -> false
+                else -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
             }
         }
 
@@ -97,6 +118,26 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
 
         private fun buildViews(context: Context, snapshot: EngineSnapshotUi?): RemoteViews {
             val rv = RemoteViews(context.packageName, R.layout.widget_kyoko_downloads)
+            val isDark = resolveAppDarkTheme(context, snapshot)
+            val inkPrimary = if (isDark) 0xFFF3F0EA.toInt() else 0xFF1C1B19.toInt()
+            val inkMuted = if (isDark) 0xFFA09C94.toInt() else 0xFF66625B.toInt()
+            val accent = if (isDark) 0xFFD46B47.toInt() else 0xFFC95E3C.toInt()
+            val divider = if (isDark) 0x24FFFFFF else 0x1F1C1B19
+
+            rv.setInt(android.R.id.background, "setBackgroundResource", if (isDark) R.drawable.widget_bg_dark else R.drawable.widget_bg_light)
+            rv.setTextColor(R.id.widget_title, inkPrimary)
+            rv.setTextColor(R.id.widget_status, inkMuted)
+            rv.setTextColor(R.id.widget_empty_title, inkPrimary)
+            rv.setTextColor(R.id.widget_empty_hint, inkMuted)
+            rv.setInt(R.id.widget_divider_top, "setBackgroundColor", divider)
+            rv.setInt(R.id.widget_divider_1, "setBackgroundColor", divider)
+            rv.setInt(R.id.widget_divider_2, "setBackgroundColor", divider)
+            rv.setInt(R.id.widget_add, "setColorFilter", inkPrimary)
+            rv.setInt(R.id.widget_mark, "setColorFilter", accent)
+            listOf(R.id.widget_row_1_name, R.id.widget_row_2_name, R.id.widget_row_3_name).forEach { rv.setTextColor(it, inkPrimary) }
+            listOf(R.id.widget_row_1_state, R.id.widget_row_2_state, R.id.widget_row_3_state).forEach { rv.setTextColor(it, inkMuted) }
+            listOf(R.id.widget_row_1_pct, R.id.widget_row_2_pct, R.id.widget_row_3_pct).forEach { rv.setTextColor(it, accent) }
+
             rv.setOnClickPendingIntent(android.R.id.background, openApp(context, 1001))
             rv.setOnClickPendingIntent(R.id.widget_add, openApp(context, 1002, MainActivity.ACTION_ADD_TORRENT))
 

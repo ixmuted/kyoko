@@ -314,7 +314,9 @@ DASH_JS_QUEUE = r"""
     } else {
       add(j.indeterminate ? '--' : pct.toFixed(1) + '%', true);
       if (!isMin) add(esc(fmtBytes(j.done_bytes)) + ' / ' + (j.total_bytes ? esc(fmtBytes(j.total_bytes)) : '--'));
-      if (j.dl_speed > 0) add('\u2193 ' + esc(fmtRate(j.dl_speed)), true);
+      if (j.malware_detected) {
+        m.push('<span class="m malware-flag" title="' + esc(j.malware_reason || 'Malware detected') + '"><b>Malware detected</b></span>');
+      } else if (j.dl_speed > 0) add('\u2193 ' + esc(fmtRate(j.dl_speed)), true);
       else if (j.ul_speed > 0) add('\u2191 ' + esc(fmtRate(j.ul_speed)));
       if (!isMin && j.status !== 'paused' && j.eta != null && j.eta >= 0 && j.eta < 604800) add('ETA ' + esc(fmtEta(j.eta)));
       if (!isMin) add(esc(j.peers || 0) + (isDet && j.seeders != null ? ' peers (' + esc(j.seeders) + ' seeds)' : ' peers'));
@@ -329,7 +331,7 @@ DASH_JS_QUEUE = r"""
     var pct = Math.max(0, Math.min(100, Number(j.pct || 0)));
     var stt = STATUS[j.status] || ['Queued', 'warn'];
     var paused = j.status === 'paused' || j.status === 'error';
-    var pCls = j.status === 'paused' ? 'warn' : (j.status === 'error' ? 'bad' : '');
+    var pCls = (j.malware_detected || j.status === 'error') ? 'bad' : (j.status === 'paused' ? 'warn' : '');
     var toggleBtn = j.status === 'complete'
       ? '<button class="icon-btn sm" type="button" data-job="save" data-id="' + esc(j.id) + '" title="Save to device" aria-label="Save to device">' + I('download', 16) + '</button>'
       : '<button class="icon-btn sm" type="button" data-job="' + (paused ? 'resume' : 'pause') + '" data-id="' + esc(j.id) + '" title="' + (paused ? 'Resume' : 'Pause') + '" aria-label="' + (paused ? 'Resume' : 'Pause') + '">' + I(paused ? 'play' : 'pause', 16) + '</button>';
@@ -360,7 +362,7 @@ DASH_JS_QUEUE = r"""
     var lv = cardDetailLevel(), isMin = lv === 'minimal';
     var pct = Math.max(0, Math.min(100, Number(j.pct || 0))), stt = STATUS[j.status] || ['Queued', 'warn'];
     var paused = j.status === 'paused' || j.status === 'error';
-    var pCls = j.status === 'paused' ? 'warn' : (j.status === 'error' ? 'bad' : '');
+    var pCls = (j.malware_detected || j.status === 'error') ? 'bad' : (j.status === 'paused' ? 'warn' : '');
     var dCls = lv !== 'balanced' ? ' detail-' + lv : '';
     var on = selected.has(j.id), nextCls = 'job st-' + stt[1] + dCls + (on ? ' selected' : '');
     if (rowEl.className !== nextCls) rowEl.className = nextCls;

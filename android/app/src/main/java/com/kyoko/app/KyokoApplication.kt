@@ -44,7 +44,12 @@ class KyokoApplication : Application() {
         NotificationHelper.ensureChannels(this)
         val obs = PowerNetworkObserver(
             context = this,
-            onStateChange = { state -> _isOffline.value = state.offline },
+            onStateChange = { state ->
+                _isOffline.value = state.offline
+                if (observing) {
+                    runCatching { client.setBatteryState(state.batteryLevel, state.isCharging) }
+                }
+            },
         )
         _isOffline.value = obs.currentDetailedState().offline
         obs.start()
@@ -78,6 +83,9 @@ class KyokoApplication : Application() {
         synchronized(this) {
             if (observing) return
             observing = true
+        }
+        netObserver?.currentDetailedState()?.let { st ->
+            runCatching { client.setBatteryState(st.batteryLevel, st.isCharging) }
         }
         appScope.launch {
             client.snapshot.collect { snap ->

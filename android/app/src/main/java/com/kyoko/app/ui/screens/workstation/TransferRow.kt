@@ -56,6 +56,9 @@ fun TransferRow(
     val isPaused = normStatus == "paused"
     val isError = normStatus == "error" || normStatus == "failed"
     val isDone = normStatus == "seeding" || normStatus == "completed" || job.pct >= 99.99
+    val detailLevel = cardDetailLevel.lowercase()
+    val isMinimal = detailLevel == "minimal" || detailLevel == "compact"
+    val isDetailed = detailLevel == "detailed"
 
     val progressFraction by animateFloatAsState(
         targetValue = (job.pct / 100.0).toFloat().coerceIn(0f, 1f),
@@ -64,7 +67,7 @@ fun TransferRow(
     )
     val barColor by animateColorAsState(
         targetValue = when {
-            isError -> palette.statusDanger
+            job.malwareDetected || isError -> palette.statusDanger
             isDone -> palette.statusOk
             isPaused -> palette.inkSubtle
             else -> palette.accent
@@ -79,7 +82,7 @@ fun TransferRow(
         selected = selected,
         onClick = onClick,
         onLongClick = onLongClick,
-        contentPadding = 14.dp,
+        contentPadding = if (isMinimal) 10.dp else 14.dp,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -107,7 +110,7 @@ fun TransferRow(
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isMinimal) 3.dp else 6.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -126,7 +129,6 @@ fun TransferRow(
                     StatusPill(status = job.status)
                 }
 
-                val isMinimal = cardDetailLevel == "minimal"
                 val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
                     targetValue = progressFraction,
                     animationSpec = com.kyoko.app.theme.KyokoMotion.dockPillSpring(),
@@ -165,17 +167,16 @@ fun TransferRow(
                         append(" • $compactDone/$totalStr")
                     }
                 }
-                val rightMetric = buildString {
-                    if (job.dlSpeed > 0) {
-                        append("↓ ${Formatters.formatSpeed(job.dlSpeed.toDouble())}")
-                    } else if (job.ulSpeed > 0) {
-                        append("↑ ${Formatters.formatSpeed(job.ulSpeed.toDouble())}")
-                    }
-                    if (!isMinimal && job.etaSeconds != null && job.etaSeconds > 0 && !isDone && !isPaused) {
-                        if (isNotEmpty()) append(" • ")
-                        append(Formatters.formatEta(job.etaSeconds))
-                    }
+                val speedMetric = when {
+                    job.malwareDetected -> "Malware detected"
+                    job.dlSpeed > 0 -> "↓ ${Formatters.formatSpeed(job.dlSpeed.toDouble())}"
+                    job.ulSpeed > 0 -> "↑ ${Formatters.formatSpeed(job.ulSpeed.toDouble())}"
+                    else -> ""
                 }
+                val etaText = if (!isMinimal && !job.malwareDetected && job.etaSeconds != null && job.etaSeconds > 0 && !isDone && !isPaused) {
+                    "ETA ${Formatters.formatEta(job.etaSeconds)}"
+                } else ""
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -187,20 +188,30 @@ fun TransferRow(
                         color = palette.inkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (rightMetric.isNotEmpty()) {
+                    if (speedMetric.isNotEmpty()) {
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = rightMetric,
-                            style = typo.monoMetric,
-                            color = palette.inkSecondary,
+                            text = speedMetric,
+                            style = if (job.malwareDetected) typo.monoMetric.copy(fontWeight = FontWeight.SemiBold) else typo.monoMetric,
+                            color = if (job.malwareDetected) palette.statusDanger else palette.inkSecondary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
                         )
                     }
                 }
 
-                if (cardDetailLevel == "detailed") {
+                if (etaText.isNotEmpty()) {
+                    Text(
+                        text = etaText,
+                        style = typo.caption,
+                        color = palette.inkSubtle,
+                        maxLines = 1,
+                    )
+                }
+
+                if (isDetailed) {
                     val secondaryLine = buildString {
                         append("${job.peers} peers (${job.seeders} seeds)")
                         if (job.category.isNotBlank() && job.category != "Default") append(" • ${job.category}")
@@ -214,7 +225,7 @@ fun TransferRow(
                     )
                 }
 
-                if (showSavedPath && job.jobDir.isNotBlank() && !isMinimal) {
+                if ((showSavedPath || isDetailed) && job.jobDir.isNotBlank() && !isMinimal) {
                     Text(
                         text = job.jobDir,
                         style = typo.monoCode,

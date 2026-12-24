@@ -22,6 +22,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -66,9 +68,10 @@ fun KyokoBottomDock(
             ) {
                 tabs.forEach { tab ->
                     val isSelected = tab == selectedTab
+                    // Use same RGB with alpha=0 instead of Color.Transparent (black) to eliminate dark-gray flash in light mode.
                     val pillColor by animateColorAsState(
-                        targetValue = if (isSelected) palette.circleButton else Color.Transparent,
-                        animationSpec = tween(durationMillis = 160),
+                        targetValue = if (isSelected) palette.circleButton else palette.circleButton.copy(alpha = 0f),
+                        animationSpec = tween(durationMillis = 150),
                         label = "tabPill_${tab.name}",
                     )
                     val tint by animateColorAsState(
@@ -101,8 +104,15 @@ fun KyokoBottomDock(
                             modifier = Modifier
                                 .width(60.dp)
                                 .height(38.dp)
-                                .clip(KyokoShapes.Pill)
-                                .background(pillColor),
+                                .drawBehind {
+                                    if (pillColor.alpha > 0.001f) {
+                                        val r = size.height / 2f
+                                        drawRoundRect(
+                                            color = pillColor,
+                                            cornerRadius = CornerRadius(r, r),
+                                        )
+                                    }
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             KyokoIcon(

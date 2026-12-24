@@ -53,6 +53,10 @@ impl KyokoCore {
         *self.engine.listener.write() = None;
     }
 
+    pub fn set_battery_state(&self, level: u32, charging: bool) {
+        self.engine.set_battery_state(level, charging);
+    }
+
     pub fn set_power_network_state(&self, battery_saver: bool, metered: bool) {
         let prev_b = self.engine.battery_saver.swap(battery_saver, Ordering::Relaxed);
         let prev_m = self.engine.metered_net.swap(metered, Ordering::Relaxed);
@@ -81,6 +85,7 @@ impl KyokoCore {
         if let Err(e) = save_settings_file(&self.engine.state_dir, &next) {
             return ActionResult::fail(format!("Failed saving settings: {e}"));
         }
+        crate::search::indexers::set_search_proxy(&next.effective_proxy_url());
         *self.engine.settings.write() = next;
         self.engine.apply_runtime_limits();
 
@@ -189,7 +194,7 @@ impl KyokoCore {
         } else {
             PathBuf::from(&details.job_dir)
         };
-        scan_path_security(&target, "", cfg.malware_magic_scan)
+        scan_path_security(&target, "", cfg.malware_magic_scan, cfg.security_protection_level == "strict")
     }
 
     pub fn zip_paths(&self, paths: Vec<String>, archive_name: String) -> ZipBundleResult {
@@ -212,7 +217,10 @@ impl KyokoCore {
         page: u32,
         page_size: u32,
     ) -> SearchResponse {
-        let custom = self.engine.settings.read().custom_search_urls.clone();
+        let (custom, safe_search) = {
+            let s = self.engine.settings.read();
+            (s.custom_search_urls.clone(), s.safe_search)
+        };
         self.engine.runtime.block_on(execute_search(
             &query,
             &source,
@@ -221,6 +229,7 @@ impl KyokoCore {
             page,
             page_size,
             &custom,
+            safe_search,
         ))
     }
 

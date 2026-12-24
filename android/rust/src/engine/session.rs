@@ -14,7 +14,7 @@ use std::collections::{HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -46,6 +46,10 @@ pub struct JobMeta {
     pub manual_seed_override: bool,
     pub notified_complete: bool,
     pub notified_error: bool,
+    pub malware_detected: bool,
+    pub malware_reason: String,
+    pub mw_names_scanned: bool,
+    pub last_mw_scan: i64,
     pub last_note: String,
 }
 
@@ -71,6 +75,11 @@ pub struct KyokoEngine {
     pub peak_dl: Arc<AtomicU64>,
     pub battery_saver: Arc<AtomicBool>,
     pub metered_net: Arc<AtomicBool>,
+    pub battery_level: Arc<AtomicU32>,
+    pub battery_charging: Arc<AtomicBool>,
+    pub paused_by_battery: Arc<AtomicBool>,
+    pub daily_data_used: Arc<AtomicU64>,
+    pub daily_data_day: Arc<AtomicU64>,
     pub shutdown_flag: Arc<AtomicBool>,
     pub listener: Arc<RwLock<Option<Arc<dyn KyokoEventListener>>>>,
 }
@@ -118,6 +127,11 @@ impl KyokoEngine {
             peak_dl: Arc::new(AtomicU64::new(0)),
             battery_saver: Arc::new(AtomicBool::new(false)),
             metered_net: Arc::new(AtomicBool::new(false)),
+            battery_level: Arc::new(AtomicU32::new(100)),
+            battery_charging: Arc::new(AtomicBool::new(true)),
+            paused_by_battery: Arc::new(AtomicBool::new(false)),
+            daily_data_used: Arc::new(AtomicU64::new(0)),
+            daily_data_day: Arc::new(AtomicU64::new(0)),
             shutdown_flag: Arc::new(AtomicBool::new(false)),
             listener: Arc::new(RwLock::new(None)),
         });
@@ -221,8 +235,14 @@ impl KyokoEngine {
             other => other.parse::<usize>().ok().map(|n| n.clamp(10, 500)),
         };
 
+        let anon = cfg.anonymous_mode || cfg.privacy_mask_ip;
+        let eff_proxy = cfg.effective_proxy_url();
+        crate::search::indexers::set_search_proxy(&eff_proxy);
+        let eff_dht = cfg.enable_dht && !(anon && cfg.disable_dht_anon);
+        let eff_lpd = cfg.enable_lpd && !(anon && cfg.disable_lpd_pex_anon);
+
         let opts = SessionOptions {
-            dht: if cfg.enable_dht {
+            dht: if eff_dht {
                 Some(DhtSessionConfig {
                     bootstrap_addrs: None,
                     port: None,
@@ -235,20 +255,20 @@ impl KyokoEngine {
             persistence: Some(SessionPersistenceConfig::Json {
                 folder: Some(persist_dir),
             }),
-            listen: Some(ListenerOptions {
-                mode: ListenerMode::TcpAndUtp,
-                listen_addr: SocketAddr::from(([0, 0, 0, 0], cfg.bt_port)),
-                enable_upnp_port_forwarding: cfg.enable_upnp,
-                ipv4_only: !cfg.enable_dht6,
-                ..Default::default()
-            }),
+            listen: if anon {
+                None
+            } else {
+                Some(ListenerOptions {
+                    mode: ListenerMode::TcpAndUtp,
+                    listen_addr: SocketAddr::from(([0, 0, 0, 0], cfg.bt_port)),
+                    enable_upnp_port_forwarding: cfg.enable_upnp,
+                    ipv4_only: !cfg.enable_dht6,
+                    ..Default::default()
+                })
+            },
             connect: Some(ConnectionOptions {
                 enable_tcp: true,
-                proxy_url: if cfg.proxy_url.trim().is_empty() {
-                    None
-                } else {
-                    Some(cfg.proxy_url.trim().to_string())
-                },
+                proxy_url: if eff_proxy.is_empty() { None } else { Some(eff_proxy) },
                 peer_opts: Some(PeerConnectionOptions {
                     connect_timeout: Some(Duration::from_secs(cfg.connect_timeout as u64)),
                     ..Default::default()
@@ -257,9 +277,9 @@ impl KyokoEngine {
             ratelimits: self.effective_limits(&cfg),
             peer_limit: peer_cap,
             trackers,
-            disable_local_service_discovery: !cfg.enable_lpd,
+            disable_local_service_discovery: !eff_lpd,
             ipv4_only: !cfg.enable_dht6,
-            client_name_and_version: Some("Kyoko/1.2.0".to_string()),
+            client_name_and_version: if anon { None } else { Some("Kyoko/1.2.0".to_string()) },
             ..Default::default()
         };
 
@@ -306,6 +326,10 @@ impl KyokoEngine {
                 manual_seed_override: match_prev.map(|p| p.manual_seed_override).unwrap_or(false),
                 notified_complete: match_prev.map(|p| p.completed_at > 0).unwrap_or(false),
                 notified_error: false,
+                malware_detected: false,
+                malware_reason: String::new(),
+                mw_names_scanned: false,
+                last_mw_scan: 0,
                 last_note: String::new(),
             });
         }
@@ -519,6 +543,8 @@ impl KyokoEngine {
                 info_hash: jm.info_hash.clone(),
                 magnet: crate::util::build_canonical_magnet(&jm.info_hash, &jm.name, &[]),
                 job_dir: jm.job_dir.clone(),
+                malware_detected: jm.malware_detected,
+                malware_reason: jm.malware_reason.clone(),
                 note,
                 file_count,
                 created_at: jm.created_at,
@@ -541,6 +567,10 @@ impl KyokoEngine {
             tracker_count: DEFAULT_TRACKERS.len() as u32,
             vm_free,
             storage_used,
+            storage_limit_bytes: crate::config::parse_size_limit_bytes(&cfg.max_storage_limit),
+            daily_data_used: self.daily_data_used.load(Ordering::Relaxed),
+            daily_data_limit_bytes: crate::config::parse_size_limit_bytes(&cfg.daily_data_limit),
+            low_battery_paused: self.paused_by_battery.load(Ordering::Relaxed),
             history_count: self.history.read().len() as u32,
             agg_dl,
             agg_ul,
@@ -557,4 +587,38 @@ impl KyokoEngine {
             settings: cfg,
         }
     }
+    pub fn set_battery_state(&self, level: u32, charging: bool) {
+        let clamped = level.min(100);
+        self.battery_level.store(clamped, Ordering::Relaxed);
+        self.battery_charging.store(charging, Ordering::Relaxed);
+        let threshold = self.settings.read().min_battery_percent;
+        let should_pause = threshold > 0 && !charging && clamped <= threshold;
+        let was_paused = self.paused_by_battery.load(Ordering::Relaxed);
+        if should_pause && !was_paused {
+            self.paused_by_battery.store(true, Ordering::Relaxed);
+            self.log("warn", &format!("Battery at {clamped}% (<= {threshold}%) — pausing all active transfers."));
+            let sess_opt = self.session.read().clone();
+            if let Some(sess) = sess_opt {
+                let ids: Vec<usize> = self.jobs.read().iter().filter_map(|j| if !j.user_paused { j.rqbit_id } else { None }).collect();
+                for rq_id in ids {
+                    if let Some(h) = sess.get(rq_id.into()) {
+                        let _ = self.runtime.block_on(sess.pause(&h));
+                    }
+                }
+            }
+        } else if !should_pause && was_paused {
+            self.paused_by_battery.store(false, Ordering::Relaxed);
+            self.log("info", &format!("Battery recovered ({clamped}%) — resuming transfers."));
+            let sess_opt = self.session.read().clone();
+            if let Some(sess) = sess_opt {
+                let ids: Vec<usize> = self.jobs.read().iter().filter_map(|j| if !j.user_paused && !j.malware_detected { j.rqbit_id } else { None }).collect();
+                for rq_id in ids {
+                    if let Some(h) = sess.get(rq_id.into()) {
+                        let _ = self.runtime.block_on(sess.unpause(&h));
+                    }
+                }
+            }
+        }
+    }
+
 }

@@ -82,7 +82,8 @@ class Aria2Engine:
         effective_open_files = max(16, min(2048, int(cfg.get("bt_max_open_files", 256) or 256)))
         effective_cache_mb = max(16, min(256, int(cfg.get("disk_cache_mb", 64) or 64)))
         listen_port_arg = str(bt_port)
-        enable_dht = bool(cfg.get("enable_dht", True))
+        anon = bool(cfg.get("anonymous_mode", False)) or bool(cfg.get("privacy_mask_ip", False))
+        enable_dht = bool(cfg.get("enable_dht", True)) and not (anon and bool(cfg.get("disable_dht_anon", True)))
 
         def _has_ipv6():
             import socket as _sock
@@ -95,7 +96,8 @@ class Aria2Engine:
                 return False
 
         enable_dht6 = enable_dht and bool(cfg.get("enable_dht6", True)) and _has_ipv6()
-        enable_lpd = bool(cfg.get("enable_lpd", True))
+        enable_lpd = bool(cfg.get("enable_lpd", True)) and not (anon and bool(cfg.get("disable_lpd_pex_anon", True)))
+        enable_pex = bool(cfg.get("enable_pex", True)) and not (anon and bool(cfg.get("disable_lpd_pex_anon", True)))
         tr_to = max(3, min(120, int(cfg.get("tracker_timeout", 15) or 15)))
         tr_conn_to = tr_to
         tr_read_to = tr_to
@@ -127,13 +129,13 @@ class Aria2Engine:
             f"--bt-tracker-timeout={tr_read_to}",
             "--bt-tracker-interval=0",
             "--bt-min-crypto-level=arc4",
-            f"--bt-require-crypto={'true' if cfg.get('require_crypto') else 'false'}",
+            f"--bt-require-crypto={'true' if (cfg.get('require_crypto') or anon) else 'false'}",
             f"--enable-dht={'true' if enable_dht else 'false'}",
             f"--enable-dht6={'true' if enable_dht6 else 'false'}",
             f"--dht-file-path={dht_path}",
             "--dht-entry-point=router.bittorrent.com:6881",
             f"--bt-enable-lpd={'true' if enable_lpd else 'false'}",
-            f"--enable-peer-exchange={'true' if cfg.get('enable_pex', True) else 'false'}",
+            f"--enable-peer-exchange={'true' if enable_pex else 'false'}",
             "--follow-torrent=true",
             f"--bt-save-metadata={'true' if cfg.get('save_metadata', True) else 'false'}",
             "--bt-load-saved-metadata=true",
@@ -160,8 +162,10 @@ class Aria2Engine:
             cmd.append(f"--user-agent={str(cfg['user_agent'])[:120]}")
         if cfg.get("first_last_piece"):
             cmd.append("--bt-prioritize-piece=head=2M,tail=2M")
-        if cfg.get("proxy_url"):
-            cmd.append(f"--all-proxy={cfg['proxy_url'].strip()}")
+        from app.engine.helpers import effective_proxy_url
+        eff_proxy = effective_proxy_url(cfg)
+        if eff_proxy:
+            cmd.append(f"--all-proxy={eff_proxy}")
         if cfg.get("net_interface"):
             cmd.append(f"--interface={cfg['net_interface'].strip()}")
 

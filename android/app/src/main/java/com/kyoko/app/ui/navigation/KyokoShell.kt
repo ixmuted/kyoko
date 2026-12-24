@@ -79,7 +79,7 @@ fun KyokoShell(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(modifier = Modifier.fillMaxWidth().widthIn(max = 880.dp)) {
+                Box(modifier = Modifier.fillMaxWidth().widthIn(max = 1040.dp)) {
                     if (searchActive) {
                         ClaudeSearchTopBar(
                             query = searchQuery,
@@ -116,7 +116,7 @@ fun KyokoShell(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .widthIn(max = 880.dp)
+                        .widthIn(max = 1040.dp)
                         .navigationBarsPadding(),
                 ) {
                     content()

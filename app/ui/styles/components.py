@@ -489,6 +489,11 @@ html.is-low-end * { text-rendering: optimizeSpeed; }
 .ky-scrim { position: fixed; inset: 0; z-index: 1100; background: var(--bg-scrim); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 180ms var(--ease), visibility 0s linear 180ms; }
 .ky-scrim.is-open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 180ms var(--ease), visibility 0s linear 0s; }
 @media (max-width: 899px) { body[data-page="upload"] .page-actions { display: none; } }
+
+.malware-flag{color:var(--bad,#dc2626);font-weight:600}
+.storage-meter{height:6px;width:100%;max-width:360px;border-radius:999px;background:var(--surface2,rgba(128,128,128,.18));overflow:hidden;margin-top:8px}
+.storage-meter-fill{height:100%;border-radius:999px;background:var(--accent,#d97757);transition:width .35s ease}
+.storage-meter-fill.warn{background:var(--bad,#dc2626)}
 """
 
 CSS_COMPONENTS = UI_CSS_COMPONENTS

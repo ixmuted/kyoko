@@ -12,10 +12,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import com.kyoko.app.engine.AppSettingsUi
 import com.kyoko.app.ui.components.M3EActionTile
 import com.kyoko.app.ui.components.M3ECardGroup
@@ -35,6 +35,9 @@ fun SettingsNetworkPage(
     var dlDraft by remember(settings.dlLimit) { mutableStateOf(settings.dlLimit) }
     var ulDraft by remember(settings.ulLimit) { mutableStateOf(settings.ulLimit) }
     var dlUlDraft by remember(settings.dlUlLimit) { mutableStateOf(settings.dlUlLimit) }
+    var dailyDataDraft by remember(settings.dailyDataLimit) { mutableStateOf(settings.dailyDataLimit) }
+    var minBatDraft by remember(settings.minBatteryPercent) { mutableStateOf(settings.minBatteryPercent.toString()) }
+    var torProxyDraft by remember(settings.torSocks5Proxy) { mutableStateOf(settings.torSocks5Proxy) }
     var portDraft by remember(settings.btPort) { mutableStateOf(settings.btPort.toString()) }
     var maxPeersDraft by remember(settings.maxPeers) { mutableStateOf(settings.maxPeers) }
     var proxyDraft by remember(settings.proxyUrl) { mutableStateOf(settings.proxyUrl) }
@@ -337,7 +340,223 @@ fun SettingsNetworkPage(
                 }
             }
         }
-    }
+    
+        M3ESectionLabel("Data & Battery Limits")
+        M3ECardGroup {
+            M3ESegmentedItem(index = 0, count = 2) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        M3ETextField(
+                            value = dailyDataDraft,
+                            onValueChange = { dailyDataDraft = it },
+                            label = "Daily data limit (0 = Unlimited, e.g. 2G, 10G)",
+                            modifier = Modifier.weight(1f),
+                        )
+                        val ddDirty = dailyDataDraft.trim().uppercase() != settings.dailyDataLimit.trim().uppercase()
+                        M3EPillButton(
+                            text = "Save",
+                            primary = true,
+                            compact = true,
+                            enabled = ddDirty,
+                            onClick = {
+                                val v = SettingsValidators.normalizeSizeLimit(dailyDataDraft)
+                                if (v == null) {
+                                    dailyDataDraft = settings.dailyDataLimit
+                                    return@M3EPillButton
+                                }
+                                dailyDataDraft = v
+                                onUpdate(settings.copy(dailyDataLimit = v), false)
+                            },
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val presets = listOf("2G" to "2G", "5G" to "5G", "10G" to "10G", "25G" to "25G", "0" to "Off")
+                        val cur = settings.dailyDataLimit.trim().uppercase()
+                        presets.forEach { (presetVal, presetLabel) ->
+                            val isSelected = cur == presetVal || (presetVal == "0" && (cur.isEmpty() || cur == "0"))
+                            androidx.compose.foundation.layout.Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(com.kyoko.app.theme.KyokoShapes.Pill)
+                                    .background(if (isSelected) palette.btnPrimaryBg else palette.bgSurface2)
+                                    .clickable {
+                                        dailyDataDraft = presetVal
+                                        onUpdate(settings.copy(dailyDataLimit = presetVal), false)
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 9.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = presetLabel,
+                                    style = typo.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+                                    color = if (isSelected) palette.btnPrimaryInk else palette.inkSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            M3ESegmentedItem(index = 1, count = 2) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        M3ETextField(
+                            value = minBatDraft,
+                            onValueChange = { minBatDraft = it },
+                            label = "Pause downloads at battery level (%, 0 = Off, 1-50)",
+                            modifier = Modifier.weight(1f),
+                        )
+                        val batDirty = minBatDraft.trim() != settings.minBatteryPercent.toString()
+                        M3EPillButton(
+                            text = "Save",
+                            primary = true,
+                            compact = true,
+                            enabled = batDirty,
+                            onClick = {
+                                val v = SettingsValidators.parseBatteryThreshold(minBatDraft)
+                                if (v == null) {
+                                    minBatDraft = settings.minBatteryPercent.toString()
+                                    return@M3EPillButton
+                                }
+                                minBatDraft = v.toString()
+                                onUpdate(settings.copy(minBatteryPercent = v), false)
+                            },
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val presets = listOf(0 to "Off", 5 to "5%", 10 to "10%", 15 to "15%", 20 to "20%")
+                        presets.forEach { (presetVal, presetLabel) ->
+                            val isSelected = settings.minBatteryPercent == presetVal
+                            androidx.compose.foundation.layout.Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(com.kyoko.app.theme.KyokoShapes.Pill)
+                                    .background(if (isSelected) palette.btnPrimaryBg else palette.bgSurface2)
+                                    .clickable {
+                                        minBatDraft = presetVal.toString()
+                                        onUpdate(settings.copy(minBatteryPercent = presetVal), false)
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 9.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = presetLabel,
+                                    style = typo.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+                                    color = if (isSelected) palette.btnPrimaryInk else palette.inkSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        M3ESectionLabel("Network Privacy & Anonymity")
+        M3ECardGroup {
+            val privCount = 7
+            M3EToggleRow(
+                title = "Anonymous mode (strict)",
+                subtitle = "Hides client identity, disables incoming ports, and routes strictly through proxy (off by default)",
+                checked = settings.anonymousMode,
+                onCheckedChange = { onUpdate(settings.copy(anonymousMode = it), true) },
+                icon = KyokoIconName.Shield,
+                index = 0,
+                count = privCount,
+            )
+            M3EToggleRow(
+                title = "Route traffic through proxy / Tor",
+                subtitle = "Routes downloads and torrent search through your configured proxy or Tor SOCKS5",
+                checked = settings.privacyMaskIp,
+                onCheckedChange = { onUpdate(settings.copy(privacyMaskIp = it), true) },
+                icon = KyokoIconName.Network,
+                index = 1,
+                count = privCount,
+            )
+            M3EToggleRow(
+                title = "Proxy kill switch",
+                subtitle = "Pauses active downloads immediately if your proxy becomes unreachable",
+                checked = settings.privacyKillSwitch,
+                onCheckedChange = { onUpdate(settings.copy(privacyKillSwitch = it), false) },
+                icon = KyokoIconName.ShieldAlert,
+                index = 2,
+                count = privCount,
+            )
+            M3ESegmentedItem(index = 3, count = privCount) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    M3ETextField(
+                        value = torProxyDraft,
+                        onValueChange = { torProxyDraft = it },
+                        label = "Tor / VPN SOCKS5 proxy (e.g. socks5://127.0.0.1:9050)",
+                        modifier = Modifier.weight(1f),
+                    )
+                    val torDirty = torProxyDraft.trim() != settings.torSocks5Proxy.trim()
+                    M3EPillButton(
+                        text = "Save",
+                        primary = true,
+                        compact = true,
+                        enabled = torDirty,
+                        onClick = {
+                            val v = SettingsValidators.normalizeProxyUrl(torProxyDraft)
+                            if (v == null) {
+                                torProxyDraft = settings.torSocks5Proxy
+                                return@M3EPillButton
+                            }
+                            torProxyDraft = v
+                            onUpdate(settings.copy(torSocks5Proxy = v), true)
+                        },
+                    )
+                }
+            }
+            M3EToggleRow(
+                title = "Disable DHT in anonymous mode",
+                subtitle = "Prevents DHT announcements when anonymous mode or IP masking is active",
+                checked = settings.disableDhtAnon,
+                onCheckedChange = { onUpdate(settings.copy(disableDhtAnon = it), true) },
+                icon = KyokoIconName.ShieldCheck,
+                index = 4,
+                count = privCount,
+            )
+            M3EToggleRow(
+                title = "Disable LPD & PEX in anonymous mode",
+                subtitle = "Blocks local peer discovery and peer exchange when anonymous mode is active",
+                checked = settings.disableLpdPexAnon,
+                onCheckedChange = { onUpdate(settings.copy(disableLpdPexAnon = it), true) },
+                icon = KyokoIconName.ShieldCheck,
+                index = 5,
+                count = privCount,
+            )
+            M3EToggleRow(
+                title = "DNS-over-HTTPS for search",
+                subtitle = "Resolve search indexer domains privately",
+                checked = settings.dohEnabled,
+                onCheckedChange = { onUpdate(settings.copy(dohEnabled = it), false) },
+                icon = KyokoIconName.Lock,
+                index = 6,
+                count = privCount,
+            )
+        }
+}
 }
 
 @Composable

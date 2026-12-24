@@ -24,7 +24,7 @@ except Exception:
 
 DEFAULT_WORK_DIR = (
     os.environ.get("KYOKO_WORK_DIR")
-    or ("/content/kyoko_workspace" if IN_COLAB else str(Path.home() / "Downloads" / "KYOKO"))
+    or ("/content/kyoko_workspace" if IN_COLAB else str(Path.home() / "Downloads" / "Kyoko Downloads"))
 )
 STATE_DIR = (
     os.environ.get("KYOKO_STATE_DIR")
@@ -37,6 +37,9 @@ DEFAULT_SETTINGS = {
     "dl_limit": "0",
     "ul_limit": "0",
     "dl_ul_limit": "64K",
+    "max_storage_limit": "0",
+    "daily_data_limit": "0",
+    "min_battery_percent": 5,
     "alt_speed_enabled": False,
     "alt_dl_limit": "2M",
     "alt_ul_limit": "512K",
@@ -99,6 +102,8 @@ DEFAULT_SETTINGS = {
     "lan_port": 6888,
     "strict_origin_guard": True,
     "csp_strict": True,
+    "safe_search": False,
+    "security_protection_level": "normal",
     "malware_guard": True,
     "blocked_extensions": ".exe,.bat,.cmd,.scr,.vbs,.ps1,.msi,.com,.pif",
     "search_rate_limit": 1000,
@@ -231,6 +236,10 @@ def load_settings():
     if not merged.get("download_dir"):
         merged["download_dir"] = DEFAULT_WORK_DIR
     CONFIG["WORK_DIR"] = os.path.abspath(os.path.expanduser(merged["download_dir"]))
+    try:
+        os.makedirs(CONFIG["WORK_DIR"], exist_ok=True)
+    except OSError:
+        pass
     return merged
 
 def save_settings(settings):

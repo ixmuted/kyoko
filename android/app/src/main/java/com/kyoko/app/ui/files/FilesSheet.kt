@@ -134,7 +134,7 @@ fun FilesSheet(
                                 count = list.size,
                                 contentPadding = 12.dp,
                                 onClick = {
-                                    if (!openFile(context, file)) onToast("No app can open this file", true)
+                                    if (MediaExportHelper.isBlockedExecutable(file)) onToast("Blocked opening potentially unsafe executable file", true) else if (!openFile(context, file)) onToast("No app can open this file", true)
                                 },
                             ) {
                                 Row(
@@ -155,7 +155,7 @@ fun FilesSheet(
                                     KebabButton(items = {
                                         listOf(
                                             KyokoMenuItem("open", "Open", KyokoIconName.FolderOpen) {
-                                                if (!openFile(context, file)) onToast("No app can open this file", true)
+                                                if (MediaExportHelper.isBlockedExecutable(file)) onToast("Blocked opening potentially unsafe executable file", true) else if (!openFile(context, file)) onToast("No app can open this file", true)
                                             },
                                             KyokoMenuItem("save", "Save to…", KyokoIconName.Save) {
                                                 actions.requestSave(SaveRequest(key, file.name, file))

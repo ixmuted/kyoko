@@ -183,7 +183,14 @@ pub fn extract_torrents_from_feed_or_html(
 
 pub async fn fetch_custom_url(url: &str, filter_q: &str) -> Result<Vec<SearchResultItem>, String> {
     let (safe, host, addrs) = crate::security::validate_and_resolve_external_url(url)?;
-    let mut builder = reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder();
+    let active_px = crate::search::indexers::current_search_proxy();
+    if !active_px.is_empty() {
+        if let Ok(px) = reqwest::Proxy::all(&active_px) {
+            builder = builder.proxy(px);
+        }
+    }
+    builder = builder
         .timeout(std::time::Duration::from_secs(12))
         .user_agent("Kyoko/1.2")
         .redirect(reqwest::redirect::Policy::custom(|attempt| {

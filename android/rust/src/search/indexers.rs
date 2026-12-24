@@ -16,20 +16,44 @@ pub struct SearchResultItem {
     pub category: String,
 }
 
-static SHARED_CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
+static SEARCH_PROXY: OnceLock<parking_lot::RwLock<String>> = OnceLock::new();
+static SHARED_CLIENT: OnceLock<parking_lot::RwLock<(String, Option<reqwest::Client>)>> = OnceLock::new();
 
-pub fn shared_client() -> Option<&'static reqwest::Client> {
-    SHARED_CLIENT
-        .get_or_init(|| {
-            reqwest::Client::builder()
-                .connect_timeout(Duration::from_secs(6))
-                .timeout(Duration::from_secs(10))
-                .pool_max_idle_per_host(8)
-                .user_agent("Kyoko/1.2 (+https://github.com/ixmuted/kyoko)")
-                .build()
-                .ok()
-        })
-        .as_ref()
+pub fn set_search_proxy(proxy: &str) {
+    let lock = SEARCH_PROXY.get_or_init(|| parking_lot::RwLock::new(String::new()));
+    *lock.write() = proxy.trim().to_string();
+}
+
+pub fn current_search_proxy() -> String {
+    SEARCH_PROXY
+        .get_or_init(|| parking_lot::RwLock::new(String::new()))
+        .read()
+        .clone()
+}
+
+pub fn shared_client() -> Option<reqwest::Client> {
+    let wanted = current_search_proxy();
+    let cache = SHARED_CLIENT.get_or_init(|| parking_lot::RwLock::new((String::new(), None)));
+    {
+        let r = cache.read();
+        if r.0 == wanted && r.1.is_some() {
+            return r.1.clone();
+        }
+    }
+    let mut b = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(6))
+        .timeout(Duration::from_secs(10))
+        .pool_max_idle_per_host(8)
+        .user_agent("Kyoko/1.2 (+https://github.com/ixmuted/kyoko)");
+    if !wanted.is_empty() {
+        if let Ok(px) = reqwest::Proxy::all(&wanted) {
+            b = b.proxy(px);
+        }
+    }
+    let built = b.build().ok();
+    let mut w = cache.write();
+    *w = (wanted, built.clone());
+    built
 }
 
 pub fn format_human_size_to_bytes(s: &str) -> u64 {
@@ -323,16 +347,16 @@ pub async fn run_indexer(source: &str, q: &str, sort_by: &str) -> Result<Vec<Sea
     };
     let enc = urlencoding::encode(q);
     match source {
-        "knaben" => search_knaben(c, q, sort_by).await,
-        "torrentscsv" => search_torrentscsv(c, q).await,
-        "bitsearch" | "solidtorrents" => search_bitsearch(c, q).await,
-        "archive" => search_archive(c, q).await,
-        "nyaa" => search_rss_or_html(c, &format!("https://nyaa.si/?page=rss&q={enc}"), "Nyaa", "Anime", q).await,
-        "eztv" => search_eztv(c, q).await,
-        "subsplease" => search_rss_or_html(c, "https://subsplease.org/rss/?t&r=1080", "SubsPlease", "Anime", q).await,
-        "tokyotosho" => search_rss_or_html(c, &format!("https://www.tokyotosho.info/rss.php?terms={enc}"), "TokyoTosho", "Anime", q).await,
-        "distrowatch" => search_rss_or_html(c, "https://distrowatch.com/news/torrents.xml", "DistroWatch", "Linux", q).await,
-        "linuxtracker" => search_rss_or_html(c, "https://linuxtracker.org/rss.php", "LinuxTracker", "Linux", q).await,
+        "knaben" => search_knaben(&c, q, sort_by).await,
+        "torrentscsv" => search_torrentscsv(&c, q).await,
+        "bitsearch" | "solidtorrents" => search_bitsearch(&c, q).await,
+        "archive" => search_archive(&c, q).await,
+        "nyaa" => search_rss_or_html(&c, &format!("https://nyaa.si/?page=rss&q={enc}"), "Nyaa", "Anime", q).await,
+        "eztv" => search_eztv(&c, q).await,
+        "subsplease" => search_rss_or_html(&c, "https://subsplease.org/rss/?t&r=1080", "SubsPlease", "Anime", q).await,
+        "tokyotosho" => search_rss_or_html(&c, &format!("https://www.tokyotosho.info/rss.php?terms={enc}"), "TokyoTosho", "Anime", q).await,
+        "distrowatch" => search_rss_or_html(&c, "https://distrowatch.com/news/torrents.xml", "DistroWatch", "Linux", q).await,
+        "linuxtracker" => search_rss_or_html(&c, "https://linuxtracker.org/rss.php", "LinuxTracker", "Linux", q).await,
         _ => Ok(vec![]),
     }
 }

@@ -56,6 +56,7 @@ SECTIONS = [
         "sub": "Download folder, time format, and default search index.",
         "rows": [
             ("download_dir", "path", "Download folder", "Finished and active transfers are saved here.", {}),
+            ("max_storage_limit", "mono", "Maximum storage limit", "Maximum disk space Kyoko can use for downloads (0 = No limit). Examples: 10G, 50G, 1T.", {"ph": "0", "presets": [("10G", "10G"), ("25G", "25G"), ("50G", "50G"), ("100G", "100G"), ("0", "No limit")]}),
             ("time_format", "select", "Time format", "Used for timestamps across the workspace.", {"options": [("12h", "12-hour"), ("24h", "24-hour")]}),
             ("search_source_default", "select", "Default search index", "Pre-selected in Search Torrents and the extension.", {
                 "options": [("all", "All Indexes"), ("apibay", "APIBay"), ("archive", "Internet Archive"), ("yts", "YTS Movies"), ("torrentscsv", "Torrents-CSV"), ("nyaa", "Nyaa"), ("solidtorrents", "SolidTorrents"), ("knaben", "Knaben"), ("bitsearch", "BitSearch"), ("eztv", "EZTV"), ("subsplease", "SubsPlease"), ("tokyotosho", "TokyoTosho"), ("distrowatch", "DistroWatch"), ("linuxtracker", "LinuxTracker")]
@@ -68,7 +69,7 @@ SECTIONS = [
             ("keep_running_in_background", "switch", "Run in background", "Keep downloads and seeding running when app is closed.", {}),
             ("auto_drive", "switch", "Copy finished files to Google Drive", "Automatically sync completed transfers in Colab.", {}),
         ],
-        "widgets": ["drive", "desktop_shortcut", "sources"],
+        "widgets": ["storage_usage", "drive", "desktop_shortcut", "sources"],
     },
     {
         "id": "appearance", "icon": "palette", "title": "Appearance",
@@ -76,8 +77,8 @@ SECTIONS = [
         "rows": [
             ("theme", "theme", "Theme", "Choose dark, light, or match your system.", {}),
             ("ui_font", "select", "Typography", "Choose the typeface used across headings and labels.", {"options": [("editorial", "Atelier"), ("sans", "Modern"), ("serif", "Classic Serif"), ("system", "System")]}),
-            ("card_detail_level", "select", "Transfer row detail", "Minimal hides stats; detailed shows folder paths.", {
-                "options": [("minimal", "Minimal"), ("balanced", "Balanced"), ("detailed", "Detailed")]
+            ("card_detail_level", "select", "Transfer row detail", "Compact hides stats; detailed shows peers and folder paths.", {
+                "options": [("minimal", "Compact"), ("balanced", "Balanced"), ("detailed", "Detailed")]
             }),
             ("show_saved_path_on_cards", "switch", "Show folder path on rows", "Display where each transfer is saved.", {}),
             ("show_save_to_device_btn", "select", "Save to device button", "Auto shows the action once files exist.", {
@@ -155,6 +156,7 @@ SECTIONS = [
             ("dl_limit", "mono", "Download speed limit", "0 means unlimited. Examples: 512K, 2M, 10M.", {"ph": "0"}),
             ("ul_limit", "mono", "Upload speed limit", "0 means unlimited. Examples: 512K, 2M.", {"ph": "0"}),
             ("dl_ul_limit", "mono", "Upload limit while downloading", "Caps upload while downloading to save data (does not throttle publishing or seeding). 0 = unlimited; use 1K for minimum.", {"ph": "64K", "presets": [("32K", "32K"), ("64K", "64K"), ("128K", "128K"), ("256K", "256K"), ("0", "Off")]}),
+            ("daily_data_limit", "mono", "Daily data limit", "Pauses transfers once daily data usage reaches this cap (resets at midnight). 0 = Unlimited.", {"ph": "0", "presets": [("2G", "2G"), ("5G", "5G"), ("10G", "10G"), ("25G", "25G"), ("0", "Unlimited")]}),
             ("alt_speed_enabled", "switch", "Use alternative speed limits", "Apply secondary bandwidth caps immediately.", {}),
             ("alt_dl_limit", "mono", "Alternative download limit", "Examples: 512K, 2M.", {"ph": "2M"}),
             ("alt_ul_limit", "mono", "Alternative upload limit", "Examples: 128K, 512K.", {"ph": "512K"}),
@@ -203,6 +205,19 @@ SECTIONS = [
         "rows": [
             ("ephemeral_mode", "switch", "Don't save search history", "Keep torrent searches in memory only.", {}),
             ("dedupe_downloads", "switch", "Skip duplicate transfers", "Ignore magnets already present in the queue.", {}),
+            ("safe_search", "switch", "Safe Search & unsafe torrent filter", "Hide inappropriate/NSFW results and suspicious malware-lure torrents in search. Off by default.", {}),
+            ("security_protection_level", "select", "Security protection level", "Normal blocks disguised executables and lures; Strict also blocks .exe/.apk/installers and encrypted ZIPs.", {
+                "options": [("off", "Off (Disabled)"), ("normal", "Normal (Default)"), ("strict", "Strict (Extra Protection)")],
+            }),
+            ("malware_magic_scan", "switch", "Deep header (magic-byte) inspection", "Detect disguised executables hidden behind media or document extensions.", {}),
+            ("anonymous_mode", "switch", "Anonymous mode (strict)", "Hides client identity, disables incoming ports, and routes swarms strictly through your proxy. Off by default.", {"restart": True, "adv": True}),
+            ("privacy_mask_ip", "switch", "Route traffic through proxy / Tor", "Routes transfers and torrent search through Proxy URL or Tor SOCKS5 proxy. Off by default.", {"restart": True, "adv": True}),
+            ("privacy_kill_switch", "switch", "Proxy kill switch", "Blocks new transfers and pauses active downloads if your configured proxy becomes unreachable.", {"adv": True}),
+            ("tor_socks5_proxy", "mono", "Tor / VPN SOCKS5 proxy", "Fallback SOCKS5 proxy used when IP masking is enabled (e.g. socks5://127.0.0.1:9050).", {"ph": "socks5://127.0.0.1:9050", "restart": True, "adv": True}),
+            ("disable_dht_anon", "switch", "Disable DHT in anonymous mode", "Prevents DHT peer announcements when anonymous mode or IP masking is active.", {"restart": True, "adv": True}),
+            ("disable_lpd_pex_anon", "switch", "Disable LPD & PEX in anonymous mode", "Prevents local peer discovery and peer exchange when anonymous mode or IP masking is active.", {"restart": True, "adv": True}),
+            ("doh_enabled", "switch", "DNS-over-HTTPS for search", "Resolves torrent search indexer domains over encrypted HTTPS DNS.", {"adv": True}),
+            ("ip_blocklist_enabled", "switch", "Peer IP blocklist filter", "Blocks bogon, link-local, and multicast peer ranges in libtorrent.", {"restart": True, "adv": True}),
             ("lan_enabled", "switch", "Allow LAN network access", "Off keeps Kyoko bound to 127.0.0.1 only.", {"restart": True, "adv": True}),
             ("lan_allowed_ips", "mono", "Allowed LAN addresses", "Comma-separated IPs or CIDRs.", {"ph": "192.168.1.0/24", "restart": True, "adv": True}),
             ("lan_port", "num", "Network port", "Listening port after restart (1024–65535).", {"min": 1024, "max": 65535, "restart": True, "adv": True}),
@@ -212,11 +227,7 @@ SECTIONS = [
             ("security_audit_enabled", "switch", "Write security audit log", "Record blocked requests and token rotations.", {"adv": True}),
             ("search_rate_limit", "num", "Search requests per minute", "0 disables rate limiting.", {"min": 0, "max": 100000, "adv": True}),
             ("api_rate_limit", "num", "API requests per minute", "0 disables rate limiting.", {"min": 0, "max": 1000000, "adv": True}),
-            ("malware_magic_scan", "switch", "Inspect file headers during scans", "Detect executables disguised by extension.", {"adv": True}),
             ("blocked_extensions", "mono", "Flagged extensions", "Comma-separated extensions flagged in safety scans.", {"ph": ".exe,.bat", "adv": True}),
-            ("privacy_mask_ip", "switch", "Route traffic through SOCKS5 proxy", "Mask your IP address from peers.", {"adv": True}),
-            ("tor_socks5_proxy", "mono", "SOCKS5 proxy", "Example: socks5://127.0.0.1:9050.", {"ph": "socks5://127.0.0.1:9050", "adv": True}),
-            ("privacy_kill_switch", "switch", "Proxy kill switch", "Block transfers unless the proxy is reachable.", {"adv": True}),
         ],
         "widgets": ["access", "backups"],
     },
@@ -479,6 +490,16 @@ def render_widget(kind, s, port=6888):
             f'<button class="btn sm" type="button" id="btnTestNotif">{icon("bell", 16)}<span>Test alert</span></button>'
             f'<button class="btn sm{" hidden" if not cur_name else ""}" type="button" id="btnClearSound" aria-label="Reset sound">{icon("rotate-ccw", 16)}<span>Reset sound</span></button>'
             '</div></div>'
+        )
+    if kind == "storage_usage":
+        return (
+            '<div class="row" id="storageUsageRow" data-cat="general" data-label="Storage usage" data-hay="storage disk space used free quota limit">'
+            '<div class="row-main" style="width:100%">'
+            '<div class="row-title">Storage usage</div>'
+            '<div class="row-desc" id="storageUsageDesc">Calculating Kyoko storage usage...</div>'
+            '<div class="storage-meter" aria-hidden="true"><div class="storage-meter-fill" id="storageUsageFill" style="width:0%"></div></div>'
+            '</div>'
+            '</div>'
         )
     if kind == "drive":
         if not IN_COLAB:

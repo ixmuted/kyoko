@@ -468,16 +468,62 @@ def curated_trackers_csv(trackers_csv, extra=None, limit=32):
     merged = list(dict.fromkeys(list(extra or []) + base))
     return ",".join(merged[:limit])
 
+_SIZE_LIMIT_RE = re.compile(r"^(0|[1-9]\d*[MGT])$")
+
+
+def normalize_size_limit(raw, label="Size limit"):
+    """Validate a quota/storage/data limit string: '0' (unlimited) or positive M/G/T (e.g. 500M, 10G, 1T)."""
+    s = str(raw if raw is not None else "0").strip().upper()
+    if s in ("", "0", "OFF", "NONE", "UNLIMITED", "NO LIMIT"):
+        return "0"
+    if not _SIZE_LIMIT_RE.match(s):
+        raise ValueError(f"Invalid {label}: use 0 (unlimited) or a positive size like 500M, 10G, or 1T.")
+    val = int(s[:-1])
+    unit = s[-1]
+    mult = {"M": 1024 ** 2, "G": 1024 ** 3, "T": 1024 ** 4}[unit]
+    total = val * mult
+    if total < 10 * 1024 ** 2:
+        raise ValueError(f"Invalid {label}: minimum limit is 10M (or 0 for unlimited).")
+    if total > 100 * (1024 ** 4):
+        raise ValueError(f"Invalid {label}: maximum supported limit is 100T.")
+    return s
+
+
+def parse_size_limit_bytes(raw):
+    """Parse a validated size limit string into bytes (0 = unlimited)."""
+    s = str(raw if raw is not None else "0").strip().upper()
+    if not s or s == "0":
+        return 0
+    if not _SIZE_LIMIT_RE.match(s):
+        return 0
+    mult = {"M": 1024 ** 2, "G": 1024 ** 3, "T": 1024 ** 4}[s[-1]]
+    return int(s[:-1]) * mult
+
+
+def effective_proxy_url(settings):
+    """Resolve the active proxy URL, unifying proxy_url and tor_socks5_proxy."""
+    if not isinstance(settings, dict):
+        return ""
+    px = str(settings.get("proxy_url") or "").strip()
+    if px:
+        return px
+    if settings.get("privacy_mask_ip") or settings.get("anonymous_mode"):
+        tor = str(settings.get("tor_socks5_proxy") or "").strip()
+        if tor:
+            return tor if "://" in tor else ("socks5://" + tor)
+    return ""
+
+
 def check_proxy_kill_switch(settings):
     if not (settings.get("privacy_mask_ip") and settings.get("privacy_kill_switch")):
         return None
-    proxy_val = str(settings.get("tor_socks5_proxy") or "").strip()
+    proxy_val = effective_proxy_url(settings)
     if not proxy_val:
-        return {"ok": False, "added": 0, "error": "Proxy Kill-Switch active: configure a VPN/Tor SOCKS5 proxy URL in Settings before starting transfers."}
+        return {"ok": False, "added": 0, "error": "Proxy Kill-Switch active: configure a Proxy or Tor SOCKS5 URL in Settings before starting transfers."}
     try:
         p_parsed = urllib.parse.urlparse(proxy_val if "://" in proxy_val else "socks5://" + proxy_val)
         p_host = p_parsed.hostname or ""
-        p_port = p_parsed.port or 9050
+        p_port = p_parsed.port or (9050 if (p_parsed.scheme or "").startswith("socks") else 8080)
         if not p_host:
             return {"ok": False, "added": 0, "error": "Proxy Kill-Switch active: invalid proxy hostname."}
         with socket.create_connection((p_host, p_port), timeout=1.5):

@@ -4,8 +4,34 @@ import java.net.URI
 
 internal object SettingsValidators {
     private val SPEED_RE = Regex("^(0|[1-9]\\d*[KM])$")
+    private val SIZE_LIMIT_RE = Regex("^(0|[1-9]\\d*[MGT])$")
     private val EXT_TOKEN_RE = Regex("^[a-z0-9]{1,15}$")
     private val PROXY_SCHEMES = setOf("http", "https", "socks4", "socks4a", "socks5", "socks5h")
+
+    fun normalizeSizeLimit(raw: String): String? {
+        val cleaned = raw.trim().uppercase()
+        if (cleaned.isEmpty() || cleaned == "0" || cleaned == "OFF" || cleaned == "NONE" || cleaned == "UNLIMITED" || cleaned == "NO LIMIT") {
+            return "0"
+        }
+        if (!SIZE_LIMIT_RE.matches(cleaned)) return null
+        val num = cleaned.dropLast(1).toLongOrNull() ?: return null
+        val mult = when (cleaned.last()) {
+            'M' -> 1024L * 1024L
+            'G' -> 1024L * 1024L * 1024L
+            else -> 1024L * 1024L * 1024L * 1024L
+        }
+        val total = try { Math.multiplyExact(num, mult) } catch (_: ArithmeticException) { return null }
+        val minBytes = 10L * 1024L * 1024L
+        val maxBytes = 100L * 1024L * 1024L * 1024L * 1024L
+        return if (total in minBytes..maxBytes) cleaned else null
+    }
+
+    fun parseBatteryThreshold(raw: String): Int? {
+        val cleaned = raw.trim().trimEnd('%').trim()
+        if (cleaned.equals("off", ignoreCase = true) || cleaned == "0") return 0
+        val v = cleaned.toIntOrNull() ?: return null
+        return if (v in 0..50) v else null
+    }
 
     fun normalizeSpeedLimit(raw: String): String? {
         val cleaned = raw.trim().uppercase()

@@ -329,13 +329,19 @@ def build_handler_class(server_ref_obj):
                     self._send_json({"ok": False, "error": "File not found or outside allowed workspace."}, code=404)
                     return
                 import mimetypes as _mt
-                ctype = _mt.guess_type(cand)[0] or "application/octet-stream"
+                _ext_low = os.path.splitext(cand)[1].lower()
+                if _ext_low in (".html", ".htm", ".svg", ".xhtml", ".xml", ".js", ".mjs", ".swf", ".hta"):
+                    ctype = "application/octet-stream"
+                else:
+                    ctype = _mt.guess_type(cand)[0] or "application/octet-stream"
                 dl_name = re.sub(r'[\r\n"\\]+', '_', os.path.basename(cand)) or "download.bin"
                 fsize = os.path.getsize(cand)
                 self.send_response(200)
                 self._send_cors()
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Disposition", f'attachment; filename="{dl_name}"')
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
                 self.send_header("Content-Length", str(fsize))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
@@ -375,6 +381,8 @@ def build_handler_class(server_ref_obj):
                 self._send_cors()
                 self.send_header("Content-Type", "application/zip")
                 self.send_header("Content-Disposition", f'attachment; filename="{dl_name}"')
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
                 self.send_header("Content-Length", str(fsize))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
@@ -466,6 +474,8 @@ def build_handler_class(server_ref_obj):
                 "Content-Disposition",
                 f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{utf8_name}',
             )
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Cache-Control", "no-store")
             if is_partial:

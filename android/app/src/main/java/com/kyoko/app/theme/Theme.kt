@@ -8,6 +8,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 
 object KyokoTheme {
     val palette: KyokoPalette
@@ -77,7 +80,21 @@ fun KyokoTheme(
         labelMedium = typo.caption,
     )
 
+    val cfg = LocalConfiguration.current
+    val baseDensity = LocalDensity.current
+    val tabletScale = when {
+        cfg.smallestScreenWidthDp >= 840 -> 1.24f
+        cfg.smallestScreenWidthDp >= 600 -> 1.16f
+        else -> 1.0f
+    }
+    val scaledDensity = if (tabletScale > 1.0f) {
+        Density(density = baseDensity.density * tabletScale, fontScale = baseDensity.fontScale)
+    } else {
+        baseDensity
+    }
+
     CompositionLocalProvider(
+        LocalDensity provides scaledDensity,
         LocalKyokoPalette provides palette,
         LocalKyokoTypography provides typo,
     ) {

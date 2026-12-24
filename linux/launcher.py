@@ -37,10 +37,7 @@ def _bootstrap_app_overlay():
         st = os.stat(exe)
         cur_fp = f"{st.st_mtime_ns}:{st.st_size}"
         fp_file = os.path.join(ov_root, ".kyoko_base_bin")
-        saved_fp = ""
-        if os.path.isfile(fp_file):
-            with open(fp_file, "r", encoding="utf-8") as fh:
-                saved_fp = fh.read().strip()
+        saved_fp = open(fp_file, "r", encoding="utf-8").read().strip() if os.path.isfile(fp_file) else ""
         if saved_fp and saved_fp != cur_fp:
             shutil.rmtree(ov_root, ignore_errors=True)
             return None, ""
@@ -73,7 +70,7 @@ def default_dirs():
     home = os.path.expanduser("~")
     xdg_state = os.environ.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state")
     xdg_dl = os.environ.get("XDG_DOWNLOAD_DIR") or os.path.join(home, "Downloads")
-    return os.path.join(xdg_dl, "Kyoko"), os.path.join(xdg_state, "kyoko")
+    return os.path.join(xdg_dl, "Kyoko Downloads"), os.path.join(xdg_state, "kyoko")
 
 def find_chromium_browser():
     for name in ("chromium", "chromium-browser", "google-chrome", "brave-browser", "microsoft-edge"):

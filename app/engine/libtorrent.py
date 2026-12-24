@@ -219,12 +219,13 @@ def build_speed_settings_pack(cfg):
     cache_mb = max(16, min(512, int(cfg.get("disk_cache_mb", 64) or 64)))
     dl_lim = _parse_speed_bytes(cfg.get("alt_dl_limit") if cfg.get("alt_speed_enabled") else cfg.get("dl_limit"))
     ul_lim = _parse_speed_bytes(cfg.get("alt_ul_limit") if cfg.get("alt_speed_enabled") else cfg.get("ul_limit"))
-    enable_dht = bool(cfg.get("enable_dht", True))
-    enable_lpd = bool(cfg.get("enable_lpd", True))
-    enable_upnp = bool(cfg.get("enable_upnp", True))
-    enable_natpmp = bool(cfg.get("enable_natpmp", True))
+    anon = bool(cfg.get("anonymous_mode", False)) or bool(cfg.get("privacy_mask_ip", False))
+    enable_dht = bool(cfg.get("enable_dht", True)) and not (anon and bool(cfg.get("disable_dht_anon", True)))
+    enable_lpd = bool(cfg.get("enable_lpd", True)) and not (anon and bool(cfg.get("disable_lpd_pex_anon", True)))
+    enable_upnp = bool(cfg.get("enable_upnp", True)) and not anon
+    enable_natpmp = bool(cfg.get("enable_natpmp", True)) and not anon
     announce_all = bool(cfg.get("announce_to_all_trackers", True))
-    req_crypto = bool(cfg.get("require_crypto", False))
+    req_crypto = bool(cfg.get("require_crypto", False)) or anon
 
     pack = {
         "listen_interfaces": f"0.0.0.0:{bt_port},[::]:{bt_port}",
@@ -267,12 +268,35 @@ def build_speed_settings_pack(cfg):
     if req_crypto and _lt is not None and hasattr(_lt, "enc_policy"):
         pack["out_enc_policy"] = _lt.enc_policy.forced
         pack["in_enc_policy"] = _lt.enc_policy.forced
-    proxy = str(cfg.get("proxy_url") or "").strip()
+    if anon:
+        pack["anonymous_mode"] = True
+        pack["force_proxy"] = True
+        pack["proxy_hostnames"] = True
+        pack["proxy_peer_connections"] = True
+        pack["proxy_tracker_connections"] = True
+        pack["enable_incoming_utp"] = False
+        pack["enable_incoming_tcp"] = False
+    if bool(cfg.get("strip_peer_agent", True)):
+        pack["user_agent"] = "lt/2.0"
+    from app.engine.helpers import effective_proxy_url
+    proxy = effective_proxy_url(cfg)
     if proxy:
         p = urllib.parse.urlparse(proxy if "://" in proxy else f"socks5://{proxy}")
         if p.hostname:
             pack["proxy_hostname"] = p.hostname
-            pack["proxy_port"] = p.port or 1080
+            pack["proxy_port"] = p.port or (9050 if (p.scheme or "").startswith("socks") else 8080)
+            if p.username:
+                pack["proxy_username"] = p.username
+            if p.password:
+                pack["proxy_password"] = p.password
+            if _lt is not None and hasattr(_lt, "proxy_type_t"):
+                sch = (p.scheme or "").lower()
+                if sch.startswith("socks5"):
+                    pack["proxy_type"] = _lt.proxy_type_t.socks5_pw if p.username else _lt.proxy_type_t.socks5
+                elif sch.startswith("socks4"):
+                    pack["proxy_type"] = _lt.proxy_type_t.socks4
+                elif sch in ("http", "https"):
+                    pack["proxy_type"] = _lt.proxy_type_t.http_pw if p.username else _lt.proxy_type_t.http
     return pack
 
 class LibtorrentEngine(LibtorrentFeaturesMixin):
@@ -308,6 +332,15 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
 
         pack = build_speed_settings_pack(cfg)
         self.session = self._lt.session(pack)
+        if bool(cfg.get("ip_blocklist_enabled", False)) and hasattr(self._lt, "ip_filter"):
+            try:
+                ipf = self._lt.ip_filter()
+                # Block bogon/link-local/multicast ranges from peer swarms
+                for lo, hi in (("0.0.0.0", "0.255.255.255"), ("169.254.0.0", "169.254.255.255"), ("224.0.0.0", "255.255.255.255")):
+                    ipf.add_rule(lo, hi, 1)
+                self.session.set_ip_filter(ipf)
+            except Exception:
+                pass
         self._load_session_state()
         if log_fn:
             try: log_fn(f"libtorrent {getattr(self._lt, '__version__', '')} initialized (connections={pack['connections_limit']}, UPnP={pack['enable_upnp']})")

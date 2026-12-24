@@ -18,6 +18,7 @@
         android:paddingBottom="8dp">
 
         <ImageView
+            android:id="@+id/widget_mark"
             android:layout_width="12dp"
             android:layout_height="12dp"
             android:layout_marginEnd="8dp"
@@ -64,6 +65,7 @@
     </LinearLayout>
 
     <FrameLayout
+        android:id="@+id/widget_divider_top"
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:background="@color/widget_divider" />

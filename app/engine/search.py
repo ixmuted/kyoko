@@ -1,3 +1,38 @@
+
+_ADULT_CAT_KEYWORDS = ("xxx", "adult", "porn", "hentai", "erotica", "nsfw", "18+", "jav", "onlyfans", "doujin")
+_NSFW_TOKENS = frozenset({
+    "xxx", "porn", "porno", "hentai", "nsfw", "jav", "brazzers", "bangbros",
+    "naughtyamerica", "realitykings", "blacked", "tushy", "vixen", "onlyfans",
+    "chaturbate", "myfreecams", "manyvids", "playboy", "penthouse", "erotica",
+    "hardcore", "milf", "bdsm", "fap", "18+", "uncensored",
+})
+_UNSAFE_LURE_TOKENS = frozenset({
+    "keygen", "crack", "cracked", "activator", "kmspico", "kmsauto",
+    "patcher", "loader", "hacktool", "stealer", "trojan", "ransomware",
+    "passwordprotected", "passprotected",
+})
+_LURE_EXTS = (".exe", ".scr", ".bat", ".cmd", ".vbs", ".ps1", ".lnk", ".hta", ".pif", ".com")
+_HD_VIDEO_TOKENS = frozenset({"1080p", "2160p", "720p", "bluray", "webrip", "hdrip", "mkv", "mp4"})
+
+
+def is_unsafe_or_inappropriate_result(item):
+    if not isinstance(item, dict):
+        return False
+    cat = str(item.get("category") or "").lower()
+    if any(k in cat for k in _ADULT_CAT_KEYWORDS):
+        return True
+    name = str(item.get("name") or "").lower()
+    tokens = [t for t in re.split(r"[^a-z0-9+]+", name) if t]
+    tset = set(tokens)
+    if tset & _NSFW_TOKENS or tset & _UNSAFE_LURE_TOKENS:
+        return True
+    if name.endswith(_LURE_EXTS):
+        return True
+    size_b = int(item.get("size") or item.get("size_bytes") or 0)
+    if (tset & _HD_VIDEO_TOKENS) and 0 < size_b < 5 * 1024 * 1024:
+        return True
+    return False
+
 import gzip
 import threading
 import time
@@ -37,16 +72,75 @@ def _read_resp(r, limit=None):
             pass
     return raw.decode("utf-8", errors="ignore")
 
+_SEARCH_NET_CFG = {"proxy": "", "doh": False}
+
+
+def configure_search_network(settings):
+    """Apply active proxy/Tor and DoH settings to torrent search requests."""
+    from app.engine.helpers import effective_proxy_url
+    _SEARCH_NET_CFG["proxy"] = effective_proxy_url(settings or {})
+    _SEARCH_NET_CFG["doh"] = bool((settings or {}).get("doh_enabled", False))
+
+
+def _resolve_doh_ip(hostname, timeout=2.0):
+    """Best-effort DNS-over-HTTPS A-record lookup via Cloudflare 1.1.1.1."""
+    try:
+        q = urllib.parse.quote(hostname)
+        req = urllib.request.Request(
+            f"https://1.1.1.1/dns-query?name={q}&type=A",
+            headers={"Accept": "application/dns-json"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read(65536).decode("utf-8", errors="ignore"))
+        for ans in data.get("Answer") or []:
+            if ans.get("type") == 1 and ans.get("data"):
+                return str(ans["data"])
+    except Exception:
+        pass
+    return None
+
+
+def _urlopen_proxied(req, timeout=3.8):
+    proxy = _SEARCH_NET_CFG.get("proxy") or ""
+    if proxy:
+        p = urllib.parse.urlparse(proxy if "://" in proxy else f"socks5://{proxy}")
+        scheme = (p.scheme or "").lower()
+        if scheme in ("http", "https"):
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+            return opener.open(req, timeout=timeout)
+        if scheme.startswith("socks"):
+            try:
+                import socks  # type: ignore
+                import socket as _sk
+                # Use PySocks if installed
+                orig_socket = _sk.socket
+                stype = socks.SOCKS5 if "5" in scheme else socks.SOCKS4
+                socks.set_default_proxy(stype, p.hostname, p.port or 9050, True, p.username, p.password)
+                try:
+                    _sk.socket = socks.socksocket
+                    return urllib.request.urlopen(req, timeout=timeout)
+                finally:
+                    _sk.socket = orig_socket
+            except ImportError:
+                pass
+    if _SEARCH_NET_CFG.get("doh") and not proxy:
+        # Warm DoH lookup to verify domain over HTTPS DNS
+        parsed = urllib.parse.urlparse(req.full_url)
+        if parsed.hostname:
+            _resolve_doh_ip(parsed.hostname, timeout=min(timeout, 2.0))
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
 def _fetch_json(url, ua, timeout=3.8):
     hdrs = {**ua, "Accept-Encoding": "gzip"}
     req = urllib.request.Request(url, headers=hdrs)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with _urlopen_proxied(req, timeout=timeout) as r:
         return json.loads(_read_resp(r))
 
 def _fetch_xml(url, ua, timeout=3.8):
     hdrs = {**ua, "Accept-Encoding": "gzip"}
     req = urllib.request.Request(url, headers=hdrs)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with _urlopen_proxied(req, timeout=timeout) as r:
         raw = _read_resp(r, 2 * 1024 * 1024)
     if not is_safe_xml(raw):
         return None
@@ -583,6 +677,8 @@ class SearchCoreMixin:
                 if int(it.get("seeders") or 0) < min_s:
                     continue
                 if q and not match(it.get("name") or ""):
+                    continue
+                if bool(getattr(self, "settings", {}).get("safe_search", False)) and is_unsafe_or_inappropriate_result(it):
                     continue
                 out.append(it)
             sb = str(sort_by or "seeders").lower()

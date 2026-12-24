@@ -37,6 +37,58 @@ from app.engine.helpers import (
     ENGINE_RESTART_KEYS, SERVER_RESTART_KEYS, _regex_or_words, _plain_query,
 )
 
+
+_WIN_RESERVED_NAMES = frozenset({
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+})
+
+def _make_torrent_job_dir(base_dir, label, job_id):
+    """Create a human-readable, collision-safe folder name for a torrent download."""
+    os.makedirs(base_dir, exist_ok=True)
+    raw = str(label or "").strip()
+    if raw.lower().startswith("magnet:?"):
+        raw = ""
+    cleaned = re.sub(r'[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069<>:"/\\|?*]+', " ", raw)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .")
+    if len(cleaned) > 96:
+        cleaned = cleaned[:96].rstrip(" .")
+    if not cleaned or cleaned.upper() in _WIN_RESERVED_NAMES or cleaned in (".", ".."):
+        cleaned = f"Torrent_{job_id}"
+    candidate = os.path.join(base_dir, cleaned)
+    if not os.path.exists(candidate):
+        return candidate
+    for idx in range(2, 1000):
+        alt = os.path.join(base_dir, f"{cleaned} ({idx})")
+        if not os.path.exists(alt):
+            return alt
+    return os.path.join(base_dir, f"{cleaned}_{job_id}")
+
+def _harden_downloaded_files(job_dir):
+    """Neutralize downloaded files so they cannot auto-execute on the host OS."""
+    if not job_dir or not os.path.isdir(job_dir):
+        return
+    base_real = os.path.realpath(job_dir)
+    for root, dirs, files in os.walk(base_real, followlinks=False):
+        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+        for fn in files:
+            fp = os.path.join(root, fn)
+            if os.path.islink(fp):
+                continue
+            try:
+                if os.name == "nt":
+                    ads = fp + ":Zone.Identifier"
+                    with open(ads, "w", encoding="ascii", errors="ignore") as zf:
+                        zf.write("[ZoneTransfer]\r\nZoneId=3\r\n")
+                else:
+                    mode = os.stat(fp, follow_symlinks=False).st_mode
+                    safe_mode = mode & ~0o111
+                    if safe_mode != mode:
+                        os.chmod(fp, safe_mode)
+            except OSError:
+                pass
+
 class SettingsQueueMixin:
     def _persist_queue(self, force=False):
         now = time.time()
@@ -264,6 +316,25 @@ class SettingsQueueMixin:
                     return {"ok": False, "error": str(exc)}
                 self.max_parallel = s["max_parallel"]
 
+            from app.engine.helpers import normalize_size_limit
+            for qkey, qlabel in (("max_storage_limit", "Maximum storage limit"), ("daily_data_limit", "Daily data limit")):
+                if qkey in patch:
+                    try:
+                        s[qkey] = normalize_size_limit(patch[qkey], qlabel)
+                    except ValueError as exc:
+                        return {"ok": False, "error": str(exc)}
+            if "min_battery_percent" in patch:
+                try:
+                    s["min_battery_percent"] = self._parse_strict_int(patch["min_battery_percent"], 0, 50, "Battery stop threshold")
+                except ValueError as exc:
+                    return {"ok": False, "error": str(exc)}
+            for pkey in ("anonymous_mode", "privacy_mask_ip", "privacy_kill_switch", "disable_dht_anon", "disable_lpd_pex_anon", "doh_enabled", "ip_blocklist_enabled"):
+                if pkey in patch:
+                    nv = bool(patch[pkey])
+                    if nv != s.get(pkey):
+                        s[pkey] = nv
+                        if pkey in ("anonymous_mode", "privacy_mask_ip", "disable_dht_anon", "disable_lpd_pex_anon", "ip_blocklist_enabled"):
+                            restart_needed = True
             for key in ("dl_limit", "ul_limit", "dl_ul_limit", "alt_dl_limit", "alt_ul_limit"):
                 if key in patch:
                     val = str(patch[key] if patch[key] is not None else "").strip().upper()
@@ -368,6 +439,7 @@ class SettingsQueueMixin:
                 "file_allocation": ("none", "prealloc", "trunc", "falloc"),
                 "time_format": ("12h", "24h"),
                 "card_detail_level": ("minimal", "balanced", "detailed"),
+                "security_protection_level": ("off", "normal", "strict"),
                 "save_device_zip_mode": ("multi_only", "always_zip", "never_zip"),
                 "zip_compression_level": ("store", "fast", "balanced", "max"),
                 "show_save_to_device_btn": ("auto", "always", "never"),
@@ -390,6 +462,14 @@ class SettingsQueueMixin:
                         nv = str(val)
                         if nv not in choices[key]:
                             return {"ok": False, "error": f"Invalid value for {key}."}
+                        if key == "security_protection_level":
+                            if nv == "off":
+                                s["malware_guard"] = False
+                            elif nv == "strict":
+                                s["malware_guard"] = True
+                                s["malware_magic_scan"] = True
+                            else:
+                                s["malware_guard"] = True
                     elif key in ranges:
                         lo, hi = ranges[key]
                         nv = self._parse_strict_int(val, lo, hi, key.replace("_", " "))
@@ -488,6 +568,11 @@ class SettingsQueueMixin:
             self.sequential = s["sequential"]
             self.auto_drive = bool(s["auto_drive"]) if IN_COLAB else False
             save_settings(s)
+        try:
+            from app.engine.search import configure_search_network
+            configure_search_network(s)
+        except Exception:
+            pass
 
         default_mp = "200"
         default_psl = "2M"
@@ -1007,7 +1092,7 @@ class JobsBatchMixin:
                 continue
 
             job_id = uuid.uuid4().hex[:8]
-            job_dir = os.path.join(CONFIG["WORK_DIR"], f"job_{job_id}")
+            job_dir = _make_torrent_job_dir(CONFIG["WORK_DIR"], label, job_id)
             os.makedirs(job_dir, exist_ok=True)
             extra_tr = extract_magnet_trackers(payload) if (kind == "uri" and payload.lower().startswith("magnet:?")) else []
             opts = {"dir": job_dir, "bt-tracker": self._curated_trackers(extra=extra_tr)}
@@ -1445,6 +1530,145 @@ from app.engine.helpers import (
 )
 
 class MonitorMixin:
+    def _daily_usage_path(self):
+        return os.path.join(CONFIG["STATE_DIR"], "daily_usage.json")
+
+    def _ensure_daily_usage(self):
+        today = time.strftime("%Y-%m-%d")
+        if getattr(self, "_daily_usage_date", None) == today:
+            return
+        self._daily_usage_date = today
+        self._daily_usage_bytes = 0
+        self._last_daily_save = 0.0
+        try:
+            with open(self._daily_usage_path(), "r", encoding="utf-8") as fh:
+                d = json.load(fh)
+            if isinstance(d, dict) and d.get("date") == today:
+                self._daily_usage_bytes = max(0, int(d.get("bytes") or 0))
+        except Exception:
+            pass
+
+    def _record_daily_bytes(self, delta_bytes):
+        self._ensure_daily_usage()
+        if delta_bytes > 0:
+            self._daily_usage_bytes = int(getattr(self, "_daily_usage_bytes", 0)) + int(delta_bytes)
+            now = time.time()
+            if now - getattr(self, "_last_daily_save", 0.0) >= 15.0:
+                self._last_daily_save = now
+                try:
+                    os.makedirs(CONFIG["STATE_DIR"], exist_ok=True)
+                    with open(self._daily_usage_path(), "w", encoding="utf-8") as fh:
+                        json.dump({"date": self._daily_usage_date, "bytes": self._daily_usage_bytes}, fh)
+                except Exception:
+                    pass
+
+    def _pause_all_active_for_guard(self, reason, level="warn"):
+        with self.lock:
+            targets = [
+                (jid, j.get("gid"))
+                for jid, j in self.jobs.items()
+                if j.get("gid") and j.get("status") in ("resolving", "downloading", "queued")
+            ]
+        for jid, gid in targets:
+            try:
+                self.engine.rpc("aria2.forcePause", [gid])
+            except Exception:
+                pass
+            with self.lock:
+                j = self.jobs.get(jid)
+                if j:
+                    j["status"] = "paused"
+                    j["dl_speed"] = 0
+                    j["ul_speed"] = 0
+                    j["note"] = reason
+                    j["note_level"] = level
+        if targets:
+            self.log(reason, level)
+
+    def _enforce_runtime_guards(self):
+        from app.engine.helpers import check_proxy_kill_switch, parse_size_limit_bytes
+        now = time.time()
+        # 1. Live Proxy Kill-Switch check every 5s
+        if self.settings.get("privacy_mask_ip") and self.settings.get("privacy_kill_switch"):
+            if now - getattr(self, "_last_ks_check", 0.0) >= 5.0:
+                self._last_ks_check = now
+                ks_err = check_proxy_kill_switch(self.settings)
+                if ks_err:
+                    self._pause_all_active_for_guard(ks_err.get("error") or "Proxy Kill-Switch triggered", "err")
+                    return
+        # 2. Daily data limit check
+        daily_lim = parse_size_limit_bytes(self.settings.get("daily_data_limit", "0"))
+        self._ensure_daily_usage()
+        if daily_lim > 0 and getattr(self, "_daily_usage_bytes", 0) >= daily_lim:
+            self._pause_all_active_for_guard(
+                f"Daily data limit reached ({self.settings.get('daily_data_limit')}) — transfers paused.",
+                "warn",
+            )
+            return
+        # 3. Maximum storage limit check (every 10s)
+        stor_lim = parse_size_limit_bytes(self.settings.get("max_storage_limit", "0"))
+        if stor_lim > 0 and now - getattr(self, "_last_stor_guard_check", 0.0) >= 10.0:
+            self._last_stor_guard_check = now
+            used = self._compute_storage_used(force=True)
+            if used >= stor_lim:
+                self._pause_all_active_for_guard(
+                    f"Maximum storage limit reached ({self.settings.get('max_storage_limit')}) — transfers paused.",
+                    "warn",
+                )
+
+    def _check_job_malware(self, jid, gid, files_list, job_dir, done_bytes):
+        prot_level = str(self.settings.get("security_protection_level", "normal") or "normal").lower()
+        if prot_level == "off" or not self.settings.get("malware_guard", True):
+            return False
+        strict_shield = (prot_level == "strict")
+        with self.lock:
+            j = self.jobs.get(jid)
+            if not j or j.get("malware_detected"):
+                return bool(j and j.get("malware_detected"))
+            last_scan = float(j.get("_last_mw_scan") or 0.0)
+            scanned_names = bool(j.get("_mw_names_scanned"))
+        now = time.time()
+        from app.core.security import scan_filenames_security, scan_path_security
+        blocked = self.settings.get("blocked_extensions")
+        detected = False
+        reason = ""
+        if files_list and not scanned_names:
+            fnames = [f.get("rel") or f.get("name") or f.get("path") or "" for f in files_list if isinstance(f, dict)]
+            res = scan_filenames_security(fnames, blocked_exts=blocked, strict=strict_shield)
+            with self.lock:
+                if jid in self.jobs:
+                    self.jobs[jid]["_mw_names_scanned"] = True
+            if res.get("malware_detected"):
+                detected = True
+                reason = res.get("reason") or "Suspicious executable detected"
+        if not detected and done_bytes > 0 and job_dir and os.path.exists(job_dir) and (now - last_scan >= 6.0):
+            with self.lock:
+                if jid in self.jobs:
+                    self.jobs[jid]["_last_mw_scan"] = now
+            res = scan_path_security(job_dir, blocked_exts=blocked, magic_scan=bool(self.settings.get("malware_magic_scan", True)), strict=strict_shield)
+            if res.get("ok") and res.get("risk") == "high":
+                detected = True
+                findings = res.get("findings") or []
+                reason = findings[0].get("reason") if findings else "High-risk malware indicator"
+        if detected:
+            try:
+                self.engine.rpc("aria2.forcePause", [gid])
+            except Exception:
+                pass
+            with self.lock:
+                j = self.jobs.get(jid)
+                if j:
+                    j["malware_detected"] = True
+                    j["malware_reason"] = reason
+                    j["status"] = "paused"
+                    j["dl_speed"] = 0
+                    j["ul_speed"] = 0
+                    j["note"] = f"Malware detected: {reason}"
+                    j["note_level"] = "err"
+            self.log(f"Malware detected — paused transfer: {reason}", "err")
+            return True
+        return False
+
     def _monitor_loop(self):
         wake_ev = getattr(self, "_wake_event", None)
         if wake_ev is None:
@@ -1469,6 +1693,8 @@ class MonitorMixin:
 
             if self.settings.get("alt_schedule_enabled"):
                 self._check_bandwidth_schedule()
+            if has_active_work:
+                self._enforce_runtime_guards()
 
 
             if not tracked:
@@ -1735,8 +1961,17 @@ class MonitorMixin:
                         agg_dl += j["dl_speed"]
                 self.speed_history.append(agg_dl)
                 self.ul_history.append(agg_ul)
+                if agg_dl > 0 or agg_ul > 0:
+                    self._record_daily_bytes(int((agg_dl + agg_ul) * active_interval))
+                mw_candidates = [
+                    (jid, j.get("gid"), list(j.get("files") or []), j.get("job_dir") or "", int(j.get("done_bytes") or 0))
+                    for jid, j in self.jobs.items()
+                    if j.get("gid") and j.get("status") in ("resolving", "downloading") and not j.get("malware_detected")
+                ]
                 if agg_dl > self.peak_agg_speed:
                     self.peak_agg_speed = agg_dl
+            for _mjid, _mgid, _mfiles, _mdir, _mdone in mw_candidates:
+                self._check_job_malware(_mjid, _mgid, _mfiles, _mdir, _mdone)
                 has_active_dl = any(j["status"] in ("downloading", "resolving") for j in self.jobs.values())
             if has_active_dl:
                 self._auto_tune_peers()
@@ -1778,6 +2013,8 @@ class MonitorMixin:
             except Exception:
                 pass
 
+        if str(self.settings.get("security_protection_level", "normal") or "normal").lower() != "off":
+            _harden_downloaded_files(job_dir)
         files_list = list_job_files(job_dir)
         total_b = sum(f["size"] for f in files_list)
         should_auto_drive = False
@@ -1896,6 +2133,8 @@ class MonitorMixin:
                     "drive_path": j["drive_path"],
                     "super_seeding": bool(j.get("super_seeding", False)),
                     "seed_started_at": j.get("seed_started_at"),
+                    "malware_detected": bool(j.get("malware_detected", False)),
+                    "malware_reason": str(j.get("malware_reason") or ""),
                     "note": j["note"],
                     "note_level": j["note_level"],
                 })
@@ -1917,6 +2156,9 @@ class MonitorMixin:
                 "settings": dict(self.settings),
                 "vm_free": vm_free,
                 "storage_used": self._compute_storage_used(force=force_storage),
+                "storage_limit_bytes": __import__("app.engine.helpers", fromlist=["parse_size_limit_bytes"]).parse_size_limit_bytes(self.settings.get("max_storage_limit", "0")),
+                "daily_data_used": int(getattr(self, "_daily_usage_bytes", 0)),
+                "daily_data_limit_bytes": __import__("app.engine.helpers", fromlist=["parse_size_limit_bytes"]).parse_size_limit_bytes(self.settings.get("daily_data_limit", "0")),
                 "history_count": len(self.history),
                 "drive_mounted": drive_ok,
                 "drive_free": dr_free,
@@ -2865,8 +3107,8 @@ class RssSecurityMixin:
         return res
 
     def clear_downloaded_files(self):
-        """Delete all stored files inside DOWNLOAD_DIR while keeping settings and history intact."""
-        dl_dir = CONFIG.get("DOWNLOAD_DIR")
+        """Delete all stored files inside the active download directory while keeping settings and history intact."""
+        dl_dir = CONFIG.get("WORK_DIR") or self.settings.get("download_dir")
         state_dir = CONFIG.get("STATE_DIR")
         if not dl_dir or not os.path.isdir(dl_dir):
             return {"ok": True, "removed": 0, "freed_bytes": 0, "message": "Download folder is already empty."}
@@ -2906,6 +3148,7 @@ class RssSecurityMixin:
             msg = f"Deleted {removed} stored item{'s' if removed != 1 else ''} ({errors} skipped)."
         else:
             msg = f"Deleted {removed} stored item{'s' if removed != 1 else ''}."
+        self._last_storage_scan = 0.0
         return {"ok": True, "removed": removed, "freed_bytes": freed_bytes, "message": msg}
 
     def delete_all_user_data(self):

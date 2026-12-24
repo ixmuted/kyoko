@@ -212,7 +212,7 @@ fun InspectorSheet(
                         text = j.name.ifBlank { j.infoHash },
                         style = typo.caption,
                         color = palette.inkMuted,
-                        maxLines = 3,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -474,7 +474,7 @@ fun InspectorSheet(
                                                     text = f.rel,
                                                     style = typo.bodyMedium,
                                                     color = palette.inkPrimary,
-                                                    maxLines = 2,
+                                                    maxLines = 3,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                                 Text(

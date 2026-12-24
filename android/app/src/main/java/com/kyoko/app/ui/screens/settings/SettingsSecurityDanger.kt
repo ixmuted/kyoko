@@ -42,6 +42,7 @@ import com.kyoko.app.ui.components.M3EActionTile
 import com.kyoko.app.ui.components.M3ECardGroup
 import com.kyoko.app.ui.components.M3EPillButton
 import com.kyoko.app.ui.components.M3ESectionLabel
+import com.kyoko.app.ui.components.M3ESegmentedControl
 import com.kyoko.app.ui.components.M3ESegmentedItem
 import com.kyoko.app.ui.components.M3ETextField
 import com.kyoko.app.ui.components.M3EToggleRow
@@ -75,18 +76,87 @@ fun SettingsSecurityPage(
     var showClearFilesConfirm by remember { mutableStateOf(false) }
     var showDeleteAllConfirm by remember { mutableStateOf(false) }
     var showPanicWipeConfirm by remember { mutableStateOf(false) }
+    var showDisableSecurityConfirm by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         M3ESectionLabel("Privacy & Safety")
         M3ECardGroup {
+            M3EToggleRow(
+                title = "Safe Search & unsafe torrent filter",
+                subtitle = "Hide inappropriate results and malware-lure torrents in search",
+                checked = settings.safeSearch,
+                onCheckedChange = { onUpdate(settings.copy(safeSearch = it), false) },
+                icon = KyokoIconName.ShieldCheck,
+                index = 0,
+                count = 5,
+            )
+            M3ESegmentedItem(index = 1, count = 5) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Security protection level", style = typo.cardTitle, color = palette.inkPrimary)
+                    Text(
+                        text = when (settings.securityProtectionLevel.lowercase()) {
+                            "off" -> "Disabled — malware auto-pause and extra download checks are off"
+                            "strict" -> "Strict — also auto-pauses .exe/.apk/installers and encrypted ZIPs"
+                            else -> "Normal (default) — blocks disguised executables, lures, and spoofing"
+                        },
+                        style = typo.caption,
+                        color = if (settings.securityProtectionLevel.equals("off", ignoreCase = true)) palette.statusDanger else palette.inkMuted,
+                    )
+                    val levels = listOf("off", "normal", "strict")
+                    val curIdx = levels.indexOf(settings.securityProtectionLevel.lowercase()).takeIf { it >= 0 } ?: 1
+                    M3ESegmentedControl(
+                        options = listOf("Off", "Normal", "Strict"),
+                        selectedIndex = curIdx,
+                        onSelect = { idx ->
+                            when (levels[idx]) {
+                                "off" -> {
+                                    if (!settings.securityProtectionLevel.equals("off", ignoreCase = true)) {
+                                        showDisableSecurityConfirm = true
+                                    }
+                                }
+                                "strict" -> onUpdate(
+                                    settings.copy(
+                                        securityProtectionLevel = "strict",
+                                        malwareGuard = true,
+                                        malwareMagicScan = true,
+                                    ),
+                                    false,
+                                )
+                                else -> onUpdate(
+                                    settings.copy(
+                                        securityProtectionLevel = "normal",
+                                        malwareGuard = true,
+                                    ),
+                                    false,
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+            M3EToggleRow(
+                title = "Deep file check",
+                subtitle = "Inspect file headers for hidden executables",
+                checked = settings.malwareMagicScan && !settings.securityProtectionLevel.equals("off", ignoreCase = true),
+                onCheckedChange = { enabled ->
+                    if (!enabled && settings.securityProtectionLevel.equals("strict", ignoreCase = true)) {
+                        onUpdate(settings.copy(securityProtectionLevel = "normal", malwareMagicScan = false), false)
+                    } else {
+                        onUpdate(settings.copy(malwareMagicScan = enabled), false)
+                    }
+                },
+                icon = KyokoIconName.Shield,
+                index = 2,
+                count = 5,
+            )
             M3EToggleRow(
                 title = "Ephemeral mode",
                 subtitle = "Don't save search history",
                 checked = settings.ephemeralMode,
                 onCheckedChange = { onUpdate(settings.copy(ephemeralMode = it), false) },
                 icon = KyokoIconName.Lock,
-                index = 0,
-                count = 4,
+                index = 3,
+                count = 5,
             )
             M3EToggleRow(
                 title = "Skip duplicates",
@@ -94,26 +164,8 @@ fun SettingsSecurityPage(
                 checked = settings.dedupeDownloads,
                 onCheckedChange = { onUpdate(settings.copy(dedupeDownloads = it), false) },
                 icon = KyokoIconName.Filter,
-                index = 1,
-                count = 4,
-            )
-            M3EToggleRow(
-                title = "Malware guard",
-                subtitle = "Flag risky executables and scripts",
-                checked = settings.malwareGuard,
-                onCheckedChange = { onUpdate(settings.copy(malwareGuard = it), false) },
-                icon = KyokoIconName.Shield,
-                index = 2,
-                count = 4,
-            )
-            M3EToggleRow(
-                title = "Deep file check",
-                subtitle = "Inspect file headers for hidden executables",
-                checked = settings.malwareMagicScan,
-                onCheckedChange = { onUpdate(settings.copy(malwareMagicScan = it), false) },
-                icon = KyokoIconName.ShieldCheck,
-                index = 3,
-                count = 4,
+                index = 4,
+                count = 5,
             )
         }
 
@@ -335,6 +387,27 @@ fun SettingsSecurityPage(
                 M3EPillButton(text = "Close", primary = true, onClick = { showLogs = false }, modifier = Modifier.fillMaxWidth())
             }
         }
+    }
+
+    if (showDisableSecurityConfirm) {
+        KyokoConfirmDialog(
+            title = "Disable security protection?",
+            message = "This turns off real-time malware scanning, executable download hardening, and extra safety checks. Only disable protection if you trust every torrent you download.",
+            confirmLabel = "Disable protection",
+            danger = true,
+            onDismiss = { showDisableSecurityConfirm = false },
+            onConfirm = {
+                showDisableSecurityConfirm = false
+                onUpdate(
+                    settings.copy(
+                        securityProtectionLevel = "off",
+                        malwareGuard = false,
+                        malwareMagicScan = false,
+                    ),
+                    false,
+                )
+            },
+        )
     }
 
     if (showResetConfirm) {

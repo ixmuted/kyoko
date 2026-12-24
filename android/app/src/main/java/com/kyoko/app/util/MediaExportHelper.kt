@@ -245,7 +245,21 @@ object MediaExportHelper {
         return start(context, Intent.createChooser(intent, chooserTitle))
     }
 
+    private val BLOCKED_OPEN_EXTS = setOf(
+        "apk", "apks", "xapk", "apkm", "dex", "so", "sh", "elf",
+        "exe", "bat", "cmd", "com", "msi", "msp", "vbs", "vbe",
+        "ps1", "psm1", "scr", "pif", "lnk", "hta", "jar", "js", "jse", "wsf", "wsh",
+    )
+
+    fun isBlockedExecutable(file: File): Boolean {
+        val name = file.name
+        if (name.any { it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' }) return true
+        val ext = file.extension.lowercase()
+        return ext in BLOCKED_OPEN_EXTS
+    }
+
     fun openWith(context: Context, file: File): Boolean {
+        if (isBlockedExecutable(file)) return false
         val uri = contentUri(context, file) ?: return false
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, mimeOf(file))

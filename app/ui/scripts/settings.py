@@ -94,6 +94,33 @@ SETTINGS_GUARDS_JS = r"""
       toast('Notifications allowed', 'success');
     }
   };
+
+  async function refreshStorageAndUsage() {
+    try {
+      var st = await api('/api/state?force_storage=1');
+      var desc = el('storageUsageDesc'), fill = el('storageUsageFill');
+      if (desc && fill && st) {
+        var used = Number(st.storage_used || 0);
+        var free = Number(st.vm_free || 0);
+        var lim = Number(st.storage_limit_bytes || 0);
+        var denom = lim > 0 ? lim : Math.max(1, used + free);
+        var pct = used <= 0 ? 0 : Math.min(100, Math.max(2, Math.round((used / denom) * 100)));
+        var limText = lim > 0 ? (' / ' + fmtBytes(lim) + ' limit') : ' (No limit)';
+        desc.textContent = 'Kyoko is using ' + fmtBytes(used) + limText + ' \u2022 ' + fmtBytes(free) + ' free on disk';
+        fill.style.width = pct + '%';
+        fill.classList.toggle('warn', lim > 0 && pct >= 85);
+      }
+      var dailyRow = document.querySelector('[data-setting-row="daily_data_limit"] .row-desc');
+      if (dailyRow && st) {
+        var du = Number(st.daily_data_used || 0);
+        var dl = Number(st.daily_data_limit_bytes || 0);
+        var base = 'Pauses transfers once daily data usage reaches this cap (resets at midnight). 0 = Unlimited.';
+        dailyRow.textContent = base + ' Used today: ' + fmtBytes(du) + (dl > 0 ? (' / ' + fmtBytes(dl)) : '') + '.';
+      }
+    } catch (_) {}
+  }
+  refreshStorageAndUsage();
+  setInterval(refreshStorageAndUsage, 15000);
 })();
 """
 
@@ -875,6 +902,19 @@ SETTINGS_JS = r"""
     if (DANGEROUS[key] && c.checked === DANGEROUS[key].on) {
       var ok = await dialog({ title: 'Confirm change', text: DANGEROUS[key].msg, danger: true, confirm: c.checked ? 'Enable' : 'Disable' });
       if (!ok) { c.checked = !c.checked; return; }
+    }
+    if (key === 'security_protection_level' && String(c.value) === 'off') {
+      var okOff = await dialog({
+        title: 'Disable security protection?',
+        text: 'This turns off real-time malware scanning, executable download hardening, and extra safety checks. Only disable protection if you trust every torrent you download.',
+        danger: true,
+        confirm: 'Disable protection',
+      });
+      if (!okOff) {
+        c.value = String((serverSettings && serverSettings.security_protection_level) || 'normal');
+        if (window.K && K.syncSelects) K.syncSelects();
+        return;
+      }
     }
     if (kind === 'time') {
       var tv = validateCtl(c);

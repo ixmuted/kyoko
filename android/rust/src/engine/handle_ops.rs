@@ -133,6 +133,14 @@ impl KyokoEngine {
                                 manual_seed_override: false,
                                 notified_complete: false,
                                 notified_error: false,
+
+                                malware_detected: false,
+
+                                malware_reason: String::new(),
+
+                                mw_names_scanned: false,
+
+                                last_mw_scan: 0,
                                 last_note: String::new(),
                             });
                             self.log("info", &format!("Added transfer: {nm}"));
@@ -184,6 +192,14 @@ impl KyokoEngine {
                                 manual_seed_override: false,
                                 notified_complete: false,
                                 notified_error: false,
+
+                                malware_detected: false,
+
+                                malware_reason: String::new(),
+
+                                mw_names_scanned: false,
+
+                                last_mw_scan: 0,
                                 last_note: String::new(),
                             });
                             self.log("info", &format!("Imported .torrent: {nm}"));
@@ -528,6 +544,14 @@ impl KyokoEngine {
                             manual_seed_override: false,
                             notified_complete: true,
                             notified_error: false,
+
+                            malware_detected: false,
+
+                            malware_reason: String::new(),
+
+                            mw_names_scanned: false,
+
+                            last_mw_scan: 0,
                             last_note: "Seeding".to_string(),
                         });
                         self.log("info", &format!("Seeding created torrent: {nm}"));
@@ -625,6 +649,14 @@ impl KyokoEngine {
                                             manual_seed_override: true,
                                             notified_complete: true,
                                             notified_error: false,
+
+                                            malware_detected: false,
+
+                                            malware_reason: String::new(),
+
+                                            mw_names_scanned: false,
+
+                                            last_mw_scan: 0,
                                             last_note: "Seeding".to_string(),
                                         });
                                     }

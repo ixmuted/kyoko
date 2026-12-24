@@ -18,6 +18,7 @@ const BENIGN_MASK_EXTS: &[&str] = &[
 
 const MAGIC_SIGS: &[(&[u8], &str, &str)] = &[
     (b"MZ", "Windows PE executable (MZ header)", "high"),
+    (b"\x4c\x00\x00\x00\x01\x14\x02\x00", "Windows Shortcut (.lnk)", "high"),
     (b"\x7fELF", "Linux/Unix ELF binary", "medium"),
     (b"\xfe\xed\xfa\xce", "macOS Mach-O 32-bit binary", "medium"),
     (b"\xfe\xed\xfa\xcf", "macOS Mach-O 64-bit binary", "medium"),
@@ -122,7 +123,86 @@ pub fn compute_sha512(path: &Path) -> String {
     String::new()
 }
 
-pub fn scan_path_security(path: &Path, extra_blocked_exts: &str, magic_scan: bool) -> SecurityScanResult {
+const HIGH_RISK_SCRIPT_EXTS: &[&str] = &[
+    ".scr", ".pif", ".hta", ".vbs", ".vbe", ".jse", ".wsf", ".wsh", ".ps1", ".lnk", ".bat", ".cmd",
+];
+
+fn has_bidi_spoof(s: &str) -> bool {
+    s.chars().any(|c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+}
+
+fn is_lure_filename(low: &str) -> bool {
+    let lures = ["codec", "player_setup", "player-setup", "install_player", "keygen", "crack.", "patcher", "activator", "decryptor"];
+    let exec_ends = [".exe", ".msi", ".scr", ".bat", ".cmd", ".vbs", ".ps1", ".lnk", ".hta", ".com", ".pif"];
+    lures.iter().any(|l| low.contains(l)) && exec_ends.iter().any(|e| low.ends_with(e))
+}
+
+const STRICT_BLOCKED_EXTS: &[&str] = &[
+    ".exe", ".msi", ".msp", ".apk", ".apks", ".xapk", ".apkm", ".jar",
+    ".iso", ".img", ".dmg", ".docm", ".xlsm", ".pptm", ".lnk", ".hta",
+    ".chm", ".reg", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe",
+    ".sh", ".scr", ".pif", ".com", ".js", ".jse", ".wsf", ".wsh",
+];
+
+fn is_encrypted_zip(path: &Path) -> bool {
+    let Ok(mut fh) = File::open(path) else { return false };
+    let mut head = [0u8; 8];
+    if let Ok(n) = fh.read(&mut head) {
+        if n >= 8 && &head[..4] == b"PK\x03\x04" {
+            return (head[6] & 0x01) != 0;
+        }
+    }
+    false
+}
+
+pub fn scan_filenames_security(names: &[String], extra_blocked_exts: &str, strict: bool) -> (String, String) {
+    let mut blocked: HashSet<String> = DANGEROUS_EXTS.iter().map(|s| (*s).to_string()).collect();
+    for raw in extra_blocked_exts.split(',') {
+        let e = raw.trim().to_ascii_lowercase();
+        if !e.is_empty() {
+            blocked.insert(if e.starts_with('.') { e } else { format!(".{e}") });
+        }
+    }
+    let mut highest = "clean";
+    let mut first_reason = String::new();
+    for raw in names.iter().take(500) {
+        let fname = Path::new(raw)
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| raw.clone());
+        let low = fname.to_ascii_lowercase();
+        if has_bidi_spoof(&fname) {
+            return ("high".to_string(), "Unicode Right-to-Left filename spoofing detected".to_string());
+        }
+        if raw.replace('\\', "/").split('/').any(|seg| seg == "..") {
+            return ("high".to_string(), "Path traversal sequence in filename".to_string());
+        }
+        if is_lure_filename(&low) {
+            return ("high".to_string(), format!("Suspicious executable lure ({fname})"));
+        }
+        let parts: Vec<&str> = low.split('.').collect();
+        let last_ext = if parts.len() >= 2 { format!(".{}", parts.last().unwrap()) } else { String::new() };
+        let prev_ext = if parts.len() >= 3 { format!(".{}", parts[parts.len() - 2]) } else { String::new() };
+        if !prev_ext.is_empty() && BENIGN_MASK_EXTS.contains(&prev_ext.as_str()) && blocked.contains(&last_ext) {
+            return ("high".to_string(), format!("Suspicious double extension ({prev_ext}{last_ext})"));
+        }
+        if !last_ext.is_empty() && HIGH_RISK_SCRIPT_EXTS.contains(&last_ext.as_str()) {
+            return ("high".to_string(), format!("High-risk executable/script ({last_ext})"));
+        }
+        if strict && !last_ext.is_empty() && STRICT_BLOCKED_EXTS.contains(&last_ext.as_str()) {
+            return ("high".to_string(), format!("Strict protection blocked executable/installer ({last_ext})"));
+        }
+        if !last_ext.is_empty() && blocked.contains(&last_ext) && risk_rank("medium") > risk_rank(highest) {
+            highest = "medium";
+            if first_reason.is_empty() {
+                first_reason = format!("Executable or script extension ({last_ext})");
+            }
+        }
+    }
+    (highest.to_string(), first_reason)
+}
+
+pub fn scan_path_security(path: &Path, extra_blocked_exts: &str, magic_scan: bool, strict: bool) -> SecurityScanResult {
     if !path.exists() {
         return SecurityScanResult {
             ok: false,
@@ -166,6 +246,15 @@ pub fn scan_path_security(path: &Path, extra_blocked_exts: &str, magic_scan: boo
             if risk_rank("high") > risk_rank(highest) {
                 highest = "high";
             }
+        } else if strict && !last_ext.is_empty() && STRICT_BLOCKED_EXTS.contains(&last_ext.as_str()) {
+            findings.push(SecurityFinding {
+                file: fname.clone(),
+                severity: "high".to_string(),
+                reason: format!("Strict protection blocked executable/installer ({last_ext})"),
+            });
+            if risk_rank("high") > risk_rank(highest) {
+                highest = "high";
+            }
         } else if !last_ext.is_empty() && blocked.contains(&last_ext) {
             findings.push(SecurityFinding {
                 file: fname.clone(),
@@ -176,6 +265,16 @@ pub fn scan_path_security(path: &Path, extra_blocked_exts: &str, magic_scan: boo
                 highest = "medium";
             }
         }
+        if strict && last_ext == ".zip" && is_encrypted_zip(f) {
+            findings.push(SecurityFinding {
+                file: fname.clone(),
+                severity: "high".to_string(),
+                reason: "Password-protected ZIP archive detected (Strict mode)".to_string(),
+            });
+            if risk_rank("high") > risk_rank(highest) {
+                highest = "high";
+            }
+        }
 
         if magic_scan {
             if let Ok(mut fh) = File::open(f) {
@@ -184,13 +283,20 @@ pub fn scan_path_security(path: &Path, extra_blocked_exts: &str, magic_scan: boo
                     let slice = &head[..n];
                     for (sig, label, sev) in MAGIC_SIGS {
                         if slice.starts_with(sig) {
+                            let is_disguised = BENIGN_MASK_EXTS.contains(&last_ext.as_str()) && (*sev == "high" || *sev == "medium");
+                            let eff_sev = if is_disguised { "high" } else { *sev };
+                            let eff_reason = if is_disguised {
+                                format!("Disguised executable ({last_ext} with {label})")
+                            } else {
+                                format!("Magic-byte match: {label}")
+                            };
                             findings.push(SecurityFinding {
                                 file: fname.clone(),
-                                severity: (*sev).to_string(),
-                                reason: format!("Magic-byte match: {label}"),
+                                severity: eff_sev.to_string(),
+                                reason: eff_reason,
                             });
-                            if risk_rank(sev) > risk_rank(highest) {
-                                highest = sev;
+                            if risk_rank(eff_sev) > risk_rank(highest) {
+                                highest = eff_sev;
                             }
                             break;
                         }

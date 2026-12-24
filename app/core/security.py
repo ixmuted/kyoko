@@ -28,6 +28,7 @@ BENIGN_MASK_EXTENSIONS = {
 
 MAGIC_SIGNATURES = [
     (b"MZ", "Windows PE executable (MZ header)", "high"),
+    (b"\x4c\x00\x00\x00\x01\x14\x02\x00", "Windows Shortcut (.lnk)", "high"),
     (b"\x7fELF", "Linux/Unix ELF binary", "medium"),
     (b"\xfe\xed\xfa\xce", "macOS Mach-O 32-bit binary", "medium"),
     (b"\xfe\xed\xfa\xcf", "macOS Mach-O 64-bit binary", "medium"),
@@ -315,7 +316,81 @@ def compute_sha512(path, max_bytes=None):
         return h.hexdigest()
     return ""
 
-def scan_path_security(path, blocked_exts=None, magic_scan=True):
+BIDI_SPOOF_CHARS = {"\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067", "\u2068", "\u2069"}
+LURE_NAME_RE = re.compile(
+    r"(?:codec|player[_\- ]?setup|install[_\- ]?player|keygen|crack|patcher|activator|decryptor).*\.(?:exe|msi|scr|bat|cmd|vbs|ps1|lnk|hta|com|pif)$",
+    re.IGNORECASE,
+)
+
+
+STRICT_BLOCKED_EXTENSIONS = frozenset({
+    ".exe", ".msi", ".msp", ".apk", ".apks", ".xapk", ".apkm", ".jar",
+    ".iso", ".img", ".dmg", ".docm", ".xlsm", ".pptm", ".lnk", ".hta",
+    ".chm", ".reg", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe",
+    ".sh", ".scr", ".pif", ".com", ".js", ".jse", ".wsf", ".wsh",
+})
+
+
+def _is_encrypted_zip(path):
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(8)
+        return len(head) >= 8 and head[:4] == b"PK\x03\x04" and bool(head[6] & 0x01)
+    except OSError:
+        return False
+
+
+def _check_filename_indicators(fname, custom_blocked, strict=False):
+    """Return list of (severity, reason) malware indicators for a single filename."""
+    hits = []
+    if any(ch in fname for ch in BIDI_SPOOF_CHARS):
+        hits.append(("high", "Unicode Right-to-Left / BiDi filename spoofing detected"))
+    if ".." in fname.replace("\\", "/").split("/"):
+        hits.append(("high", "Path traversal sequence in filename"))
+    if LURE_NAME_RE.search(fname):
+        hits.append(("high", "Suspicious executable lure filename"))
+    parts = [s.lower() for s in Path(fname).suffixes]
+    last_ext = parts[-1] if parts else ""
+    if len(parts) >= 2 and parts[-2] in BENIGN_MASK_EXTENSIONS and last_ext in custom_blocked:
+        hits.append(("high", f"Suspicious double extension ({parts[-2]}{last_ext})"))
+    elif strict and last_ext in STRICT_BLOCKED_EXTENSIONS:
+        hits.append(("high", f"Strict protection blocked executable/installer ({last_ext})"))
+    elif last_ext in custom_blocked:
+        sev = "high" if last_ext in {".scr", ".pif", ".hta", ".vbs", ".vbe", ".jse", ".wsf", ".wsh", ".ps1", ".lnk", ".bat", ".cmd"} else "medium"
+        hits.append((sev, f"Executable or script extension ({last_ext})"))
+    return hits
+
+
+def scan_filenames_security(filenames, blocked_exts=None, strict=False):
+    """Fast pre-download / live metadata malware scan over torrent file paths."""
+    custom_blocked = set(DANGEROUS_EXTENSIONS)
+    if blocked_exts:
+        for ext in str(blocked_exts).split(","):
+            e = ext.strip().lower()
+            if e:
+                custom_blocked.add(e if e.startswith(".") else "." + e)
+    findings = []
+    highest_risk = "clean"
+    risk_rank = {"clean": 0, "low": 1, "medium": 2, "high": 3}
+    for raw_name in (filenames or [])[:500]:
+        fname = Path(str(raw_name or "")).name
+        if not fname:
+            continue
+        for sev, reason in _check_filename_indicators(fname, custom_blocked, strict=strict):
+            findings.append({"file": fname, "severity": sev, "reason": reason})
+            if risk_rank[sev] > risk_rank[highest_risk]:
+                highest_risk = sev
+    return {
+        "ok": True,
+        "risk": highest_risk,
+        "safe": highest_risk == "clean",
+        "malware_detected": highest_risk == "high",
+        "reason": findings[0]["reason"] if findings else "",
+        "findings": findings[:50],
+    }
+
+
+def scan_path_security(path, blocked_exts=None, magic_scan=True, strict=False):
     """Inspect a file or directory for malware indicators + compute SHA-512."""
     p = Path(path)
     if not p.exists():
@@ -338,22 +413,10 @@ def scan_path_security(path, blocked_exts=None, magic_scan=True):
         suffixes = [s.lower() for s in f.suffixes]
         last_ext = suffixes[-1] if suffixes else ""
 
-        if len(suffixes) >= 2 and suffixes[-2] in BENIGN_MASK_EXTENSIONS and last_ext in custom_blocked:
-            findings.append({
-                "file": f.name,
-                "severity": "high",
-                "reason": f"Suspicious double extension ({suffixes[-2]}{last_ext})",
-            })
-            if risk_rank["high"] > risk_rank[highest_risk]:
-                highest_risk = "high"
-        elif last_ext in custom_blocked:
-            findings.append({
-                "file": f.name,
-                "severity": "medium",
-                "reason": f"Executable or script extension ({last_ext})",
-            })
-            if risk_rank["medium"] > risk_rank[highest_risk]:
-                highest_risk = "medium"
+        for sev, reason in _check_filename_indicators(f.name, custom_blocked, strict=strict):
+            findings.append({"file": f.name, "severity": sev, "reason": reason})
+            if risk_rank[sev] > risk_rank[highest_risk]:
+                highest_risk = sev
 
         if magic_scan:
             try:
@@ -361,16 +424,31 @@ def scan_path_security(path, blocked_exts=None, magic_scan=True):
                     head = fh.read(16)
                 for sig, label, sev in MAGIC_SIGNATURES:
                     if head.startswith(sig):
+                        eff_sev = "high" if (last_ext in BENIGN_MASK_EXTENSIONS and sev in ("medium", "high")) else sev
+                        eff_reason = (
+                            f"Disguised executable ({last_ext} with {label})"
+                            if last_ext in BENIGN_MASK_EXTENSIONS
+                            else f"Magic-byte match: {label}"
+                        )
                         findings.append({
                             "file": f.name,
-                            "severity": sev,
-                            "reason": f"Magic-byte match: {label}",
+                            "severity": eff_sev,
+                            "reason": eff_reason,
                         })
-                        if risk_rank[sev] > risk_rank[highest_risk]:
-                            highest_risk = sev
+                        if risk_rank[eff_sev] > risk_rank[highest_risk]:
+                            highest_risk = eff_sev
                         break
             except OSError:
                 pass
+
+        if strict and last_ext == ".zip" and _is_encrypted_zip(f):
+            findings.append({
+                "file": f.name,
+                "severity": "high",
+                "reason": "Password-protected ZIP archive detected (Strict mode)",
+            })
+            if risk_rank["high"] > risk_rank[highest_risk]:
+                highest_risk = "high"
 
     sha512 = compute_sha512(p)
     crypto = get_crypto()
@@ -626,3 +704,55 @@ def panic_wipe_traces():
         os.makedirs(zdir, exist_ok=True)
         removed.append("tmp_zips")
     return {"ok": True, "wiped": removed}
+
+
+def _get_or_create_at_rest_key():
+    """Load or generate a machine-local 256-bit AES-GCM key with 0600 permissions."""
+    key_path = Path(CONFIG["STATE_DIR"]) / ".kyoko_aes256.key"
+    try:
+        if key_path.is_file():
+            raw = key_path.read_bytes()
+            if len(raw) == 32:
+                return raw
+    except OSError:
+        pass
+    key = os.urandom(32)
+    try:
+        key_path.parent.mkdir(parents=True, exist_ok=True)
+        key_path.write_bytes(key)
+        try:
+            os.chmod(key_path, 0o600)
+        except OSError:
+            pass
+    except OSError:
+        pass
+    return key
+
+
+def encrypt_secret_at_rest(plaintext: str) -> str:
+    """Encrypt a sensitive string using AES-256-GCM with a local 256-bit key."""
+    if not plaintext:
+        return ""
+    if plaintext.startswith("aes256gcm:"):
+        return plaintext
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    key = _get_or_create_at_rest_key()
+    nonce = os.urandom(12)
+    ct = AESGCM(key).encrypt(nonce, plaintext.encode("utf-8"), b"KYOKO-AT-REST-V1")
+    return "aes256gcm:" + base64.b64encode(nonce + ct).decode("ascii")
+
+
+def decrypt_secret_at_rest(value: str) -> str:
+    """Decrypt an AES-256-GCM at-rest value (passes through legacy plaintext safely)."""
+    if not value or not value.startswith("aes256gcm:"):
+        return value or ""
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        blob = base64.b64decode(value[len("aes256gcm:"):])
+        if len(blob) < 28:
+            return ""
+        nonce, ct = blob[:12], blob[12:]
+        key = _get_or_create_at_rest_key()
+        return AESGCM(key).decrypt(nonce, ct, b"KYOKO-AT-REST-V1").decode("utf-8")
+    except Exception:
+        return ""

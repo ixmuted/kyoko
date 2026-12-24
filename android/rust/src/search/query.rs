@@ -26,6 +26,47 @@ const DEFAULT_ALL_SOURCES: &[&str] = &[
     "distrowatch",
 ];
 
+pub fn is_unsafe_or_inappropriate(item: &SearchResultItem) -> bool {
+    let cat = item.category.to_ascii_lowercase();
+    const ADULT_CATS: &[&str] = &[
+        "xxx", "adult", "porn", "hentai", "erotica", "nsfw", "18+", "jav", "onlyfans", "doujin",
+    ];
+    if ADULT_CATS.iter().any(|c| cat.contains(c)) {
+        return true;
+    }
+    let name = item.name.to_ascii_lowercase();
+    let tokens: Vec<&str> = name
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '+')
+        .filter(|t| !t.is_empty())
+        .collect();
+    const NSFW_TOKENS: &[&str] = &[
+        "xxx", "porn", "porno", "hentai", "nsfw", "jav", "brazzers", "bangbros",
+        "naughtyamerica", "realitykings", "blacked", "tushy", "vixen", "onlyfans",
+        "chaturbate", "myfreecams", "manyvids", "playboy", "penthouse", "erotica",
+        "hardcore", "milf", "bdsm", "fap", "18+", "uncensored",
+    ];
+    if tokens.iter().any(|t| NSFW_TOKENS.contains(t)) {
+        return true;
+    }
+    const UNSAFE_LURE_TOKENS: &[&str] = &[
+        "keygen", "crack", "cracked", "activator", "kmspico", "kmsauto",
+        "patcher", "loader", "hacktool", "stealer", "trojan", "ransomware",
+        "passwordprotected", "passprotected",
+    ];
+    if tokens.iter().any(|t| UNSAFE_LURE_TOKENS.contains(t)) {
+        return true;
+    }
+    const LURE_EXTS: &[&str] = &[".exe", ".scr", ".bat", ".cmd", ".vbs", ".ps1", ".lnk", ".hta", ".pif", ".com"];
+    if LURE_EXTS.iter().any(|e| name.ends_with(e)) {
+        return true;
+    }
+    let claims_hd_video = tokens.iter().any(|t| matches!(*t, "1080p" | "2160p" | "720p" | "bluray" | "webrip" | "hdrip" | "mkv" | "mp4"));
+    if claims_hd_video && item.size_bytes > 0 && item.size_bytes < 5 * 1024 * 1024 {
+        return true;
+    }
+    false
+}
+
 pub async fn execute_search(
     query: &str,
     source: &str,
@@ -34,6 +75,7 @@ pub async fn execute_search(
     page: u32,
     page_size: u32,
     custom_sources: &[CustomSearchSource],
+    safe_search: bool,
 ) -> SearchResponse {
     let q = query.trim();
     if q.is_empty() {
@@ -52,7 +94,7 @@ pub async fn execute_search(
         if let Some(cs) = custom_sources.iter().find(|c| c.id == cid || c.url == cid) {
             return match fetch_custom_url(&cs.url, q).await {
                 Ok(mut items) => {
-                    sort_and_filter(&mut items, sort_by, min_seeders);
+                    sort_and_filter(&mut items, sort_by, min_seeders, safe_search);
                     paginate(items, page, page_size)
                 }
                 Err(e) => SearchResponse {
@@ -128,11 +170,14 @@ pub async fn execute_search(
         }
     }
 
-    sort_and_filter(&mut deduped, sort_by, min_seeders);
+    sort_and_filter(&mut deduped, sort_by, min_seeders, safe_search);
     paginate(deduped, page, page_size)
 }
 
-fn sort_and_filter(items: &mut Vec<SearchResultItem>, sort_by: &str, min_seeders: i32) {
+fn sort_and_filter(items: &mut Vec<SearchResultItem>, sort_by: &str, min_seeders: i32, safe_search: bool) {
+    if safe_search {
+        items.retain(|i| !is_unsafe_or_inappropriate(i));
+    }
     if min_seeders > 0 {
         items.retain(|i| (i.seeders as i32) >= min_seeders);
     }
