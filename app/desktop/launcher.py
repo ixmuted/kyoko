@@ -37,6 +37,8 @@ def theme_bg(settings):
     return LIGHT_BG if mode == "light" else DARK_BG
 
 def find_aria2_bin(explicit="", exe_name="aria2c"):
+    if os.name == "nt" and exe_name == "aria2c":
+        exe_name = "aria2c.exe"
     if explicit and os.path.isfile(explicit):
         return explicit
     meipass = getattr(sys, "_MEIPASS", "")
@@ -69,6 +71,7 @@ def acquire_instance_lock(state_dir):
         if os.name == "nt":
             import msvcrt
 
+            fh.seek(0)
             msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
         else:
             import fcntl

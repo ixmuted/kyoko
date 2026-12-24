@@ -37,8 +37,17 @@ KYOKO wraps **libtorrent** (with automatic fallback to **aria2c**) inside a clea
 ```bash
 git clone https://github.com/ixmuted/kyoko.git
 cd kyoko
-python3 -m pip install -r requirements.txt
 python3 main.py --web
+```
+
+> **Zero manual setup:** `main.py` automatically detects and installs any missing packages (`libtorrent`, `rich`, and `aria2c` fallback) on first launch — including on Debian, Ubuntu, and ChromeOS Python 3.12+ (PEP 668) environments.
+
+Prefer a virtual environment?
+
+```bash
+git clone https://github.com/ixmuted/kyoko.git && cd kyoko
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python main.py --web
 ```
 
 > **Note (Debian / Ubuntu / ChromeOS Linux):** If your distro blocks system-wide `pip` installs (`PEP 668`), create a virtual environment first:

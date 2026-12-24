@@ -1,3 +1,4 @@
+import threading
 import argparse
 import os
 import time
@@ -11,6 +12,7 @@ from app.core.config import (
     JSON,
     colab_output,
     display,
+    ensure_requirements_installed,
     fetch_live_trackers,
     load_settings,
     save_settings,
@@ -92,10 +94,20 @@ def bootstrap_services(
     settings["download_dir"] = CONFIG["WORK_DIR"]
     save_settings(settings)
 
+    ensure_requirements_installed(include_rich=(not IN_COLAB), silent=False, log_fn=log_fn)
     engine = create_engine(settings, log_fn=log_fn)
     engine.start(settings=settings, log_fn=log_fn)
-    trackers = fetch_live_trackers()
-    manager = ParallelTorrentManager(engine, trackers, settings=settings)
+    manager = ParallelTorrentManager(engine, list(CONFIG.get("FALLBACK_TRACKERS") or []), settings=settings)
+
+    def _load_live_trackers():
+        try:
+            live = fetch_live_trackers()
+            if live:
+                manager.trackers = live
+        except Exception:
+            pass
+
+    threading.Thread(target=_load_live_trackers, daemon=True).start()
 
     effective_port = port if port is not None else int(settings.get("lan_port") or CONFIG["DEFAULT_PORT"])
     http_srv = KyokoHttpServer(

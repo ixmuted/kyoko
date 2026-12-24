@@ -12,6 +12,7 @@ from app.core.guards import safe_header_value
 
 class KyokoHandlerBase(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
     server_ref = None
 
     def log_message(self, format, *args):
@@ -109,9 +110,12 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         return bool(tok) and hmac.compare_digest(str(tok), str(self.server_ref.token))
 
     def _maybe_gzip(self, raw_bytes):
+        cip = self._client_ip()
+        if cip in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            return raw_bytes, False
         ae = self.headers.get("Accept-Encoding", "")
         if len(raw_bytes) > 512 and "gzip" in ae.lower():
-            return gzip.compress(raw_bytes, compresslevel=5), True
+            return gzip.compress(raw_bytes, compresslevel=1), True
         return raw_bytes, False
 
     def _send_json(self, obj, code=200, set_cookie=False):
