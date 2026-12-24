@@ -461,7 +461,7 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
             val res = core.pollRssNow().toUi()
             _snapshot.value = core.snapshot().toUi()
             res
-        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to refresh RSS.") }
+        }.getOrElse { ActionOutcome(ok = false, error = friendlyError(it.message, "Unable to refresh RSS.")) }
     }
 
     override suspend fun getLogs(): List<String> = withContext(Dispatchers.IO) {
