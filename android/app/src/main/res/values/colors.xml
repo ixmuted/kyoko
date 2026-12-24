@@ -12,10 +12,10 @@
     <color name="claude_border">#2F2F2F</color>
 
     <!-- Widget follows device theme: Light -->
-    <color name="widget_bg">#B8F0EDE6</color>
-    <color name="widget_surface">#B8FFFFFF</color>
-    <color name="widget_surface2">#B8EFECE5</color>
-    <color name="widget_border">#331C1B19</color>
+    <color name="widget_bg">#F7F0EDE6</color>
+    <color name="widget_surface">#F7FFFFFF</color>
+    <color name="widget_surface2">#F7EFECE5</color>
+    <color name="widget_border">#261C1B19</color>
     <color name="widget_accent">#C95E3C</color>
     <color name="widget_accent_soft">#22C95E3C</color>
     <color name="widget_ink_primary">#1C1B19</color>
