@@ -161,9 +161,12 @@ DASH_JS_QUEUE = r"""
   }
 
   /* ---------- Polling & 4-Mode Engine Routing ---------- */
-  async function poll() {
+  var _wsNeedStorageRefresh = true;
+  async function poll(refreshStorage) {
     if (!el('webrtcBanner')) return;
-    var r = await api('poll', {});
+    var body = (refreshStorage || _wsNeedStorageRefresh) ? { refresh_storage: true } : {};
+    _wsNeedStorageRefresh = false;
+    var r = await api('poll', body);
     if (!r || !Array.isArray(r.jobs)) {
       fails++;
       if (fails >= 1) enterWebRtcFallback();
@@ -708,7 +711,7 @@ DASH_JS_SEARCH = r"""
     var d = el(which), bg = el('drawerBg'); if (!d) return;
     d.classList.add('open'); d.setAttribute('data-open', 'true');
     if (bg) { bg.classList.add('open'); bg.setAttribute('data-open', 'true'); }
-    var isMob = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
+    var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());
     if (isMob) {
       document.body.classList.add('sheet-open');
       if (which === 'searchDrawer') {
@@ -724,7 +727,7 @@ DASH_JS_SEARCH = r"""
   }
   function closeDrawers(fromPop, alreadySnapped) {
     var wasOpen = false;
-    var isMob = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
+    var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());
     var sd = el('searchDrawer');
     if (isMob && !alreadySnapped && sd && sd.getAttribute('data-open') === 'true' && searchSnapCtrl && searchSnapCtrl.getMode() !== 'closed') {
       searchSnapCtrl.snapTo('closed', false);
@@ -1388,7 +1391,8 @@ DASH_JS_DRAWERS = r"""
   /* Initial poll + live polling loop (also populates Sidebar Recents on Workstation) */
   poll();
   var _wsPollTimer = setInterval(function () { if (!document.hidden) poll(); }, 1500);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(true); });
+  window.addEventListener('focus', function () { if (!document.hidden) poll(true); });
   window.addEventListener('beforeunload', function () { clearInterval(_wsPollTimer); });
 
 """
