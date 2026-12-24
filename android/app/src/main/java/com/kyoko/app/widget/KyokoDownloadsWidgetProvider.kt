@@ -46,6 +46,8 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                 append(active.size)
                 append('|')
                 append(snapshot?.aggDl ?: 0L)
+                append('|')
+                append(snapshot?.doneCnt ?: 0)
                 active.take(3).forEach { j ->
                     append('|').append(j.id).append(':').append(j.pct.roundToInt()).append(':').append(j.dlSpeed)
                 }
@@ -82,48 +84,26 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            val addIntent = PendingIntent.getActivity(
-                context,
-                1002,
-                Intent(context, MainActivity::class.java).apply {
-                    action = MainActivity.ACTION_ADD_TORRENT
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            val searchIntent = PendingIntent.getActivity(
-                context,
-                1003,
-                Intent(context, MainActivity::class.java).apply {
-                    action = MainActivity.ACTION_SEARCH_TORRENTS
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-
             rv.setOnClickPendingIntent(R.id.widget_root, openAppIntent)
-            rv.setOnClickPendingIntent(R.id.widget_add_icon, addIntent)
-            rv.setOnClickPendingIntent(R.id.widget_empty_add_btn, addIntent)
-            rv.setOnClickPendingIntent(R.id.widget_empty_search_btn, searchIntent)
 
             val active = activeDownloads(snapshot)
             if (active.isEmpty()) {
-                rv.setTextViewText(R.id.widget_summary, "No active downloads")
+                rv.setTextViewText(R.id.widget_summary, "Idle")
                 rv.setViewVisibility(R.id.widget_active_container, View.GONE)
                 rv.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
                 val done = snapshot?.doneCnt ?: 0
                 rv.setTextViewText(
                     R.id.widget_empty_hint,
-                    if (done > 0) "$done completed in Library • Queue is clear" else "No downloads in progress",
+                    if (done > 0) "$done completed in Library" else "Queue is clear",
                 )
             } else {
                 val totalDl = snapshot?.aggDl ?: 0L
-                val summary = if (totalDl > 0L) {
-                    "${active.size} in progress • ↓ ${Formatters.formatSpeed(totalDl.toDouble())}"
+                val pillText = if (totalDl > 0L) {
+                    "↓ ${Formatters.formatSpeed(totalDl.toDouble())}"
                 } else {
-                    "${active.size} in progress"
+                    "${active.size} active"
                 }
-                rv.setTextViewText(R.id.widget_summary, summary)
+                rv.setTextViewText(R.id.widget_summary, pillText)
                 rv.setViewVisibility(R.id.widget_empty_container, View.GONE)
                 rv.setViewVisibility(R.id.widget_active_container, View.VISIBLE)
 
@@ -141,9 +121,9 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                         rv.setTextViewText(nameId, Formatters.truncateName(job.name.ifBlank { job.infoHash }, 28))
                         val pct = job.pct.roundToInt().coerceIn(0, 100)
                         val metaText = when {
-                            job.status.equals("paused", ignoreCase = true) -> "$pct% • Paused"
-                            job.dlSpeed > 0L -> "$pct% • ${Formatters.formatSpeed(job.dlSpeed.toDouble())}"
-                            else -> "$pct% • ${Formatters.stateBadgeLabel(job.status)}"
+                            job.status.equals("paused", ignoreCase = true) -> "$pct% · Paused"
+                            job.dlSpeed > 0L -> "$pct% · ${Formatters.formatSpeed(job.dlSpeed.toDouble())}"
+                            else -> "$pct% · ${Formatters.stateBadgeLabel(job.status)}"
                         }
                         rv.setTextViewText(metaId, metaText)
                         rv.setProgressBar(progId, 100, pct, false)
@@ -153,7 +133,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                 }
                 if (active.size > 3) {
                     rv.setViewVisibility(R.id.widget_more_label, View.VISIBLE)
-                    rv.setTextViewText(R.id.widget_more_label, "+${active.size - 3} more in Kyoko")
+                    rv.setTextViewText(R.id.widget_more_label, "+${active.size - 3} more in queue")
                 } else {
                     rv.setViewVisibility(R.id.widget_more_label, View.GONE)
                 }
