@@ -335,8 +335,8 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertNotIn("Sintel", preview_xml)
 
         widget_xml = (repo_root / "android/app/src/main/res/layout/widget_kyoko_downloads.xml").read_text(encoding="utf-8")
-        self.assertNotIn('android:adjustViewBounds="true"', widget_xml)
-        self.assertIn('android:scaleType="matrix"', widget_xml)
+        self.assertIn('android:adjustViewBounds="true"', widget_xml)
+        self.assertIn('android:scaleType="fitStart"', widget_xml)
 
         # CI minimal browser/terminal ZIP job
         ci_yml = (repo_root / ".github/workflows/ci.yml").read_text(encoding="utf-8")

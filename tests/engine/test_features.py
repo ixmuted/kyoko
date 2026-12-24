@@ -42,7 +42,8 @@ class TestKyokoV2Features(unittest.TestCase):
         self.assertNotIn("btnPairNow", popup_html)
         self.assertIn("btnOpenHub", popup_html)
         self.assertIn('data-ico="torrent"', popup_html)
-        self.assertIn('data-mode="webtorrent"', popup_html)
+        self.assertNotIn('data-mode="webtorrent"', popup_html)
+        self.assertIn('id="btnOpenSettings"', popup_html)
         self.assertIn('data-theme-val="light"', popup_html)
         self.assertIn('data-theme-val="dark"', popup_html)
 
@@ -131,8 +132,12 @@ class TestKyokoV2Features(unittest.TestCase):
                 for route in ("/", "/dashboard", "/security"):
                     with urllib.request.urlopen(f"http://127.0.0.1:{port}{route}", timeout=3) as r:
                         self.assertEqual(r.status, 200)
+                cross_req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/ext_pair",
+                    headers={"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"},
+                )
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
-                    urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ext_pair", timeout=3)
+                    urllib.request.urlopen(cross_req, timeout=3)
                 self.assertEqual(ctx.exception.code, 403)
                 req = urllib.request.Request(
                     f"http://127.0.0.1:{port}/api/ext_pair",

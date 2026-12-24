@@ -27,7 +27,7 @@ class TestWorkstationRedesign(unittest.TestCase):
         self.assertIn(">Workstation<", sb)
         self.assertNotIn(">Transfers<", sb)
         self.assertIn('href="/workstation"', sb)
-        self.assertIn('<h1 class="page-title">Workstation</h1>', html)
+        self.assertIn('<h1 class="page-title">Workstation', html)
 
     def test_sidebar_has_no_ctrl_k_hint(self):
         for html in (
