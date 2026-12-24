@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#191919</color>
+    <color name="shortcut_icon_bg">#F2F2F2</color>
     <color name="claude_bg_chrome">#0B0B0B</color>
     <color name="claude_bg_canvas">#191919</color>
     <color name="claude_bg_surface">#1F1F1F</color>
@@ -11,13 +12,13 @@
     <color name="claude_border">#2F2F2F</color>
 
     <!-- Widget follows device theme: Light -->
-    <color name="widget_bg">#F2F0EDE6</color>
-    <color name="widget_surface">#CCFFFFFF</color>
-    <color name="widget_surface2">#CCEFECE5</color>
-    <color name="widget_border">#66E3DFD6</color>
+    <color name="widget_bg">#B8F0EDE6</color>
+    <color name="widget_surface">#B8FFFFFF</color>
+    <color name="widget_surface2">#B8EFECE5</color>
+    <color name="widget_border">#331C1B19</color>
     <color name="widget_accent">#C95E3C</color>
     <color name="widget_accent_soft">#22C95E3C</color>
     <color name="widget_ink_primary">#1C1B19</color>
-    <color name="widget_ink_muted">#726E67</color>
-    <color name="widget_divider">#1A1C1B19</color>
+    <color name="widget_ink_muted">#66625B</color>
+    <color name="widget_divider">#1F1C1B19</color>
 </resources>

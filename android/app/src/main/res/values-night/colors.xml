@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Widget follows device theme: Dark -->
-    <color name="widget_bg">#EB1E1D1B</color>
-    <color name="widget_surface">#CC1F1F1D</color>
-    <color name="widget_surface2">#CC2B2B2B</color>
-    <color name="widget_border">#662E2D2A</color>
+    <color name="widget_bg">#AD1E1D1B</color>
+    <color name="widget_surface">#B31F1F1D</color>
+    <color name="widget_surface2">#B32B2B2B</color>
+    <color name="widget_border">#2EFFFFFF</color>
     <color name="widget_accent">#D46B47</color>
     <color name="widget_accent_soft">#2ED46B47</color>
     <color name="widget_ink_primary">#F3F0EA</color>
-    <color name="widget_ink_muted">#8E8A83</color>
-    <color name="widget_divider">#1FFFFFFF</color>
+    <color name="widget_ink_muted">#A09C94</color>
+    <color name="widget_divider">#24FFFFFF</color>
 </resources>

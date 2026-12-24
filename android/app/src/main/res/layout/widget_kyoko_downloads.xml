@@ -35,9 +35,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="start|center_vertical"
+                android:adjustViewBounds="true"
                 android:importantForAccessibility="yes"
-                android:scaleType="matrix"
-                android:tint="@color/widget_ink_primary" />
+                android:scaleType="fitStart" />
         </FrameLayout>
 
         <ImageView
@@ -45,17 +45,17 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
+            android:adjustViewBounds="true"
             android:importantForAccessibility="yes"
-            android:scaleType="matrix"
-            android:tint="@color/widget_ink_muted" />
+            android:scaleType="fitEnd" />
 
         <ImageView
             android:id="@+id/widget_add"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
-            android:layout_marginEnd="-6dp"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
             android:contentDescription="@string/shortcut_add_torrent_long"
-            android:padding="6dp"
+            android:padding="5dp"
+            android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_add" />
     </LinearLayout>
 
@@ -90,9 +90,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="start|center_vertical"
+                    android:adjustViewBounds="true"
                     android:importantForAccessibility="yes"
-                    android:scaleType="matrix"
-                    android:tint="@color/widget_ink_primary" />
+                    android:scaleType="fitStart" />
             </FrameLayout>
 
             <ImageView
@@ -100,18 +100,18 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
+                android:adjustViewBounds="true"
                 android:importantForAccessibility="yes"
-                android:scaleType="matrix"
-                android:tint="@color/widget_ink_muted" />
+                android:scaleType="fitEnd" />
 
             <ImageView
                 android:id="@+id/widget_row_1_pct"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
+                android:adjustViewBounds="true"
                 android:importantForAccessibility="yes"
-                android:scaleType="matrix"
-                android:tint="@color/widget_accent" />
+                android:scaleType="fitEnd" />
         </LinearLayout>
 
         <FrameLayout
@@ -138,9 +138,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="start|center_vertical"
+                    android:adjustViewBounds="true"
                     android:importantForAccessibility="yes"
-                    android:scaleType="matrix"
-                    android:tint="@color/widget_ink_primary" />
+                    android:scaleType="fitStart" />
             </FrameLayout>
 
             <ImageView
@@ -148,18 +148,18 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
+                android:adjustViewBounds="true"
                 android:importantForAccessibility="yes"
-                android:scaleType="matrix"
-                android:tint="@color/widget_ink_muted" />
+                android:scaleType="fitEnd" />
 
             <ImageView
                 android:id="@+id/widget_row_2_pct"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
+                android:adjustViewBounds="true"
                 android:importantForAccessibility="yes"
-                android:scaleType="matrix"
-                android:tint="@color/widget_accent" />
+                android:scaleType="fitEnd" />
         </LinearLayout>
 
         <FrameLayout
@@ -186,9 +186,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="start|center_vertical"
+                    android:adjustViewBounds="true"
                     android:importantForAccessibility="yes"
-                    android:scaleType="matrix"
-                    android:tint="@color/widget_ink_primary" />
+                    android:scaleType="fitStart" />
             </FrameLayout>
 
             <ImageView
@@ -196,18 +196,18 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
+                android:adjustViewBounds="true"
                 android:importantForAccessibility="yes"
-                android:scaleType="matrix"
-                android:tint="@color/widget_ink_muted" />
+                android:scaleType="fitEnd" />
 
             <ImageView
                 android:id="@+id/widget_row_3_pct"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
+                android:adjustViewBounds="true"
                 android:importantForAccessibility="yes"
-                android:scaleType="matrix"
-                android:tint="@color/widget_accent" />
+                android:scaleType="fitEnd" />
         </LinearLayout>
     </LinearLayout>
 
@@ -223,17 +223,17 @@
             android:id="@+id/widget_empty_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:adjustViewBounds="true"
             android:importantForAccessibility="yes"
-            android:scaleType="matrix"
-            android:tint="@color/widget_ink_primary" />
+            android:scaleType="fitCenter" />
 
         <ImageView
             android:id="@+id/widget_empty_hint"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="5dp"
+            android:adjustViewBounds="true"
             android:importantForAccessibility="yes"
-            android:scaleType="matrix"
-            android:tint="@color/widget_ink_muted" />
+            android:scaleType="fitCenter" />
     </LinearLayout>
 </LinearLayout>

@@ -6,10 +6,12 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
+import androidx.core.content.ContextCompat
 import com.kyoko.app.KyokoApplication
 import com.kyoko.app.MainActivity
 import com.kyoko.app.R
@@ -61,8 +63,10 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
 
             // Everything the widget shows is in the signature, so unchanged content is never redrawn.
             val active = activeDownloads(snapshot)
+            val nightMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
             val sig = buildString {
-                append(active.size).append(':').append(isOffline(context)).append(':').append(snapshot?.settings?.uiFont)
+                append(nightMode).append(':').append(active.size).append(':').append(isOffline(context))
+                    .append(':').append(snapshot?.settings?.uiFont)
                 active.take(MAX_ROWS).forEach { j ->
                     append('|').append(j.id).append(':').append(j.name).append(':')
                     append(j.pct.roundToInt()).append(':').append(j.status)
@@ -115,12 +119,15 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
             rv.setOnClickPendingIntent(R.id.widget_add, openApp(context, 1002, MainActivity.ACTION_ADD_TORRENT))
 
             val text = WidgetText(context, snapshot?.settings?.uiFont ?: "editorial")
+            val primaryColor = ContextCompat.getColor(context, R.color.widget_ink_primary)
+            val mutedColor = ContextCompat.getColor(context, R.color.widget_ink_muted)
+            val accentColor = ContextCompat.getColor(context, R.color.widget_accent)
             val density = context.resources.displayMetrics.density
             val offline = isOffline(context)
             val active = activeDownloads(snapshot)
 
             val title = context.getString(R.string.widget_title)
-            rv.setText(R.id.widget_title, text.draw(title, text.heading, 16f), title)
+            rv.setText(R.id.widget_title, text.draw(title, text.heading, 16f, primaryColor), title)
 
             val hidden = (active.size - MAX_ROWS).coerceAtLeast(0)
             val status = when {
@@ -129,7 +136,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                 else -> null
             }
             rv.setViewVisibility(R.id.widget_status, if (status == null) View.GONE else View.VISIBLE)
-            if (status != null) rv.setText(R.id.widget_status, text.draw(status, text.muted, 11.5f), status)
+            if (status != null) rv.setText(R.id.widget_status, text.draw(status, text.muted, 11.5f, mutedColor), status)
 
             if (active.isEmpty()) {
                 rv.setViewVisibility(R.id.widget_active_container, View.GONE)
@@ -137,8 +144,8 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                 val emptyTitle = context.getString(if (offline) R.string.widget_offline_title else R.string.widget_empty)
                 val emptyHint = context.getString(if (offline) R.string.widget_offline_hint else R.string.widget_empty_hint)
                 val maxPx = ((widthDp - SIDE_PADDING_DP) * density).toInt().coerceAtLeast(1)
-                rv.setText(R.id.widget_empty_title, text.draw(emptyTitle, text.heading, 15f, maxPx), emptyTitle)
-                rv.setText(R.id.widget_empty_hint, text.draw(emptyHint, text.muted, 12f, maxPx), emptyHint)
+                rv.setText(R.id.widget_empty_title, text.draw(emptyTitle, text.heading, 15f, primaryColor, maxPx), emptyTitle)
+                rv.setText(R.id.widget_empty_hint, text.draw(emptyHint, text.muted, 12f, mutedColor, maxPx), emptyHint)
                 return rv
             }
 
@@ -161,7 +168,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                 var nameWidth = (widthDp - SIDE_PADDING_DP - GAP_DP) * density
 
                 val pct = "${job.pct.roundToInt().coerceIn(0, 100)}%"
-                val pctBitmap = text.draw(pct, text.mono, 12.5f)
+                val pctBitmap = text.draw(pct, text.mono, 12.5f, accentColor)
                 rv.setText(row.pct, pctBitmap, pct)
                 nameWidth -= pctBitmap.width
 
@@ -170,14 +177,14 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                     rv.setViewVisibility(row.state, View.GONE)
                 } else {
                     val label = Formatters.stateBadgeLabel(state)
-                    val labelBitmap = text.draw(label, text.muted, 11.5f)
+                    val labelBitmap = text.draw(label, text.muted, 11.5f, mutedColor)
                     rv.setViewVisibility(row.state, View.VISIBLE)
                     rv.setText(row.state, labelBitmap, label)
                     nameWidth -= labelBitmap.width + STATE_GAP_DP * density
                 }
 
                 val name = job.name.ifBlank { job.infoHash }
-                rv.setText(row.name, text.draw(name, text.body, 13f, nameWidth.toInt().coerceAtLeast(1)), name)
+                rv.setText(row.name, text.draw(name, text.body, 13f, primaryColor, nameWidth.toInt().coerceAtLeast(1)), name)
             }
             rv.setViewVisibility(R.id.widget_divider_1, if (active.size >= 2) View.VISIBLE else View.INVISIBLE)
             rv.setViewVisibility(R.id.widget_divider_2, if (active.size >= 3) View.VISIBLE else View.INVISIBLE)
