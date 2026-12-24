@@ -185,17 +185,7 @@ fun InspectorSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                AnimatedVisibility(
-                    visible = currentPage != InspectorPage.MENU,
-                    enter = fadeIn(KyokoMotion.fastFadeTween()) + expandHorizontally(
-                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
-                        expandFrom = Alignment.Start,
-                    ),
-                    exit = fadeOut(KyokoMotion.fastFadeTween()) + shrinkHorizontally(
-                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
-                        shrinkTowards = Alignment.Start,
-                    ),
-                ) {
+                if (currentPage != InspectorPage.MENU) {
                     Box(
                         modifier = Modifier
                             .size(40.dp)
@@ -222,7 +212,7 @@ fun InspectorSheet(
                         text = j.name.ifBlank { j.infoHash },
                         style = typo.caption,
                         color = palette.inkMuted,
-                        maxLines = 1,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -234,12 +224,9 @@ fun InspectorSheet(
                 targetState = currentPage,
                 transitionSpec = {
                     val forward = targetState != InspectorPage.MENU
-                    val slideSpec = spring<androidx.compose.ui.unit.IntOffset>(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = 440f,
-                    )
+                    val slideSpec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 190)
                     val inSlide = slideInHorizontally(slideSpec) { if (forward) it / 4 else -it / 4 }
-                    val outSlide = slideOutHorizontally(slideSpec) { if (forward) -it / 5 else it / 5 }
+                    val outSlide = slideOutHorizontally(slideSpec) { if (forward) -it / 4 else it / 4 }
                     (fadeIn(KyokoMotion.fastFadeTween()) + inSlide) togetherWith
                         (fadeOut(KyokoMotion.fastFadeTween()) + outSlide)
                 },
