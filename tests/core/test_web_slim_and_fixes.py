@@ -1,0 +1,220 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from app.core import config, updater
+from app.engine.manager import MonitorMixin
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class DummyEngine:
+    def start(self, *a, **kw):
+        return True
+
+    def stop(self):
+        pass
+
+    def get_active(self):
+        return []
+
+    def get_waiting(self):
+        return []
+
+    def get_stopped(self):
+        return []
+
+    def get_global_stat(self):
+        return {}
+
+
+class TestWebSlimAndFixes(unittest.TestCase):
+    def test_prune_non_web_files_on_temp_repo_copy(self):
+        with tempfile.TemporaryDirectory(prefix="kyoko_prune_test_") as td:
+            tmp_root = Path(td) / "kyoko"
+            tmp_root.mkdir()
+            # Copy essential runtime files/dirs
+            shutil.copy2(REPO_ROOT / "main.py", tmp_root / "main.py")
+            shutil.copy2(REPO_ROOT / "requirements.txt", tmp_root / "requirements.txt")
+            shutil.copytree(REPO_ROOT / "app", tmp_root / "app")
+            shutil.copytree(REPO_ROOT / "extension", tmp_root / "extension")
+            # Create non-web platform/dev dirs & files that should be pruned
+            for d in ("android", "windows", "linux", "docs", "tests", ".github"):
+                (tmp_root / d).mkdir()
+                (tmp_root / d / "dummy.txt").write_text("x", encoding="utf-8")
+            for f in ("README.md", "LICENSE", "pyproject.toml", ".env.example", ".gitignore"):
+                (tmp_root / f).write_text("x", encoding="utf-8")
+            # Create runtime dirs/files that MUST be preserved
+            (tmp_root / ".venv").mkdir()
+            (tmp_root / ".venv" / "marker").write_text("ok", encoding="utf-8")
+            (tmp_root / ".kyoko").mkdir()
+            (tmp_root / ".kyoko" / "settings.json").write_text("{}", encoding="utf-8")
+            (tmp_root / ".env").write_text("KYOKO_TEST=1\n", encoding="utf-8")
+            # Initialize a tiny git repo to verify commit SHA is saved before .git removal
+            subprocess.run(["git", "-C", str(tmp_root), "init", "-q"], check=True)
+            subprocess.run(["git", "-C", str(tmp_root), "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", str(tmp_root), "config", "user.name", "Test"], check=True)
+            subprocess.run(["git", "-C", str(tmp_root), "add", "main.py"], check=True)
+            subprocess.run(["git", "-C", str(tmp_root), "commit", "-q", "-m", "init"], check=True)
+            expected_sha = subprocess.check_output(
+                ["git", "-C", str(tmp_root), "rev-parse", "HEAD"], text=True
+            ).strip().lower()
+
+            removed = updater.prune_non_web_files(root=str(tmp_root), silent=True)
+            self.assertIn("android", removed)
+            self.assertIn("windows", removed)
+            self.assertIn("linux", removed)
+            self.assertIn("docs", removed)
+            self.assertIn("tests", removed)
+            self.assertIn(".git", removed)
+            self.assertIn("README.md", removed)
+
+            remaining = set(os.listdir(tmp_root))
+            self.assertTrue({"main.py", "requirements.txt", "app", "extension", ".kyoko_commit", ".venv", ".kyoko", ".env"}.issubset(remaining))
+            for forbidden in ("android", "windows", "linux", "docs", "tests", ".github", ".git", "README.md", "LICENSE", "pyproject.toml"):
+                self.assertNotIn(forbidden, remaining)
+
+            # Verify commit SHA was saved
+            saved_sha = (tmp_root / ".kyoko_commit").read_text(encoding="utf-8").strip().lower()
+            self.assertEqual(saved_sha, expected_sha)
+
+            # Verify pruned copy can still execute main.py --help cleanly
+            env = dict(os.environ, KYOKO_SKIP_AUTO_INSTALL="1")
+            res = subprocess.run(
+                [sys.executable, str(tmp_root / "main.py"), "--help"],
+                cwd=str(tmp_root),
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=15,
+            )
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            self.assertIn("--web", res.stdout)
+            self.assertIn("--no-prune", res.stdout)
+
+    def test_storage_used_ignores_unrelated_files_in_shared_downloads(self):
+        with tempfile.TemporaryDirectory(prefix="kyoko_dl_test_") as td:
+            shared_dl = Path(td) / "Downloads"
+            shared_dl.mkdir()
+            # Unrelated 5 MB file in ~/Downloads
+            (shared_dl / "unrelated_movie.mkv").write_bytes(b"0" * 50000)
+            # Tracked KYOKO file of 1234 bytes
+            kyoko_file = shared_dl / "tracked_ubuntu.iso"
+            kyoko_file.write_bytes(b"1" * 1234)
+
+            orig_work = config.CONFIG["WORK_DIR"]
+            try:
+                config.CONFIG["WORK_DIR"] = str(shared_dl)
+                mgr = MonitorMixin.__new__(MonitorMixin)
+                mgr.lock = __import__("threading").RLock()
+                mgr.jobs = {}
+                mgr.history = []
+                mgr._last_storage_scan = 0.0
+                mgr._storage_used = 0
+
+                # With 0 KYOKO jobs & 0 history -> must report 0, NOT 51234!
+                self.assertEqual(mgr._compute_storage_used(), 0)
+
+                # With 1 tracked history entry -> must report exact 1234 bytes
+                mgr._last_storage_scan = 0.0
+                mgr.history = [{"id": "h1", "save_path": str(kyoko_file)}]
+                self.assertEqual(mgr._compute_storage_used(), 1234)
+            finally:
+                config.CONFIG["WORK_DIR"] = orig_work
+
+    def test_asset_match_never_picks_web_slim_for_desktop(self):
+        assets = [
+            {"name": "kyoko-web-slim.zip", "browser_download_url": "https://github.com/ixmuted/kyoko/releases/download/v1.2.0/kyoko-web-slim.zip"},
+            {"name": "Kyoko-android.apk", "browser_download_url": "https://github.com/ixmuted/kyoko/releases/download/v1.2.0/Kyoko-android.apk"},
+        ]
+        self.assertIsNone(updater._asset_match(assets, "windows"))
+        self.assertIsNone(updater._asset_match(assets, "linux"))
+
+        assets_full = assets + [
+            {"name": "kyoko-windows-x64.zip", "browser_download_url": "https://github.com/ixmuted/kyoko/releases/download/v1.2.0/kyoko-windows-x64.zip"},
+            {"name": "kyoko-linux-x64.tar.gz", "browser_download_url": "https://github.com/ixmuted/kyoko/releases/download/v1.2.0/kyoko-linux-x64.tar.gz"},
+        ]
+        self.assertEqual(updater._asset_match(assets_full, "windows")["name"], "kyoko-windows-x64.zip")
+        self.assertEqual(updater._asset_match(assets_full, "linux")["name"], "kyoko-linux-x64.tar.gz")
+
+    def test_colab_update_check_and_apply(self):
+        fake_commit = json.dumps({
+            "sha": "abcdef1234567890abcdef1234567890abcdef12",
+            "html_url": "https://github.com/ixmuted/kyoko/commit/abcdef1",
+            "commit": {"message": "Latest fix", "committer": {"date": "2026-12-24T00:00:00Z"}},
+        }).encode("utf-8")
+
+        class _Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return fake_commit
+
+        with mock.patch.object(updater, "detect_platform", return_value="colab"), \
+             mock.patch("urllib.request.urlopen", return_value=_Resp()):
+            info = updater.check_update(force=True)
+            self.assertTrue(info["ok"])
+            self.assertEqual(info["platform"], "colab")
+            self.assertEqual(info["update_channel"], "commit")
+            self.assertIn("git -C /content/kyoko pull", info["colab_cmd"])
+            self.assertFalse(info["can_self_update"])
+
+            res = updater.apply_update()
+            self.assertFalse(res["ok"])
+            self.assertTrue(res["manual"])
+            self.assertIn("colab_cmd", res)
+
+    def test_pep668_installer_uses_break_system_packages(self):
+        tried = []
+
+        def fake_run(cmd, **kw):
+            tried.append(cmd)
+            raise subprocess.CalledProcessError(1, cmd)
+
+        with mock.patch.dict(os.environ, {"KYOKO_SKIP_AUTO_INSTALL": "0"}), \
+             mock.patch.object(config, "is_externally_managed", return_value=True), \
+             mock.patch("subprocess.run", side_effect=fake_run):
+            ok = config.ensure_package_installed("nonexistent_kyoko_pkg_xyz", silent=True)
+            self.assertFalse(ok)
+            self.assertTrue(any("--break-system-packages" in c for c in tried))
+
+    def test_ui_update_fallback_category_x_and_sidebar_scroll(self):
+        settings_js = (REPO_ROOT / "app/ui/scripts/settings.py").read_text(encoding="utf-8")
+        self.assertIn("fetch('/health'", settings_js)
+        self.assertNotIn("fetch('/api/state'", settings_js)
+        self.assertIn("window.close()", settings_js)
+        self.assertIn("Update installed — please refresh this page.", settings_js)
+        self.assertIn("var icoSz = phone ? 17 : 15;", settings_js)
+
+        base_css = (REPO_ROOT / "app/ui/styles/base.py").read_text(encoding="utf-8")
+        self.assertIn(".chip .x { display: inline-grid; place-items: center; width: 22px; height: 22px;", base_css)
+        self.assertIn(".chip .x svg, .chip .x .ico { width: 15px; height: 15px; }", base_css)
+
+        core_js = (REPO_ROOT / "app/ui/scripts/core.py").read_text(encoding="utf-8")
+        self.assertIn("window.scrollToRecentRow", core_js)
+        self.assertIn("alreadyAtTop", core_js)
+
+        ws_js = (REPO_ROOT / "app/ui/scripts/workstation.py").read_text(encoding="utf-8")
+        self.assertIn("window.__kyFocusWorkstationRecent", ws_js)
+
+        hist_js = (REPO_ROOT / "app/ui/pages/history.py").read_text(encoding="utf-8")
+        self.assertIn("window.__kyFocusHistoryRecent", hist_js)
+
+        setup_md = (REPO_ROOT / "docs/SETUP.md").read_text(encoding="utf-8")
+        self.assertNotIn("google.com/search", setup_md)
+        self.assertIn("https://github.com/ixmuted/kyoko/releases/latest", setup_md)
+
+
+if __name__ == "__main__":
+    unittest.main()

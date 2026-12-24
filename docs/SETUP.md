@@ -22,7 +22,25 @@ Complete, copy-paste setup guide for **KYOKO v1.2.0**. Pick your platform below 
 
 Runs KYOKO locally and opens the full web UI in Chrome, Firefox, Edge, or Brave.
 
-### Option A: Install with Git (Recommended)
+### Option A: Fastest Setup (Auto-Installs Missing Dependencies)
+
+`main.py` automatically installs any missing packages (`libtorrent`, `rich`, and `aria2c` fallback) safely even on Debian/Ubuntu/ChromeOS Python 3.12+ (PEP 668) systems — no manual `pip install` needed. When launched with `--web`, KYOKO also automatically trims non-web/terminal/extension folders (pass `--no-prune` to keep everything):
+
+**Linux / macOS / ChromeOS Flex:**
+```bash
+git clone https://github.com/ixmuted/kyoko.git
+cd kyoko
+python3 main.py --web
+```
+
+**Windows (PowerShell):**
+```powershell
+git clone https://github.com/ixmuted/kyoko.git
+cd kyoko
+py main.py --web
+```
+
+### Option A2: Install Inside a Virtual Environment (Isolated)
 
 #### First-Time Setup & Launch (Linux / macOS / ChromeOS Flex)
 
@@ -179,6 +197,7 @@ python main.py "magnet:?xt=urn:btih:..." --dir ~/Downloads/KYOKO --parallel 3 --
 | `--limit`, `-l <rate>` | Download speed limit (e.g., `5M`, `512K`, `0` for unlimited) |
 | `--port <port>` | Bind the local HTTP server to a specific port |
 | `--token <token>` | Use a fixed API bearer token instead of a random session token |
+| `--no-prune` | Keep platform/dev folders (`android/`, `windows/`, `linux/`, `docs/`, `tests/`, `.git/`) when running `--web` |
 
 ---
 
@@ -188,7 +207,7 @@ KYOKO's Android app is native Kotlin (Jetpack Compose) powered by an embedded Ru
 
 ### Option A: Install Prebuilt APK (Recommended)
 
-1. Download `Kyoko.apk` from [GitHub Releases](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fixmuted%2Fkyoko%2Freleases%2Flatest) (or from the latest green run in [GitHub Actions](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fixmuted%2Fkyoko%2Factions)).
+1. Download `Kyoko.apk` from [GitHub Releases](https://github.com/ixmuted/kyoko/releases/latest) (or from the latest green run in [GitHub Actions](https://github.com/ixmuted/kyoko/actions)).
 2. Tap the downloaded APK on your phone.
 3. Allow **Install unknown apps** for your browser/file manager if prompted, then tap **Install**.
 
@@ -214,7 +233,7 @@ Runs KYOKO in a native WebKitGTK desktop window via `pywebview` and PyGObject (`
 
 ### Option A: Portable Binary (Easiest)
 
-1. Download `kyoko-linux-x64` from [GitHub Releases](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fixmuted%2Fkyoko%2Freleases%2Flatest).
+1. Download `kyoko-linux-x64` from [GitHub Releases](https://github.com/ixmuted/kyoko/releases/latest).
 2. On Debian / Ubuntu / ChromeOS Flex, make sure WebKitGTK is installed:
    ```bash
    sudo apt update && sudo apt install -y libwebkit2gtk-4.1-0
@@ -268,7 +287,7 @@ Runs KYOKO in a native Edge WebView2 desktop window via `pywebview`.
 
 ### Option A: Portable Executable (Easiest)
 
-1. Download `kyoko.exe` from [GitHub Releases](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fixmuted%2Fkyoko%2Freleases%2Flatest).
+1. Download `kyoko.exe` from [GitHub Releases](https://github.com/ixmuted/kyoko/releases/latest).
 2. Double-click `kyoko.exe` to launch.
 
 ### Option B: Run Desktop App from Source

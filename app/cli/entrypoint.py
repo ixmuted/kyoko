@@ -164,10 +164,17 @@ def parse_cli_args(saved_settings):
     parser.add_argument("--web", action="store_true")
     parser.add_argument("--daemon", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--no-prune", action="store_true", help="Keep platform/dev files when launching in --web mode")
     return parser.parse_args()
 
 def main_cli():
     args = parse_cli_args(load_settings())
+    if args.web and not args.no_prune:
+        try:
+            from app.core.updater import prune_non_web_files
+            prune_non_web_files()
+        except Exception:
+            pass
     CONFIG["WORK_DIR"] = os.path.abspath(os.path.expanduser(args.dir))
     os.makedirs(CONFIG["WORK_DIR"], exist_ok=True)
 

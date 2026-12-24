@@ -18,6 +18,11 @@ RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
 COMMITS_API = f"https://api.github.com/repos/{GITHUB_REPO}/commits/main"
 COMMITS_URL = f"https://github.com/{GITHUB_REPO}/commits/main"
 CACHE_TTL_SEC = 600
+SLIM_WEB_KEEP_TOP = frozenset({"main.py", "requirements.txt", "app", "extension"})
+SLIM_WEB_PRESERVE_RUNTIME = frozenset({
+    ".kyoko_commit", ".kyoko", ".venv", "venv", ".env",
+    "__pycache__", "downloads", "kyoko_downloads",
+})
 
 _cache_lock = threading.Lock()
 _cache = {"ts": 0.0, "data": None}
@@ -79,6 +84,92 @@ def _save_local_commit(sha):
     except Exception:
         pass
 
+def _local_commit_at(root):
+    if os.path.isdir(os.path.join(root, ".git")) and shutil.which("git"):
+        try:
+            r = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5)
+            if r.returncode == 0 and (r.stdout or "").strip():
+                return r.stdout.strip().lower()
+        except Exception:
+            pass
+    try:
+        with open(os.path.join(root, ".kyoko_commit"), "r", encoding="utf-8") as fh:
+            return fh.read().strip().lower()
+    except Exception:
+        return ""
+
+def _handle_remove_readonly(func, path, _exc_info):
+    try:
+        os.chmod(path, 0o700)
+        func(path)
+    except Exception:
+        pass
+
+def prune_non_web_files(root=None, silent=False):
+    """Remove non-web/terminal/extension files when launched in --web mode from a full clone.
+
+    Preserves main.py, requirements.txt, app/, extension/, and runtime directories/files
+    (.kyoko_commit, .kyoko, .venv, venv, .env, __pycache__, downloads, kyoko_downloads).
+    Saves the current git HEAD SHA into .kyoko_commit before removing .git so in-app
+    slim ZIP updates continue tracking commits cleanly.
+    """
+    explicit_root = root is not None
+    if not explicit_root:
+        if getattr(sys, "frozen", False):
+            return []
+        if detect_platform() == "colab":
+            return []
+        if os.environ.get("KYOKO_NO_PRUNE") == "1":
+            return []
+        if "unittest" in sys.modules or "pytest" in sys.modules:
+            return []
+        base = _repo_root()
+    else:
+        base = os.path.abspath(str(root))
+
+    if not (os.path.isfile(os.path.join(base, "main.py")) and os.path.isdir(os.path.join(base, "app"))):
+        return []
+
+    keep = SLIM_WEB_KEEP_TOP | SLIM_WEB_PRESERVE_RUNTIME
+    entries = []
+    try:
+        entries = sorted(os.listdir(base))
+    except OSError:
+        return []
+
+    to_remove = [name for name in entries if name not in keep]
+    if not to_remove:
+        return []
+
+    # Persist commit SHA before deleting .git so slim ZIP updater still tracks exact commit
+    sha = _local_commit_at(base)
+    if sha:
+        try:
+            with open(os.path.join(base, ".kyoko_commit"), "w", encoding="utf-8") as fh:
+                fh.write(sha + "\n")
+        except Exception:
+            pass
+
+    removed = []
+    for name in to_remove:
+        target = os.path.join(base, name)
+        try:
+            if os.path.islink(target) or os.path.isfile(target):
+                os.unlink(target)
+                removed.append(name)
+            elif os.path.isdir(target):
+                shutil.rmtree(target, onerror=_handle_remove_readonly)
+                removed.append(name)
+        except Exception:
+            continue
+
+    if removed and not silent:
+        print(
+            "[KYOKO] Slim web mode: removed platform/dev files not needed for web, terminal, or extension.",
+            flush=True,
+        )
+    return removed
+
 def _asset_match(assets, plat):
     if plat == "windows":
         wanted = ("windows", ".zip", ".exe")
@@ -92,8 +183,11 @@ def _asset_match(assets, plat):
             return a
         if plat == "linux" and "linux" in name and (name.endswith(".tar.gz") or name.endswith(".zip") or name.endswith(".appimage")):
             return a
+    excluded = ("web-slim", "android", ".apk", "linux" if plat == "windows" else "windows")
     for a in assets or []:
         name = str(a.get("name") or "").lower()
+        if any(ex in name for ex in excluded):
+            continue
         if any(w in name for w in wanted[1:]):
             return a
     return None
@@ -124,7 +218,7 @@ def check_update(force=False):
 
     info = _base_info(plat)
     hdrs = {"Accept": "application/vnd.github+json", "User-Agent": f"KYOKO/{APP_VERSION}"}
-    if plat == "web" and not info["frozen"]:
+    if (plat == "web" and not info["frozen"]) or plat == "colab":
         req = urllib.request.Request(COMMITS_API, headers=hdrs)
         try:
             with urllib.request.urlopen(req, timeout=10) as resp:
@@ -153,6 +247,7 @@ def check_update(force=False):
             "asset_name": "",
             "asset_url": "",
             "asset_size": 0,
+            "colab_cmd": "!git -C /content/kyoko pull --ff-only" if plat == "colab" else "",
             "checked_at": int(now),
         })
     else:
@@ -316,7 +411,6 @@ def _apply_source_zip_update(on_before_exit=None):
     root = _repo_root()
     skip = {".git", ".kyoko", "__pycache__", "venv", ".venv", "node_modules", ".env"}
     slim_web = detect_platform() == "web" and not getattr(sys, "frozen", False) and not _is_git_checkout()
-    if slim_web: skip.update({"android", "windows", "linux"})
     status = check_update(force=True)
     ref = "main" if status.get("update_channel") == "commit" else (str(status.get("tag") or "").strip() or "main")
     label = status.get("latest_commit") or ref
@@ -331,16 +425,23 @@ def _apply_source_zip_update(on_before_exit=None):
         entries = [os.path.join(extract_dir, d) for d in os.listdir(extract_dir) if os.path.isdir(os.path.join(extract_dir, d))]
         src_root = entries[0] if len(entries) == 1 else extract_dir
         for dirpath, dirnames, filenames in os.walk(src_root):
-            dirnames[:] = [d for d in dirnames if d not in skip]
             rel = os.path.relpath(dirpath, src_root)
+            if rel == ".":
+                if slim_web:
+                    dirnames[:] = [d for d in dirnames if d in SLIM_WEB_KEEP_TOP and d not in skip]
+                else:
+                    dirnames[:] = [d for d in dirnames if d not in skip]
+            else:
+                dirnames[:] = [d for d in dirnames if d not in skip]
             dest_dir = root if rel == "." else os.path.join(root, rel)
             os.makedirs(dest_dir, exist_ok=True)
             for fname in filenames:
-                if fname not in skip: shutil.copy2(os.path.join(dirpath, fname), os.path.join(dest_dir, fname))
+                if rel == "." and slim_web and fname not in SLIM_WEB_KEEP_TOP:
+                    continue
+                if fname not in skip:
+                    shutil.copy2(os.path.join(dirpath, fname), os.path.join(dest_dir, fname))
         if slim_web:
-            for unused in ("android", "windows", "linux"):
-                p = os.path.join(root, unused)
-                if os.path.isdir(p): shutil.rmtree(p, ignore_errors=True)
+            prune_non_web_files(root=root, silent=True)
         shutil.rmtree(tmp_dir, ignore_errors=True)
         if status.get("latest_commit_full"): _save_local_commit(status["latest_commit_full"])
         _set_prog("restarting", 1, 1, "Restarting KYOKO…")
@@ -358,7 +459,7 @@ def apply_update(asset_url="", asset_name="", on_before_exit=None):
     _set_prog("idle", 0, 0, "")
     plat = detect_platform()
     if plat == "colab":
-        return {"ok": False, "manual": True, "open_url": RELEASES_URL, "error": "In-app updates are disabled in Google Colab."}
+        return {"ok": False, "manual": True, "open_url": COMMITS_URL, "colab_cmd": "!git -C /content/kyoko pull --ff-only", "error": "In-app updates are disabled in Google Colab. Run !git -C /content/kyoko pull --ff-only or restart your runtime."}
 
     if not getattr(sys, "frozen", False) and plat != "android":
         return _apply_git_update(on_before_exit) if _is_git_checkout() else _apply_source_zip_update(on_before_exit)
@@ -396,23 +497,31 @@ def apply_update(asset_url="", asset_name="", on_before_exit=None):
         extract_dir = os.path.join(tmp_dir, "extracted")
         os.makedirs(extract_dir, exist_ok=True)
         low = archive_path.lower()
+        single_file_replace = False
         if low.endswith(".zip"):
             with zipfile.ZipFile(archive_path, "r") as zf:
                 _safe_extract_zip(zf, extract_dir)
         elif low.endswith((".tar.gz", ".tgz")):
             with tarfile.open(archive_path, "r:gz") as tf:
                 _safe_extract_tar(tf, extract_dir)
+        elif (plat == "linux" and low.endswith(".appimage")) or (plat == "windows" and low.endswith(".exe")):
+            single_file_replace = True
         else:
             return {"ok": True, "manual": True, "open_url": asset_url, "msg": "Downloaded installer — opening release page…"}
 
-        exe_path = os.path.abspath(sys.executable)
+        exe_path = os.path.abspath(os.environ.get("APPIMAGE") or sys.executable) if (plat == "linux" and os.environ.get("APPIMAGE")) else os.path.abspath(sys.executable)
         app_dir = os.path.dirname(exe_path)
         exe_name = os.path.basename(exe_path)
-        src_dir = _find_extracted_root(extract_dir, exe_name)
+        src_dir = _find_extracted_root(extract_dir, exe_name) if not single_file_replace else tmp_dir
         pid = os.getpid()
 
         if plat == "windows":
             bat = os.path.join(tmp_dir, "apply_update.bat")
+            win_copy = (
+                f'copy /Y "{archive_path}" "{exe_path}" >NUL\n'
+                if single_file_replace
+                else f'xcopy /E /Y /I "{src_dir}\\*" "{app_dir}\\" >NUL\n'
+            )
             with open(bat, "w", encoding="utf-8") as fh:
                 fh.write(
                     "@echo off\n"
@@ -421,24 +530,29 @@ def apply_update(asset_url="", asset_name="", on_before_exit=None):
                     "tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\n"
                     "if %ERRORLEVEL%==0 (timeout /t 1 /nobreak >NUL & goto wait)\n"
                     "taskkill /F /IM aria2c.exe >NUL 2>&1\n"
-                    f'xcopy /E /Y /I "{src_dir}\\*" "{app_dir}\\" >NUL\n'
-                    f'cd /d "{app_dir}"\n'
-                    f'start "" "{exe_path}"\n'
-                    f'rmdir /S /Q "{tmp_dir}"\n'
+                    + win_copy
+                    + f'cd /d "{app_dir}"\n'
+                    + f'start "" "{exe_path}"\n'
+                    + f'rmdir /S /Q "{tmp_dir}"\n'
                 )
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
             subprocess.Popen(["cmd.exe", "/c", bat], creationflags=flags, close_fds=True)
         else:
             sh = os.path.join(tmp_dir, "apply_update.sh")
+            lin_copy = (
+                f'cp -f "{archive_path}" "{exe_path}"\n'
+                if single_file_replace
+                else f'cp -rf --remove-destination "{src_dir}/." "{app_dir}/" 2>/dev/null || cp -rf "{src_dir}/." "{app_dir}/"\n'
+            )
             with open(sh, "w", encoding="utf-8") as fh:
                 fh.write(
                     "#!/bin/sh\n"
                     f"while kill -0 {pid} 2>/dev/null; do sleep 0.5; done\n"
                     f'rm -f "{exe_path}" 2>/dev/null || true\n'
-                    f'cp -rf --remove-destination "{src_dir}/." "{app_dir}/" 2>/dev/null || cp -rf "{src_dir}/." "{app_dir}/"\n'
-                    f'chmod +x "{exe_path}" 2>/dev/null || true\n'
-                    f'cd "{app_dir}" && nohup "{exe_path}" >/dev/null 2>&1 &\n'
-                    f'rm -rf "{tmp_dir}"\n'
+                    + lin_copy
+                    + f'chmod +x "{exe_path}" 2>/dev/null || true\n'
+                    + f'cd "{app_dir}" && nohup "{exe_path}" >/dev/null 2>&1 &\n'
+                    + f'rm -rf "{tmp_dir}"\n'
                 )
             os.chmod(sh, 0o755)
             subprocess.Popen(["/bin/sh", sh], start_new_session=True, close_fds=True)

@@ -40,18 +40,15 @@ cd kyoko
 python3 main.py --web
 ```
 
-> **Zero manual setup:** `main.py` automatically detects and installs any missing packages (`libtorrent`, `rich`, and `aria2c` fallback) on first launch — including on Debian, Ubuntu, and ChromeOS Python 3.12+ (PEP 668) environments.
+> **Zero manual setup & slim web install:** `main.py` automatically installs any missing packages (`libtorrent`, `rich`, and `aria2c` fallback) — including on Debian, Ubuntu, and ChromeOS Python 3.12+ (PEP 668) systems — so you don't need to run `pip install` manually. When launched with `--web`, KYOKO also automatically removes unused platform/dev folders (`android/`, `windows/`, `linux/`, `docs/`, `tests/`, `.git/`) so only files needed for the web app, terminal TUI, and browser extension remain (pass `--no-prune` to keep the full repo).
 
-Prefer a virtual environment?
+Prefer an isolated virtual environment?
 
 ```bash
 git clone https://github.com/ixmuted/kyoko.git && cd kyoko
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python main.py --web
 ```
-
-> **Note (Debian / Ubuntu / ChromeOS Linux):** If your distro blocks system-wide `pip` installs (`PEP 668`), create a virtual environment first:
-> `python3 -m venv .venv && source .venv/bin/activate && python3 -m pip install -r requirements.txt`
 
 KYOKO starts a local server on `http://127.0.0.1:<port>/` and opens the workstation in your default browser.
 
