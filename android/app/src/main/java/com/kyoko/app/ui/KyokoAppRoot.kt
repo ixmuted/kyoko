@@ -184,6 +184,7 @@ fun KyokoAppRoot(
     val context = LocalContext.current
     val actions = rememberFileActionsState()
     var libraryDetail by remember { mutableStateOf<HistoryItemUi?>(null) }
+    var pendingHistoryRename by remember { mutableStateOf<HistoryItemUi?>(null) }
     var offlineInspect by remember { mutableStateOf<HistoryItemUi?>(null) }
     var filesTarget by remember { mutableStateOf<FilesTarget?>(null) }
     var pendingHistoryDelete by remember { mutableStateOf<List<HistoryItemUi>?>(null) }
