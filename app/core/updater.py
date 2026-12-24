@@ -207,6 +207,14 @@ def _base_info(plat):
         "releases_url": RELEASES_URL,
     }
 
+def _friendly_net_error(exc):
+    raw = str(exc or "").lower()
+    if "timed out" in raw or "timeout" in raw:
+        return "GitHub request timed out — please try again."
+    if any(k in raw for k in ("getaddrinfo", "name or service", "nodename", "temporary failure", "network is unreachable", "urlopen error", "connection refused", "connection reset", "dns")):
+        return "No internet connection — cannot check for updates right now."
+    return "Could not reach GitHub right now — please try again."
+
 def check_update(force=False):
     plat = detect_platform()
     now = time.time()
@@ -224,7 +232,7 @@ def check_update(force=False):
             with urllib.request.urlopen(req, timeout=10) as resp:
                 cm = json.loads(resp.read().decode("utf-8"))
         except Exception as exc:
-            info.update({"ok": False, "error": f"Could not reach GitHub ({exc})", "latest": APP_VERSION, "has_update": False, "checked_at": int(now)})
+            info.update({"ok": False, "error": _friendly_net_error(exc), "latest": APP_VERSION, "has_update": False, "checked_at": int(now)})
             return info
         remote_sha = str(cm.get("sha") or "").strip().lower()
         local_sha = _local_commit()
@@ -258,7 +266,7 @@ def check_update(force=False):
         except Exception as exc:
             info.update({
                 "ok": False,
-                "error": f"Could not reach GitHub Releases ({exc})",
+                "error": _friendly_net_error(exc),
                 "latest": APP_VERSION,
                 "has_update": False,
                 "checked_at": int(now),
