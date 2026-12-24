@@ -290,27 +290,39 @@ DASH_JS_QUEUE = r"""
     else if (tab === 'all') out.sort(function (a, b) { return groupRank(a) - groupRank(b); });
     return out;
   }
+  function cardDetailLevel() {
+    var lv = String((S && S.card_detail_level) || 'balanced').toLowerCase();
+    return (lv === 'minimal' || lv === 'balanced' || lv === 'detailed') ? lv : 'balanced';
+  }
+  function shouldShowPath(j, lv) {
+    if (lv === 'minimal') return false;
+    return !!(j && j.job_dir && (lv === 'detailed' || (S && S.show_saved_path_on_cards)));
+  }
   function jobMetaHtml(j, pct) {
+    var lv = cardDetailLevel(), isMin = lv === 'minimal', isDet = lv === 'detailed';
     var m = [];
     function add(t, strong) { m.push('<span class="m">' + (strong ? '<b>' + t + '</b>' : t) + '</span>'); }
     if (j.status === 'complete') {
       add(esc(fmtBytes(j.total_bytes || j.done_bytes)), true);
-      if (j.ul_speed > 0) add('\u2191 ' + esc(fmtRate(j.ul_speed)));
-      if (j.peers) add(esc(j.peers) + ' peers');
+      if (!isMin && j.ul_speed > 0) add('\u2191 ' + esc(fmtRate(j.ul_speed)));
+      if (!isMin && j.peers) add(esc(j.peers) + (isDet && j.seeders != null ? ' peers (' + esc(j.seeders) + ' seeds)' : ' peers'));
     } else if (j.status === 'error') {
       add(esc(fmtBytes(j.done_bytes)) + ' downloaded');
     } else {
       add(j.indeterminate ? '--' : pct.toFixed(1) + '%', true);
-      add(esc(fmtBytes(j.done_bytes)) + ' / ' + (j.total_bytes ? esc(fmtBytes(j.total_bytes)) : '--'));
+      if (!isMin) add(esc(fmtBytes(j.done_bytes)) + ' / ' + (j.total_bytes ? esc(fmtBytes(j.total_bytes)) : '--'));
       if (j.dl_speed > 0) add('\u2193 ' + esc(fmtRate(j.dl_speed)), true);
-      if (j.status !== 'paused' && j.eta != null && j.eta >= 0 && j.eta < 604800) add('ETA ' + esc(fmtEta(j.eta)));
-      add(esc(j.peers || 0) + ' peers');
+      else if (j.ul_speed > 0) add('\u2191 ' + esc(fmtRate(j.ul_speed)));
+      if (!isMin && j.status !== 'paused' && j.eta != null && j.eta >= 0 && j.eta < 604800) add('ETA ' + esc(fmtEta(j.eta)));
+      if (!isMin) add(esc(j.peers || 0) + (isDet && j.seeders != null ? ' peers (' + esc(j.seeders) + ' seeds)' : ' peers'));
+      if (isDet && j.dl_speed > 0 && j.ul_speed > 0) add('\u2191 ' + esc(fmtRate(j.ul_speed)));
     }
-    if (j.category && j.category !== 'Default') add(esc(j.category));
+    if (!isMin && j.category && j.category !== 'Default') add(esc(j.category));
     if (j.is_webrtc) add('WebRTC');
     return m.join('');
   }
   function jobRowHtml(j) {
+    var lv = cardDetailLevel(), isMin = lv === 'minimal';
     var pct = Math.max(0, Math.min(100, Number(j.pct || 0)));
     var stt = STATUS[j.status] || ['Queued', 'warn'];
     var paused = j.status === 'paused' || j.status === 'error';
@@ -319,14 +331,16 @@ DASH_JS_QUEUE = r"""
       ? '<button class="icon-btn sm" type="button" data-job="save" data-id="' + esc(j.id) + '" title="Save to device" aria-label="Save to device">' + I('download', 16) + '</button>'
       : '<button class="icon-btn sm" type="button" data-job="' + (paused ? 'resume' : 'pause') + '" data-id="' + esc(j.id) + '" title="' + (paused ? 'Resume' : 'Pause') + '" aria-label="' + (paused ? 'Resume' : 'Pause') + '">' + I(paused ? 'play' : 'pause', 16) + '</button>';
     var inspBtn = j.is_webrtc ? '' : '<button class="icon-btn sm" type="button" data-inspect="' + esc(j.id) + '" title="Transfer details" aria-label="Transfer details">' + I('sliders-horizontal', 16) + '</button>';
-    var prog = j.status === 'complete' ? '' : '<div class="progress ' + pCls + '"><span style="width:' + pct + '%"></span></div>';
+    var prog = (j.status === 'complete' || isMin) ? '' : '<div class="progress ' + pCls + '"><span style="width:' + pct + '%"></span></div>';
+    var pathHtml = shouldShowPath(j, lv) ? '<div class="job-path" title="' + esc(j.job_dir) + '">' + esc(j.job_dir) + '</div>' : '';
     var note = (j.status === 'error' && j.note) ? '<div class="job-note">' + esc(j.note) + '</div>' : '';
-    return '<div class="job st-' + stt[1] + (selected.has(j.id) ? ' selected' : '') + '" data-id="' + esc(j.id) + '">' +
+    var dCls = lv !== 'balanced' ? ' detail-' + lv : '';
+    return '<div class="job st-' + stt[1] + dCls + (selected.has(j.id) ? ' selected' : '') + '" data-id="' + esc(j.id) + '">' +
       (j.is_webrtc ? '' : '<span class="job-check"><input type="checkbox" data-sel="' + esc(j.id) + '"' + (selected.has(j.id) ? ' checked' : '') + ' aria-label="Select transfer"></span>') +
       '<span class="job-ico">' + I(kindIcon(j), 18) + '</span>' +
       '<div class="job-info">' +
         '<div class="job-line"><span class="job-name" title="' + esc(j.name) + '">' + esc(j.name) + '</span><span class="pill ' + stt[1] + '">' + esc(stt[0]) + '</span></div>' +
-        '<div class="job-meta">' + jobMetaHtml(j, pct) + '</div>' + prog + note +
+        '<div class="job-meta">' + jobMetaHtml(j, pct) + '</div>' + prog + pathHtml + note +
       '</div>' +
       '<span class="job-sel-size">' + esc(j.total_bytes ? fmtBytes(j.total_bytes) : (j.done_bytes ? fmtBytes(j.done_bytes) : '--')) + '</span>' +
       '<div class="job-actions">' + toggleBtn + inspBtn +
@@ -340,10 +354,12 @@ DASH_JS_QUEUE = r"""
   document.addEventListener('pointercancel', __clearTapBusy, true);
 
   function patchJobRow(rowEl, j) {
+    var lv = cardDetailLevel(), isMin = lv === 'minimal';
     var pct = Math.max(0, Math.min(100, Number(j.pct || 0))), stt = STATUS[j.status] || ['Queued', 'warn'];
     var paused = j.status === 'paused' || j.status === 'error';
     var pCls = j.status === 'paused' ? 'warn' : (j.status === 'error' ? 'bad' : '');
-    var on = selected.has(j.id), nextCls = 'job st-' + stt[1] + (on ? ' selected' : '');
+    var dCls = lv !== 'balanced' ? ' detail-' + lv : '';
+    var on = selected.has(j.id), nextCls = 'job st-' + stt[1] + dCls + (on ? ' selected' : '');
     if (rowEl.className !== nextCls) rowEl.className = nextCls;
     var cb = rowEl.querySelector('input[data-sel]'); if (cb && cb.checked !== on) cb.checked = on;
     var nameEl = rowEl.querySelector('.job-name');
@@ -355,15 +371,20 @@ DASH_JS_QUEUE = r"""
     var infoEl = rowEl.querySelector('.job-info');
     if (infoEl) {
       var progEl = infoEl.querySelector('.progress');
-      if (j.status === 'complete') { if (progEl) progEl.remove(); }
+      if (j.status === 'complete' || isMin) { if (progEl) progEl.remove(); }
       else if (!progEl) {
         progEl = document.createElement('div'); progEl.className = ('progress ' + pCls).trim();
         var sp0 = document.createElement('span'); sp0.style.width = pct + '%'; progEl.appendChild(sp0);
-        infoEl.insertBefore(progEl, infoEl.querySelector('.job-note') || null);
+        infoEl.insertBefore(progEl, infoEl.querySelector('.job-path') || infoEl.querySelector('.job-note') || null);
       } else {
         var wc = ('progress ' + pCls).trim(); if (progEl.className !== wc) progEl.className = wc;
         var sp = progEl.querySelector('span'); if (sp && sp.style.width !== pct + '%') sp.style.width = pct + '%';
       }
+      var pathEl = infoEl.querySelector('.job-path');
+      if (shouldShowPath(j, lv)) {
+        if (!pathEl) { pathEl = document.createElement('div'); pathEl.className = 'job-path'; infoEl.insertBefore(pathEl, infoEl.querySelector('.job-note') || null); }
+        if (pathEl.textContent !== String(j.job_dir)) { pathEl.textContent = j.job_dir; pathEl.setAttribute('title', j.job_dir); }
+      } else if (pathEl) pathEl.remove();
       var noteEl = infoEl.querySelector('.job-note');
       if (j.status === 'error' && j.note) {
         if (!noteEl) { noteEl = document.createElement('div'); noteEl.className = 'job-note'; infoEl.appendChild(noteEl); }
@@ -440,7 +461,7 @@ DASH_JS_QUEUE = r"""
       if (list.length > PS) { pager.classList.remove('hidden'); el('qInfo').textContent = 'Page ' + page + ' of ' + pages; el('qPrev').disabled = page <= 1; el('qNext').disabled = page >= pages; }
       else pager.classList.add('hidden');
     }
-    var sigParts = [], lastSigG = null;
+    var sigParts = ['D:' + cardDetailLevel() + ':' + (S && S.show_saved_path_on_cards ? '1' : '0')], lastSigG = null;
     for (var si = 0; si < slice.length; si++) {
       var sj = slice[si];
       if (grouped) { var sg = groupKey(sj); if (sg !== lastSigG) { sigParts.push('G:' + sg + ':' + counts[sg]); lastSigG = sg; } }

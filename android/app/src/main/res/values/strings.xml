@@ -4,4 +4,11 @@
     <string name="shortcut_add_torrent_long">Add magnet or torrent</string>
     <string name="shortcut_search_torrents_short">Search torrents</string>
     <string name="shortcut_search_torrents_long">Search public torrents</string>
+    <string name="widget_title">Downloads</string>
+    <string name="widget_empty">No active downloads</string>
+    <string name="widget_empty_hint">Tap + to add one</string>
+    <string name="widget_offline">Offline</string>
+    <string name="widget_offline_title">You\'re offline</string>
+    <string name="widget_offline_hint">Connect to the internet to download</string>
+    <string name="widget_more">+%1$d more</string>
 </resources>

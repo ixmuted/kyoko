@@ -465,7 +465,7 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
     }
 
     override suspend fun getLogs(): List<String> = withContext(Dispatchers.IO) {
-        runCatching { core.getLogs() }.getOrDefault(emptyList())
+        runCatching { core.getLogs().takeLast(100) }.getOrDefault(emptyList())
     }
 
     override suspend fun exportSettingsJson(): String = withContext(Dispatchers.IO) {

@@ -470,7 +470,9 @@ impl KyokoCore {
     }
 
     pub fn get_logs(&self) -> Vec<String> {
-        self.engine.logs.read().iter().cloned().collect()
+        let logs = self.engine.logs.read();
+        let skip = logs.len().saturating_sub(100);
+        logs.iter().skip(skip).cloned().collect()
     }
 
     pub fn export_settings_json(&self) -> String {

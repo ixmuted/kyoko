@@ -45,6 +45,8 @@ UI_CSS_PAGES = r"""
 .job-meta b { font-weight: 500; color: var(--ink-secondary); }
 .job-meta .m { display: inline-flex; align-items: center; gap: 5px; }
 .job .progress { margin-top: 10px; }
+.job.detail-minimal { padding: 11px 20px; }
+.job-path { margin-top: 4px; font-size: 11.5px; font-family: var(--font-mono); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job-note { margin-top: 4px; font-size: 12.5px; color: var(--status-danger); }
 .job-actions { display: flex; align-items: center; align-self: center; gap: 2px; flex: none; opacity: 0; transition: opacity 180ms var(--ease); }
 .job:hover .job-actions, .job:focus-within .job-actions, .job-actions.open { opacity: 1; }

@@ -96,7 +96,7 @@ class ParallelTorrentManager(
         self._rss_seen = set()
         self._last_rss_poll = 0.0
         self._last_sched_check = 0.0
-        self.logs = deque(maxlen=200)
+        self.logs = deque(maxlen=100)
         self.history = load_history()
         self._storage_used = 0
         self._last_storage_scan = 0.0

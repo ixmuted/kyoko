@@ -851,7 +851,7 @@ SETTINGS_JS = r"""
     viewLog: async function () {
       var r = await act('get_logs');
       var lines = (r.logs || []).map(function (l) { return typeof l === 'string' ? l : ((l.time || l.ts || '') + ' ' + (l.level || '') + ' ' + (l.msg || l.message || JSON.stringify(l))); });
-      dialog({ title: 'Engine log', wide: true, flushHead: true, hideActions: true, html: '<div class="hash"><pre style="max-height:340px;overflow:auto;font-size:12px">' + (lines.length ? esc(lines.slice(-150).join('\n')) : 'No messages yet.') + '</pre></div>' });
+      dialog({ title: 'Engine log', wide: true, flushHead: true, hideActions: true, html: '<div class="hash"><pre style="max-height:340px;overflow:auto;font-size:12px">' + (lines.length ? esc(lines.slice(-100).join('\n')) : 'No messages yet.') + '</pre></div>' });
     },
     clearHistory: async function () { if (!await typedConfirm({ title: 'Clear transfer history?', text: 'Removes all past transfer entries. Files remain on disk.', word: 'CLEAR', confirm: 'Clear history' })) return; var r = await act('clear_history'); if (r.ok) { var cb = document.querySelector('[data-do="clearHistory"]'); if (cb) cb.disabled = true; } toast(r.ok ? 'History cleared' : (r.error || 'Failed'), r.ok ? 'success' : 'error'); },
     resetSettings: async function () { if (!await typedConfirm({ title: 'Reset all settings?', text: 'Restores factory defaults. Transfers and history remain intact.', word: 'RESET', confirm: 'Reset settings' })) return; var r = await act('reset_settings'); if (r.ok) { toast('Settings reset', 'success'); setTimeout(function () { location.reload(); }, 600); } else toast(r.error || 'Reset failed', 'error'); },

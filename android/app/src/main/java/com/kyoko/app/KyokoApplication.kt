@@ -89,6 +89,11 @@ class KyokoApplication : Application() {
             }
         }
         appScope.launch {
+            isOffline.collect {
+                runCatching { KyokoDownloadsWidgetProvider.updateAll(this@KyokoApplication, client.snapshot.value) }
+            }
+        }
+        appScope.launch {
             client.events.collect { event ->
                 val cfg = client.snapshot.value.settings
                 when (event) {

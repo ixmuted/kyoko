@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Widget follows device theme: Claude Dark (70% opaque glass) -->
-    <color name="widget_bg">#B3141413</color>
+    <!-- Widget follows device theme: Claude Dark (see-through glass) -->
+    <color name="widget_bg">#D9141413</color>
     <color name="widget_surface">#CC1F1F1D</color>
     <color name="widget_surface2">#CC2B2B2B</color>
     <color name="widget_border">#662E2D2A</color>
@@ -9,5 +9,5 @@
     <color name="widget_accent_soft">#2ED97757</color>
     <color name="widget_ink_primary">#FFFFFF</color>
     <color name="widget_ink_muted">#9E9E9E</color>
-    <color name="widget_divider">#33FFFFFF</color>
+    <color name="widget_divider">#24FFFFFF</color>
 </resources>

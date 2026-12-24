@@ -1734,7 +1734,7 @@ class HistoryUploadsMixin:
         })
 
     def get_logs(self):
-        return {"ok": True, "logs": list(self.logs)}
+        return {"ok": True, "logs": list(self.logs)[-100:]}
 
     def _record_history(self, job, event="added"):
         try:

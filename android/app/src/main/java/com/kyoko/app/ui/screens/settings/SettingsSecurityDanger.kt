@@ -155,7 +155,7 @@ fun SettingsSecurityPage(
                 count = 4,
                 onClick = {
                     scope.launch {
-                        logsList = onLoadLogs()
+                        logsList = onLoadLogs().takeLast(100)
                         showLogs = true
                     }
                 },

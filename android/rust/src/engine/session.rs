@@ -91,8 +91,8 @@ impl KyokoEngine {
         let persisted_queue: Vec<PersistedQueueEntry> = load_json_vec(&sdir, "queue.json");
         let prev_logs = load_logs(&sdir);
 
-        let mut logs = VecDeque::with_capacity(200);
-        for l in prev_logs.into_iter().rev().take(200).collect::<Vec<_>>().into_iter().rev() {
+        let mut logs = VecDeque::with_capacity(100);
+        for l in prev_logs.into_iter().rev().take(100).collect::<Vec<_>>().into_iter().rev() {
             logs.push_back(l);
         }
 
@@ -133,7 +133,7 @@ impl KyokoEngine {
         let line = format!("[{secs}] [{level}] {msg}");
         {
             let mut l = self.logs.write();
-            if l.len() >= 200 {
+            while l.len() >= 100 {
                 l.pop_front();
             }
             l.push_back(line.clone());

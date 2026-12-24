@@ -435,24 +435,25 @@ fun M3ESegmentedControl(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(48.dp)
             .clip(KyokoShapes.Pill)
             .background(palette.bgSurface2)
-            .padding(3.dp)
+            // The inset is drawn, not laid out, so every option is tappable right to the edges.
             .drawBehind {
-                val slotW = size.width / options.size
-                val radius = CornerRadius(size.height / 2f, size.height / 2f)
-                val left = slotW * animatedIndex
-                val pillSize = Size(slotW, size.height)
+                val inset = 4.dp.toPx()
+                val slotW = (size.width - inset * 2) / options.size
+                val pillSize = Size(slotW, size.height - inset * 2)
+                val radius = CornerRadius(pillSize.height / 2f, pillSize.height / 2f)
+                val left = inset + slotW * animatedIndex
                 drawRoundRect(
                     color = indicatorFill,
-                    topLeft = Offset(left, 0f),
+                    topLeft = Offset(left, inset),
                     size = pillSize,
                     cornerRadius = radius,
                 )
                 drawRoundRect(
                     color = indicatorStroke,
-                    topLeft = Offset(left, 0f),
+                    topLeft = Offset(left, inset),
                     size = pillSize,
                     cornerRadius = radius,
                     style = Stroke(width = 1.dp.toPx()),
@@ -474,7 +475,6 @@ fun M3ESegmentedControl(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(KyokoShapes.Pill)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
