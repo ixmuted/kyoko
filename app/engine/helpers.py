@@ -176,6 +176,13 @@ def toggle_history_seed(mgr, entry_id, enable=None):
     if not rec:
         return {"ok": False, "error": "History entry not found"}
     ih = str(rec.get("info_hash") or "").strip().lower()
+    if not ih:
+        import re
+        from app.core.config import normalize_btih_hex
+        src_u = str(rec.get("magnet") or rec.get("source_uri") or "")
+        m = re.search(r"btih:([0-9a-fA-F]{40}|[A-Za-z2-7]{32})", src_u, re.I)
+        if m:
+            ih = normalize_btih_hex(m.group(1))
     dk = f"seed:{ih}" if ih else ""
     active_jid, active_gid, active_is_seed_job, active_seeding = None, None, False, False
     with mgr.lock:
