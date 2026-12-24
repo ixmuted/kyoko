@@ -126,7 +126,7 @@ fun SettingsNetworkPage(
 
         M3ESectionLabel("BitTorrent Session & Discovery")
         M3ECardGroup {
-            val totalDiscovery = if (advancedMode) 9 else 5
+            val totalDiscovery = if (advancedMode) 8 else 5
             M3EToggleRow(
                 title = "DHT Peer Discovery",
                 subtitle = "Distributed hash table (restarts engine)",
@@ -183,16 +183,7 @@ fun SettingsNetworkPage(
                     index = 5,
                     count = totalDiscovery,
                 )
-                M3EToggleRow(
-                    title = "Require encrypted peers",
-                    subtitle = "Drops unencrypted MSE connections",
-                    checked = settings.requireCrypto,
-                    onCheckedChange = { onUpdate(settings.copy(requireCrypto = it), true) },
-                    icon = KyokoIconName.Lock,
-                    index = 6,
-                    count = totalDiscovery,
-                )
-                M3ESegmentedItem(index = 7, count = totalDiscovery) {
+                M3ESegmentedItem(index = 6, count = totalDiscovery) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -226,7 +217,7 @@ fun SettingsNetworkPage(
                         )
                     }
                 }
-                M3ESegmentedItem(index = 8, count = totalDiscovery) {
+                M3ESegmentedItem(index = 7, count = totalDiscovery) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

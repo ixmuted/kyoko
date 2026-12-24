@@ -253,7 +253,7 @@ fun InspectorSheet(
                                     )
                                     M3EActionTile(
                                         title = "Actions & Safety",
-                                        subtitle = "Queue, force reannounce, super-seed, security check",
+                                        subtitle = "Queue, force reannounce, security check",
                                         icon = KyokoIconName.ShieldCheck,
                                         index = 3,
                                         count = 4,
@@ -553,47 +553,39 @@ fun InspectorSheet(
                                         subtitle = "Broadcast immediate announce to all active trackers & DHT",
                                         icon = KyokoIconName.ForceRestart,
                                         index = 0,
-                                        count = 6,
+                                        count = 5,
                                         onClick = { onForceReannounce(j.id); refreshInspector() },
-                                    )
-                                    M3EActionTile(
-                                        title = if (j.superSeeding) "Super-seeding: Enabled" else "Super-seeding: Disabled",
-                                        subtitle = "Optimize rare-piece distribution when initial seeding",
-                                        icon = KyokoIconName.Sprout,
-                                        index = 1,
-                                        count = 6,
-                                        onClick = { onToggleSuperSeeding(j.id); refreshInspector() },
                                     )
                                     M3EActionTile(
                                         title = "Force start",
                                         subtitle = "Bypass parallel queue limit and activate immediately",
                                         icon = KyokoIconName.Zap,
-                                        index = 2,
-                                        count = 6,
+                                        index = 1,
+                                        count = 5,
                                         onClick = { onForceStart(j.id); refreshInspector() },
                                     )
                                     M3EActionTile(
                                         title = "Recheck piece hashes",
                                         subtitle = "Verify downloaded files against SHA-1/v2 piece hashes",
                                         icon = KyokoIconName.Shield,
-                                        index = 3,
-                                        count = 6,
+                                        index = 2,
+                                        count = 5,
                                         onClick = { onRecheck(j.id); refreshInspector() },
                                     )
                                     M3EActionTile(
                                         title = "Move higher in queue",
                                         subtitle = "Prioritize this transfer above preceding queued jobs",
                                         icon = KyokoIconName.ArrowUp,
-                                        index = 4,
-                                        count = 6,
+                                        index = 3,
+                                        count = 5,
                                         onClick = { onMoveQueue(j.id, "up"); refreshInspector() },
                                     )
                                     M3EActionTile(
                                         title = "Move lower in queue",
                                         subtitle = "Deprioritize in favor of other queued items",
                                         icon = KyokoIconName.ArrowDown,
-                                        index = 5,
-                                        count = 6,
+                                        index = 4,
+                                        count = 5,
                                         onClick = { onMoveQueue(j.id, "down"); refreshInspector() },
                                     )
                                 }
