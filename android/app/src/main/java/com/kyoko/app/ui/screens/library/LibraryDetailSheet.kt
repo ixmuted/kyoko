@@ -38,11 +38,8 @@ data class LibraryHandlers(
     val delete: (HistoryItemUi) -> Unit,
 )
 
-fun seedLabel(isLive: Boolean, isSeeding: Boolean): String = when {
-    isSeeding -> "Stop seeding"
-    isLive -> "Seed"
-    else -> "Re-add to seed"
-}
+fun seedLabel(isLive: Boolean, isSeeding: Boolean): String =
+    if (isSeeding) "Stop seeding" else "Start seeding"
 
 fun libraryMenu(
     item: HistoryItemUi,
@@ -52,7 +49,7 @@ fun libraryMenu(
     handlers: LibraryHandlers,
 ): List<KyokoMenuItem> = buildList {
     if (hasFiles) {
-        add(KyokoMenuItem("play", "Play / view", KyokoIconName.Play) { handlers.play(item) })
+        add(KyokoMenuItem("play", "Open", KyokoIconName.FolderOpen) { handlers.play(item) })
         add(KyokoMenuItem("files", "Files", KyokoIconName.Files) { handlers.files(item) })
         add(KyokoMenuItem("save", "Save to…", KyokoIconName.Save) { handlers.save(item) })
         add(KyokoMenuItem("share", "Share file", KyokoIconName.UploadDrop) { handlers.share(item) })

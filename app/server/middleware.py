@@ -2,6 +2,8 @@ import gzip
 import hmac
 import json
 import os
+import re
+import secrets
 import urllib.parse
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler
@@ -29,11 +31,13 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         self.send_header("X-DNS-Prefetch-Control", "off")
         self.send_header("Permissions-Policy", "geolocation=(), microphone=(), camera=(), usb=()")
         if st.get("csp_strict", True):
+            nonce = getattr(self, "_csp_nonce", "")
+            script_src = f"script-src 'self' 'nonce-{nonce}'; " if nonce else "script-src 'self'; "
             self.send_header(
                 "Content-Security-Policy",
                 "default-src 'self' data: blob: https://cdn.jsdelivr.net; "
-                "script-src 'self' 'unsafe-inline'; "
-                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
+                + script_src
+                + "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
                 "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; "
                 "img-src 'self' data: blob:; media-src 'self' data: blob:; "
                 "connect-src 'self'; "
@@ -137,7 +141,10 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _send_html(self, html_text, code=200, head_only=False, set_cookie=False):
-        raw = html_text.encode("utf-8")
+        nonce = secrets.token_urlsafe(16)
+        self._csp_nonce = nonce
+        stamped = re.sub(r"<script(?=\s|>)", f'<script nonce="{nonce}"', html_text, flags=re.IGNORECASE)
+        raw = stamped.encode("utf-8")
         body, gz = self._maybe_gzip(raw)
         self.send_response(code)
         self._send_cors()

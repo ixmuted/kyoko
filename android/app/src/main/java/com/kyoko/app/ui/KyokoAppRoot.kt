@@ -354,13 +354,9 @@ fun KyokoAppRoot(
         seed = { item ->
             scope.launch {
                 val live = liveJobFor(item.infoHash)
-                val res = if (live != null) {
-                    val enable = !live.status.equals("seeding", ignoreCase = true)
-                    val r = client.setSeedingForHash(item.infoHash, enable)
-                    if (!r.ok && !enable) client.pauseJob(live.id) else r
-                } else {
-                    client.addBatch(item.magnet, category = item.category)
-                }
+                val enable = !(live?.status?.equals("seeding", ignoreCase = true) == true)
+                val r = client.setSeedingForHash(item.infoHash, enable)
+                val res = if (!r.ok && !enable && live != null) client.pauseJob(live.id) else r
                 showToast(res.message ?: res.error ?: "Updated", !res.ok)
             }
         },
@@ -1039,6 +1035,7 @@ fun KyokoAppRoot(
                                     liveJobFor(entry.infoHash)?.let { client.removeJob(it.id, deleteFiles) }
                                     if (deleteFiles && root != null) {
                                         val ok = withContext(Dispatchers.IO) {
+                                            MediaExportHelper.deleteExported(context, root)
                                             ContentFiles.safeDelete(root, protectedRoots()).also {
                                                 MediaExportHelper.scan(context, listOf(root.absolutePath))
                                             }
@@ -1076,7 +1073,9 @@ fun KyokoAppRoot(
                                     liveJobFor(record.infoHash)?.let { client.removeJob(it.id, false) }
                                     if (deleteFiles) {
                                         withContext(Dispatchers.IO) {
-                                            ContentFiles.safeDelete(File(record.targetPath), protectedRoots())
+                                            val target = File(record.targetPath)
+                                            MediaExportHelper.deleteExported(context, target)
+                                            ContentFiles.safeDelete(target, protectedRoots())
                                         }
                                     }
                                 }

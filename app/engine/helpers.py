@@ -113,8 +113,8 @@ def annotate_upload_seeding(mgr, items):
         it["seed_until"] = until
     return items
 
-def toggle_upload_seed(mgr, upload_id, enable=None, hours=6):
-    """Start (for `hours`, default 6h) or stop seeding a published upload record."""
+def toggle_upload_seed(mgr, upload_id, enable=None, hours=None):
+    """Start (using Settings seed_time or explicit hours) or stop seeding a published upload record."""
     import time
     from app.core.config import load_uploads, save_uploads
     uid = str(upload_id or "").strip()
@@ -147,15 +147,133 @@ def toggle_upload_seed(mgr, upload_id, enable=None, hours=6):
         rec["seed_until"] = 0
         save_uploads(ups)
         return {"ok": True, "seeding": False, "seed_until": 0}
-    hrs = max(0.5, min(24.0, float(hours or 6)))
-    ok = bool(seed_created_torrent(mgr, rec.get("torrent_path", ""), rec.get("source_path", ""), rec, seed_minutes=int(hrs * 60)))
+    if hours is not None:
+        seed_mins = max(0, min(525600, int(float(hours) * 60)))
+    else:
+        seed_mins = max(0, min(525600, int(mgr.settings.get("seed_time", 360) or 0)))
+    ok = bool(seed_created_torrent(mgr, rec.get("torrent_path", ""), rec.get("source_path", ""), rec, seed_minutes=seed_mins))
     if not ok:
         return {"ok": False, "error": "Could not start seeding (file missing?)"}
-    until = time.time() + hrs * 3600
+    until = (time.time() + seed_mins * 60) if seed_mins > 0 else 0
     rec["seeding"] = True
     rec["seed_until"] = until
     save_uploads(ups)
-    return {"ok": True, "seeding": True, "seed_until": until, "hours": hrs}
+    return {"ok": True, "seeding": True, "seed_until": until, "minutes": seed_mins, "hours": round(seed_mins / 60.0, 2) if seed_mins else 0}
+
+def toggle_history_seed(mgr, entry_id, enable=None):
+    """Start (using Settings seed_time) or stop seeding a downloaded/published history entry."""
+    import os, threading, time, uuid
+    from app.core.config import CONFIG
+    eid = str(entry_id or "").strip()
+    if not eid:
+        return {"ok": False, "error": "Missing entry_id"}
+    with mgr.lock:
+        rec = next((h for h in mgr.history if str(h.get("id")) == eid), None)
+    if not rec:
+        return {"ok": False, "error": "History entry not found"}
+    ih = str(rec.get("info_hash") or "").strip().lower()
+    dk = f"seed:{ih}" if ih else ""
+    active_jid, active_gid, active_is_seed_job, active_seeding = None, None, False, False
+    with mgr.lock:
+        for jid, j in mgr.jobs.items():
+            j_dk = str(j.get("dedupe_key") or "").lower()
+            j_ih = str(j.get("info_hash") or "").strip().lower()
+            if (dk and j_dk == dk) or (ih and j_ih == ih):
+                active_jid, active_gid = jid, j.get("gid")
+                active_is_seed_job = j_dk.startswith("seed:")
+                active_seeding = str(j.get("status") or "").lower() == "seeding"
+                break
+    want = (not active_seeding) if enable is None else bool(enable)
+    if not want:
+        if active_gid:
+            try:
+                mgr.engine.rpc("aria2.forceRemove" if active_is_seed_job else "aria2.forcePause", [active_gid])
+            except Exception:
+                pass
+        if active_jid:
+            with mgr.lock:
+                if active_is_seed_job:
+                    mgr.jobs.pop(active_jid, None)
+                elif active_jid in mgr.jobs:
+                    mgr.jobs[active_jid]["status"] = "paused"
+                    mgr.jobs[active_jid]["note"] = "Seeding stopped."
+            mgr._persist_queue(force=True)
+        return {"ok": True, "seeding": False}
+    seed_mins = max(0, min(525600, int(mgr.settings.get("seed_time", 360) or 0)))
+    seed_ratio = str(mgr.settings.get("seed_ratio", 0.0) or 0.0)
+    if active_jid and active_gid and not active_is_seed_job:
+        try:
+            mgr.engine.rpc("aria2.changeOption", [active_gid, {"seed-time": str(seed_mins), "seed-ratio": seed_ratio}])
+            mgr.engine.rpc("aria2.unpause", [active_gid])
+            with mgr.lock:
+                if active_jid in mgr.jobs:
+                    mgr.jobs[active_jid]["status"] = "seeding"
+                    mgr.jobs[active_jid]["note"] = "Seeding to peers."
+            mgr._persist_queue(force=True)
+            return {"ok": True, "seeding": True, "minutes": seed_mins}
+        except Exception:
+            pass
+    tpath = str(rec.get("torrent_path") or "").strip()
+    spath = str(rec.get("save_path") or "").strip()
+    if tpath and os.path.isfile(tpath) and spath and os.path.exists(spath):
+        ok = bool(seed_created_torrent(mgr, tpath, spath, rec, seed_minutes=seed_mins))
+        if ok:
+            return {"ok": True, "seeding": True, "minutes": seed_mins}
+    src = str(rec.get("magnet") or rec.get("source") or "").strip()
+    seed_dir = spath if (spath and os.path.isdir(spath)) else (os.path.dirname(os.path.abspath(spath)) if spath else "")
+    if not src or not seed_dir or not os.path.isdir(seed_dir):
+        return {"ok": False, "error": "Files not found on disk — cannot start seeding."}
+    bt_csv = mgr.trackers_csv or ",".join(CONFIG.get("FALLBACK_TRACKERS") or [])
+    opts = {
+        "dir": seed_dir,
+        "bt-seed-unverified": "true",
+        "seed-ratio": seed_ratio,
+        "seed-time": str(seed_mins),
+        "bt-tracker": bt_csv,
+    }
+    try:
+        gid = mgr.engine.rpc("aria2.addUri", [[src], opts])
+    except Exception as exc:
+        return {"ok": False, "error": f"Could not start seeding: {exc}"}
+    job_id = uuid.uuid4().hex[:8]
+    sz = int(rec.get("size") or 0)
+    with mgr.lock:
+        mgr.jobs[job_id] = {
+            "id": job_id,
+            "gid": gid,
+            "source_uri": src,
+            "info_hash": ih,
+            "dedupe_key": f"seed:{ih or job_id}",
+            "job_dir": seed_dir,
+            "name": rec.get("name") or "Seeding transfer",
+            "category": rec.get("category") or "Default",
+            "tags": ["Seed"],
+            "status": "seeding",
+            "done_bytes": sz,
+            "total_bytes": sz,
+            "pct": 100.0,
+            "dl_speed": 0,
+            "ul_speed": 0,
+            "dl_limit": "0",
+            "ul_limit": "0",
+            "sequential": False,
+            "peers": 0,
+            "seeders": 1,
+            "ratio": 0.0,
+            "eta": None,
+            "indeterminate": False,
+            "disk_checked": True,
+            "files": [],
+            "zip_path": None,
+            "zip_just_ready": False,
+            "drive_path": None,
+            "note": (f"Seeding ({int(seed_mins // 60)}h timer)." if seed_mins >= 60 else "Seeding to peers."),
+            "note_level": "ok",
+            "io_cancel": threading.Event(),
+            "created_at": time.time(),
+        }
+    mgr._persist_queue(force=True)
+    return {"ok": True, "seeding": True, "minutes": seed_mins}
 
 def compute_auto_peer_opts(settings, speed_history, last_tier=None):
     """Compute (tier, rpc_opts) for adaptive peer scaling, or (None, None) if unchanged."""

@@ -316,7 +316,7 @@ fun SettingsStorageEnginePage(
                         Text(curLabel, style = typo.monoMetric, color = palette.accent)
                     }
                     Text(
-                        "Stops seeding automatically after completion to save battery. You can re-enable seeding per file in Library.",
+                        "Downloads do not seed automatically (use Start seeding in Library). Published torrents and manual seeding stop after this limit.",
                         style = typo.caption,
                         color = palette.inkMuted,
                     )

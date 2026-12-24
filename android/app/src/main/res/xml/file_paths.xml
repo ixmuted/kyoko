@@ -7,7 +7,7 @@
     <files-path name="tmp_zips" path="tmp_zips/" />
     <cache-path name="cache_tmp_zips" path="tmp_zips/" />
     <external-path name="public_downloads" path="Download/" />
-    <external-path name="public_movies" path="Movies/Kyoko/" />
+    <external-path name="public_videos" path="Download/Kyoko/Videos/" />
     <external-path name="public_music" path="Music/Kyoko/" />
     <external-path name="public_pictures" path="Pictures/Kyoko/" />
     <external-path name="public_documents" path="Documents/Kyoko/" />

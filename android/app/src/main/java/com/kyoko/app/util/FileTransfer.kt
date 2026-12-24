@@ -66,10 +66,9 @@ object FileTransfer {
             } else {
                 ""
             }
-            val doc = folderFor(relative).createFile(MediaExportHelper.mimeOf(file), file.name)
-                ?: error("Cannot create ${file.name}.")
+            val (doc, createdNew) = resolveTarget(context, folderFor(relative), file)
             try {
-                val out = context.contentResolver.openOutputStream(doc.uri) ?: error("Cannot write ${file.name}.")
+                val out = openTruncatedOutput(context, doc) ?: error("Cannot write ${file.name}.")
                 val expected = file.length()
                 val copied = out.use { sink ->
                     file.inputStream().use { input ->
@@ -81,7 +80,7 @@ object FileTransfer {
                 check(copied == expected) { "Copy of ${file.name} is incomplete." }
                 done += copied
             } catch (t: Throwable) {
-                runCatching { doc.delete() }
+                if (createdNew) runCatching { doc.delete() }
                 throw t
             }
             val deleted = ContentFiles.safeDelete(file, protectedRoots)
@@ -126,10 +125,9 @@ object FileTransfer {
                 } else {
                     ""
                 }
-                val doc = folderFor(relative).createFile(MediaExportHelper.mimeOf(file), file.name)
-                    ?: error("Cannot create ${file.name}.")
-                created.add(doc)
-                val out = context.contentResolver.openOutputStream(doc.uri) ?: error("Cannot write ${file.name}.")
+                val (doc, createdNew) = resolveTarget(context, folderFor(relative), file)
+                if (createdNew) created.add(doc)
+                val out = openTruncatedOutput(context, doc) ?: error("Cannot write ${file.name}.")
                 val copied = out.use { sink ->
                     file.inputStream().use { input ->
                         pump(input, sink, file.length()) { p ->
@@ -165,6 +163,29 @@ object FileTransfer {
         out.flush()
         return total
     }
+
+    /**
+     * Finds an existing file with [source.name] in [parent] to overwrite in place (avoiding
+     * `name (1).ext` duplicates) and blocks writing onto the exact same inode.
+     */
+    private fun resolveTarget(context: Context, parent: DocumentFile, source: File): Pair<DocumentFile, Boolean> {
+        val existing = parent.findFile(source.name)
+        if (existing != null) {
+            check(!isSameFile(context, source, existing.uri)) {
+                "Those files are already in that folder. Pick another folder."
+            }
+            if (existing.isFile) {
+                return existing to false
+            }
+        }
+        val fresh = parent.createFile(MediaExportHelper.mimeOf(source), source.name)
+            ?: error("Cannot create ${source.name}.")
+        return fresh to true
+    }
+
+    private fun openTruncatedOutput(context: Context, doc: DocumentFile): OutputStream? =
+        runCatching { context.contentResolver.openOutputStream(doc.uri, "wt") }.getOrNull()
+            ?: context.contentResolver.openOutputStream(doc.uri)
 
     /** Writing onto the source would truncate it, so compare the underlying inodes first. */
     private fun isSameFile(context: Context, source: File, target: Uri): Boolean = runCatching {

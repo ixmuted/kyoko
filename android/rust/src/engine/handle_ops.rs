@@ -527,11 +527,93 @@ impl KyokoEngine {
             .find(|j| !target_hash.is_empty() && j.info_hash.to_ascii_lowercase() == target_hash)
             .map(|j| (j.id.clone(), j.rqbit_id));
         let Some((job_id, tid)) = entry else {
-            return ActionResult::fail(if enable {
-                "Torrent files not loaded — re-add to seed."
-            } else {
-                "Transfer not active."
-            });
+            if !enable {
+                return ActionResult::fail("Transfer not active.");
+            }
+            // Re-mount from Published uploads if the .torrent & payload still exist on disk.
+            let upload_match = self
+                .uploads
+                .read()
+                .iter()
+                .find(|u| !target_hash.is_empty() && u.info_hash.to_ascii_lowercase() == target_hash)
+                .cloned();
+            if let Some(up) = upload_match {
+                let tpath = std::path::Path::new(&up.torrent_path);
+                let target = std::path::Path::new(&up.target_path);
+                if tpath.is_file() && target.exists() {
+                    if let Ok(bytes) = std::fs::read(tpath) {
+                        let res = self.add_seed_torrent(bytes, target, "Uploads".to_string());
+                        if res.ok {
+                            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                            if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.info_hash.to_ascii_lowercase() == target_hash) {
+                                jm.manual_seed_override = true;
+                                jm.completed_at = now;
+                            }
+                            self.persist_queue();
+                        }
+                        return res;
+                    }
+                }
+            }
+            // Re-mount from Library history if its files still exist on disk.
+            let hist_match = self
+                .history
+                .read()
+                .iter()
+                .find(|h| !target_hash.is_empty() && h.info_hash.to_ascii_lowercase() == target_hash)
+                .cloned();
+            if let Some(hist) = hist_match {
+                let jdir = std::path::Path::new(&hist.job_dir);
+                if !hist.magnet.trim().is_empty() && jdir.exists() {
+                    if let Some(sess) = self.session.read().clone() {
+                        let add_res = self.runtime.block_on(sess.add_torrent(
+                            AddTorrent::from_url(hist.magnet.trim()),
+                            Some(AddTorrentOptions {
+                                paused: false,
+                                overwrite: true,
+                                output_folder: Some(hist.job_dir.clone()),
+                                ..Default::default()
+                            }),
+                        ));
+                        match add_res {
+                            Ok(resp) => {
+                                if let Some(handle) = resp.into_handle() {
+                                    let ih = handle.info_hash().as_string();
+                                    let nm = handle.name().unwrap_or_else(|| hist.name.clone());
+                                    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                                    if !self.jobs.read().iter().any(|j| j.info_hash.eq_ignore_ascii_case(&ih)) {
+                                        self.jobs.write().push(JobMeta {
+                                            id: format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
+                                            rqbit_id: Some(handle.id()),
+                                            name: nm,
+                                            category: hist.category.clone(),
+                                            source_uri: hist.magnet.clone(),
+                                            torrent_path: String::new(),
+                                            info_hash: ih,
+                                            job_dir: handle.output_folder().to_string_lossy().to_string(),
+                                            sequential: false,
+                                            super_seeding: false,
+                                            dl_limit: "0".to_string(),
+                                            ul_limit: "0".to_string(),
+                                            user_paused: false,
+                                            created_at: now,
+                                            completed_at: now,
+                                            manual_seed_override: true,
+                                            notified_complete: true,
+                                            notified_error: false,
+                                            last_note: "Seeding".to_string(),
+                                        });
+                                    }
+                                    self.persist_queue();
+                                    return ActionResult::success("Seeding started");
+                                }
+                            }
+                            Err(e) => return ActionResult::fail(format!("Seed start failed: {e}")),
+                        }
+                    }
+                }
+            }
+            return ActionResult::fail("Files not found on disk — re-add to seed.");
         };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
         if !enable {

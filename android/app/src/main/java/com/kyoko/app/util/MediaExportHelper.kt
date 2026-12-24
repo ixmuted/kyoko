@@ -54,6 +54,35 @@ object MediaExportHelper {
         context.getSharedPreferences(LEDGER, Context.MODE_PRIVATE).edit().clear().apply()
     }
 
+    /** Deletes any MediaStore / shared-storage copies recorded in the export ledger for [root]. */
+    fun deleteExported(context: Context, root: File?) {
+        if (root == null) return
+        val rootPath = root.absolutePath
+        val prefix = "$rootPath${File.separator}"
+        val ledger = context.getSharedPreferences(LEDGER, Context.MODE_PRIVATE)
+        val matched = ledger.all.entries.filter { (key, _) ->
+            val src = key.substringBefore('|')
+            src == rootPath || src.startsWith(prefix)
+        }
+        if (matched.isEmpty()) return
+        val resolver = context.contentResolver
+        val editor = ledger.edit()
+        for ((key, value) in matched) {
+            val target = value as? String
+            if (!target.isNullOrBlank()) {
+                runCatching {
+                    if (target.startsWith("content://")) {
+                        resolver.delete(Uri.parse(target), null, null)
+                    } else {
+                        File(target).delete()
+                    }
+                }
+            }
+            editor.remove(key)
+        }
+        editor.apply()
+    }
+
     /** Prunes stale temp zip archives, orphan caches, and unreferenced upload staging files so storage never bloats. */
     fun cleanupTempStorage(
         context: Context,
@@ -112,33 +141,32 @@ object MediaExportHelper {
     }
 
     @Suppress("DEPRECATION")
-    private fun copyToShared(context: Context, file: File, subDir: String): Boolean {
+    private fun copyToShared(context: Context, file: File, subDir: String): String? {
         val kind = ContentFiles.kindOf(file.name)
-        val baseDir = when (kind) {
-            MediaKind.Video -> Environment.DIRECTORY_MOVIES
-            MediaKind.Audio -> Environment.DIRECTORY_MUSIC
-            MediaKind.Image -> Environment.DIRECTORY_PICTURES
-            MediaKind.Other -> Environment.DIRECTORY_DOWNLOADS
+        val relative = when (kind) {
+            MediaKind.Video -> "${Environment.DIRECTORY_DOWNLOADS}/Kyoko/Videos$subDir"
+            MediaKind.Audio -> "${Environment.DIRECTORY_MUSIC}/Kyoko$subDir"
+            MediaKind.Image -> "${Environment.DIRECTORY_PICTURES}/Kyoko$subDir"
+            MediaKind.Other -> "${Environment.DIRECTORY_DOWNLOADS}/Kyoko$subDir"
         }
         val usable = Environment.getExternalStorageDirectory().usableSpace
-        if (usable < file.length() + SPARE_BYTES) return false
-        val relative = "$baseDir/Kyoko$subDir"
+        if (usable < file.length() + SPARE_BYTES) return null
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
                 PackageManager.PERMISSION_GRANTED
-            if (!granted) return false
+            if (!granted) return null
             return runCatching {
                 val dest = File(Environment.getExternalStorageDirectory(), "$relative/${file.name}")
                 dest.parentFile?.mkdirs()
                 if (!dest.exists() || dest.length() != file.length()) file.copyTo(dest, overwrite = true)
                 scan(context, listOf(dest.absolutePath))
-                true
-            }.getOrDefault(false)
+                dest.absolutePath
+            }.getOrNull()
         }
 
         val collection = when (kind) {
-            MediaKind.Video -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            MediaKind.Video -> MediaStore.Downloads.EXTERNAL_CONTENT_URI
             MediaKind.Audio -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
             MediaKind.Image -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             MediaKind.Other -> MediaStore.Downloads.EXTERNAL_CONTENT_URI
@@ -150,8 +178,7 @@ object MediaExportHelper {
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val resolver = context.contentResolver
-        // Avoid duplicate MediaStore entries (e.g. file (1).mkv) if already exported
-        val alreadyExists = runCatching {
+        val existingUri = runCatching {
             val sel = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.SIZE}=?"
             resolver.query(
                 collection,
@@ -159,18 +186,18 @@ object MediaExportHelper {
                 sel,
                 arrayOf(file.name, file.length().toString()),
                 null,
-            )?.use { it.moveToFirst() } ?: false
-        }.getOrDefault(false)
-        if (alreadyExists) return true
-        val item = runCatching { resolver.insert(collection, values) }.getOrNull() ?: return false
+            )?.use { if (it.moveToFirst()) Uri.withAppendedPath(collection, it.getLong(0).toString()).toString() else null }
+        }.getOrNull()
+        if (existingUri != null) return existingUri
+        val item = runCatching { resolver.insert(collection, values) }.getOrNull() ?: return null
         return runCatching {
             val out = resolver.openOutputStream(item) ?: error("No output stream")
             out.use { sink -> file.inputStream().use { it.copyTo(sink, 256 * 1024) } }
             resolver.update(item, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-            true
+            item.toString()
         }.getOrElse {
             runCatching { resolver.delete(item, null, null) }
-            false
+            null
         }
     }
 

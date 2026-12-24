@@ -66,12 +66,19 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                             jm.notified_error = true;
                             error_events.push((jm.id.clone(), jsum.name.clone(), jsum.note.clone()));
                         }
-                        if is_finished && !jm.user_paused && !jm.manual_seed_override {
-                            let seed_start = if jm.completed_at > 0 { jm.completed_at } else { jm.created_at };
-                            if cfg.seed_ratio > 0.0 && jsum.ratio >= cfg.seed_ratio {
+                        if is_finished && !jm.user_paused {
+                            let is_published = jm.category.eq_ignore_ascii_case("Uploads");
+                            if !is_published && !jm.manual_seed_override {
                                 auto_pause_ids.push(jm.id.clone());
-                            } else if cfg.seed_time > 0 && (now - seed_start) >= (cfg.seed_time as i64 * 60) {
-                                auto_pause_ids.push(jm.id.clone());
+                            } else {
+                                let seed_start = if jm.completed_at > 0 { jm.completed_at } else { jm.created_at };
+                                if cfg.seed_ratio > 0.0 && jsum.ratio >= cfg.seed_ratio {
+                                    jm.manual_seed_override = false;
+                                    auto_pause_ids.push(jm.id.clone());
+                                } else if cfg.seed_time > 0 && (now - seed_start) >= (cfg.seed_time as i64 * 60) {
+                                    jm.manual_seed_override = false;
+                                    auto_pause_ids.push(jm.id.clone());
+                                }
                             }
                         }
                     }

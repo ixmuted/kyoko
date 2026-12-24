@@ -175,6 +175,10 @@ class KyokoService : Service() {
         cleanupJob?.cancel()
         collectorJob?.cancel()
         serviceScope.cancel()
+        val appCtx = applicationContext
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching { MediaExportHelper.cleanupTempStorage(appCtx) }
+        }
         super.onDestroy()
     }
 

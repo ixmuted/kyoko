@@ -1,6 +1,8 @@
 package com.kyoko.app
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import com.kyoko.app.engine.AndroidTlsInit
 import com.kyoko.app.engine.EngineEvent
 import com.kyoko.app.engine.KyokoEngineClient
@@ -50,6 +52,25 @@ class KyokoApplication : Application() {
         appScope.launch(Dispatchers.IO) {
             MediaExportHelper.cleanupTempStorage(this@KyokoApplication)
         }
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private var startedCount = 0
+            override fun onActivityStarted(activity: Activity) {
+                startedCount++
+            }
+            override fun onActivityStopped(activity: Activity) {
+                startedCount = (startedCount - 1).coerceAtLeast(0)
+                if (startedCount == 0 && !activity.isChangingConfigurations) {
+                    appScope.launch(Dispatchers.IO) {
+                        MediaExportHelper.cleanupTempStorage(this@KyokoApplication)
+                    }
+                }
+            }
+            override fun onActivityCreated(a: Activity, s: Bundle?) {}
+            override fun onActivityResumed(a: Activity) {}
+            override fun onActivityPaused(a: Activity) {}
+            override fun onActivitySaveInstanceState(a: Activity, out: Bundle) {}
+            override fun onActivityDestroyed(a: Activity) {}
+        })
     }
 
     fun ensureTransferMonitoring() {
