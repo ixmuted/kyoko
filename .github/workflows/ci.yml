@@ -143,6 +143,7 @@ jobs:
       - name: Build single portable Kyoko-Windows-x64.exe
         shell: pwsh
         run: |
+          git rev-parse HEAD | Out-File -Encoding ascii -NoNewline "app\.kyoko_commit"
           $iconPath = (Resolve-Path "windows\build\app.ico").Path
           $appPath = (Resolve-Path "app").Path
           $aria2Path = (Resolve-Path "windows\aria2c.exe").Path
@@ -200,6 +201,7 @@ jobs:
 
       - name: Build single portable Kyoko-Linux-x64
         run: |
+          git rev-parse HEAD > app/.kyoko_commit
           ARIA2_BIN="$(command -v aria2c)"
           python -m PyInstaller \
             --noconfirm \
