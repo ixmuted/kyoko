@@ -123,7 +123,7 @@ fun SettingsNetworkPage(
                         M3ETextField(
                             value = dlUlDraft,
                             onValueChange = { dlUlDraft = it },
-                            label = "Upload limit while downloading (not publishing)",
+                            label = "Upload limit while downloading (0 = unlimited, 1K = min)",
                             modifier = Modifier.weight(1f),
                         )
                         val dlUlDirty = dlUlDraft.trim() != settings.dlUlLimit.trim()
@@ -157,16 +157,29 @@ fun SettingsNetworkPage(
                         val cur = settings.dlUlLimit.trim().uppercase()
                         presets.forEach { (presetVal, presetLabel) ->
                             val isSelected = cur == presetVal.uppercase() || (presetVal == "0" && cur.isEmpty())
-                            M3EPillButton(
-                                text = presetLabel,
-                                primary = isSelected,
-                                compact = true,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    dlUlDraft = presetVal
-                                    onUpdate(settings.copy(dlUlLimit = presetVal), false)
-                                },
-                            )
+                            androidx.compose.foundation.layout.Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(com.kyoko.app.theme.KyokoShapes.Pill)
+                                    .background(if (isSelected) palette.btnPrimaryBg else palette.bgSurface2)
+                                    .clickable {
+                                        dlUlDraft = presetVal
+                                        onUpdate(settings.copy(dlUlLimit = presetVal), false)
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 9.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = presetLabel,
+                                    style = typo.caption.copy(
+                                        fontSize = 12.sp,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                    ),
+                                    color = if (isSelected) palette.btnPrimaryInk else palette.inkPrimary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
                 }
