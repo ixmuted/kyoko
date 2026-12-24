@@ -99,6 +99,7 @@ private fun formatIndexerLabel(raw: String): String = when (raw.lowercase()) {
 @Composable
 fun SearchTorrentsSheet(
     visible: Boolean,
+    isOffline: Boolean = false,
     defaultSource: String,
     defaultMinSeeders: Int,
     customSources: List<CustomSearchSourceUi>,
