@@ -101,8 +101,9 @@ class SettingsQueueMixin:
                     opts["bt-prioritize-piece"] = "head=5M,tail=5M"
                 if rec.get("dl_limit") and rec["dl_limit"] != "0":
                     opts["max-download-limit"] = rec["dl_limit"]
-                if rec.get("ul_limit") and rec["ul_limit"] != "0":
-                    opts["max-upload-limit"] = rec["ul_limit"]
+                _eff_ul = rec.get("ul_limit") if (rec.get("ul_limit") and rec["ul_limit"] != "0") else self._effective_download_ul_limit(rec)
+                if _eff_ul and _eff_ul != "0":
+                    opts["max-upload-limit"] = _eff_ul
                 if st == "paused":
                     opts["pause"] = "true"
                 try:
@@ -149,6 +150,33 @@ class SettingsQueueMixin:
                     "created_at": rec.get("created_at", time.time()),
                 }
 
+    def _effective_download_ul_limit(self, job=None):
+        if job is not None:
+            dk = str(job.get("dedupe_key") or "")
+            if dk.startswith("seed:") or bool(job.get("manual_seed_override")) or str(job.get("category") or "").lower() == "uploads" or str(job.get("status") or "").lower() in ("seeding", "complete"):
+                return str(job.get("ul_limit") or "0")
+            custom_ul = str(job.get("ul_limit") or "0").strip().upper()
+            if custom_ul and custom_ul != "0":
+                return custom_ul
+        return str(self.settings.get("dl_ul_limit", "64K") or "0").strip().upper() or "0"
+
+    def _apply_download_ul_limits(self):
+        targets = []
+        with self.lock:
+            for j in self.jobs.values():
+                gid = j.get("gid")
+                if not gid:
+                    continue
+                st = str(j.get("status") or "").lower()
+                dk = str(j.get("dedupe_key") or "")
+                if st in ("resolving", "downloading", "queued", "paused") and not dk.startswith("seed:") and not j.get("manual_seed_override"):
+                    targets.append((gid, self._effective_download_ul_limit(j)))
+        for gid, ul_val in targets:
+            try:
+                self.engine.rpc("aria2.changeOption", [gid, {"max-upload-limit": ul_val}])
+            except Exception:
+                pass
+
     def _apply_active_speed_limits(self):
         dl = self.settings["alt_dl_limit"] if self.alt_speed_enabled else self.settings["dl_limit"]
         ul = self.settings["alt_ul_limit"] if self.alt_speed_enabled else self.settings["ul_limit"]
@@ -159,6 +187,7 @@ class SettingsQueueMixin:
             }])
         except Exception:
             pass
+        self._apply_download_ul_limits()
 
     def update_settings(self, patch):
         """Validate, persist, and live-apply settings from /settings."""
@@ -180,7 +209,7 @@ class SettingsQueueMixin:
                 s["max_parallel"] = max(1, min(16, int(patch["max_parallel"])))
                 self.max_parallel = s["max_parallel"]
 
-            for key in ("dl_limit", "ul_limit", "alt_dl_limit", "alt_ul_limit"):
+            for key in ("dl_limit", "ul_limit", "dl_ul_limit", "alt_dl_limit", "alt_ul_limit"):
                 if key in patch:
                     val = str(patch[key] or "0").strip().upper()
                     if not re.fullmatch(r"(0|\d+[KM])", val):
@@ -237,7 +266,7 @@ class SettingsQueueMixin:
                 s["theme"] = patch["theme"]
 
             handled = {
-                "download_dir", "max_parallel", "dl_limit", "ul_limit", "alt_dl_limit", "alt_ul_limit",
+                "download_dir", "max_parallel", "dl_limit", "ul_limit", "dl_ul_limit", "alt_dl_limit", "alt_ul_limit",
                 "alt_speed_enabled", "sequential", "first_last_piece", "auto_drive", "seed_ratio", "seed_time",
                 "bt_port", "max_peers", "enable_dht", "enable_pex", "enable_lpd", "require_crypto", "proxy_url",
                 "net_interface", "categories", "rss_feeds", "rss_poll_minutes", "theme",
@@ -547,6 +576,9 @@ class JobsControlMixin:
                 "continue": "true",
                 "bt-tracker": self.trackers_csv,
             }
+            _eff_ul = self._effective_download_ul_limit(job)
+            if _eff_ul and _eff_ul != "0":
+                opts["max-upload-limit"] = _eff_ul
             new_gid = self.engine.rpc("aria2.addUri", [[src], opts])
             with self.lock:
                 if job_id in self.jobs:
@@ -833,6 +865,9 @@ class JobsBatchMixin:
             os.makedirs(job_dir, exist_ok=True)
             extra_tr = extract_magnet_trackers(payload) if (kind == "uri" and payload.lower().startswith("magnet:?")) else []
             opts = {"dir": job_dir, "bt-tracker": self._curated_trackers(extra=extra_tr)}
+            _dl_ul = self._effective_download_ul_limit()
+            if _dl_ul and _dl_ul != "0":
+                opts["max-upload-limit"] = _dl_ul
             if seq_mode:
                 opts["bt-prioritize-piece"] = "head=5M,tail=5M"
             if start_paused:
@@ -1122,6 +1157,9 @@ class JobsBatchMixin:
         def _readd_uri():
             os.makedirs(job_dir, exist_ok=True)
             opts = {"dir": job_dir, "bt-tracker": self.trackers_csv or ",".join(CONFIG.get("FALLBACK_TRACKERS") or [])}
+            _eff_ul = self._effective_download_ul_limit(job)
+            if _eff_ul and _eff_ul != "0":
+                opts["max-upload-limit"] = _eff_ul
             if seq_mode: opts["bt-prioritize-piece"] = "head=5M,tail=5M"
             new_gid = self.engine.rpc("aria2.addUri", [[src_uri], opts])
             with self.lock:
@@ -1329,8 +1367,16 @@ class MonitorMixin:
                         extra_tr = extract_magnet_trackers(src_uri)
                         base_tr = [t.strip() for t in (getattr(self, "trackers_csv", "") or "").split(",") if t.strip()]
                         merged_tr = ",".join(list(dict.fromkeys(extra_tr + base_tr))[:32])
+                        _follow_opts = {}
                         if merged_tr:
-                            self.engine.rpc("aria2.changeOption", [new_gid, {"bt-tracker": merged_tr}])
+                            _follow_opts["bt-tracker"] = merged_tr
+                        with self.lock:
+                            _f_job = self.jobs.get(jid)
+                        _f_ul = self._effective_download_ul_limit(_f_job)
+                        if _f_ul and _f_ul != "0":
+                            _follow_opts["max-upload-limit"] = _f_ul
+                        if _follow_opts:
+                            self.engine.rpc("aria2.changeOption", [new_gid, _follow_opts])
                     except Exception:
                         pass
                     with self.lock:
