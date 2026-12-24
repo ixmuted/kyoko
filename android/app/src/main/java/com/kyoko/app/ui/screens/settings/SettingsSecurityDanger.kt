@@ -57,6 +57,7 @@ fun SettingsSecurityPage(
     onExportPlainJson: suspend () -> String,
     onLoadLogs: suspend () -> List<String>,
     onResetSettings: () -> Unit,
+    onClearDownloadedFiles: () -> Unit,
     onDeleteAllData: () -> Unit,
     onPanicWipe: () -> Unit,
     onNotifyToast: (String, Boolean) -> Unit,
@@ -71,6 +72,7 @@ fun SettingsSecurityPage(
     var showLogs by remember { mutableStateOf(false) }
     var logsList by remember { mutableStateOf<List<String>>(emptyList()) }
     var showResetConfirm by remember { mutableStateOf(false) }
+    var showClearFilesConfirm by remember { mutableStateOf(false) }
     var showDeleteAllConfirm by remember { mutableStateOf(false) }
     var showPanicWipeConfirm by remember { mutableStateOf(false) }
 
