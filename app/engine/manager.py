@@ -1442,8 +1442,10 @@ class MonitorMixin:
                         job["indeterminate"] = False
                         seed_start = float(job.get("seed_started_at") or job.get("created_at") or time.time())
                         job["seed_started_at"] = seed_start
-                        seed_ratio_lim = float(self.settings.get("seed_ratio", 0.0) or 0.0)
-                        seed_time_lim = int(self.settings.get("seed_time", 360) or 0)
+                        job_ratio = job.get("seed_ratio")
+                        job_time = job.get("seed_time")
+                        seed_ratio_lim = float(job_ratio if (job_ratio is not None and float(job_ratio or 0.0) > 0.0) else (self.settings.get("seed_ratio", 0.0) or 0.0))
+                        seed_time_lim = int(job_time if (job_time is not None and int(job_time or 0) > 0) else (self.settings.get("seed_time", 360) or 0))
                         ratio_hit = seed_ratio_lim > 0.0 and job["ratio"] >= seed_ratio_lim
                         time_hit = seed_time_lim > 0 and (time.time() - seed_start) >= (seed_time_lim * 60)
                         if ratio_hit or time_hit:
