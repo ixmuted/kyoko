@@ -36,6 +36,7 @@ DEFAULT_SETTINGS = {
     "max_parallel": 4,
     "dl_limit": "0",
     "ul_limit": "0",
+    "dl_ul_limit": "64K",
     "alt_speed_enabled": False,
     "alt_dl_limit": "2M",
     "alt_ul_limit": "512K",

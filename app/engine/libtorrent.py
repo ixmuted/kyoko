@@ -260,7 +260,9 @@ def build_speed_settings_pack(cfg):
         "download_rate_limit": dl_lim,
         "upload_rate_limit": ul_lim,
         "allow_multiple_connections_per_ip": False,
-        "rate_limit_ip_overhead": False,
+        "rate_limit_ip_overhead": True,
+        "rate_limit_utp": True,
+        "ignore_limits_on_local_network": False,
     }
     if req_crypto and _lt is not None and hasattr(_lt, "enc_policy"):
         pack["out_enc_policy"] = _lt.enc_policy.forced
@@ -396,7 +398,8 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         if "max-download-limit" in opts and hasattr(handle, "set_download_limit"):
             handle.set_download_limit(_parse_speed_bytes(opts["max-download-limit"]))
         if "max-upload-limit" in opts and hasattr(handle, "set_upload_limit"):
-            handle.set_upload_limit(_parse_speed_bytes(opts["max-upload-limit"]))
+            _ul_lim = _parse_speed_bytes(opts["max-upload-limit"])
+            handle.set_upload_limit(_ul_lim if _ul_lim > 0 else -1)
         if "bt-prioritize-piece" in opts and hasattr(handle, "set_sequential_download"):
             handle.set_sequential_download(bool(opts["bt-prioritize-piece"]))
         if "select-file" in opts and hasattr(handle, "prioritize_files"):
