@@ -117,18 +117,19 @@ fun KyokoShell(
                     modifier = Modifier
                         .fillMaxSize()
                         .widthIn(max = 880.dp)
-                        // Keep bottom inset stable across drill-ins so subpages never jump
+                        .navigationBarsPadding(),
                 ) {
                     content()
                 }
-            }
 
-            KyokoBottomDock(
-                selectedTab = selectedTab,
-                onSelectTab = onSelectTab,
-                activeCount = activeCount,
-                visible = showDock,
-            )
+                KyokoBottomDock(
+                    selectedTab = selectedTab,
+                    onSelectTab = onSelectTab,
+                    activeCount = activeCount,
+                    visible = showDock,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
         }
 
         if (renderToastInsideShell) AnimatedVisibility(
