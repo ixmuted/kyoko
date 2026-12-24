@@ -187,6 +187,7 @@ SETTINGS_UPDATES_JS = r"""
         : ('New release ready' + (res.asset_name ? ' · ' + res.asset_name + (sz ? ' (' + sz + ')' : '') : '') + '.');
       if (res.platform === 'colab') {
         btnInstall.classList.add('hidden');
+        if (res.colab_cmd) desc.textContent = 'Update available (' + res.latest + ') — run ' + res.colab_cmd + ' or restart your Colab runtime.';
       } else {
         if (res.platform === 'android') btnInstallLbl.textContent = 'Download APK';
         else if (res.can_self_update && !res.frozen) btnInstallLbl.textContent = 'Update & restart';
@@ -294,9 +295,39 @@ SETTINGS_UPDATES_JS = r"""
           desc.textContent = res.msg || 'Update applied. Restarting KYOKO…';
           if (window.toast) window.toast(desc.textContent, 'success');
           if (!latestData.frozen) {
+            var attempts = 0;
+            var fallbackToRefresh = function () {
+              stopProgPoll(true);
+              if (progRow) progRow.classList.add('hidden');
+              setBadge('Update installed', 'ok');
+              desc.textContent = 'Update installed — please refresh this page.';
+              if (btnInstall && btnInstallLbl) {
+                btnInstallLbl.textContent = 'Refresh page';
+                btnInstall.classList.remove('hidden');
+                btnInstall.disabled = false;
+                btnInstall.onclick = function () { window.location.reload(); };
+              }
+              if (typeof syncModalUi === 'function') syncModalUi();
+            };
+            var tryCloseOrFallback = function () {
+              try { window.close(); } catch (e) {}
+              setTimeout(function () {
+                if (!window.closed) fallbackToRefresh();
+              }, 450);
+            };
             setTimeout(function waitUp() {
-              fetch('/api/state', { cache: 'no-store' }).then(function (r) { if (r.ok) window.location.reload(); else setTimeout(waitUp, 1200); }).catch(function () { setTimeout(waitUp, 1200); });
-            }, 1800);
+              attempts += 1;
+              fetch('/health', { cache: 'no-store' })
+                .then(function (r) {
+                  if (r.ok) tryCloseOrFallback();
+                  else if (attempts < 18) setTimeout(waitUp, 1000);
+                  else fallbackToRefresh();
+                })
+                .catch(function () {
+                  if (attempts < 18) setTimeout(waitUp, 1000);
+                  else fallbackToRefresh();
+                });
+            }, 1600);
           }
         } else if (res && res.manual && res.open_url) {
           stopProgPoll(true);
@@ -324,7 +355,9 @@ SETTINGS_UPDATES_JS = r"""
       .finally(function () {
         busy = false;
         btnInstall.disabled = false;
-        if (latestData && latestData.has_update) btnInstallLbl.textContent = latestData.is_git ? 'Update & restart' : 'Download & install';
+        if (btnInstallLbl.textContent !== 'Refresh page' && latestData && latestData.has_update) {
+          btnInstallLbl.textContent = (latestData.can_self_update && !latestData.frozen) ? 'Update & restart' : 'Download & install';
+        }
         if (typeof syncModalUi === 'function') syncModalUi();
       });
   }
@@ -733,7 +766,7 @@ SETTINGS_JS = r"""
     var phone = isPhone();
     el('catChips').innerHTML = cats.map(function (c) {
       var canRm = phone ? (cats.length > 1 || c !== 'Default') : (c !== 'Default');
-      var icoSz = phone ? 16 : 12;
+      var icoSz = phone ? 17 : 15;
       return '<span class="chip"><span class="chip-lbl">' + I('tag', phone ? 15 : 13) + '<span>' + esc(c) + '</span></span>' +
         (canRm ? '<button type="button" class="x" data-rmcat="' + esc(c) + '" aria-label="Remove ' + esc(c) + '">' + I('x', icoSz) + '</button>' : '') + '</span>';
     }).join('');
