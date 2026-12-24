@@ -432,6 +432,16 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         runCatching { core.listHistory(query, category, status, sort).map { it.toUi() } }.getOrDefault(emptyList())
     }
 
+    override suspend fun renameHistoryEntry(entryId: String, newName: String): ActionOutcome = withContext(Dispatchers.IO) {
+        try {
+            val res = core.renameHistoryEntry(entryId, newName).toUi()
+            _snapshot.value = core.snapshot().toUi()
+            res
+        } catch (e: Exception) {
+            ActionOutcome(ok = false, error = friendlyError(e.message, "Could not rename entry"))
+        }
+    }
+
     override suspend fun deleteHistoryItems(ids: List<String>): ActionOutcome = withContext(Dispatchers.IO) {
         runCatching {
             val res = core.deleteHistoryItems(ids).toUi()
