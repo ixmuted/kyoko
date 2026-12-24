@@ -333,8 +333,8 @@ HISTORY_JS = r"""
           var r = await act('toggle_history_seed', { entry_id: hs.id, enable: !hs.seeding });
           toast(r.ok ? (r.seeding ? 'Seeding started' : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error');
           if (r.ok) {
-            var dm0 = document.querySelector('.modal-scrim.open .modal-close');
-            if (dm0) dm0.click();
+            hs.seeding = !!r.seeding;
+            sdL.innerHTML = I(hs.seeding ? 'pause' : 'sprout', 15) + '<span>' + (hs.seeding ? 'Stop seeding' : 'Start seeding') + '</span>';
             load(true);
           }
         })();
@@ -342,13 +342,13 @@ HISTORY_JS = r"""
       return;
     }
     var re = e.target.closest('[data-readd], [data-lib-det-readd]');
-    if (re) { var h1 = find(re.dataset.readd || re.dataset.libDetReadd); if (h1) { var dm = document.querySelector('.modal-scrim.open .modal-close'); if (dm) dm.click(); readd(h1); } return; }
+    if (re) { var h1 = find(re.dataset.readd || re.dataset.libDetReadd); if (h1) { var dm = document.querySelector('.modal-backdrop [data-dlg-close]'); if (dm) dm.click(); readd(h1); } return; }
     var cpL = e.target.closest('[data-lib-det-copy]');
     if (cpL) { var hc = find(cpL.dataset.libDetCopy); if (hc) copyText(source(hc)).then(function (ok) { copied(ok, 'Magnet'); }); return; }
     var odL = e.target.closest('[data-lib-det-open]');
     if (odL) { var ho = find(odL.dataset.libDetOpen); if (ho) openFolder(ho); return; }
     var qrB = e.target.closest('[data-lib-det-qr]');
-    if (qrB) { var hq = find(qrB.dataset.libDetQr); if (hq) { var dm2 = document.querySelector('.modal-scrim.open .modal-close'); if (dm2) dm2.click(); setTimeout(function () { openQrModal(hq.name, source(hq), itemHash(hq)); }, 180); } return; }
+    if (qrB) { var hq = find(qrB.dataset.libDetQr); if (hq) { var dm2 = document.querySelector('.modal-backdrop [data-dlg-close]'); if (dm2) dm2.click(); setTimeout(function () { openQrModal(hq.name, source(hq), itemHash(hq)); }, 180); } return; }
     var detBtn = e.target.closest('[data-hdet]');
     if (detBtn) { var hd = find(detBtn.dataset.hdet); if (hd) openLibraryDetails(hd); return; }
     var od = e.target.closest('[data-open-dir]');

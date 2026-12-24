@@ -103,11 +103,11 @@ def annotate_upload_seeding(mgr, items):
     with mgr.lock:
         for j in mgr.jobs.values():
             st = str(j.get("status") or "").lower()
-            dk = str(j.get("dedupe_key") or "")
-            if dk.startswith("seed:") and st in ("seeding", "complete", "active", "queued"):
+            dk = str(j.get("dedupe_key") or "").strip().lower()
+            if dk.startswith("seed:") and st in ("seeding", "active", "queued"):
                 active_keys.add(dk)
     for it in items:
-        ih = str(it.get("info_hash") or "").strip()
+        ih = str(it.get("info_hash") or "").strip().lower()
         until = float(it.get("seed_until") or 0)
         is_on = bool(ih and f"seed:{ih}" in active_keys)
         if until and until <= now:
@@ -128,12 +128,12 @@ def toggle_upload_seed(mgr, upload_id, enable=None, hours=None):
     rec = next((u for u in ups if str(u.get("id")) == uid), None)
     if not rec:
         return {"ok": False, "error": "Upload record not found"}
-    ih = str(rec.get("info_hash") or "").strip()
+    ih = str(rec.get("info_hash") or "").strip().lower()
     dk = f"seed:{ih}" if ih else ""
     active_jid, active_gid = None, None
     with mgr.lock:
         for jid, j in mgr.jobs.items():
-            if dk and j.get("dedupe_key") == dk:
+            if dk and str(j.get("dedupe_key") or "").strip().lower() == dk:
                 active_jid, active_gid = jid, j.get("gid")
                 break
     want = (not bool(active_jid)) if enable is None else bool(enable)

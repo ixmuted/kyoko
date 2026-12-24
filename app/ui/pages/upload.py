@@ -278,8 +278,17 @@ UPLOAD_JS = r"""
       if (us) {
         var r = await act('toggle_upload_seed', { upload_id: us.id, enable: !us.seeding });
         toast(r.ok ? (r.seeding ? (r.hours ? 'Seeding for ' + r.hours + 'h' : 'Seeding started') : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error');
-        var dm2 = document.querySelector('.modal-backdrop [data-dlg-close]'); if (dm2) dm2.click();
-        if (r.ok) loadUploads(upPage);
+        if (r.ok) {
+          us.seeding = !!r.seeding;
+          uds.innerHTML = I(us.seeding ? 'pause' : 'sprout', 15) + '<span>' + (us.seeding ? 'Stop seeding' : 'Start seeding') + '</span>';
+          var sheet = uds.closest('.lib-det-sheet');
+          var badge = sheet && sheet.querySelector('.insp-row .pill');
+          if (badge) {
+            badge.className = 'pill ' + (us.seeding ? 'ok' : 'plain');
+            badge.textContent = us.seeding ? 'Seeding' : 'Idle';
+          }
+          loadUploads(upPage);
+        }
       }
       return;
     }
