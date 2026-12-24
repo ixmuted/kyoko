@@ -129,7 +129,7 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                 let mut paused_any = false;
                 for id in auto_pause_ids {
                     let tid = core.jobs.read().iter().find(|j| j.id == id).and_then(|j| j.rqbit_id);
-                    if let (Some(ref sess), Some(rq_id)) = (&sess_opt, tid) {
+                    if let (Some(sess), Some(rq_id)) = (&sess_opt, tid) {
                         if let Some(handle) = sess.get(rq_id.into()) {
                             let pause_res = if matches!(handle.stats().state, librqbit::TorrentStatsState::Paused) {
                                 Ok(())
@@ -224,7 +224,7 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                 for (jid, rq_opt, jdir, names_scanned, last_scan) in candidates {
                     let mut detected_reason: Option<String> = None;
                     if !names_scanned {
-                        if let (Some(ref sess), Some(rq_id)) = (&sess_opt, rq_opt) {
+                        if let (Some(sess), Some(rq_id)) = (&sess_opt, rq_opt) {
                             if let Some(h) = sess.get(rq_id.into()) {
                                 let fnames: Vec<String> = h.with_metadata(|m| {
                                     m.file_infos.iter().map(|fi| fi.relative_filename.to_string_lossy().to_string()).collect()
@@ -255,7 +255,7 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                         }
                     }
                     if let Some(reason) = detected_reason {
-                        if let (Some(ref sess), Some(rq_id)) = (&sess_opt, rq_opt) {
+                        if let (Some(sess), Some(rq_id)) = (&sess_opt, rq_opt) {
                             if let Some(h) = sess.get(rq_id.into()) {
                                 let _ = sess.pause(&h).await;
                             }

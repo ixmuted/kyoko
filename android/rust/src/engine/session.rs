@@ -368,6 +368,10 @@ impl KyokoEngine {
                             notified_complete: prev.completed_at > 0,
                             notified_error: false,
                             last_note: String::new(),
+                            malware_detected: false,
+                            malware_reason: String::new(),
+                            mw_names_scanned: false,
+                            last_mw_scan: 0,
                         });
                     }
                 }
