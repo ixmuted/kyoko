@@ -716,6 +716,10 @@ class JobsControlMixin:
             return {"ok": ok, "super_seeding": nxt, "error": None if ok else "Could not update super-seeding."}
         return {"ok": False, "error": "Super-seeding requires libtorrent engine."}
 
+    def toggle_job_seed(self, job_id, enable=None):
+        from app.engine.helpers import toggle_job_seed
+        return toggle_job_seed(self, job_id, enable=enable)
+
     def get_engine_stats(self):
         if hasattr(self.engine, "get_session_stats"):
             return {"ok": True, "stats": self.engine.get_session_stats()}
@@ -1346,11 +1350,16 @@ class MonitorMixin:
                     st.get("bittorrent") is not None and not bt_info
                 )
 
-                if status == "active":
-                    agg_dl += dl_spd
+                if status in ("active", "complete"):
+                    if status == "active":
+                        agg_dl += dl_spd
                     agg_ul += ul_spd
 
                 trigger_complete = False
+                pause_completed_seed = False
+                auto_stop_seed = False
+                auto_stop_seed_remove = False
+                auto_stop_seed_ih = ""
                 error_snap = None
                 disk_failed = False
                 with self.lock:
@@ -1410,21 +1419,50 @@ class MonitorMixin:
                     if not job:
                         continue
 
-                    job["done_bytes"] = done_b
-                    job["total_bytes"] = total_b
-                    job["dl_speed"] = dl_spd if status == "active" else 0
-                    job["ul_speed"] = ul_spd if status == "active" else 0
+                    is_seed_job = str(job.get("dedupe_key") or "").startswith("seed:") or bool(job.get("manual_seed_override"))
+                    is_seeding_now = is_seed_job and (status == "complete" or (status == "active" and total_b > 0 and done_b >= total_b))
+
+                    job["done_bytes"] = done_b if (done_b > 0 or not is_seeding_now) else job.get("done_bytes", 0)
+                    job["total_bytes"] = total_b if (total_b > 0 or not is_seeding_now) else job.get("total_bytes", 0)
+                    job["dl_speed"] = dl_spd if (status == "active" and not is_seeding_now) else 0
+                    job["ul_speed"] = ul_spd if (status == "active" or is_seeding_now) else 0
                     job["peers"] = peers
                     job["seeders"] = seeders
-                    job["ratio"] = round(ul_b / done_b, 2) if done_b > 0 else 0.0
-                    job["pct"] = (done_b / total_b * 100.0) if total_b > 0 else 0.0
+                    denom = job["done_bytes"] or done_b
+                    job["ratio"] = round(ul_b / denom, 2) if denom > 0 else 0.0
+                    job["pct"] = 100.0 if is_seeding_now else ((done_b / total_b * 100.0) if total_b > 0 else 0.0)
                     job["eta"] = (
                         ((total_b - done_b) / dl_spd)
-                        if (status == "active" and dl_spd > 0 and total_b > done_b)
+                        if (status == "active" and not is_seeding_now and dl_spd > 0 and total_b > done_b)
                         else None
                     )
 
-                    if status == "active":
+                    if is_seeding_now:
+                        job["status"] = "seeding"
+                        job["indeterminate"] = False
+                        seed_start = float(job.get("seed_started_at") or job.get("created_at") or time.time())
+                        job["seed_started_at"] = seed_start
+                        seed_ratio_lim = float(self.settings.get("seed_ratio", 0.0) or 0.0)
+                        seed_time_lim = int(self.settings.get("seed_time", 360) or 0)
+                        ratio_hit = seed_ratio_lim > 0.0 and job["ratio"] >= seed_ratio_lim
+                        time_hit = seed_time_lim > 0 and (time.time() - seed_start) >= (seed_time_lim * 60)
+                        if ratio_hit or time_hit:
+                            auto_stop_seed = True
+                            auto_stop_seed_remove = str(job.get("dedupe_key") or "").startswith("seed:")
+                            auto_stop_seed_ih = str(job.get("info_hash") or "").strip().lower()
+                            job["manual_seed_override"] = False
+                            job["ul_speed"] = 0
+                            job["status"] = "complete"
+                            job["note"] = "Seeding limit reached."
+                            job["note_level"] = "ok"
+                        else:
+                            if seed_time_lim > 0:
+                                rem_m = max(1, int(((seed_time_lim * 60) - (time.time() - seed_start)) // 60))
+                                job["note"] = f"Seeding ({rem_m // 60}h {rem_m % 60}m left)." if rem_m >= 60 else f"Seeding ({rem_m}m left)."
+                            else:
+                                job["note"] = "Seeding to peers."
+                            job["note_level"] = "ok"
+                    elif status == "active":
                         job["status"] = "resolving" if is_metadata else "downloading"
                         job["indeterminate"] = is_metadata
                         if is_metadata:
@@ -1438,10 +1476,14 @@ class MonitorMixin:
                         job["note"] = f"Queued (slot limit: {self.max_parallel})."
                         job["note_level"] = "info"
                     elif status == "paused":
-                        job["status"] = "paused"
-                        job["indeterminate"] = False
-                        job["note"] = "Paused."
-                        job["note_level"] = "warn"
+                        if prev_status == "complete" and not is_seed_job:
+                            job["status"] = "complete"
+                            job["ul_speed"] = 0
+                        else:
+                            job["status"] = "paused"
+                            job["indeterminate"] = False
+                            job["note"] = "Paused."
+                            job["note_level"] = "warn"
                     elif status == "error":
                         err_msg = st.get("errorMessage") or f"Code {st.get('errorCode', '?')}"
                         job["status"] = "error"
@@ -1451,10 +1493,41 @@ class MonitorMixin:
                         if prev_status != "error":
                             error_snap = dict(job)
                     elif status == "complete":
-                        trigger_complete = True
+                        if prev_status != "complete":
+                            trigger_complete = True
+                        else:
+                            pause_completed_seed = True
 
                 if error_snap is not None:
                     self._record_history(error_snap, "error")
+                if auto_stop_seed:
+                    try:
+                        self.engine.rpc("aria2.forceRemove" if auto_stop_seed_remove else "aria2.forcePause", [gid])
+                    except Exception:
+                        pass
+                    if auto_stop_seed_remove:
+                        with self.lock:
+                            self.jobs.pop(jid, None)
+                        if auto_stop_seed_ih:
+                            try:
+                                from app.core.config import load_uploads, save_uploads
+                                ups = load_uploads()
+                                chg = False
+                                for u in ups:
+                                    if str(u.get("info_hash") or "").strip().lower() == auto_stop_seed_ih:
+                                        u["seeding"] = False
+                                        u["seed_until"] = 0
+                                        chg = True
+                                if chg:
+                                    save_uploads(ups)
+                            except Exception:
+                                pass
+                    self._persist_queue(force=True)
+                elif pause_completed_seed:
+                    try:
+                        self.engine.rpc("aria2.forcePause", [gid])
+                    except Exception:
+                        pass
                 if trigger_complete:
                     self._on_job_download_complete(jid)
 
@@ -1499,6 +1572,13 @@ class MonitorMixin:
             if not job:
                 return
             job_dir = job["job_dir"]
+            gid = job.get("gid")
+            is_seed_job = str(job.get("dedupe_key") or "").startswith("seed:") or bool(job.get("manual_seed_override"))
+        if gid and not is_seed_job:
+            try:
+                self.engine.rpc("aria2.forcePause", [gid])
+            except Exception:
+                pass
 
         files_list = list_job_files(job_dir)
         total_b = sum(f["size"] for f in files_list)
@@ -1574,7 +1654,7 @@ class MonitorMixin:
 
             for j in self.jobs.values():
                 st = j["status"]
-                if st in ("resolving", "downloading", "syncing_drive", "packaging"):
+                if st in ("resolving", "downloading", "syncing_drive", "packaging", "seeding"):
                     active_cnt += 1
                     agg_dl += j["dl_speed"]
                     agg_ul += j["ul_speed"]
@@ -1612,6 +1692,8 @@ class MonitorMixin:
                     "zip_path": j["zip_path"],
                     "zip_just_ready": j["zip_just_ready"],
                     "drive_path": j["drive_path"],
+                    "super_seeding": bool(j.get("super_seeding", False)),
+                    "seed_started_at": j.get("seed_started_at"),
                     "note": j["note"],
                     "note_level": j["note_level"],
                 })
@@ -1904,7 +1986,7 @@ class HistoryUploadsMixin:
         from app.engine.helpers import open_folder_target
         return open_folder_target(self, path=path, job_id=job_id)
 
-    def create_torrent(self, target_path="", uploaded_files=None, upload_batch="", name="", trackers="", comment="", piece_length=0, private=False, web_seeds="", auto_seed=True):
+    def create_torrent(self, target_path="", uploaded_files=None, upload_batch="", name="", trackers="", comment="", piece_length=0, private=False, web_seeds="", auto_seed=False):
         """Create a real .torrent file and Magnet URI from a local path, streamed batch, or uploaded files."""
         from app.core.guards import clamp_piece_length, consume_upload_batch, filter_tracker_urls, filter_web_seeds
         from app.core.torrent_builder import build_torrent_from_path
