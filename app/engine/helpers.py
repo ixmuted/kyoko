@@ -532,6 +532,90 @@ def check_proxy_kill_switch(settings):
     except Exception:
         return {"ok": False, "added": 0, "error": f"Proxy Kill-Switch blocked transfer: proxy {proxy_val} is unreachable."}
 
+
+def get_system_battery_status():
+    """Return cross-platform laptop/UPS battery status without mandatory third-party deps.
+
+    Returns dict: {"has_battery": bool, "percent": int | None, "charging": bool, "on_battery": bool}.
+    Desktop machines without a battery return has_battery=False, charging=True, on_battery=False.
+    """
+    # 1. Try psutil if available
+    try:
+        import psutil
+        batt = psutil.sensors_battery()
+        if batt is not None and batt.percent is not None:
+            pct = max(0, min(100, int(round(float(batt.percent)))))
+            plugged = bool(batt.power_plugged) if batt.power_plugged is not None else True
+            return {"has_battery": True, "percent": pct, "charging": plugged, "on_battery": not plugged}
+    except Exception:
+        pass
+
+    # 2. Windows native Win32 GetSystemPowerStatus
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            class _SystemPowerStatus(ctypes.Structure):
+                _fields_ = [
+                    ("ACLineStatus", ctypes.c_ubyte),
+                    ("BatteryFlag", ctypes.c_ubyte),
+                    ("BatteryLifePercent", ctypes.c_ubyte),
+                    ("SystemStatusFlag", ctypes.c_ubyte),
+                    ("BatteryLifeTime", ctypes.c_ulong),
+                    ("BatteryFullLifeTime", ctypes.c_ulong),
+                ]
+
+            st = _SystemPowerStatus()
+            if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(st)):
+                no_batt = (st.BatteryFlag & 128) != 0 or st.BatteryLifePercent == 255
+                if not no_batt:
+                    pct = max(0, min(100, int(st.BatteryLifePercent)))
+                    charging = (st.ACLineStatus == 1) or ((st.BatteryFlag & 8) != 0)
+                    return {"has_battery": True, "percent": pct, "charging": charging, "on_battery": not charging}
+        except Exception:
+            pass
+        return {"has_battery": False, "percent": None, "charging": True, "on_battery": False}
+
+    # 3. Linux /sys/class/power_supply/BAT*
+    if sys.platform.startswith("linux"):
+        try:
+            ps_root = "/sys/class/power_supply"
+            if os.path.isdir(ps_root):
+                for entry in sorted(os.listdir(ps_root)):
+                    if not entry.startswith("BAT"):
+                        continue
+                    bdir = os.path.join(ps_root, entry)
+                    cap_path = os.path.join(bdir, "capacity")
+                    if not os.path.isfile(cap_path):
+                        continue
+                    with open(cap_path, "r", encoding="utf-8", errors="ignore") as f:
+                        pct = max(0, min(100, int(f.read().strip())))
+                    status_str = ""
+                    st_path = os.path.join(bdir, "status")
+                    if os.path.isfile(st_path):
+                        with open(st_path, "r", encoding="utf-8", errors="ignore") as f:
+                            status_str = f.read().strip().lower()
+                    charging = status_str != "discharging"
+                    return {"has_battery": True, "percent": pct, "charging": charging, "on_battery": not charging}
+        except Exception:
+            pass
+        return {"has_battery": False, "percent": None, "charging": True, "on_battery": False}
+
+    # 4. macOS pmset -g batt
+    if sys.platform == "darwin":
+        try:
+            out = subprocess.check_output(["pmset", "-g", "batt"], timeout=1.5, text=True, stderr=subprocess.DEVNULL)
+            m = re.search(r"(\d{1,3})%", out)
+            if m:
+                pct = max(0, min(100, int(m.group(1))))
+                on_batt = "Battery Power" in out or "discharging" in out.lower()
+                return {"has_battery": True, "percent": pct, "charging": not on_batt, "on_battery": on_batt}
+        except Exception:
+            pass
+
+    return {"has_battery": False, "percent": None, "charging": True, "on_battery": False}
+
+
 def collect_history_dedupe_map(history_entries):
     out = {}
     for _he in (history_entries or []):

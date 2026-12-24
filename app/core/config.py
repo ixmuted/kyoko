@@ -40,6 +40,7 @@ DEFAULT_SETTINGS = {
     "max_storage_limit": "0",
     "daily_data_limit": "0",
     "min_battery_percent": 5,
+    "battery_saver_on_battery": False,
     "alt_speed_enabled": False,
     "alt_dl_limit": "2M",
     "alt_ul_limit": "512K",

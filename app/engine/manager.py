@@ -325,9 +325,11 @@ class SettingsQueueMixin:
                         return {"ok": False, "error": str(exc)}
             if "min_battery_percent" in patch:
                 try:
-                    s["min_battery_percent"] = self._parse_strict_int(patch["min_battery_percent"], 0, 50, "Battery stop threshold")
+                    s["min_battery_percent"] = self._parse_strict_int(patch["min_battery_percent"], 0, 95, "Battery stop threshold")
                 except ValueError as exc:
                     return {"ok": False, "error": str(exc)}
+            if "battery_saver_on_battery" in patch:
+                s["battery_saver_on_battery"] = bool(patch["battery_saver_on_battery"])
             for pkey in ("anonymous_mode", "privacy_mask_ip", "privacy_kill_switch", "disable_dht_anon", "disable_lpd_pex_anon", "doh_enabled", "ip_blocklist_enabled"):
                 if pkey in patch:
                     nv = bool(patch[pkey])
@@ -1376,6 +1378,13 @@ class JobsBatchMixin:
             return {"ok": False, "error": str(e)}
 
     def resume_job(self, job_id):
+        if self._check_battery_power_guard(force=True):
+            st = getattr(self, "_battery_status", {}) or {}
+            min_bat = int(self.settings.get("min_battery_percent", 5) or 0)
+            return {
+                "ok": False,
+                "error": f"Low battery ({st.get('percent')}% <= {min_bat}%) — plug in or charge above {min_bat}% to resume transfers.",
+            }
         with self.lock:
             job = self.jobs.get(job_id)
             if not job: return {"ok": False, "error": "Transfer not found."}
@@ -1615,6 +1624,56 @@ class MonitorMixin:
                     f"Maximum storage limit reached ({self.settings.get('max_storage_limit')}) — transfers paused.",
                     "warn",
                 )
+        # 4. Laptop / UPS battery optimization & low-battery auto-pause (every 10s)
+        if now - getattr(self, "_last_battery_check", 0.0) >= 10.0:
+            self._last_battery_check = now
+            self._check_battery_power_guard()
+
+    def _check_battery_power_guard(self, force=False):
+        from app.engine.helpers import get_system_battery_status
+        st = get_system_battery_status()
+        self._battery_status = st
+        min_bat = int(self.settings.get("min_battery_percent", 5) or 0)
+        has_bat = bool(st.get("has_battery"))
+        pct = st.get("percent")
+        charging = bool(st.get("charging", True))
+        on_battery = bool(st.get("on_battery", False))
+
+        if has_bat and (not charging) and min_bat > 0 and pct is not None and pct <= min_bat:
+            self._low_battery_paused = True
+            self._pause_all_active_for_guard(
+                f"Low battery ({pct}% <= {min_bat}%) — transfers paused to save power.",
+                "warn",
+            )
+            return True
+
+        self._low_battery_paused = False
+        want_throttle = bool(self.settings.get("battery_saver_on_battery")) and has_bat and on_battery
+        was_throttled = bool(getattr(self, "_battery_saver_throttled", False))
+        if want_throttle and not was_throttled:
+            self._battery_saver_throttled = True
+            try:
+                dl_cap = str(self.settings.get("alt_dl_limit") or "2M").strip() or "2M"
+                ul_cap = str(self.settings.get("alt_ul_limit") or "512K").strip() or "512K"
+                self.engine.rpc("aria2.changeGlobalOption", [{
+                    "max-overall-download-limit": dl_cap,
+                    "max-overall-upload-limit": ul_cap,
+                }])
+                self.log(f"Power optimization active on battery ({pct}%): limits set to {dl_cap} / {ul_cap}.", "info")
+            except Exception:
+                pass
+        elif (not want_throttle) and was_throttled:
+            self._battery_saver_throttled = False
+            try:
+                if not self.alt_speed_enabled:
+                    self.engine.rpc("aria2.changeGlobalOption", [{
+                        "max-overall-download-limit": str(self.settings.get("dl_limit") or "0"),
+                        "max-overall-upload-limit": str(self.settings.get("ul_limit") or "0"),
+                    }])
+                    self.log("Power optimization cleared (AC power restored).", "info")
+            except Exception:
+                pass
+        return False
 
     def _check_job_malware(self, jid, gid, files_list, job_dir, done_bytes):
         prot_level = str(self.settings.get("security_protection_level", "normal") or "normal").lower()
@@ -2159,6 +2218,8 @@ class MonitorMixin:
                 "storage_limit_bytes": __import__("app.engine.helpers", fromlist=["parse_size_limit_bytes"]).parse_size_limit_bytes(self.settings.get("max_storage_limit", "0")),
                 "daily_data_used": int(getattr(self, "_daily_usage_bytes", 0)),
                 "daily_data_limit_bytes": __import__("app.engine.helpers", fromlist=["parse_size_limit_bytes"]).parse_size_limit_bytes(self.settings.get("daily_data_limit", "0")),
+                "battery_status": dict(getattr(self, "_battery_status", None) or {"has_battery": False, "percent": None, "charging": True, "on_battery": False}),
+                "low_battery_paused": bool(getattr(self, "_low_battery_paused", False)),
                 "history_count": len(self.history),
                 "drive_mounted": drive_ok,
                 "drive_free": dr_free,

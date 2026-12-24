@@ -117,6 +117,18 @@ SETTINGS_GUARDS_JS = r"""
         var base = 'Pauses transfers once daily data usage reaches this cap (resets at midnight). 0 = Unlimited.';
         dailyRow.textContent = base + ' Used today: ' + fmtBytes(du) + (dl > 0 ? (' / ' + fmtBytes(dl)) : '') + '.';
       }
+      var batRow = document.querySelector('[data-setting-row="min_battery_percent"] .row-desc');
+      if (batRow && st && st.battery_status) {
+        var bs = st.battery_status;
+        var bBase = 'Pauses all active transfers and idles the engine when laptop battery drops to or below this level while unplugged. 0 = Off.';
+        if (bs.has_battery && bs.percent != null) {
+          var stateTxt = bs.charging ? 'Plugged in' : 'On battery';
+          var pausedTxt = st.low_battery_paused ? ' \\u2022 Paused for low battery' : '';
+          batRow.textContent = bBase + ' Current: ' + bs.percent + '% (' + stateTxt + ')' + pausedTxt + '.';
+        } else {
+          batRow.textContent = bBase + ' Current: Desktop / AC power.';
+        }
+      }
     } catch (_) {}
   }
   refreshStorageAndUsage();
