@@ -349,6 +349,20 @@ fun SettingsSecurityPage(
             },
         )
     }
+    if (showClearFilesConfirm) {
+        KyokoConfirmDialog(
+            title = "Clear Downloaded Files",
+            body = "Permanently delete all stored files inside your Kyoko downloads folder? Your app settings and library history will remain intact.",
+            confirmLabel = "Clear files",
+            danger = true,
+            requiredTypeWord = "DELETE",
+            onDismiss = { showClearFilesConfirm = false },
+            onConfirm = {
+                showClearFilesConfirm = false
+                onClearDownloadedFiles()
+            },
+        )
+    }
     if (showDeleteAllConfirm) {
         KyokoConfirmDialog(
             title = "Delete All User Data",
