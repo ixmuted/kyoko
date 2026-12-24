@@ -711,7 +711,7 @@ DASH_JS_SEARCH = r"""
     var d = el(which), bg = el('drawerBg'); if (!d) return;
     d.classList.add('open'); d.setAttribute('data-open', 'true');
     if (bg) { bg.classList.add('open'); bg.setAttribute('data-open', 'true'); }
-    var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());
+    var isMob = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
     if (isMob) {
       document.body.classList.add('sheet-open');
       if (which === 'searchDrawer') {
@@ -727,7 +727,7 @@ DASH_JS_SEARCH = r"""
   }
   function closeDrawers(fromPop, alreadySnapped) {
     var wasOpen = false;
-    var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());
+    var isMob = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
     var sd = el('searchDrawer');
     if (isMob && !alreadySnapped && sd && sd.getAttribute('data-open') === 'true' && searchSnapCtrl && searchSnapCtrl.getMode() !== 'closed') {
       searchSnapCtrl.snapTo('closed', false);
@@ -1068,7 +1068,7 @@ DASH_JS_DRAWERS = r"""
           (dir ? '<button class="icon-btn sm" type="button" data-copy="' + esc(dir) + '" title="Copy folder path" aria-label="Copy folder path">' + I('copy', 14) + '</button>' : '') + '</span></div>' +
         (h ? '<div class="insp-row"><span>Infohash</span><span class="insp-val-wrap"><span class="mono insp-val-trunc" title="' + esc(h) + '">' + esc(h) + '</span><button class="icon-btn sm" type="button" data-copy="' + esc(h) + '" title="Copy Infohash" aria-label="Copy Infohash">' + I('hash', 14) + '</button></span></div>' : '') +
         '</div><div class="insp-btn-grid">' +
-        ((j.status === 'complete' || j.status === 'seeding') ? '<button class="btn' + (j.status === 'seeding' ? '' : ' primary') + '" data-i="seed" type="button">' + I(j.status === 'seeding' ? 'pause' : 'sprout', 15) + '<span>' + (j.status === 'seeding' ? 'Stop seeding' : 'Start seeding') + '</span></button>' : '') +
+        ((mob && (j.status === 'complete' || j.status === 'seeding')) ? '<button class="btn' + (j.status === 'seeding' ? '' : ' primary') + '" data-i="seed" type="button">' + I(j.status === 'seeding' ? 'pause' : 'sprout', 15) + '<span>' + (j.status === 'seeding' ? 'Stop seeding' : 'Start seeding') + '</span></button>' : '') +
         '<button class="btn" data-i="save" type="button">' + I('download', 15) + '<span>Save to device</span></button>' +
         ((K.inColab) ? '' : '<button class="btn" data-i="folder" type="button">' + I('folder', 15) + '<span>Open folder</span></button>') +
         (mag || h ? '<button class="btn" data-i="qr" type="button">' + I('qr-code', 15) + '<span>Share QR</span></button>' : '') +
@@ -1141,7 +1141,7 @@ DASH_JS_DRAWERS = r"""
   }
   async function inspAction(a) {
     var id = inspId, boxes = $$('.fsel', el('insp')), j = jobById(id) || {};
-    if (a === 'seed') { var rs = await run('toggle_job_seed', id, { enable: j.status !== 'seeding' }); if (rs.ok) { toast(rs.seeding ? (rs.hours ? 'Seeding for ' + rs.hours + 'h' : 'Seeding started') : 'Seeding stopped', 'success'); renderInspBody(); } return; }
+    if (a === 'seed') { var rs = await run('toggle_job_seed', id, { enable: j.status !== 'seeding' }); if (rs.ok) { toast(rs.seeding ? (rs.hours ? 'Seeding for ' + rs.hours + 'h' : 'Seeding started') : 'Seeding stopped', 'success'); if (jobById(id)) renderInspBody(); else closeDrawers(); } return; }
     if (a === 'save') return saveToDevice([id], 'kyoko_' + id + '.zip');
     if (a === 'folder') return openFolder(id);
     if (a === 'qr') return openQrModal(j.name || 'Transfer', jobMagnet(j), jobHash(j));
