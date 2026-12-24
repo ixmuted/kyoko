@@ -52,6 +52,20 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 KYOKO starts a local server on `http://127.0.0.1:<port>/` and opens the workstation in your default browser.
 
+### Run Again or Restart a Web Session
+
+Already installed? Relaunch from inside your `kyoko` folder:
+
+```bash
+# Linux / macOS / ChromeOS Flex (default auto-install)
+cd ~/kyoko && python3 main.py --web
+
+# If installed inside a virtual environment (.venv)
+cd ~/kyoko && source .venv/bin/activate && python main.py --web
+```
+
+To restart a running session, press **Ctrl + C** in the terminal running KYOKO (or run `pkill -f "main.py"` on Linux/macOS/ChromeOS Flex), then relaunch and refresh `http://127.0.0.1:6888`. Want KYOKO to start automatically whenever you open your terminal? See **[Auto-Start on Terminal Open](docs/SETUP.md#7-auto-start-on-terminal-open-all-platforms)**.
+
 ### Other Launch Modes
 
 ```bash
@@ -97,7 +111,7 @@ For native Windows/Linux desktop installers, Android app builds, Google Colab, a
 
 ## Documentation
 
-- **[Setup & Installation](docs/SETUP.md)** — Web, CLI, Android (Kotlin + Rust), Windows Desktop, Linux Desktop, Google Colab, Browser Extension, and engine dependencies.
+- **[Setup & Installation](docs/SETUP.md)** — Web, CLI, Android (Kotlin + Rust), Windows Desktop, Linux Desktop, Google Colab, Browser Extension, Auto-Start on Terminal Open, and engine dependencies.
 - **[Features & Settings Guide](docs/GUIDE.md)** — Detailed walkthrough of every workstation feature and every Normal and Advanced setting.
 - **[Privacy Policy](docs/PRIVACY.md)** — Local-first data handling, network disclosures, and built-in security controls.
 - **[Environment Variables](.env.example)** — Optional overrides for download paths, state storage, and fallback binaries.

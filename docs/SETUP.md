@@ -10,9 +10,10 @@ Complete, copy-paste setup guide for **KYOKO v1.2.0**. Pick your platform below 
 4. [Linux & ChromeOS Flex (Desktop App)](#4-linux--chromeos-flex-desktop-app)
 5. [Windows (Desktop App)](#5-windows-desktop-app)
 6. [Browser Extension](#6-browser-extension)
-7. [Environment Variables](#7-environment-variables)
-8. [Troubleshooting](#8-troubleshooting)
-9. [Running Tests](#9-running-tests)
+7. [Auto-Start on Terminal Open (All Platforms)](#7-auto-start-on-terminal-open-all-platforms)
+8. [Environment Variables](#8-environment-variables)
+9. [Troubleshooting](#9-troubleshooting)
+10. [Running Tests](#10-running-tests)
 
 > **Requirements (from source):** Python `3.11+` recommended (`3.9+` minimum). `libtorrent >= 2.1.3` installs automatically via `requirements.txt` on supported platforms; `aria2c >= 1.36` is an optional fallback engine.
 
@@ -128,19 +129,37 @@ Open **Settings → About & Updates → Check for updates → Update & restart**
 
 ---
 
-### Run Again Later (1-Line Copy-Paste)
+### Run Again Later or Restart a Web Session
 
-**Linux / macOS / ChromeOS Flex:**
-```bash
-cd ~/kyoko && source .venv/bin/activate && python main.py --web
-```
+**Default install (Option A — no `.venv`):**
 
-**Windows (PowerShell):**
-```powershell
-cd ~\kyoko; .\.venv\Scripts\Activate.ps1; python main.py --web
-```
+- **Linux / macOS / ChromeOS Flex:**
+  ```bash
+  cd ~/kyoko && python3 main.py --web
+  ```
+- **Windows (PowerShell):**
+  ```powershell
+  cd ~\kyoko; py main.py --web
+  ```
 
-> If your browser doesn't open automatically (common on ChromeOS Flex), open the `http://127.0.0.1:<port>` link printed in your terminal. Use `python main.py --web --no-browser` to start the web server without launching a tab.
+**Virtual environment install (Option A2 / Option B — with `.venv`):**
+
+- **Linux / macOS / ChromeOS Flex:**
+  ```bash
+  cd ~/kyoko && source .venv/bin/activate && python main.py --web
+  ```
+- **Windows (PowerShell):**
+  ```powershell
+  cd ~\kyoko; .\.venv\Scripts\Activate.ps1; python main.py --web
+  ```
+
+**Restarting an already-running web session:**
+1. Press **Ctrl + C** in the terminal running KYOKO — or stop a background instance directly:
+   - **Linux / macOS / ChromeOS Flex:** `pkill -f "main.py"`
+   - **Windows (PowerShell):** `Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%main.py%'" | Invoke-CimMethod -MethodName Terminate`
+2. Run the launch command above again and refresh `http://127.0.0.1:6888` in your browser.
+
+> If your browser doesn't open automatically (common on ChromeOS Flex), open the `http://127.0.0.1:<port>` link printed in your terminal. Use `python3 main.py --web --no-browser` to start the web server without launching a tab. Want KYOKO to start automatically every time you open your terminal? See **[Section 7](#7-auto-start-on-terminal-open-all-platforms)**.
 
 ### Google Colab (Browser, No Local Install)
 
@@ -337,7 +356,80 @@ The Manifest V3 extension sends `magnet:` links and `.torrent` files straight to
 
 ---
 
-## 7. Environment Variables
+## 7. Auto-Start on Terminal Open (All Platforms)
+
+Automatically launch KYOKO's web workstation in the background whenever you open a terminal. Each snippet checks if KYOKO is already running first so opening additional terminal tabs never creates duplicate servers.
+
+### ChromeOS Flex & Linux (Bash — `~/.bashrc`)
+
+Run once in your terminal:
+
+```bash
+cat << 'EOF' >> ~/.bashrc
+
+# KYOKO auto-start
+if [ -f "$HOME/kyoko/main.py" ] && ! pgrep -f "kyoko/main.py" >/dev/null 2>&1; then
+  (cd "$HOME/kyoko" && nohup python3 "$HOME/kyoko/main.py" --web --no-browser >/dev/null 2>&1 &)
+  echo "KYOKO started at http://127.0.0.1:6888"
+fi
+EOF
+source ~/.bashrc
+```
+
+> If you installed KYOKO inside `.venv`, replace `python3` with `"$HOME/kyoko/.venv/bin/python"`.
+
+### macOS (Zsh — `~/.zshrc`)
+
+Run once in Terminal:
+
+```zsh
+cat << 'EOF' >> ~/.zshrc
+
+# KYOKO auto-start
+if [ -f "$HOME/kyoko/main.py" ] && ! pgrep -f "kyoko/main.py" >/dev/null 2>&1; then
+  (cd "$HOME/kyoko" && nohup python3 "$HOME/kyoko/main.py" --web --no-browser >/dev/null 2>&1 &)
+  echo "KYOKO started at http://127.0.0.1:6888"
+fi
+EOF
+source ~/.zshrc
+```
+
+> If you use `.venv`, replace `python3` with `"$HOME/kyoko/.venv/bin/python"`.
+
+### Windows (PowerShell — `$PROFILE`)
+
+Run once in PowerShell:
+
+```powershell
+if (!(Test-Path $PROFILE)) { New-Item -ItemType File -Path $PROFILE -Force | Out-Null }
+@'
+
+# KYOKO auto-start
+$kyokoMain = Join-Path $HOME "kyoko\main.py"
+if ((Test-Path $kyokoMain) -and -not (Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%kyoko%main.py%'")) {
+  Start-Process py -WorkingDirectory (Join-Path $HOME "kyoko") -ArgumentList $kyokoMain, "--web", "--no-browser" -WindowStyle Hidden
+  Write-Host "KYOKO started at http://127.0.0.1:6888"
+}
+'@ | Add-Content -Path $PROFILE
+. $PROFILE
+```
+
+> If you use `.venv`, replace `Start-Process py` with `Start-Process (Join-Path $HOME "kyoko\.venv\Scripts\python.exe")`.
+
+### Windows (Git Bash / WSL)
+
+Git Bash and WSL use `~/.bashrc` — run the exact same snippet from **ChromeOS Flex & Linux (Bash)** above.
+
+### Stopping or Disabling Auto-Start
+
+- **Stop the background server:**
+  - **ChromeOS Flex / Linux / macOS:** `pkill -f "kyoko/main.py"`
+  - **Windows (PowerShell):** `Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%kyoko%main.py%'" | Invoke-CimMethod -MethodName Terminate`
+- **Turn auto-start off:** Open `~/.bashrc`, `~/.zshrc`, or `$PROFILE` and delete the `# KYOKO auto-start` block.
+
+---
+
+## 8. Environment Variables
 
 Copy `.env.example` to `.env` or export variables in your shell to override defaults:
 
@@ -350,7 +442,7 @@ Copy `.env.example` to `.env` or export variables in your shell to override defa
 
 ---
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 - **`fatal: destination path 'kyoko' already exists`:** You already cloned the repo. Update in place instead of re-cloning: `cd ~/kyoko && git pull --ff-only`.
 - **`error: externally-managed-environment` (PEP 668):** Always install inside a virtual environment (`python3 -m venv .venv && source .venv/bin/activate`) rather than system `pip`.
@@ -360,7 +452,7 @@ Copy `.env.example` to `.env` or export variables in your shell to override defa
 
 ---
 
-## 9. Running Tests
+## 10. Running Tests
 
 ```bash
 # Python test suite (inside .venv)
