@@ -216,7 +216,11 @@ impl KyokoEngine {
             return ActionResult::fail("Transfer handle not found.");
         };
         if let Some(handle) = sess.get(id.into()) {
-            let _ = self.runtime.block_on(sess.pause(&handle));
+            if !matches!(handle.stats().state, librqbit::TorrentStatsState::Paused) {
+                if let Err(e) = self.runtime.block_on(sess.pause(&handle)) {
+                    return ActionResult::fail(format!("Pause failed: {e}"));
+                }
+            }
             if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
                 jm.user_paused = true;
             }
@@ -258,7 +262,27 @@ impl KyokoEngine {
     }
 
     pub fn resume_all(&self) -> ActionResult {
-        let ids: Vec<String> = self.jobs.read().iter().map(|j| j.id.clone()).collect();
+        let sess_opt = self.session.read().clone();
+        let ids: Vec<String> = self
+            .jobs
+            .read()
+            .iter()
+            .filter(|j| {
+                let allow_seed = j.category.eq_ignore_ascii_case("Uploads") || j.manual_seed_override;
+                if allow_seed {
+                    return true;
+                }
+                if let (Some(sess), Some(tid)) = (&sess_opt, j.rqbit_id) {
+                    if let Some(h) = sess.get(tid.into()) {
+                        if h.stats().finished {
+                            return false;
+                        }
+                    }
+                }
+                true
+            })
+            .map(|j| j.id.clone())
+            .collect();
         let mut count = 0u32;
         for id in ids {
             if self.resume_job(&id).ok {

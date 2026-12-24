@@ -123,7 +123,7 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
             for id in auto_pause_ids {
                 let res = core.pause_job(&id);
                 if !res.ok {
-                    core.log("warn", &format!("Auto-stop seeding retry pending for {id}: {}", res.message));
+                    core.log("warn", &format!("Auto-stop seeding retry pending for {id}: {}", res.message.as_deref().unwrap_or("pause failed")));
                 }
             }
 
