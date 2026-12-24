@@ -1648,7 +1648,7 @@ class MonitorMixin:
         elif (not is_seed_job) and bool(self.settings.get("clear_workstation_on_complete")):
             self.remove_job(job_id, delete_files=False)
 
-    def snapshot(self):
+    def snapshot(self, force_storage=False):
         drive_ok = is_drive_mounted()
         vm_free = get_free_space(CONFIG["WORK_DIR"])
         dr_free = get_free_space(os.path.join(CONFIG["DRIVE_MOUNT"], "MyDrive")) if drive_ok else 0
@@ -1724,7 +1724,7 @@ class MonitorMixin:
                 "log_count": len(self.logs),
                 "settings": dict(self.settings),
                 "vm_free": vm_free,
-                "storage_used": self._compute_storage_used(),
+                "storage_used": self._compute_storage_used(force=force_storage),
                 "history_count": len(self.history),
                 "drive_mounted": drive_ok,
                 "drive_free": dr_free,
@@ -1741,74 +1741,117 @@ class MonitorMixin:
                 "jobs": jobs_out,
             }
 
-    def _compute_storage_used(self):
+    def _compute_storage_used(self, force=False):
         now = time.time()
-        if (now - self._last_storage_scan) < 2.5 and self._last_storage_scan > 0:
-            return self._storage_used
-        self._last_storage_scan = now
+        in_progress_statuses = ("resolving", "downloading", "queued", "paused")
         with self.lock:
-            job_paths = []
+            active_jobs = []
+            completed_job_paths = []
+            active_dir_reals = set()
             for j in self.jobs.values():
                 if str(j.get("dedupe_key") or "").startswith("seed:"):
                     continue
-                if j.get("job_dir"):
-                    job_paths.append(j["job_dir"])
-                for f in (j.get("files") or []):
-                    if isinstance(f, dict):
-                        fp = f.get("full") or f.get("path")
-                        if fp:
-                            job_paths.append(fp)
+                st = str(j.get("status") or "").lower()
+                jdir = j.get("job_dir") or ""
+                if st in in_progress_statuses:
+                    active_jobs.append((j["id"], st, int(j.get("done_bytes") or 0), jdir))
+                    if jdir:
+                        try:
+                            active_dir_reals.add(os.path.realpath(str(jdir)))
+                        except Exception:
+                            pass
+                else:
+                    if jdir:
+                        completed_job_paths.append(jdir)
+                    for f in (j.get("files") or []):
+                        if isinstance(f, dict):
+                            fp = f.get("full") or f.get("path")
+                            if fp:
+                                completed_job_paths.append(fp)
             hist_paths = [
                 h.get("save_path")
                 for h in self.history
                 if isinstance(h, dict) and h.get("save_path") and str(h.get("status") or "").lower() != "uploaded"
             ]
 
-        work_dir = os.path.abspath(CONFIG["WORK_DIR"])
-        work_real = os.path.realpath(work_dir)
-        seen_dirs = set()
-        seen_files = set()
-        total = 0
+        need_scan = force or self._last_storage_scan <= 0 or (now - self._last_storage_scan) >= 60.0
+        if need_scan:
+            self._last_storage_scan = now
+            work_dir = os.path.abspath(CONFIG["WORK_DIR"])
+            work_real = os.path.realpath(work_dir)
+            seen_dirs = set(active_dir_reals)
+            seen_files = set()
+            completed_total = 0
 
-        for raw in job_paths + hist_paths:
-            if not raw:
-                continue
-            try:
-                real = os.path.realpath(str(raw))
-            except Exception:
-                continue
-            if real == work_real or not os.path.exists(real):
-                continue
-            if os.path.isdir(real):
-                if any(real == d or real.startswith(d + os.sep) for d in seen_dirs):
+            for raw in completed_job_paths + hist_paths:
+                if not raw:
                     continue
-                seen_dirs.add(real)
                 try:
-                    for root_d, _dirs, files in os.walk(real):
-                        for fn in files:
-                            if fn.endswith(".aria2"):
-                                continue
-                            fp = os.path.join(root_d, fn)
-                            if fp in seen_files:
-                                continue
-                            seen_files.add(fp)
-                            try:
-                                total += os.path.getsize(fp)
-                            except OSError:
-                                pass
-                except OSError:
-                    pass
-            elif os.path.isfile(real):
-                if real in seen_files or any(real.startswith(d + os.sep) for d in seen_dirs):
+                    real = os.path.realpath(str(raw))
+                except Exception:
                     continue
-                seen_files.add(real)
-                try:
-                    total += os.path.getsize(real)
-                except OSError:
-                    pass
+                if real == work_real or not os.path.exists(real):
+                    continue
+                if os.path.isdir(real):
+                    if any(real == d or real.startswith(d + os.sep) for d in seen_dirs):
+                        continue
+                    seen_dirs.add(real)
+                    try:
+                        for root_d, _dirs, files in os.walk(real):
+                            for fn in files:
+                                if fn.endswith(".aria2"):
+                                    continue
+                                fp = os.path.join(root_d, fn)
+                                if fp in seen_files:
+                                    continue
+                                seen_files.add(fp)
+                                try:
+                                    completed_total += os.path.getsize(fp)
+                                except OSError:
+                                    pass
+                    except OSError:
+                        pass
+                elif os.path.isfile(real):
+                    if real in seen_files or any(real.startswith(d + os.sep) for d in seen_dirs):
+                        continue
+                    seen_files.add(real)
+                    try:
+                        completed_total += os.path.getsize(real)
+                    except OSError:
+                        pass
 
-        self._storage_used = total
-        return total
+            active_caps = {}
+            for jid, _st, _done_b, jdir in active_jobs:
+                cap = 0
+                if jdir and os.path.isdir(jdir):
+                    try:
+                        for root_d, _dirs, files in os.walk(jdir):
+                            for fn in files:
+                                if fn.endswith(".aria2"):
+                                    continue
+                                try:
+                                    cap += os.path.getsize(os.path.join(root_d, fn))
+                                except OSError:
+                                    pass
+                    except OSError:
+                        pass
+                active_caps[jid] = cap
+
+            self._completed_storage_used = completed_total
+            self._active_storage_caps = active_caps
+
+        active_total = 0
+        caps = getattr(self, "_active_storage_caps", None) or {}
+        for jid, st, done_b, _jdir in active_jobs:
+            if done_b <= 0:
+                continue
+            if st == "paused" and jid in caps:
+                active_total += min(done_b, caps[jid])
+            else:
+                active_total += done_b
+
+        self._storage_used = int(getattr(self, "_completed_storage_used", 0) or 0) + active_total
+        return self._storage_used
 
     def _auto_category_for(self, name, requested_cat):
         if requested_cat and requested_cat != "Default":
