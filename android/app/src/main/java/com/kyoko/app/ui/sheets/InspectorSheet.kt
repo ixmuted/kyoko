@@ -399,6 +399,7 @@ fun InspectorSheet(
                                 M3EPillButton(
                                     text = if (selectedIndices.size == files.size && files.isNotEmpty()) "Unselect" else "Select all",
                                     compact = true,
+                                    enabled = files.isNotEmpty(),
                                     onClick = {
                                         selectedIndices = if (selectedIndices.size == files.size) emptySet() else files.map { it.index }.toSet()
                                     },
@@ -420,7 +421,7 @@ fun InspectorSheet(
                                 M3EPillButton(
                                     text = "Zip & Save",
                                     compact = true,
-                                    enabled = readyFiles.isNotEmpty(),
+                                    enabled = files.isNotEmpty() && readyFiles.isNotEmpty(),
                                     onClick = {
                                         val chosen = readyFiles.filter { it.index in selectedIndices }.map { it.full }
                                             .ifEmpty { readyFiles.map { it.full } }
