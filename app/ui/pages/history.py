@@ -408,7 +408,65 @@ HISTORY_JS = r"""
   el('hSort').addEventListener('change', function () { load(1); });
   el('hPrev').addEventListener('click', function () { load(hp - 1); });
   el('hNext').addEventListener('click', function () { load(hp + 1); });
-  load(1);
+
+  function findHistoryRow(hid, name) {
+    if (hid) {
+      var rows = document.querySelectorAll('.job[data-hid]');
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].getAttribute('data-hid') === hid) return rows[i];
+      }
+    }
+    if (name) {
+      var low = String(name).trim().toLowerCase();
+      for (var j = 0; j < items.length; j++) {
+        if (String(items[j].name || '').trim().toLowerCase() === low) {
+          var byId = document.querySelectorAll('.job[data-hid]');
+          for (var k = 0; k < byId.length; k++) {
+            if (byId[k].getAttribute('data-hid') === items[j].id) return byId[k];
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  window.__kyFocusHistoryRecent = function (hid, name) {
+    var row = findHistoryRow(hid, name);
+    if (row) {
+      if (typeof window.scrollToRecentRow === 'function') window.scrollToRecentRow(row);
+      return;
+    }
+    q = String(name || '').trim();
+    if (searchIn) searchIn.value = q;
+    if (barQ) { barQ.value = q; if (barClr) barClr.hidden = !q; }
+    sel.clear();
+    load(1).then(function () {
+      var target = findHistoryRow(hid, name) || document.querySelector('.job[data-hid]');
+      if (target && typeof window.scrollToRecentRow === 'function') window.scrollToRecentRow(target);
+    });
+  };
+
+  var initHid = '';
+  try {
+    var husp = new URLSearchParams(location.search || '');
+    var hqParam = (husp.get('q') || '').trim();
+    initHid = (husp.get('hid') || '').trim();
+    if (hqParam) {
+      q = hqParam;
+      if (searchIn) searchIn.value = q;
+      if (barQ) { barQ.value = q; if (barClr) barClr.hidden = !q; }
+    }
+    if ((hqParam || initHid) && history.replaceState) {
+      history.replaceState(null, '', location.pathname);
+    }
+  } catch (e) {}
+
+  load(1).then(function () {
+    if (initHid || q) {
+      var target = findHistoryRow(initHid, q) || document.querySelector('.job[data-hid]');
+      if (target && typeof window.scrollToRecentRow === 'function') window.scrollToRecentRow(target);
+    }
+  });
 })();
 """.replace("__ILL_LIB__", json.dumps(illustration("library")))
 

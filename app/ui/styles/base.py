@@ -364,7 +364,10 @@ input[type="checkbox"]:not(.sw input):not([role="switch"]):indeterminate {
 .chip-lbl { display: inline-flex; align-items: center; gap: 6px; min-width: 0; line-height: 1; }
 .chip > svg, .chip > .ico, .chip-lbl > svg, .chip-lbl > .ico { flex: none; display: block; }
 .chip:hover { background: var(--bg-surface-2); color: var(--ink-primary); border-color: var(--border-medium); }
-.chip .x { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: -6px; border: 0; border-radius: 50%; background: transparent; color: var(--ink-muted); cursor: pointer; }
+.chip .x { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: -6px; border: 0; border-radius: 50%; background: transparent; color: var(--ink-secondary); cursor: pointer; flex-shrink: 0; }
+.chip .x svg, .chip .x .ico { width: 15px; height: 15px; }
+@keyframes kyRecentFlash { 0% { box-shadow: 0 0 0 2px var(--accent-brand); background: var(--accent-brand-soft); } 100% { box-shadow: 0 0 0 0 transparent; } }
+.recent-jump-flash { animation: kyRecentFlash 1.1s ease-out; }
 .chip .x:hover { background: var(--hover); color: var(--ink-primary); }
 .badge {
   display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: var(--rad-pill); background: var(--bg-surface-2);
