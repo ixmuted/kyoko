@@ -1104,7 +1104,9 @@ CORE_JS_PART3 = r"""
     if (va) va.hidden = filtered.length <= SB_RECENT_MAX;
     if (!filtered.length) { ul.innerHTML = '<li class="sb-recent-empty">' + (q ? 'No matches' : 'Nothing here yet') + '</li>'; return; }
     ul.innerHTML = filtered.slice(0, SB_RECENT_MAX).map(function (j) {
-      var attr = j._hist ? ('data-sb-hist="' + esc(j.name) + '"') : ('data-sb-job="' + esc(j.id) + '"');
+      var attr = j._hist
+        ? ('data-sb-hist="' + esc(j.name) + '" data-sb-hid="' + esc(j.id || '') + '"')
+        : ('data-sb-job="' + esc(j.id) + '"');
       return '<li><button type="button" class="sb-recent-item" ' + attr + ' title="' + esc(j.name) + '"><span class="sb-recent-bullet" aria-hidden="true"></span><span class="sb-recent-name">' + esc(j.name) + '</span></button></li>';
     }).join('');
   }
@@ -1125,9 +1127,47 @@ CORE_JS_PART3 = r"""
       if (clr && inp) {
         clr.addEventListener('click', function () { inp.value = ''; sbRecentQuery = ''; syncSbClear(); drawSidebarRecents(); inp.focus(); });
       }
+      window.scrollToRecentRow = function (rowEl) {
+        if (!rowEl || !rowEl.getBoundingClientRect) return false;
+        var r = rowEl.getBoundingClientRect();
+        var isPhone = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
+        var topMargin = isPhone ? 60 : 12;
+        var topZone = Math.min(280, Math.max(160, window.innerHeight * 0.38));
+        var alreadyAtTop = r.top >= topMargin && r.top <= topZone && r.bottom <= window.innerHeight;
+        if (!alreadyAtTop) {
+          var targetY = Math.max(0, window.scrollY + r.top - topMargin - 12);
+          try { window.scrollTo({ top: targetY, behavior: 'smooth' }); }
+          catch (err) { window.scrollTo(0, targetY); }
+        }
+        rowEl.classList.remove('recent-jump-flash');
+        void rowEl.offsetWidth;
+        rowEl.classList.add('recent-jump-flash');
+        return !alreadyAtTop;
+      };
       if (ul) {
         ul.addEventListener('click', function (e) {
-          var h = e.target.closest('[data-sb-hist]'); if (h) location.href = '/history?q=' + encodeURIComponent(h.getAttribute('data-sb-hist') || '');
+          var h = e.target.closest('[data-sb-hist]');
+          if (h) {
+            var hname = h.getAttribute('data-sb-hist') || '';
+            var hid = h.getAttribute('data-sb-hid') || '';
+            if (typeof window.__kyFocusHistoryRecent === 'function') {
+              e.preventDefault();
+              window.__kyFocusHistoryRecent(hid, hname);
+              return;
+            }
+            location.href = '/history?q=' + encodeURIComponent(hname) + (hid ? '&hid=' + encodeURIComponent(hid) : '');
+            return;
+          }
+          var jb = e.target.closest('[data-sb-job]');
+          if (jb) {
+            var jid = jb.getAttribute('data-sb-job') || '';
+            if (typeof window.__kyFocusWorkstationRecent === 'function') {
+              e.preventDefault();
+              window.__kyFocusWorkstationRecent(jid);
+              return;
+            }
+            if (jid) location.href = '/workstation?job=' + encodeURIComponent(jid);
+          }
         });
       }
       if (!sbHistFetched) {
