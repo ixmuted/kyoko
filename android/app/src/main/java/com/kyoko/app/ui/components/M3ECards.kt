@@ -421,76 +421,54 @@ fun M3ESegmentedControl(
     if (options.isEmpty()) return
     val clamped = selectedIndex.coerceIn(0, options.lastIndex)
 
-    val animatedIndex by animateFloatAsState(
-        targetValue = clamped.toFloat(),
-        animationSpec = spring(
-            dampingRatio = 0.86f,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
-        label = "segIndicatorIndex",
-    )
-    val indicatorFill = palette.bgSheet
-    val indicatorStroke = palette.borderSubtle
-
-    Box(
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
             .clip(KyokoShapes.Pill)
             .background(palette.bgSurface2)
-            // The inset is drawn, not laid out, so every option is tappable right to the edges.
-            .drawBehind {
-                val inset = 4.dp.toPx()
-                val slotW = (size.width - inset * 2) / options.size
-                val pillSize = Size(slotW, size.height - inset * 2)
-                val radius = CornerRadius(pillSize.height / 2f, pillSize.height / 2f)
-                val left = inset + slotW * animatedIndex
-                drawRoundRect(
-                    color = indicatorFill,
-                    topLeft = Offset(left, inset),
-                    size = pillSize,
-                    cornerRadius = radius,
-                )
-                drawRoundRect(
-                    color = indicatorStroke,
-                    topLeft = Offset(left, inset),
-                    size = pillSize,
-                    cornerRadius = radius,
-                    style = Stroke(width = 1.dp.toPx()),
-                )
-            },
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().fillMaxHeight(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            options.forEachIndexed { idx, label ->
-                val active = idx == clamped
-                val txtColor by animateColorAsState(
-                    targetValue = if (active) palette.inkPrimary else palette.inkMuted,
-                    animationSpec = androidx.compose.animation.core.tween(180),
-                    label = "segTxt_$idx",
+        options.forEachIndexed { idx, label ->
+            val active = idx == clamped
+            val pillFill by animateColorAsState(
+                targetValue = if (active) palette.bgSheet else Color.Transparent,
+                animationSpec = androidx.compose.animation.core.tween(160),
+                label = "segFill_$idx",
+            )
+            val pillStroke by animateColorAsState(
+                targetValue = if (active) palette.borderSubtle else Color.Transparent,
+                animationSpec = androidx.compose.animation.core.tween(160),
+                label = "segStroke_$idx",
+            )
+            val txtColor by animateColorAsState(
+                targetValue = if (active) palette.inkPrimary else palette.inkMuted,
+                animationSpec = androidx.compose.animation.core.tween(160),
+                label = "segTxt_$idx",
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(KyokoShapes.Pill)
+                    .background(pillFill)
+                    .border(1.dp, pillStroke, KyokoShapes.Pill)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onSelect(idx) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = typo.caption.copy(
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = txtColor,
+                    maxLines = 1,
+                    softWrap = false,
                 )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { onSelect(idx) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = typo.caption.copy(
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        ),
-                        color = txtColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
         }
     }
