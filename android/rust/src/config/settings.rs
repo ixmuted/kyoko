@@ -88,6 +88,7 @@ pub struct AppSettings {
 
     pub dl_limit: String,
     pub ul_limit: String,
+    pub dl_ul_limit: String,
     pub alt_speed_enabled: bool,
     pub alt_dl_limit: String,
     pub alt_ul_limit: String,
@@ -162,6 +163,7 @@ impl Default for AppSettings {
             rss_poll_minutes: 15,
             dl_limit: "0".to_string(),
             ul_limit: "0".to_string(),
+            dl_ul_limit: "64K".to_string(),
             alt_speed_enabled: false,
             alt_dl_limit: "2M".to_string(),
             alt_ul_limit: "512K".to_string(),

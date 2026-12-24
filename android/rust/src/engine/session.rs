@@ -148,6 +148,29 @@ impl KyokoEngine {
         let mut dl_bps = parse_speed_bytes(dl_str).unwrap_or(0);
         let mut ul_bps = parse_speed_bytes(ul_str).unwrap_or(0);
 
+        let (has_downloading, has_publishing_or_seeding) = {
+            let jobs = self.jobs.read();
+            let mut dl_any = false;
+            let mut pub_any = false;
+            for jm in jobs.iter() {
+                if jm.user_paused {
+                    continue;
+                }
+                if jm.category.eq_ignore_ascii_case("Uploads") || jm.manual_seed_override {
+                    pub_any = true;
+                } else if jm.completed_at == 0 {
+                    dl_any = true;
+                }
+            }
+            (dl_any, pub_any)
+        };
+        if has_downloading && !has_publishing_or_seeding {
+            let dl_ul_bps = parse_speed_bytes(&cfg.dl_ul_limit).unwrap_or(0);
+            if dl_ul_bps > 0 {
+                ul_bps = if ul_bps == 0 { dl_ul_bps } else { ul_bps.min(dl_ul_bps) };
+            }
+        }
+
         let saver = (cfg.battery_saver_throttle && self.battery_saver.load(Ordering::Relaxed))
             || (cfg.metered_throttle && self.metered_net.load(Ordering::Relaxed));
         if saver {

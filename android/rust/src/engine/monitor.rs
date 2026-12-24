@@ -126,6 +126,7 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                     core.log("warn", &format!("Auto-stop seeding retry pending for {id}: {}", res.message.as_deref().unwrap_or("pause failed")));
                 }
             }
+            core.apply_runtime_limits();
 
             if let Some(cb) = core.listener.read().clone() {
                 cb.on_snapshot(snap.clone());

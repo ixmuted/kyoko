@@ -310,6 +310,15 @@ jobs:
             -o ../app/src/main/jniLibs \
             build --release --locked
 
+      - name: Regenerate UniFFI Kotlin bindings
+        working-directory: android/rust
+        run: |
+          cargo build --lib --locked
+          cargo run --locked --bin uniffi-bindgen -- generate \
+            --library target/debug/libkyoko_core.so \
+            --language kotlin \
+            --out-dir ../app/src/main/java
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
