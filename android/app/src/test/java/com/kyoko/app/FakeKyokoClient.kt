@@ -336,6 +336,7 @@ class FakeKyokoClient(
     override suspend fun importSettingsJson(raw: String) = ActionOutcome(ok = true, message = "Imported")
     override suspend fun exportE2eeBackup(passphrase: String) = TextOutcome(ok = true, text = "{\"format\":\"KYOKO-E2EE-VAULT-1\"}")
     override suspend fun importE2eeBackup(vaultJson: String, passphrase: String) = ActionOutcome(ok = true, message = "Vault decrypted")
+    override suspend fun clearDownloadedFiles() = ActionOutcome(ok = true, message = "Cleared stored files")
     override suspend fun deleteAllUserData() = ActionOutcome(ok = true, message = "Deleted all user data")
     override suspend fun panicWipe() = ActionOutcome(ok = true, message = "Wiped traces")
     override suspend fun generateQr(text: String) = QrMatrixUi(size = 0, modules = emptyList())
