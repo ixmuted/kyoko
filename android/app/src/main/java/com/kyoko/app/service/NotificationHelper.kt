@@ -22,6 +22,12 @@ object NotificationHelper {
     const val ENGINE_NOTIFICATION_ID = 1001
     private const val EVENT_BASE_ID = 2000
 
+    private fun truncateName(raw: String, maxChars: Int = 56): String {
+        val clean = raw.trim().replace(Regex("\\s+"), " ")
+        if (clean.length <= maxChars) return clean
+        return clean.take((maxChars - 1).coerceAtLeast(1)).trimEnd() + "…"
+    }
+
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -98,7 +104,7 @@ object NotificationHelper {
         val progressPct = if (totalBytes > 0L) ((doneBytes * 100L) / totalBytes).toInt().coerceIn(0, 100) else -1
 
         val title = when {
-            activeJobs.size == 1 -> activeJobs.first().name
+            activeJobs.size == 1 -> truncateName(activeJobs.first().name)
             activeJobs.size > 1 -> "Downloading ${activeJobs.size} transfers"
             seedingJobs.isNotEmpty() -> "Seeding ${seedingJobs.size} ${if (seedingJobs.size == 1) "transfer" else "transfers"}"
             else -> "Syncing transfers"
@@ -163,10 +169,12 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val channelId = if (useBadge || playSound) CHANNEL_EVENTS_BADGE else CHANNEL_EVENTS_NO_BADGE
+        val shortName = truncateName(name)
+        val shortDetail = truncateName(detail, 72)
         val notif = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_kyoko)
             .setContentTitle(if (isError) "Download failed" else "Download complete")
-            .setContentText(if (isError) "$name — $detail" else name)
+            .setContentText(if (isError) "$shortName — $shortDetail" else shortName)
             .setContentIntent(openPi)
             .setAutoCancel(true)
             .apply {

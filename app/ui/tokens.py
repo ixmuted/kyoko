@@ -8,6 +8,7 @@ from app.ui.assets import icon, icon_json_map
 from app.ui.styles.bundle import CSS, UI_CSS, UI_TOKENS_CSS
 from app.ui.scripts.core import CORE_JS as _RAW_CORE_JS
 from app.ui.scripts.recents_cache import apply_recents_cache_patch
+from app.ui.scripts.notify_limits import NOTIFY_LIMITS_CSS, NOTIFY_LIMITS_JS
 
 CORE_JS = apply_recents_cache_patch(_RAW_CORE_JS)
 
@@ -381,7 +382,7 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
 <title>{doc_title}</title>
 {FAVICON_TAG}
 {GOOGLE_FONTS_TAG}
-<style>{CSS}</style>
+<style>{CSS}{NOTIFY_LIMITS_CSS}</style>
 <script>{init}</script>
 {head_extra}
 </head>
@@ -393,5 +394,6 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
 <script>
 {script}
 </script>
+<script>{NOTIFY_LIMITS_JS}</script>
 </body>
 </html>"""
