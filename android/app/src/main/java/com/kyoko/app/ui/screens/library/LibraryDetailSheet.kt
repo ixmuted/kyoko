@@ -1,28 +1,46 @@
 package com.kyoko.app.ui.screens.library
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.kyoko.app.engine.HistoryItemUi
+import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.components.KyokoMenuItem
 import com.kyoko.app.ui.components.M3ECardGroup
 import com.kyoko.app.ui.components.M3EPillButton
 import com.kyoko.app.ui.components.M3ESectionLabel
 import com.kyoko.app.ui.components.M3ESegmentedItem
+import com.kyoko.app.ui.components.M3ETextField
 import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.ui.sheets.KyokoSnapBottomSheet
 import com.kyoko.app.ui.sheets.SheetSnapDetent
 import com.kyoko.app.util.Formatters
+
+const val RENAME_MAX_CHARS = 120
 
 /** Every action available for one library entry. */
 data class LibraryHandlers(
@@ -34,6 +52,7 @@ data class LibraryHandlers(
     val copyMagnet: (HistoryItemUi) -> Unit,
     val shareMagnet: (HistoryItemUi) -> Unit,
     val qr: (HistoryItemUi) -> Unit,
+    val rename: (HistoryItemUi) -> Unit,
     val details: (HistoryItemUi) -> Unit,
     val delete: (HistoryItemUi) -> Unit,
 )
@@ -62,6 +81,7 @@ fun libraryMenu(
     add(KyokoMenuItem("magnet", "Copy magnet", KyokoIconName.Copy) { handlers.copyMagnet(item) })
     add(KyokoMenuItem("link", "Share link", KyokoIconName.Link) { handlers.shareMagnet(item) })
     add(KyokoMenuItem("qr", "QR code", KyokoIconName.QrCode) { handlers.qr(item) })
+    add(KyokoMenuItem("rename", "Rename", KyokoIconName.Edit) { handlers.rename(item) })
     add(KyokoMenuItem("details", "Transfer details", KyokoIconName.Info) { handlers.details(item) })
     add(KyokoMenuItem("delete", "Delete", KyokoIconName.Trash, danger = true, dividerBefore = true) { handlers.delete(item) })
 }
@@ -75,16 +95,32 @@ fun LibraryDetailSheet(
     handlers: LibraryHandlers,
     onDismiss: () -> Unit,
 ) {
-    KyokoSnapBottomSheet(visible = item != null, initialDetent = SheetSnapDetent.LARGE, onDismiss = onDismiss) { _, _ ->
+    val density = LocalDensity.current
+    val chromePx = with(density) { 88.dp.toPx() }
+    var contentHeightPx by remember(item?.id, hasFiles) { mutableIntStateOf(0) }
+    val targetHeightPx = if (contentHeightPx > 0) contentHeightPx + chromePx else null
+
+    KyokoSnapBottomSheet(
+        visible = item != null,
+        initialDetent = SheetSnapDetent.LARGE,
+        targetHeightPx = targetHeightPx,
+        onDismiss = onDismiss,
+    ) { _, _ ->
         val entry = item ?: return@KyokoSnapBottomSheet
         val palette = KyokoTheme.palette
         val typo = KyokoTheme.typo
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
         ) {
-            item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { contentHeightPx = it.height }
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(entry.name, style = typo.sheetTitle, color = palette.inkPrimary)
                     Text(
@@ -96,22 +132,16 @@ fun LibraryDetailSheet(
                         Text("Files were moved or deleted from the download folder.", style = typo.caption, color = palette.statusWarn)
                     }
                 }
-            }
-            if (hasFiles) {
-                item {
+                if (hasFiles) {
                     ButtonRow {
                         M3EPillButton("Play", { handlers.play(entry) }, Modifier.weight(1f), KyokoIconName.Play, primary = true, compact = true)
                         M3EPillButton("Files", { handlers.files(entry) }, Modifier.weight(1f), KyokoIconName.Files, compact = true)
                     }
-                }
-                item {
                     ButtonRow {
                         M3EPillButton("Save to…", { handlers.save(entry) }, Modifier.weight(1f), KyokoIconName.Save, compact = true)
                         M3EPillButton("Share", { handlers.share(entry) }, Modifier.weight(1f), KyokoIconName.UploadDrop, compact = true)
                     }
                 }
-            }
-            item {
                 ButtonRow {
                     M3EPillButton(
                         seedLabel(isLive, isSeeding),
@@ -122,31 +152,114 @@ fun LibraryDetailSheet(
                     )
                     M3EPillButton("Copy magnet", { handlers.copyMagnet(entry) }, Modifier.weight(1f), KyokoIconName.Copy, compact = true)
                 }
-            }
-            item {
                 ButtonRow {
                     M3EPillButton("QR code", { handlers.qr(entry) }, Modifier.weight(1f), KyokoIconName.QrCode, compact = true)
                     M3EPillButton("Share link", { handlers.shareMagnet(entry) }, Modifier.weight(1f), KyokoIconName.Link, compact = true)
                 }
-            }
-            item {
-                M3EPillButton("Transfer details", { handlers.details(entry) }, Modifier.fillMaxWidth(), KyokoIconName.Info)
-            }
-            item {
-                M3ESectionLabel("Entry Details")
-                M3ECardGroup {
-                    M3ESegmentedItem(index = 0, count = 2, onClick = { handlers.copyMagnet(entry) }) {
-                        Text("InfoHash", style = typo.caption, color = palette.inkMuted)
-                        Text(entry.infoHash, style = typo.monoCode, color = palette.inkPrimary)
-                    }
-                    M3ESegmentedItem(index = 1, count = 2) {
-                        Text("Saved directory", style = typo.caption, color = palette.inkMuted)
-                        Text(entry.jobDir.ifBlank { "—" }, style = typo.monoCode, color = palette.inkSecondary)
+                M3EPillButton("Transfer details", { handlers.details(entry) }, Modifier.fillMaxWidth(), KyokoIconName.Info, compact = true)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    M3ESectionLabel("Entry Details")
+                    M3ECardGroup {
+                        M3ESegmentedItem(index = 0, count = 2, onClick = { handlers.copyMagnet(entry) }) {
+                            Text("InfoHash", style = typo.caption, color = palette.inkMuted)
+                            Text(entry.infoHash, style = typo.monoCode, color = palette.inkPrimary)
+                        }
+                        M3ESegmentedItem(index = 1, count = 2) {
+                            Text("Saved directory", style = typo.caption, color = palette.inkMuted)
+                            Text(entry.jobDir.ifBlank { "—" }, style = typo.monoCode, color = palette.inkSecondary)
+                        }
                     }
                 }
-            }
-            item {
+                Spacer(Modifier.height(2.dp))
                 M3EPillButton("Delete", { handlers.delete(entry) }, Modifier.fillMaxWidth(), KyokoIconName.Trash, danger = true)
+            }
+        }
+    }
+}
+
+@Composable
+fun RenameHistoryDialog(
+    item: HistoryItemUi,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    val palette = KyokoTheme.palette
+    val typo = KyokoTheme.typo
+    var draft by remember(item.id, item.name) { mutableStateOf(item.name) }
+    val cleaned = draft.trim()
+    val hasSlashes = cleaned.contains('/') || cleaned.contains('\\')
+    val overLimit = cleaned.length > RENAME_MAX_CHARS
+    val unchanged = cleaned == item.name.trim()
+    val validationError = when {
+        cleaned.isEmpty() -> "Display name cannot be empty."
+        hasSlashes -> "Slashes (/ or \\) are not allowed."
+        overLimit -> "Keep the name within $RENAME_MAX_CHARS characters."
+        else -> null
+    }
+    val canSave = validationError == null && !unchanged
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(KyokoShapes.ModalCard)
+                .background(palette.bgSheet)
+                .border(1.dp, palette.borderSubtle, KyokoShapes.ModalCard)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Rename entry", style = typo.sheetTitle, color = palette.inkPrimary)
+                Text(
+                    "Updates the display name in your library. Downloaded files on disk are not renamed.",
+                    style = typo.caption,
+                    color = palette.inkMuted,
+                )
+            }
+            M3ETextField(
+                value = draft,
+                onValueChange = { next ->
+                    if (next.length <= RENAME_MAX_CHARS + 20) {
+                        draft = next.replace("\n", "").replace("\r", "")
+                    }
+                },
+                label = "Display name",
+                placeholder = "Enter a display name",
+                singleLine = true,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = validationError ?: if (unchanged) "No changes yet" else "Ready to save",
+                    style = typo.caption,
+                    color = if (validationError != null) palette.statusDanger else palette.inkMuted,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "${cleaned.length} / $RENAME_MAX_CHARS",
+                    style = typo.monoMetric,
+                    color = if (overLimit) palette.statusDanger else palette.inkMuted,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                M3EPillButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                M3EPillButton(
+                    text = "Save",
+                    primary = true,
+                    enabled = canSave,
+                    onClick = { onConfirm(cleaned) },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
