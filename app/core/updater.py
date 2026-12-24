@@ -139,16 +139,6 @@ def check_update(force=False):
         msg = str(((cm.get("commit") or {}).get("message") or "")).strip()
         same = bool(local_sha and remote_sha and (remote_sha.startswith(local_sha) or local_sha.startswith(remote_sha)))
         has_upd = bool(remote_sha and not same)
-        if not local_sha:
-            try:
-                rel_req = urllib.request.Request(RELEASES_API, headers=hdrs)
-                with urllib.request.urlopen(rel_req, timeout=6) as rresp:
-                    rel_data = json.loads(rresp.read().decode("utf-8"))
-                rel_ver = str(rel_data.get("tag_name") or "").strip().lstrip("vV")
-                if rel_ver and parse_version(rel_ver) <= parse_version(APP_VERSION):
-                    has_upd = False
-            except Exception:
-                pass
         info.update({
             "latest": short_r or APP_VERSION,
             "tag": "main",
