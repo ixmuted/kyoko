@@ -25,7 +25,7 @@ def _friendly_error(exc):
 def dispatch_api(manager, endpoint, payload):
     payload = payload or {}
     if endpoint in ("poll", "api/poll"):
-        return manager.snapshot()
+        return manager.snapshot(force_storage=bool(payload.get("refresh_storage")))
 
     if endpoint in ("settings", "api/settings"):
         if payload:

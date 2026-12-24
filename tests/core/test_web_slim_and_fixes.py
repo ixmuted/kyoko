@@ -139,6 +139,13 @@ class TestWebSlimAndFixes(unittest.TestCase):
             dl_file = job_dir / "movie.mkv"
             dl_file.write_bytes(b"x" * 4096)
 
+            # In-progress download with large pre-allocated file on disk (10000 bytes)
+            # where only 1500 bytes have actually been downloaded so far
+            active_dir = kyoko_root / "job_dl7gb"
+            active_dir.mkdir(parents=True)
+            active_file = active_dir / "big_7gb.iso"
+            active_file.write_bytes(b"a" * 10000)
+
             # Pre-existing user file published via Upload (should not count)
             pub_file = Path(td) / "my_upload.zip"
             pub_file.write_bytes(b"u" * 9999)
@@ -149,34 +156,44 @@ class TestWebSlimAndFixes(unittest.TestCase):
                 mgr = MonitorMixin.__new__(MonitorMixin)
                 mgr.lock = __import__("threading").RLock()
                 mgr.jobs = {
-                    "abc123": {"id": "abc123", "job_dir": str(job_dir), "files": [{"full": str(dl_file), "size": 4096}]},
-                    "seed1": {"id": "seed1", "dedupe_key": "seed:deadbeef", "job_dir": str(pub_file.parent), "files": [{"full": str(pub_file)}]},
+                    "abc123": {"id": "abc123", "status": "complete", "job_dir": str(job_dir), "files": [{"full": str(dl_file), "size": 4096}]},
+                    "dl7gb": {"id": "dl7gb", "status": "downloading", "done_bytes": 1500, "job_dir": str(active_dir), "files": []},
+                    "seed1": {"id": "seed1", "status": "seeding", "dedupe_key": "seed:deadbeef", "job_dir": str(pub_file.parent), "files": [{"full": str(pub_file)}]},
                 }
                 mgr.history = [
                     {"id": "abc123", "status": "complete", "save_path": str(job_dir)},
+                    {"id": "dl7gb", "status": "added", "save_path": str(active_dir)},
                     {"id": "up1", "status": "uploaded", "save_path": str(pub_file)},
                 ]
                 mgr._last_storage_scan = 0.0
                 mgr._storage_used = 0
 
-                # Initially counts only the downloaded file (4096), not the uploaded file
-                self.assertEqual(mgr._compute_storage_used(), 4096)
+                # Counts 4096 (completed) + 1500 (currently downloaded, NOT 10000 pre-allocated), ignores uploaded 9999
+                self.assertEqual(mgr._compute_storage_used(), 5596)
 
-                # Move file to another folder inside KYOKO root -> no longer at downloaded path -> 0
+                # Progress updates live within 60s cache window without re-scanning disk
+                mgr.jobs["dl7gb"]["done_bytes"] = 3200
+                self.assertEqual(mgr._compute_storage_used(), 4096 + 3200)
+
+                # Move completed file to another folder inside KYOKO root -> cached until 60s or force=True
                 moved_inside = kyoko_root / "Watched"
                 moved_inside.mkdir()
                 shutil.move(str(dl_file), str(moved_inside / "movie.mkv"))
-                mgr._last_storage_scan = time.time() - 3.0  # > 2.5s TTL
-                self.assertEqual(mgr._compute_storage_used(), 0)
+                self.assertEqual(mgr._compute_storage_used(), 4096 + 3200)  # still within 60s cache
+                self.assertEqual(mgr._compute_storage_used(force=True), 3200)  # immediate on focus/force
 
-                # Move file back, verify it counts again, then delete it -> 0
+                # Move file back, delete after 60s TTL -> drops to 0 completed + active
                 shutil.move(str(moved_inside / "movie.mkv"), str(dl_file))
-                mgr._last_storage_scan = 0.0
-                self.assertEqual(mgr._compute_storage_used(), 4096)
+                self.assertEqual(mgr._compute_storage_used(force=True), 4096 + 3200)
 
                 dl_file.unlink()
-                mgr._last_storage_scan = time.time() - 3.0
-                self.assertEqual(mgr._compute_storage_used(), 0)
+                mgr._last_storage_scan = time.time() - 61.0
+                self.assertEqual(mgr._compute_storage_used(), 3200)
+
+                # Paused download whose file was deleted on disk drops to 0 on force refresh
+                mgr.jobs["dl7gb"]["status"] = "paused"
+                active_file.unlink()
+                self.assertEqual(mgr._compute_storage_used(force=True), 0)
             finally:
                 config.CONFIG["WORK_DIR"] = orig_work
 
