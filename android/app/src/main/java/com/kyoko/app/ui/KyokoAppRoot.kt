@@ -747,6 +747,7 @@ fun KyokoAppRoot(
             // Sheets & Modals overlay above KyokoShell & BottomDock
             SearchTorrentsSheet(
                     visible = showSearchSheet,
+                    isOffline = isOffline,
                     defaultSource = settings.searchSourceDefault,
                     defaultMinSeeders = settings.minSeedersDefault,
                     customSources = settings.customSearchUrls,
