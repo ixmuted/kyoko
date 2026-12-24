@@ -62,8 +62,6 @@ import com.kyoko.app.ui.files.FilesTarget
 import com.kyoko.app.ui.files.SaveRequest
 import com.kyoko.app.ui.files.openFile
 import com.kyoko.app.ui.files.rememberFileActionsState
-import com.kyoko.app.ui.media.MediaActivity
-import com.kyoko.app.ui.media.PlaybackService
 import com.kyoko.app.util.ContentFiles
 import com.kyoko.app.util.MediaExportHelper
 import com.kyoko.app.util.MediaKind
@@ -267,7 +265,7 @@ fun KyokoAppRoot(
             if (first == null) {
                 filesTarget = FilesTarget(item.name, root)
             } else {
-                openFile(context, first, files, !client.snapshot.value.settings.ephemeralMode)
+                if (!openFile(context, first)) showToast("No app can open this file", true)
             }
         }
     }
@@ -726,8 +724,6 @@ fun KyokoAppRoot(
                             onDeleteAllData = {
                                 scope.launch {
                                     val res = client.deleteAllUserData()
-                                    PlaybackService.stopAndForget()
-                                    MediaActivity.clearPlaybackHistory(context)
                                     MediaExportHelper.forgetPublished(context)
                                     historyItems = emptyList()
                                     uploads = emptyList()
@@ -737,8 +733,6 @@ fun KyokoAppRoot(
                             onPanicWipe = {
                                 scope.launch {
                                     val res = client.panicWipe()
-                                    PlaybackService.stopAndForget()
-                                    MediaActivity.clearPlaybackHistory(context)
                                     MediaExportHelper.forgetPublished(context)
                                     historyItems = emptyList()
                                     uploads = emptyList()
@@ -831,13 +825,12 @@ fun KyokoAppRoot(
                     onRequestRemove = offlineEntry?.takeIf { offlineJob != null }?.let { entry ->
                         { pendingHistoryDelete = listOf(entry) }
                     },
-                    fileMenu = { file, all ->
+                    fileMenu = { file, _ ->
                         val target = File(file.full)
                         val ready = file.pct >= 99.9 && target.isFile
-                        val playlist = all.filter { it.pct >= 99.9 }.map { File(it.full) }
                         listOf(
-                            KyokoMenuItem("open", if (ready) "Play / open" else "Finish download first", KyokoIconName.Play, enabled = ready) {
-                                openFile(context, target, playlist, !settings.ephemeralMode)
+                            KyokoMenuItem("open", if (ready) "Open" else "Finish download first", KyokoIconName.FolderOpen, enabled = ready) {
+                                if (!openFile(context, target)) showToast("No app can open this file", true)
                             },
                             KyokoMenuItem("save", "Save to…", KyokoIconName.Save, enabled = ready) {
                                 // Pause (not remove) before a move takes one file away; the other files stay queued.
@@ -1010,7 +1003,6 @@ fun KyokoAppRoot(
                 FilesSheet(
                     target = filesTarget,
                     actions = actions,
-                    rememberPlayback = !settings.ephemeralMode,
                     protectedRoots = ::protectedRoots,
                     onDismiss = { filesTarget = null },
                     onToast = ::showToast,

@@ -39,7 +39,6 @@ import com.kyoko.app.ui.components.KyokoPopoverMenu
 import com.kyoko.app.ui.components.M3ESegmentedItem
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
-import com.kyoko.app.ui.media.MediaActivity
 import com.kyoko.app.ui.sheets.KyokoSnapBottomSheet
 import com.kyoko.app.ui.sheets.SheetSnapDetent
 import com.kyoko.app.util.ContentFiles
@@ -80,23 +79,14 @@ fun iconFor(name: String): KyokoIconName = when (ContentFiles.kindOf(name)) {
     MediaKind.Other -> KyokoIconName.File
 }
 
-/** Opens media in the built-in viewer and hands everything else to the system. */
-fun openFile(context: android.content.Context, file: File, siblings: List<File>, remember: Boolean): Boolean {
-    val kind = ContentFiles.kindOf(file.name)
-    if (kind == MediaKind.Other) return MediaExportHelper.openWith(context, file)
-    val playlist = siblings.filter {
-        val other = ContentFiles.kindOf(it.name)
-        if (kind == MediaKind.Image) other == MediaKind.Image else other == MediaKind.Video || other == MediaKind.Audio
-    }
-    MediaActivity.start(context, playlist.ifEmpty { listOf(file) }, file, remember)
-    return true
-}
+/** Hands the file to Android's system app chooser / default handler. */
+fun openFile(context: android.content.Context, file: File): Boolean =
+    MediaExportHelper.openWith(context, file)
 
 @Composable
 fun FilesSheet(
     target: FilesTarget?,
     actions: FileActionsState,
-    rememberPlayback: Boolean,
     protectedRoots: () -> List<String>,
     onDismiss: () -> Unit,
     onToast: (String, Boolean) -> Unit,
@@ -144,7 +134,7 @@ fun FilesSheet(
                                 count = list.size,
                                 contentPadding = 12.dp,
                                 onClick = {
-                                    if (!openFile(context, file, list, rememberPlayback)) onToast("No app can open this file", true)
+                                    if (!openFile(context, file)) onToast("No app can open this file", true)
                                 },
                             ) {
                                 Row(
@@ -163,19 +153,15 @@ fun FilesSheet(
                                         Text(Formatters.formatBytes(file.length()), style = typo.monoMetric, color = palette.inkMuted)
                                     }
                                     KebabButton(items = {
-                                        val media = ContentFiles.kindOf(file.name) != MediaKind.Other
                                         listOf(
-                                            KyokoMenuItem("open", if (media) "Play / view" else "Open", if (media) KyokoIconName.Play else KyokoIconName.FolderOpen) {
-                                                if (!openFile(context, file, list, rememberPlayback)) onToast("No app can open this file", true)
+                                            KyokoMenuItem("open", "Open", KyokoIconName.FolderOpen) {
+                                                if (!openFile(context, file)) onToast("No app can open this file", true)
                                             },
                                             KyokoMenuItem("save", "Save to…", KyokoIconName.Save) {
                                                 actions.requestSave(SaveRequest(key, file.name, file))
                                             },
                                             KyokoMenuItem("share", "Share", KyokoIconName.UploadDrop) {
                                                 if (!MediaExportHelper.shareFileOrFolder(context, key)) onToast("Cannot share this file", true)
-                                            },
-                                            KyokoMenuItem("with", "Open with…", KyokoIconName.Link) {
-                                                if (!MediaExportHelper.openWith(context, file)) onToast("No app can open this file", true)
                                             },
                                             KyokoMenuItem("delete", "Delete", KyokoIconName.Trash, danger = true, dividerBefore = true) {
                                                 pendingDelete = file

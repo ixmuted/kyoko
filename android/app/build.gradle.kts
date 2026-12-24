@@ -130,9 +130,6 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.animation)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.media3.exoplayer)
-    implementation(libs.androidx.media3.ui)
-    implementation(libs.androidx.media3.session)
 
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     implementation("org.rustls:rustls-platform-verifier:0.2.0")
