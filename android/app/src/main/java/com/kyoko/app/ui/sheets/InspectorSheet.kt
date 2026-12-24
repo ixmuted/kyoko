@@ -595,7 +595,7 @@ fun InspectorSheet(
                                     M3EActionTile(
                                         title = "Force start",
                                         subtitle = "Bypass parallel queue limit and activate immediately",
-                                        icon = KyokoIconName.Zap,
+                                        icon = KyokoIconName.ForceStart,
                                         index = 1,
                                         count = 5,
                                         onClick = { onForceStart(j.id); refreshInspector() },
