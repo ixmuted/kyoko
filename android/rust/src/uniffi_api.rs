@@ -454,6 +454,60 @@ impl KyokoCore {
         out
     }
 
+    pub fn rename_history_entry(&self, entry_id: String, new_name: String) -> ActionResult {
+        let cleaned: String = new_name
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
+        if cleaned.is_empty() {
+            return ActionResult::fail("Name cannot be empty.");
+        }
+        if cleaned.chars().count() > 120 {
+            return ActionResult::fail("Name must be 120 characters or fewer.");
+        }
+        if cleaned.contains('/') || cleaned.contains('\\') {
+            return ActionResult::fail("Name cannot contain slashes.");
+        }
+        let mut matched_hash = String::new();
+        let mut updated = false;
+        {
+            let mut hist = self.engine.history.write();
+            for h in hist.iter_mut() {
+                if h.id == entry_id || (!h.info_hash.is_empty() && h.info_hash.eq_ignore_ascii_case(&entry_id)) {
+                    h.name = cleaned.clone();
+                    if !h.info_hash.is_empty() {
+                        matched_hash = h.info_hash.clone();
+                    }
+                    updated = true;
+                }
+            }
+            if updated {
+                let _ = save_json_vec(&self.engine.state_dir, "history.json", &*hist);
+            }
+        }
+        let mut job_updated = false;
+        {
+            let mut jobs = self.engine.jobs.write();
+            for j in jobs.iter_mut() {
+                if j.id == entry_id
+                    || (!matched_hash.is_empty() && j.info_hash.eq_ignore_ascii_case(&matched_hash))
+                {
+                    j.name = cleaned.clone();
+                    job_updated = true;
+                }
+            }
+        }
+        if job_updated {
+            self.engine.persist_queue();
+        }
+        if updated || job_updated {
+            ActionResult::success("Renamed")
+        } else {
+            ActionResult::fail("Entry not found.")
+        }
+    }
+
     pub fn delete_history_items(&self, ids: Vec<String>) -> ActionResult {
         let mut hist = self.engine.history.write();
         let before = hist.len();
