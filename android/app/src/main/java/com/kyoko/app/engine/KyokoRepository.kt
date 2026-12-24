@@ -521,9 +521,29 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
     }
 }
 
+private fun friendlyError(raw: String?, fallback: String): String {
+    val msg = raw?.trim().orEmpty()
+    if (msg.isEmpty()) return fallback
+    val low = msg.lowercase()
+    return when {
+        "timed out" in low || "timeout" in low -> "Request timed out — please try again."
+        "unknownhost" in low ||
+            "failed to resolve" in low ||
+            "dns error" in low ||
+            "name or service not known" in low ||
+            "nodename nor servname" in low ||
+            "network is unreachable" in low ||
+            "no address associated" in low ||
+            "error sending request" in low ||
+            "connection refused" in low ||
+            "connection reset" in low -> "No internet connection — will work automatically when online."
+        else -> msg
+    }
+}
+
 private fun ActionResult.toUi() = ActionOutcome(
     ok = ok,
-    error = error,
+    error = if (ok) error else friendlyError(error, "Action failed."),
     message = message,
     count = count.toInt(),
     valueFlag = valueFlag,
