@@ -15,6 +15,7 @@ const state = {
   pollTimer: null, confirmRmId: null, confirmRmTimer: null,
   addedMagnets: new Set(), searchTimer: null, pairingInFlight: false,
   searchSeq: 0, pendingOfflineSearch: false,
+  searchQuery: "", searchPage: 1, searchItems: [], searchHasMore: false, searchUsingHub: false,
   activeTab: "queue", lastMainTab: "queue",
 };
 
@@ -86,11 +87,11 @@ const HubAPI = {
   poll: () => hubRequest("/api/poll", {}),
   add: (payload) => hubRequest("/api/add", payload),
   controlJob: (jobId, action) => hubRequest("/api/action", { action, job_id: jobId }),
-  search: (query) => {
+  search: (query, page = 1) => {
     const q = String(query || "").trim();
     return /^https?:\/\//i.test(q)
       ? hubRequest("/api/action", { action: "search_custom_url", url: q })
-      : hubRequest("/api/action", { action: "search", query: q, source: "all", page: 1, page_size: 20 });
+      : hubRequest("/api/action", { action: "search", query: q, source: "all", sort_by: "seeders", page, page_size: 12, min_seeders: 0 });
   },
   updateSettings: (patch) => hubRequest("/api/settings", patch),
 };
@@ -225,7 +226,7 @@ async function standaloneSearch(query) {
     throw new Error(navigator.onLine === false ? "No internet connection." : "Public torrent indexes are unreachable right now.");
   }
   merged.sort((a, b) => (b.seeders || 0) - (a.seeders || 0));
-  return { ok: true, results: merged.slice(0, 20) };
+  return { ok: true, results: merged.slice(0, 24), has_more: false };
 }
 
 const sysLightMq = window.matchMedia("(prefers-color-scheme: light)");
@@ -412,8 +413,8 @@ async function addMagnetText(rawText) {
   try {
     const res = await chrome.runtime.sendMessage({ type: "ADD_TORRENT", url: txt });
     if (res && res.ok) {
-      if (offline) showToast("Queued — will start when internet returns", "ok");
-      else showToast(res.mode === "webtorrent" ? "Queued via WebRTC" : "Added to Kyoko", "ok");
+      if (offline) showToast("Added to queue", "ok");
+      else showToast(res.mode === "webtorrent" ? "Queued via WebRTC" : "Added to queue", "ok");
       const data = await chrome.storage.local.get(["webrtcQueue"]);
       state.webrtcQueue = Array.isArray(data.webrtcQueue) ? data.webrtcQueue : [];
       pollHub();
@@ -444,7 +445,7 @@ async function importTorrentFiles(fileList) {
     const res = await HubAPI.add({ text: "", files: uploads });
     showToast(
       navigator.onLine === false
-        ? `Queued ${res.added || uploads.length} file(s) — will start when online`
+        ? "Added to queue"
         : `Imported ${res.added || uploads.length} .torrent file(s)`,
       "ok"
     );
@@ -465,62 +466,30 @@ function renderSearchSkeleton() {
 
 function renderSearchIdle() {
   state.pendingOfflineSearch = false;
+  state.searchItems = [];
+  state.searchPage = 1;
+  state.searchHasMore = false;
   const box = $("searchResults");
   box.textContent = ""; $("searchStatus").hidden = true;
   box.appendChild(buildEmptyState("search", "Search public indexes", "Type a title or paste a search/RSS URL and press Enter."));
 }
 
-async function runSearch() {
-  const q = $("searchQuery").value.trim();
-  const seq = ++state.searchSeq;
-  if (!q) { renderSearchIdle(); return; }
-  $("searchStatus").hidden = true;
-  renderSearchSkeleton();
-  if (navigator.onLine === false) {
-    state.pendingOfflineSearch = true;
-    $("searchStatus").textContent = "Waiting for internet...";
-    $("searchStatus").hidden = false;
+function renderSearchResultsList() {
+  const items = state.searchItems;
+  const cnt = items.length;
+  const moreSuffix = state.searchHasMore && cnt > 0 ? " · more available" : "";
+  $("searchStatus").textContent = `${cnt} ${cnt === 1 ? "result" : "results"}${moreSuffix}`;
+  $("searchStatus").hidden = false;
+
+  const box = $("searchResults");
+  box.textContent = "";
+  if (!cnt) {
+    box.appendChild(buildEmptyState("search", "No results found", "Try different keywords."));
     return;
   }
-  state.pendingOfflineSearch = false;
-
-  let res = null;
-  if (state.online) {
-    try {
-      res = await HubAPI.search(q);
-    } catch (_hubErr) {
-      res = null;
-    }
-  }
-  if (!res) {
-    try {
-      res = await standaloneSearch(q);
-    } catch (e) {
-      if (seq !== state.searchSeq) return;
-      if (navigator.onLine === false) {
-        state.pendingOfflineSearch = true;
-        $("searchStatus").textContent = "Waiting for internet...";
-        $("searchStatus").hidden = false;
-        renderSearchSkeleton();
-        return;
-      }
-      $("searchResults").textContent = "";
-      $("searchStatus").hidden = true;
-      $("searchResults").appendChild(buildEmptyState("offline", "Search unavailable", friendlyError(e, "Could not reach search indexes."), "Retry", "refresh-cw", () => runSearch()));
-      return;
-    }
-  }
-
-  if (seq !== state.searchSeq) return;
-  const items = Array.isArray(res.results) ? res.results : [];
-  const cnt = items.length;
-  $("searchStatus").textContent = `${cnt} ${cnt === 1 ? "result" : "results"}`;
-  $("searchStatus").hidden = false;
-  const box = $("searchResults"); box.textContent = "";
-  if (!items.length) { box.appendChild(buildEmptyState("search", "No results found", "Try different keywords.")); return; }
 
   const card = mk("div", "list-card");
-  for (const it of items.slice(0, 20)) {
+  for (const it of items) {
     const row = mk("div", "sr-item"), body = mk("div", "sr-body"), acts = mk("div", "sr-acts");
     body.append(mk("div", "sr-title", it.name || "Untitled"), mk("div", "sr-meta mono", `${fmtSize(it.size)} · ${it.seeders || 0} seeds · ${it.source || "Web"}`));
     if (it.magnet) acts.appendChild(makeIconAction("copy", "Copy magnet", (btn) => copyWithFeedback(it.magnet, btn, "magnet")));
@@ -538,6 +507,122 @@ async function runSearch() {
     acts.appendChild(addBtn); row.append(body, acts); card.appendChild(row);
   }
   box.appendChild(card);
+
+  if (state.searchHasMore && state.searchUsingHub) {
+    const moreWrap = mk("div", "sr-more-wrap");
+    const moreBtn = mk("button", "btn sm sr-more-btn", "View more");
+    moreBtn.type = "button";
+    moreBtn.addEventListener("click", async () => {
+      moreBtn.disabled = true;
+      moreBtn.textContent = "Loading...";
+      await runSearch(state.searchPage + 1);
+    });
+    moreWrap.appendChild(moreBtn);
+    box.appendChild(moreWrap);
+  }
+}
+
+async function runSearch(page = 1) {
+  const q = $("searchQuery").value.trim();
+  const seq = ++state.searchSeq;
+  if (!q) { renderSearchIdle(); return; }
+  const isAppend = page > 1 && q === state.searchQuery && state.searchUsingHub;
+
+  if (!isAppend) {
+    state.searchQuery = q;
+    state.searchPage = 1;
+    state.searchItems = [];
+    state.searchHasMore = false;
+    $("searchStatus").hidden = true;
+    renderSearchSkeleton();
+  }
+
+  if (navigator.onLine === false) {
+    state.pendingOfflineSearch = true;
+    $("searchStatus").textContent = "Waiting for internet...";
+    $("searchStatus").hidden = false;
+    if (!isAppend) renderSearchSkeleton();
+    return;
+  }
+  state.pendingOfflineSearch = false;
+
+  // Always verify local terminal/daemon connection first so connected mode uses the exact browser search engine.
+  if (!state.online) {
+    await trySilentAutoPair();
+    try {
+      await HubAPI.poll();
+      state.online = true;
+      renderModeUI();
+    } catch (_e) {
+      state.online = false;
+    }
+  }
+
+  let res = null;
+  let usedHub = false;
+  if (state.online) {
+    try {
+      res = await HubAPI.search(q, page);
+      usedHub = true;
+    } catch (hubErr) {
+      // Check if local terminal actually disconnected; only fall back to standalone if unreachable.
+      let stillOnline = false;
+      try { await HubAPI.poll(); stillOnline = true; } catch (_pe) { stillOnline = false; }
+      state.online = stillOnline;
+      renderModeUI();
+      if (stillOnline) {
+        if (seq !== state.searchSeq) return;
+        if (!isAppend) {
+          $("searchResults").textContent = "";
+          $("searchStatus").hidden = true;
+          $("searchResults").appendChild(buildEmptyState("offline", "Search unavailable", friendlyError(hubErr, "Could not reach search indexes."), "Retry", "refresh-cw", () => runSearch(1)));
+        } else {
+          showToast(friendlyError(hubErr, "Could not load more results"), "err");
+          renderSearchResultsList();
+        }
+        return;
+      }
+    }
+  }
+
+  if (!res) {
+    try {
+      res = await standaloneSearch(q);
+      usedHub = false;
+    } catch (e) {
+      if (seq !== state.searchSeq) return;
+      if (navigator.onLine === false) {
+        state.pendingOfflineSearch = true;
+        $("searchStatus").textContent = "Waiting for internet...";
+        $("searchStatus").hidden = false;
+        renderSearchSkeleton();
+        return;
+      }
+      $("searchResults").textContent = "";
+      $("searchStatus").hidden = true;
+      $("searchResults").appendChild(buildEmptyState("offline", "Search unavailable", friendlyError(e, "Could not reach search indexes."), "Retry", "refresh-cw", () => runSearch(1)));
+      return;
+    }
+  }
+
+  if (seq !== state.searchSeq) return;
+  const fresh = Array.isArray(res.results) ? res.results : [];
+  state.searchUsingHub = usedHub;
+  state.searchPage = page;
+  if (isAppend) {
+    const seen = new Set(state.searchItems.map((x) => x.info_hash || String(x.magnet || "").slice(0, 120)));
+    for (const item of fresh) {
+      const k = item.info_hash || String(item.magnet || "").slice(0, 120);
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        state.searchItems.push(item);
+      }
+    }
+  } else {
+    state.searchItems = fresh;
+  }
+  state.searchHasMore = Boolean(usedHub && fresh.length > 0 && (res.has_more || res.more_available));
+  renderSearchResultsList();
 }
 
 function switchTab(name) {
@@ -576,7 +661,7 @@ async function init() {
     pollHub();
     if (state.pendingOfflineSearch) {
       state.pendingOfflineSearch = false;
-      runSearch();
+      runSearch(1);
     }
   });
 
@@ -614,12 +699,12 @@ async function init() {
     else if (e.dataTransfer) { const t = e.dataTransfer.getData("text"); if (t) { qInp.value = t; syncAddBtn(); } }
   });
 
-  $("searchForm").addEventListener("submit", (e) => { e.preventDefault(); clearTimeout(state.searchTimer); runSearch(); });
+  $("searchForm").addEventListener("submit", (e) => { e.preventDefault(); clearTimeout(state.searchTimer); runSearch(1); });
   $("searchQuery").addEventListener("input", () => {
     clearTimeout(state.searchTimer);
     const q = $("searchQuery").value.trim();
     if (!q) { renderSearchIdle(); return; }
-    if (q.length >= 3) state.searchTimer = setTimeout(runSearch, 400);
+    if (q.length >= 3) state.searchTimer = setTimeout(() => runSearch(1), 400);
   });
 
   let tokVis = false;

@@ -107,11 +107,11 @@ def apply_workstation_patches(dash_js):
     if old_custom in js:
         js = js.replace(old_custom, new_custom, 1)
 
-    # 5. Allow queuing magnets and .torrent files while offline; inform user it will start automatically when online
+    # 5. Allow queuing magnets and .torrent files while offline; show clean Added to queue toast
     old_add_text = "  async function addText(text, extra) {\n    var pref = getEnginePref(), useWr = (pref === 'webtorrent' || pref === 'both' || !!S.webtorrent_enabled);"
     new_add_text = (
         "  async function addText(text, extra) {\n"
-        "    if (navigator.onLine === false) { toast('Offline — queued and will start when internet returns'); }\n"
+        "    if (navigator.onLine === false) { toast('Added to queue'); }\n"
         "    var pref = getEnginePref(), useWr = (pref === 'webtorrent' || pref === 'both' || !!S.webtorrent_enabled);"
     )
     if old_add_text in js:
@@ -120,7 +120,7 @@ def apply_workstation_patches(dash_js):
     old_import = "  async function importFiles(files) {\n    files = Array.prototype.filter.call(files || [], function (f) { return /\\.torrent$/i.test(f.name); });"
     new_import = (
         "  async function importFiles(files) {\n"
-        "    if (navigator.onLine === false) { toast('Offline — queued and will start when internet returns'); }\n"
+        "    if (navigator.onLine === false) { toast('Added to queue'); }\n"
         "    files = Array.prototype.filter.call(files || [], function (f) { return /\\.torrent$/i.test(f.name); });"
     )
     if old_import in js:

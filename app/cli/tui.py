@@ -63,8 +63,14 @@ def _queue_title(all_jobs, tab, shown_count, selected_idx):
     pos = f" · {selected_idx + 1}/{shown_count}" if shown_count else ""
     return "  ".join(pills) + f"[dim]{pos}[/dim]"
 
+def _fmt_result_size(item):
+    if item.get("size_label"):
+        return str(item["size_label"])
+    sz = int(item.get("size") or 0)
+    return fmt_bytes(sz) if sz > 0 else "--"
+
 def build_tui_layout(st, *, selected_idx=0, active_tab="all", show_inspector=False,
-                     cmd_notice="", web_url=None, api_port=None, width=100):
+                     cmd_notice="", web_url=None, api_port=None, width=100, search_state=None):
     """Build the adaptive Rich Layout for the KYOKO terminal workspace."""
     from rich.table import Table
     from rich.panel import Panel
@@ -77,6 +83,7 @@ def build_tui_layout(st, *, selected_idx=0, active_tab="all", show_inspector=Fal
     jobs = filter_jobs(all_jobs, active_tab)
     selected_idx = max(0, min(selected_idx, len(jobs) - 1)) if jobs else 0
     narrow = width < 96
+    in_search = bool(search_state and search_state.get("open"))
 
     layout = Layout()
     sections = [
@@ -84,7 +91,7 @@ def build_tui_layout(st, *, selected_idx=0, active_tab="all", show_inspector=Fal
         Layout(name="telemetry", size=5),
         Layout(name="queue", ratio=1),
     ]
-    if show_inspector and jobs:
+    if not in_search and show_inspector and jobs:
         sections.append(Layout(name="inspector", size=8))
     sections.append(Layout(name="footer", size=4))
     layout.split_column(*sections)
@@ -129,6 +136,78 @@ def build_tui_layout(st, *, selected_idx=0, active_tab="all", show_inspector=Fal
     )
     layout["telemetry"].update(t_grid)
 
+    if in_search:
+        s_items = search_state.get("items") or []
+        s_idx = max(0, min(int(search_state.get("idx", 0)), len(s_items) - 1)) if s_items else 0
+        search_state["idx"] = s_idx
+        sq = search_state.get("query") or ""
+        pg = int(search_state.get("page") or 1)
+        tot_pg = max(1, int(search_state.get("total_pages") or 1))
+        has_more = bool(search_state.get("has_more"))
+        tot_cnt = int(search_state.get("total") or len(s_items))
+        more_tag = " · [bold]more available (press n)[/bold]" if has_more and s_items else ""
+        s_title = f"[bold {C_ACCENT}]Search[/bold {C_ACCENT}] \"{sq}\" · {tot_cnt} result{'s' if tot_cnt != 1 else ''} · Page {pg}/{tot_pg}{more_tag}"
+        if search_state.get("error"):
+            err_msg = Align.center(
+                Text.assemble(
+                    ("Search error\n", f"bold {C_ERR}"),
+                    (str(search_state["error"]) + "\n", "dim"),
+                    ("Press ", "dim"), ("f", f"bold {C_ACCENT}"), (" to search again or ", "dim"), ("esc", f"bold {C_ACCENT}"), (" to return", "dim"),
+                ),
+                vertical="middle",
+            )
+            layout["queue"].update(Panel(err_msg, title=s_title, title_align="left", box=box.ROUNDED, border_style=C_BORDER))
+        elif not s_items:
+            empty_s = Align.center(
+                Text.assemble(
+                    ("No results found\n", "bold"),
+                    ("Press ", "dim"), ("f", f"bold {C_ACCENT}"), (" for another query or ", "dim"), ("esc", f"bold {C_ACCENT}"), (" to return to queue", "dim"),
+                ),
+                vertical="middle",
+            )
+            layout["queue"].update(Panel(empty_s, title=s_title, title_align="left", box=box.ROUNDED, border_style=C_BORDER))
+        else:
+            s_table = Table(expand=True, box=box.SIMPLE, header_style="bold dim", border_style=C_BORDER, pad_edge=False)
+            s_table.add_column("", width=2, no_wrap=True)
+            s_table.add_column("#", style="dim", width=3, justify="right", no_wrap=True)
+            s_table.add_column("Torrent", ratio=4, overflow="ellipsis", no_wrap=True)
+            s_table.add_column("Size", width=10, justify="right", no_wrap=True)
+            s_table.add_column("Seeds", width=7, justify="right", no_wrap=True)
+            if not narrow:
+                s_table.add_column("Source", style="dim", width=14, overflow="ellipsis", no_wrap=True)
+            w_start = max(0, s_idx - 10)
+            for i in range(w_start, len(s_items)):
+                it = s_items[i]
+                is_sel = i == s_idx
+                pointer = f"[bold {C_ACCENT}]❯[/bold {C_ACCENT}]" if is_sel else " "
+                seeds = int(it.get("seeders") or 0)
+                seed_style = C_OK if seeds >= 10 else (C_WARN if seeds > 0 else "dim")
+                row = [
+                    pointer,
+                    str(i + 1),
+                    str(it.get("name") or "Untitled"),
+                    _fmt_result_size(it),
+                    f"[{seed_style}]{seeds}[/{seed_style}]",
+                ]
+                if not narrow:
+                    row.append(str(it.get("source") or "Web"))
+                s_table.add_row(*row, style="bold" if is_sel else "")
+            layout["queue"].update(Panel(s_table, title=s_title, title_align="left", box=box.ROUNDED, border_style=C_BORDER))
+
+        keys_row = Text.assemble(
+            ("↑↓", f"bold {C_ACCENT}"), (" select  ", "dim"),
+            ("a/Enter", f"bold {C_ACCENT}"), (" add  ", "dim"),
+            ("y", f"bold {C_ACCENT}"), (" copy magnet  ", "dim"),
+            ("n", f"bold {C_ACCENT}"), (" more/next  ", "dim"),
+            ("b", f"bold {C_ACCENT}"), (" prev  ", "dim"),
+            ("f", f"bold {C_ACCENT}"), (" new search  ", "dim"),
+            ("esc", f"bold {C_ACCENT}"), (" back\n", "dim"),
+            ("❯ ", f"bold {C_ACCENT}"),
+            (cmd_notice or "Select a torrent and press a/Enter to add to queue.", ""),
+        )
+        layout["footer"].update(Panel(keys_row, box=box.ROUNDED, border_style=C_BORDER, padding=(0, 1)))
+        return layout, selected_idx
+
     q_title = _queue_title(all_jobs, active_tab, len(jobs), selected_idx)
     if not jobs:
         empty_label = "Queue is empty" if not all_jobs else f"No {active_tab} transfers"
@@ -136,7 +215,8 @@ def build_tui_layout(st, *, selected_idx=0, active_tab="all", show_inspector=Fal
             Text.assemble(
                 (empty_label + "\n", "bold"),
                 ("Press ", "dim"), ("a", f"bold {C_ACCENT}"),
-                (" to add, ", "dim"), ("/", f"bold {C_ACCENT}"),
+                (" to add, ", "dim"), ("f", f"bold {C_ACCENT}"),
+                (" to search, ", "dim"), ("/", f"bold {C_ACCENT}"),
                 (" for commands, or ", "dim"), ("w", f"bold {C_ACCENT}"),
                 (" to open Web Hub", "dim"),
             ),
@@ -207,9 +287,10 @@ def build_tui_layout(st, *, selected_idx=0, active_tab="all", show_inspector=Fal
 
     keys_row = Text.assemble(
         ("a", f"bold {C_ACCENT}"), (" add  ", "dim"),
+        ("f", f"bold {C_ACCENT}"), (" search  ", "dim"),
         ("p", f"bold {C_ACCENT}"), (" pause  ", "dim"),
         ("i", f"bold {C_ACCENT}"), (" inspect  ", "dim"),
-        ("y", f"bold {C_ACCENT}"), (" copy magnet  ", "dim"),
+        ("y", f"bold {C_ACCENT}"), (" copy  ", "dim"),
         ("1-5", f"bold {C_ACCENT}"), (" filter  ", "dim"),
         ("t", f"bold {C_ACCENT}"), (" alt  ", "dim"),
         ("d", f"bold {C_ACCENT}"), (" remove  ", "dim"),
@@ -233,6 +314,136 @@ import webbrowser
 from app.core.config import CONFIG, fmt_bytes, ensure_rich_installed
 
 _CLI_BROWSERS = frozenset({"w3m", "lynx", "links", "links2", "elinks", "browsh"})
+
+
+def _friendly_search_error(exc):
+    msg = str(exc or "").strip()
+    low = msg.lower()
+    if any(k in low for k in ("timed out", "timeout")):
+        return "Search timed out — please try again."
+    if any(k in low for k in ("getaddrinfo", "name or service", "nodename", "temporary failure", "network is unreachable", "urlopen error", "connection refused", "dns")):
+        return "No internet connection — cannot search right now."
+    return msg or "Search unavailable right now."
+
+
+def _new_search_state():
+    return {
+        "open": False,
+        "query": "",
+        "items": [],
+        "page": 1,
+        "total": 0,
+        "total_pages": 1,
+        "has_more": False,
+        "idx": 0,
+        "pages": {},
+        "error": "",
+    }
+
+
+def _execute_terminal_search(manager, search_state, query=None, page=1, page_size=12):
+    q = str(query if query is not None else search_state.get("query") or "").strip()
+    if not q:
+        search_state["error"] = "Enter a search query."
+        return False, "Enter a search query."
+
+    new_query = q != search_state.get("query")
+    if new_query:
+        search_state["pages"] = {}
+        search_state["query"] = q
+
+    cached = search_state["pages"].get(page)
+    if cached is not None:
+        search_state["open"] = True
+        search_state["items"] = cached["items"]
+        search_state["page"] = page
+        search_state["total"] = cached["total"]
+        search_state["total_pages"] = cached["total_pages"]
+        search_state["has_more"] = cached["has_more"]
+        search_state["idx"] = 0
+        search_state["error"] = ""
+        return True, f"Showing page {page} for '{q}'."
+
+    try:
+        if q.lower().startswith(("http://", "https://")):
+            res = manager.search_custom_url(q)
+        else:
+            res = manager.search_torrents_paged(
+                q,
+                source="all",
+                sort_by="seeders",
+                page=page,
+                page_size=page_size,
+                min_seeders=0,
+            )
+    except Exception as exc:
+        err = _friendly_search_error(exc)
+        search_state["open"] = True
+        search_state["error"] = err
+        search_state["items"] = []
+        search_state["has_more"] = False
+        return False, err
+
+    if not res or not res.get("ok"):
+        err = _friendly_search_error((res or {}).get("error") or "Search unavailable right now.")
+        search_state["open"] = True
+        search_state["error"] = err
+        search_state["items"] = []
+        search_state["has_more"] = False
+        return False, err
+
+    items = list(res.get("results") or [])
+    total = int(res.get("total") or len(items))
+    tot_pages = max(1, int(res.get("total_pages") or res.get("loaded_pages") or 1))
+    has_more = bool((res.get("has_more") or res.get("more_available")) and items)
+
+    search_state["open"] = True
+    search_state["items"] = items
+    search_state["page"] = int(res.get("page") or page)
+    search_state["total"] = total
+    search_state["total_pages"] = tot_pages
+    search_state["has_more"] = has_more
+    search_state["idx"] = 0
+    search_state["error"] = ""
+    search_state["pages"][search_state["page"]] = {
+        "items": items,
+        "total": total,
+        "total_pages": tot_pages,
+        "has_more": has_more,
+    }
+    if not items:
+        return True, f"No results for '{q}'."
+    more_hint = " · press n for more" if has_more else ""
+    return True, f"{total} result(s) for '{q}' (page {search_state['page']}/{tot_pages}{more_hint})."
+
+
+def _print_plain_search_results(search_state):
+    items = search_state.get("items") or []
+    q = search_state.get("query") or ""
+    pg = int(search_state.get("page") or 1)
+    tot_pg = max(1, int(search_state.get("total_pages") or 1))
+    has_more = bool(search_state.get("has_more"))
+    if search_state.get("error"):
+        print(f"  Search error: {search_state['error']}", flush=True)
+        return
+    if not items:
+        print(f"  No results found for '{q}'.", flush=True)
+        return
+    more_lbl = " · more available (/more)" if has_more else ""
+    print(f"  Search \"{q}\" — Page {pg}/{tot_pg}{more_lbl}", flush=True)
+    for i, it in enumerate(items, 1):
+        name = str(it.get("name") or "Untitled")[:68]
+        sz = _fmt_result_size(it)
+        seeds = int(it.get("seeders") or 0)
+        src = str(it.get("source") or "Web")
+        print(f"  [{i:2d}] {name:68s}  {sz:>9s}  {seeds:4d}s  {src}", flush=True)
+    nav = []
+    if pg > 1:
+        nav.append("/prev")
+    if has_more or pg < tot_pg:
+        nav.append("/more")
+    nav_str = (" | " + " / ".join(nav)) if nav else ""
+    print(f"  Use /pick <#> to add to queue, /copy <#> to copy magnet{nav_str}", flush=True)
 
 
 def open_web_url_safely(url):
@@ -318,7 +529,9 @@ def _poll_key_event():
             return "eof"
         if ch == b"\x03":
             return "ctrl_c"
-        if ch in (b"\r", b"\n", b":", b"/"):
+        if ch in (b"\r", b"\n"):
+            return "enter"
+        if ch in (b":", b"/"):
             return "prompt"
         if ch == b"\x1b":
             seq = b""
@@ -346,7 +559,9 @@ def _poll_key_event():
                     return "ctrl_c"
                 if ch == "\x1b":
                     return "esc"
-                if ch in ("\r", "\n", ":", "/"):
+                if ch in ("\r", "\n"):
+                    return "enter"
+                if ch in (":", "/"):
                     return "prompt"
                 if ch in ("\x00", "\xe0"):
                     code = msvcrt.getwch()
@@ -370,12 +585,12 @@ def _run_plain_repl(manager, api_port, api_token, web_url=None):
     if api_token:
         print(f"  Token:       {api_token}", flush=True)
     print(
-        "  Commands: /add <uri>, /web (or w), /search <q>, /status, /pause <id|all>, "
-        "/resume <id|all>, /remove <id>, /mode <auto|normal|webtorrent|both>, /alt, /clear, /pair, /quit",
+        "  Commands: /add <uri>, /search <q>, /more, /prev, /pick <#>, /copy <#>, /web (or w), "
+        "/status, /pause <id|all>, /resume <id|all>, /remove <id>, /mode <auto|normal|webtorrent|both>, /alt, /clear, /pair, /quit",
         flush=True,
     )
 
-    state = {"idx": 0, "tab": "all", "inspector": False, "notice": ""}
+    state = {"idx": 0, "tab": "all", "inspector": False, "notice": "", "search": _new_search_state()}
     ctrl_c_until = 0.0
 
     while True:
@@ -403,6 +618,10 @@ def _run_plain_repl(manager, api_port, api_token, web_url=None):
             cmd = "/help"
         elif low in ("s", "status"):
             cmd = "/status"
+        elif low in ("n", "more", "next"):
+            cmd = "/more"
+        elif low in ("b", "prev"):
+            cmd = "/prev"
 
         parts = cmd.lstrip("/").split(maxsplit=1)
         verb = parts[0].lower()
@@ -428,7 +647,9 @@ def _run_plain_repl(manager, api_port, api_token, web_url=None):
         )
         if should_quit:
             break
-        if state.get("notice"):
+        if verb in ("search", "find", "more", "next", "prev") and state["search"].get("open"):
+            _print_plain_search_results(state["search"])
+        elif state.get("notice"):
             print(f"  {state['notice']}", flush=True)
 
 
@@ -436,21 +657,24 @@ def _handle_slash_command(manager, raw, open_prompt, state, web_url, api_port, a
     cleaned = raw.lstrip("/")
     known = (
         "add ", "pause", "resume", "remove", "rm", "del", "category", "parallel", "limit",
-        "alt", "seq", "rss", "search", "mode", "clear", "web", "open", "pair", "info",
-        "help", "?", "quit", "exit", "q",
+        "alt", "seq", "rss", "search", "find", "more", "next", "prev", "pick", "get", "copy",
+        "mode", "clear", "web", "open", "pair", "info", "help", "?", "quit", "exit", "q",
     )
     if open_prompt == "add " and not cleaned.lower().startswith(known):
         cleaned = "add " + raw
+    elif open_prompt == "search " and not cleaned.lower().startswith(known):
+        cleaned = "search " + raw
 
     parts = cleaned.split(maxsplit=1)
     verb = parts[0].lower()
     arg = parts[1].strip() if len(parts) > 1 else ""
+    sstate = state.setdefault("search", _new_search_state())
 
     if verb in ("quit", "exit", "q"):
         return True
     elif verb == "add" and arg:
         res = manager.add_batch(raw_text=arg)
-        state["notice"] = res.get("warning") or res.get("error") or f"Added {res.get('added', 0)} transfer(s)."
+        state["notice"] = res.get("warning") or res.get("error") or "Added to queue"
     elif verb == "mode":
         if arg in ("auto", "normal", "webtorrent", "both"):
             manager.update_settings({"torrent_engine_mode": arg})
@@ -489,14 +713,49 @@ def _handle_slash_command(manager, raw, open_prompt, state, web_url, api_port, a
     elif verb == "rss":
         res = manager.poll_rss_feeds()
         state["notice"] = f"Polled RSS feeds — queued {res.get('added', 0)} item(s)."
-    elif verb == "search" and arg:
-        res = manager.search_torrents(arg)
-        items = res.get("results") or []
-        if items:
-            top = items[0]
-            state["notice"] = f"{len(items)} result(s). Top: {top['name'][:48]} ({top['seeders']}s) — press w or /web for Hub."
+    elif verb in ("search", "find") and arg:
+        _ok, msg = _execute_terminal_search(manager, sstate, query=arg, page=1)
+        state["notice"] = msg
+    elif verb in ("more", "next"):
+        if not sstate.get("query"):
+            state["notice"] = "Run /search <query> first."
+        elif not sstate.get("has_more") and sstate.get("page", 1) >= sstate.get("total_pages", 1):
+            state["notice"] = "No more results available."
         else:
-            state["notice"] = f"No results for '{arg}'."
+            _ok, msg = _execute_terminal_search(manager, sstate, page=int(sstate.get("page") or 1) + 1)
+            state["notice"] = msg
+    elif verb == "prev":
+        if not sstate.get("query"):
+            state["notice"] = "Run /search <query> first."
+        elif int(sstate.get("page") or 1) <= 1:
+            state["notice"] = "Already on page 1."
+        else:
+            _ok, msg = _execute_terminal_search(manager, sstate, page=int(sstate.get("page") or 1) - 1)
+            state["notice"] = msg
+    elif verb in ("pick", "get") and arg.isdigit():
+        idx = int(arg) - 1
+        items = sstate.get("items") or []
+        if 0 <= idx < len(items):
+            mag = items[idx].get("magnet") or ""
+            if mag:
+                res = manager.add_batch(raw_text=mag)
+                state["notice"] = res.get("warning") or res.get("error") or "Added to queue"
+            else:
+                state["notice"] = "Selected result has no magnet link."
+        else:
+            state["notice"] = f"Pick a result number between 1 and {len(items)}." if items else "Run /search <query> first."
+    elif verb == "copy" and arg.isdigit():
+        idx = int(arg) - 1
+        items = sstate.get("items") or []
+        if 0 <= idx < len(items):
+            mag = items[idx].get("magnet") or ""
+            if mag:
+                ok = _copy_clipboard(mag)
+                state["notice"] = "Copied magnet link." if ok else f"Magnet: {mag[:64]}"
+            else:
+                state["notice"] = "Selected result has no magnet link."
+        else:
+            state["notice"] = f"Pick a result number between 1 and {len(items)}." if items else "Run /search <query> first."
     elif verb == "info":
         state["inspector"] = not state["inspector"]
         state["notice"] = f"Inspector {'opened' if state['inspector'] else 'closed'}."
@@ -510,7 +769,7 @@ def _handle_slash_command(manager, raw, open_prompt, state, web_url, api_port, a
         _opened, msg = open_web_url_safely(target)
         state["notice"] = msg
     else:
-        state["notice"] = "Commands: /add /web /search /mode /pause /resume /remove /category /limit /alt /rss /pair /clear /quit"
+        state["notice"] = "Commands: /add /search /more /prev /pick /copy /web /mode /pause /resume /remove /limit /alt /rss /pair /clear /quit"
     return False
 
 
@@ -529,7 +788,8 @@ def run_terminal_tui(manager, web_url=None, api_port=None, api_token=None):
         "idx": 0, "tab": "all", "inspector": False,
         "confirm_del_id": None, "confirm_del_until": 0.0,
         "ctrl_c_until": 0.0,
-        "notice": "Ready. Press a to add, w to launch Web Hub, i to inspect, or / for commands.",
+        "search": _new_search_state(),
+        "notice": "Ready. Press a to add, f to search torrents, w to launch Web Hub, or / for commands.",
     }
     tab_keys = {num: key for key, num, _ in FILTER_TABS}
     is_posix_tty = platform.system().lower() != "windows" and sys.stdin.isatty()
@@ -544,6 +804,7 @@ def run_terminal_tui(manager, web_url=None, api_port=None, api_token=None):
             web_url=effective_url,
             api_port=api_port,
             width=console.size.width,
+            search_state=state["search"],
         )
         state["idx"] = clamped
         return layout
@@ -584,10 +845,72 @@ def run_terminal_tui(manager, web_url=None, api_port=None, api_token=None):
                         state["notice"] = "Press Ctrl+C again within 2.5s to quit Kyoko (y copies magnet, q quits)."
                         continue
                     state["ctrl_c_until"] = 0.0
+
+                    sstate = state["search"]
+                    if sstate["open"]:
+                        if ev in ("esc", "q"):
+                            sstate["open"] = False
+                            state["notice"] = "Returned to queue."
+                            continue
+                        elif ev == "prompt":
+                            open_prompt = True
+                            break
+                        elif ev == "f":
+                            open_prompt = "search "
+                            break
+                        elif ev in ("up", "k"):
+                            sstate["idx"] = max(0, int(sstate.get("idx") or 0) - 1)
+                            continue
+                        elif ev in ("down", "j"):
+                            sstate["idx"] = int(sstate.get("idx") or 0) + 1
+                            continue
+                        elif ev in ("enter", "a"):
+                            items = sstate.get("items") or []
+                            idx = int(sstate.get("idx") or 0)
+                            if items and 0 <= idx < len(items):
+                                mag = items[idx].get("magnet") or ""
+                                if mag:
+                                    res = manager.add_batch(raw_text=mag)
+                                    state["notice"] = res.get("warning") or res.get("error") or "Added to queue"
+                                else:
+                                    state["notice"] = "Selected result has no magnet link."
+                            continue
+                        elif ev == "y":
+                            items = sstate.get("items") or []
+                            idx = int(sstate.get("idx") or 0)
+                            if items and 0 <= idx < len(items):
+                                mag = items[idx].get("magnet") or ""
+                                if mag:
+                                    ok = _copy_clipboard(mag)
+                                    state["notice"] = "Copied magnet link." if ok else f"Magnet: {mag[:56]}"
+                            continue
+                        elif ev in ("n", "m"):
+                            cur_pg = int(sstate.get("page") or 1)
+                            if not sstate.get("has_more") and cur_pg >= int(sstate.get("total_pages") or 1):
+                                state["notice"] = "No more results available."
+                            else:
+                                state["notice"] = f"Loading page {cur_pg + 1}..."
+                                live.update(render())
+                                _ok, msg = _execute_terminal_search(manager, sstate, page=cur_pg + 1)
+                                state["notice"] = msg
+                            continue
+                        elif ev in ("b", "p"):
+                            cur_pg = int(sstate.get("page") or 1)
+                            if cur_pg <= 1:
+                                state["notice"] = "Already on page 1."
+                            else:
+                                _ok, msg = _execute_terminal_search(manager, sstate, page=cur_pg - 1)
+                                state["notice"] = msg
+                            continue
+                        continue
+
                     if ev not in ("d", "x"):
                         state["confirm_del_id"] = None
-                    if ev == "prompt":
+                    if ev in ("prompt", "enter"):
                         open_prompt = True
+                        break
+                    elif ev == "f":
+                        open_prompt = "search "
                         break
                     elif ev in ("up", "k"):
                         state["idx"] = max(0, state["idx"] - 1)
@@ -673,9 +996,11 @@ def run_terminal_tui(manager, web_url=None, api_port=None, api_token=None):
         if not open_prompt:
             continue
 
-        console.print(f"\n[bold {C_ACCENT}]* KYOKO[/bold {C_ACCENT}] [dim](/add /web /search /mode /pause /resume /remove /category /limit /alt /seq /rss /pair /clear /quit)[/dim]")
+        console.print(f"\n[bold {C_ACCENT}]* KYOKO[/bold {C_ACCENT}] [dim](/add /search /more /prev /pick /web /mode /pause /resume /remove /limit /alt /seq /rss /pair /clear /quit)[/dim]")
         if open_prompt == "add ":
             console.print("[dim]Paste magnet URI, info hash, or .torrent path (Ctrl+C cancels):[/dim]")
+        elif open_prompt == "search ":
+            console.print("[dim]Enter torrent search query or feed URL (Ctrl+C cancels):[/dim]")
         try:
             raw = console.input(f"[bold {C_ACCENT}]❯ [/bold {C_ACCENT}]").strip()
         except EOFError:
@@ -686,4 +1011,3 @@ def run_terminal_tui(manager, web_url=None, api_port=None, api_token=None):
             continue
         if raw and _handle_slash_command(manager, raw, open_prompt, state, effective_url, api_port, api_token):
             break
-
