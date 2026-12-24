@@ -154,7 +154,7 @@ SECTIONS = [
         "rows": [
             ("dl_limit", "mono", "Download speed limit", "0 means unlimited. Examples: 512K, 2M, 10M.", {"ph": "0"}),
             ("ul_limit", "mono", "Upload speed limit", "0 means unlimited. Examples: 512K, 2M.", {"ph": "0"}),
-            ("dl_ul_limit", "mono", "Upload limit while downloading", "Caps upload while downloading to save data (does not throttle publishing or seeding). 0 = unlimited.", {"ph": "64K", "presets": [("32K", "32K"), ("64K", "64K"), ("128K", "128K"), ("256K", "256K"), ("0", "Off")]}),
+            ("dl_ul_limit", "mono", "Upload limit while downloading", "Caps upload while downloading to save data (does not throttle publishing or seeding). 0 = unlimited; use 1K for minimum.", {"ph": "64K", "presets": [("32K", "32K"), ("64K", "64K"), ("128K", "128K"), ("256K", "256K"), ("0", "Off")]}),
             ("alt_speed_enabled", "switch", "Use alternative speed limits", "Apply secondary bandwidth caps immediately.", {}),
             ("alt_dl_limit", "mono", "Alternative download limit", "Examples: 512K, 2M.", {"ph": "2M"}),
             ("alt_ul_limit", "mono", "Alternative upload limit", "Examples: 128K, 512K.", {"ph": "512K"}),
