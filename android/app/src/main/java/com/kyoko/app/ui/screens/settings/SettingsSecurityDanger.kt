@@ -167,11 +167,20 @@ fun SettingsSecurityPage(
         M3ESectionLabel("Danger Zone")
         M3ECardGroup {
             M3EActionTile(
+                title = "Clear downloaded files",
+                subtitle = "Delete stored files on disk; keep settings & history",
+                icon = KyokoIconName.FolderOpen,
+                danger = true,
+                index = 0,
+                count = 4,
+                onClick = { showClearFilesConfirm = true },
+            )
+            M3EActionTile(
                 title = "Reset settings",
                 subtitle = "Restore defaults; keep downloads",
                 icon = KyokoIconName.Refresh,
-                index = 0,
-                count = 3,
+                index = 1,
+                count = 4,
                 onClick = { showResetConfirm = true },
             )
             M3EActionTile(
@@ -179,8 +188,8 @@ fun SettingsSecurityPage(
                 subtitle = "Clear history, searches, and records",
                 icon = KyokoIconName.Trash,
                 danger = true,
-                index = 1,
-                count = 3,
+                index = 2,
+                count = 4,
                 onClick = { showDeleteAllConfirm = true },
             )
             M3EActionTile(
@@ -188,8 +197,8 @@ fun SettingsSecurityPage(
                 subtitle = "Immediately clear history, searches, and logs",
                 icon = KyokoIconName.ShieldAlert,
                 danger = true,
-                index = 2,
-                count = 3,
+                index = 3,
+                count = 4,
                 onClick = { showPanicWipeConfirm = true },
             )
         }
