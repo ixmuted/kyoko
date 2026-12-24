@@ -90,6 +90,7 @@ DEFAULT_SETTINGS = {
     "time_format": "12h",
     "ext_landing_page": "/",
     "regex_search_default": False,
+    "auto_search_as_you_type": False,
     "min_seeders_default": 0,
     "lan_enabled": False,
     "lan_allowed_ips": "",

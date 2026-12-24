@@ -79,6 +79,28 @@ jobs:
           archive: false
           retention-days: 30
 
+  package-web-terminal:
+    name: Package Web & Terminal (Minimal ZIP)
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Create minimal browser/terminal archive
+        run: |
+          mkdir -p dist
+          zip -r dist/Kyoko-Web-Terminal.zip main.py requirements.txt app -x "*/__pycache__/*" "*.pyc" "*.pyo"
+
+      - name: Upload web/terminal artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Kyoko-Web-Terminal
+          path: dist/Kyoko-Web-Terminal.zip
+          archive: false
+          retention-days: 30
+
   build-windows:
     name: Build Windows (x64 portable)
     needs: test

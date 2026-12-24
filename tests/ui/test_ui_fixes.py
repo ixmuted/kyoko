@@ -206,7 +206,8 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn(".dir-path-input { flex: 1 1 0;", UI_CSS_PAGES)
 
         # 3. Equal-width Settings controls across select/num/time/text (240px)
-        self.assertIn(".row-ctl > .kdd, .row-ctl > .input { width: 240px !important;", UI_CSS_PAGES)
+        self.assertIn('.row-ctl > .kdd, .row-ctl > .input:not([type="time"]) { width: 240px !important;', UI_CSS_PAGES)
+        self.assertIn('.row-ctl > .input[type="time"] { width: 132px !important;', UI_CSS_PAGES)
         self.assertIn('data-w="240px"', html)
         self.assertIn('type="number" style="width:240px"', html)
         self.assertIn("wrap.style.width = sel.dataset.w;", CORE_JS)
@@ -287,6 +288,60 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertEqual(mgr.jobs["j1"]["status"], "complete")
         self.assertFalse(mgr.jobs["j1"]["manual_seed_override"])
         self.assertEqual(calls[2][0], "aria2.forcePause")
+
+    def test_desktop_sidebar_fonts_autosearch_recents_widget_and_ci(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+        from app.core.config import DEFAULT_SETTINGS
+        from app.ui.pages.settings import render_settings_page
+        from app.ui.pages.workstation import build_ui_html
+        from app.ui.scripts.core import CORE_JS
+        from app.ui.scripts.workstation import DASH_JS as WORKSTATION_JS
+
+        # Auto-search off by default + setting toggle present
+        self.assertFalse(DEFAULT_SETTINGS.get("auto_search_as_you_type"))
+        self.assertIn("S.auto_search_as_you_type", WORKSTATION_JS)
+        mgr = SimpleNamespace(settings=dict(DEFAULT_SETTINGS), download_dir="/tmp")
+        s_html = render_settings_page(mgr, 6888, "tok")
+        self.assertIn('data-setting-row="auto_search_as_you_type"', s_html)
+
+        # Font dropdown shows names only (no parenthetical descriptions)
+        self.assertIn(">Atelier</option>", s_html)
+        self.assertIn(">Modern</option>", s_html)
+        self.assertIn(">Classic Serif</option>", s_html)
+        self.assertNotIn("Atelier (Fraunces + DM Sans)", s_html)
+        self.assertNotIn("Modern (Bricolage + Jakarta)", s_html)
+
+        # Clock inputs stay compact (132px) while other inputs are 240px
+        self.assertIn('type="time" style="width:132px"', s_html)
+
+        # Sidebar shows "Your Desktop" with monitor SVG instead of Local + green dot
+        w_html = build_ui_html(6888, "tok", settings=dict(DEFAULT_SETTINGS))
+        self.assertIn('<span id="sbStatusText">Your Desktop</span>', w_html)
+        self.assertIn('class="sb-conn-ico" id="sbConnDot"', w_html)
+
+        # History deletion refreshes sidebar recents
+        self.assertIn("window.refreshSidebarRecents", CORE_JS)
+        self.assertIn("delete_history", CORE_JS)
+
+        # Android widget preview renamed to Example 1/2/3 & non-stretched layout
+        repo_root = Path(__file__).resolve().parents[2]
+        preview_xml = (repo_root / "android/app/src/main/res/layout/widget_kyoko_preview.xml").read_text(encoding="utf-8")
+        self.assertIn('android:text="Example 1"', preview_xml)
+        self.assertIn('android:text="Example 2"', preview_xml)
+        self.assertIn('android:text="Example 3"', preview_xml)
+        self.assertNotIn("Ubuntu 24.04", preview_xml)
+        self.assertNotIn("Blender Open Movie", preview_xml)
+        self.assertNotIn("Sintel", preview_xml)
+
+        widget_xml = (repo_root / "android/app/src/main/res/layout/widget_kyoko_downloads.xml").read_text(encoding="utf-8")
+        self.assertNotIn('android:adjustViewBounds="true"', widget_xml)
+        self.assertIn('android:scaleType="matrix"', widget_xml)
+
+        # CI minimal browser/terminal ZIP job
+        ci_yml = (repo_root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn("package-web-terminal:", ci_yml)
+        self.assertIn("Kyoko-Web-Terminal.zip", ci_yml)
 
 
 if __name__ == "__main__":
