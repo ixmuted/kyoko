@@ -48,6 +48,7 @@ def seed_created_torrent(mgr, torrent_path, src_path, rec, seed_minutes=0):
         "bt-seed-unverified": "true",
         "seed-ratio": "0.0",
         "seed-time": str(max(0, int(seed_minutes or 0))),
+        "max-upload-limit": "0",
         "bt-tracker": bt_csv,
     }
     gid = mgr.engine.rpc("aria2.addTorrent", [b64, [], opts])
@@ -216,7 +217,9 @@ def toggle_history_seed(mgr, entry_id, enable=None):
     seed_ratio = str(mgr.settings.get("seed_ratio", 0.0) or 0.0)
     if active_jid and active_gid and not active_is_seed_job:
         try:
-            mgr.engine.rpc("aria2.changeOption", [active_gid, {"seed-time": str(seed_mins), "seed-ratio": seed_ratio}])
+            with mgr.lock:
+                _ul_job = str((mgr.jobs.get(active_jid) or {}).get("ul_limit") or "0")
+            mgr.engine.rpc("aria2.changeOption", [active_gid, {"seed-time": str(seed_mins), "seed-ratio": seed_ratio, "max-upload-limit": _ul_job}])
             mgr.engine.rpc("aria2.unpause", [active_gid])
             with mgr.lock:
                 if active_jid in mgr.jobs:
@@ -244,6 +247,7 @@ def toggle_history_seed(mgr, entry_id, enable=None):
         "bt-seed-unverified": "true",
         "seed-ratio": seed_ratio,
         "seed-time": str(seed_mins),
+        "max-upload-limit": "0",
         "bt-tracker": bt_csv,
     }
     try:
@@ -347,7 +351,9 @@ def toggle_job_seed(mgr, job_id, enable=None):
     if not gid:
         return {"ok": False, "error": "Engine handle unavailable — try Start seeding from Library."}
     try:
-        mgr.engine.rpc("aria2.changeOption", [gid, {"seed-time": str(seed_mins), "seed-ratio": seed_ratio}])
+        with mgr.lock:
+            _ul_job = str((mgr.jobs.get(jid) or {}).get("ul_limit") or "0")
+        mgr.engine.rpc("aria2.changeOption", [gid, {"seed-time": str(seed_mins), "seed-ratio": seed_ratio, "max-upload-limit": _ul_job}])
         mgr.engine.rpc("aria2.unpause", [gid])
     except Exception as exc:
         return {"ok": False, "error": f"Could not start seeding: {exc}"}

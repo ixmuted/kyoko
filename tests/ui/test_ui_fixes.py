@@ -532,9 +532,10 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertFalse(stop_res["seeding"])
         self.assertEqual(mgr.jobs, {})
 
-        # 3. Check for updates button is hidden while updating (desktop + modal)
-        self.assertIn("if (btnCheck) btnCheck.classList.add('hidden');", SETTINGS_UPDATES_JS)
-        self.assertIn("if (!keepCheckHidden && btnCheck) btnCheck.classList.remove('hidden');", SETTINGS_UPDATES_JS)
+        # 3. Check for updates & action buttons are hidden while updating/restarting (desktop + modal)
+        self.assertIn("function setActionButtonsHidden(hidden)", SETTINGS_UPDATES_JS)
+        self.assertIn("setActionButtonsHidden(true);", SETTINGS_UPDATES_JS)
+        self.assertIn("if (restartingNow) return;", SETTINGS_UPDATES_JS)
         self.assertIn("btnMCheck.classList.toggle('hidden', btnCheck.classList.contains('hidden'))", SETTINGS_UPDATES_JS)
 
         # 4. Initial skeleton uses delayed reveal so fast local loads never flash on desktop; empty Library skips skeleton
@@ -548,6 +549,58 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         lib_box = empty_lib_html.split('id="libList"', 1)[1].split('id="libSentinel"', 1)[0]
         self.assertNotIn("sr-skel", lib_box)
         self.assertIn("Your library is empty", lib_box)
+
+    def test_download_upload_throttle_strict_libtorrent_and_restarting_ui(self):
+        from app.core.config import DEFAULT_SETTINGS
+        from app.engine.factory import ParallelTorrentManager
+        from app.engine.libtorrent import build_speed_settings_pack, LibtorrentEngine
+        from app.ui.pages.shell import render_settings_page
+        from app.ui.scripts.settings import SETTINGS_UPDATES_JS, SETTINGS_JS
+        from app.ui.styles.pages import UI_CSS_PAGES
+
+        # 1. Default dl_ul_limit is intentionally low (64K) to save user data
+        self.assertEqual(DEFAULT_SETTINGS["dl_ul_limit"], "64K")
+
+        # 2. Strict libtorrent rate limiting prevents uTP/IP-overhead/LAN bypass
+        pack = build_speed_settings_pack(DEFAULT_SETTINGS)
+        self.assertTrue(pack["rate_limit_ip_overhead"])
+        self.assertTrue(pack["rate_limit_utp"])
+        self.assertFalse(pack["ignore_limits_on_local_network"])
+
+        # 3. Handle-level upload cap applies exact bytes/sec or -1 for unlimited
+        calls = []
+        class _FakeHandle:
+            def set_download_limit(self, v): calls.append(("dl", v))
+            def set_upload_limit(self, v): calls.append(("ul", v))
+            def set_sequential_download(self, v): calls.append(("seq", v))
+        eng = LibtorrentEngine.__new__(LibtorrentEngine)
+        eng._apply_opts_to_handle(_FakeHandle(), {"max-upload-limit": "64K"})
+        eng._apply_opts_to_handle(_FakeHandle(), {"max-upload-limit": "0"})
+        self.assertIn(("ul", 64 * 1024), calls)
+        self.assertIn(("ul", -1), calls)
+
+        # 4. Manager caps downloading jobs to dl_ul_limit, but NOT publishing/seeding jobs
+        mgr = ParallelTorrentManager.__new__(ParallelTorrentManager)
+        mgr.settings = dict(DEFAULT_SETTINGS)
+        self.assertEqual(mgr._effective_download_ul_limit({"status": "downloading", "ul_limit": "0"}), "64K")
+        self.assertEqual(mgr._effective_download_ul_limit({"status": "seeding", "ul_limit": "0"}), "0")
+        self.assertEqual(mgr._effective_download_ul_limit({"status": "downloading", "dedupe_key": "seed:abc", "ul_limit": "0"}), "0")
+        self.assertEqual(mgr._effective_download_ul_limit({"status": "downloading", "ul_limit": "32K"}), "32K")
+
+        # 5. Network settings renders equal-sized preset buttons (32K, 64K, 128K, 256K, Off)
+        html = render_settings_page(_DummyManager(), 6888, "tok")
+        self.assertIn('data-key="dl_ul_limit"', html)
+        self.assertIn('data-speed-preset="64K"', html)
+        self.assertIn('data-speed-preset="32K"', html)
+        self.assertIn('data-speed-preset="0"', html)
+        self.assertIn("grid-template-columns: repeat(5, minmax(0, 1fr))", UI_CSS_PAGES)
+        self.assertIn("syncSpeedPresets", SETTINGS_JS)
+
+        # 6. Updater hides buttons during restarting and shows pulsing progress bar
+        self.assertIn(".upd-prog.is-restarting", UI_CSS_PAGES)
+        self.assertIn("restartingNow = true;", SETTINGS_UPDATES_JS)
+        self.assertIn("setActionButtonsHidden(true);", SETTINGS_UPDATES_JS)
+
 
 if __name__ == "__main__":
     unittest.main()
