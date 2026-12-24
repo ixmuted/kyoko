@@ -146,7 +146,7 @@ fun SettingsAppearancePage(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Transfer card density", style = typo.cardTitle, color = palette.inkPrimary)
                     val levels = listOf("minimal", "balanced", "detailed")
-                    val cur = levels.indexOf(settings.cardDetailLevel.lowercase()).coerceAtLeast(1)
+                    val cur = levels.indexOf(settings.cardDetailLevel.lowercase()).takeIf { it >= 0 } ?: 1
                     M3ESegmentedControl(
                         options = listOf("Minimal", "Balanced", "Detailed"),
                         selectedIndex = cur,
