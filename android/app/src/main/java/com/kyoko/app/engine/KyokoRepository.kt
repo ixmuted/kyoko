@@ -503,6 +503,33 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Restore failed.") }
     }
 
+    override suspend fun clearDownloadedFiles(): ActionOutcome = withContext(Dispatchers.IO) {
+        try {
+            val stateCanonical = File(stateDir).canonicalFile
+            val dlPath = _snapshot.value.settings.downloadDir.ifBlank { defaultDownloadDir }
+            val dlDir = File(dlPath).canonicalFile
+            if (!dlDir.exists() || !dlDir.isDirectory) {
+                return@withContext ActionOutcome(ok = true, message = "Download folder is already empty")
+            }
+            if (dlDir == stateCanonical || stateCanonical.path.startsWith(dlDir.path + File.separator)) {
+                return@withContext ActionOutcome(ok = false, error = "Refused to clear app state directory")
+            }
+            var removed = 0
+            val children = dlDir.listFiles().orEmpty()
+            for (child in children) {
+                val c = child.canonicalFile
+                if (c == stateCanonical || c.name.startsWith(".kyoko")) continue
+                val ok = if (child.isDirectory) child.deleteRecursively() else child.delete()
+                if (ok) removed++
+            }
+            _snapshot.value = core.snapshot().toUi()
+            val msg = if (removed == 0) "No stored files to delete" else "Deleted $removed stored item${if (removed == 1) "" else "s"}"
+            ActionOutcome(ok = true, message = msg, count = removed)
+        } catch (e: Exception) {
+            ActionOutcome(ok = false, error = friendlyError(e.message, "Could not clear downloaded files"))
+        }
+    }
+
     override suspend fun deleteAllUserData(): ActionOutcome = withContext(Dispatchers.IO) {
         runCatching {
             val res = core.deleteAllUserData().toUi()
