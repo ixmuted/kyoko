@@ -1,11 +1,12 @@
 package com.kyoko.app.ui.screens.settings
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -113,8 +114,30 @@ fun SettingsScreen(
     AnimatedContent(
         targetState = currentPage,
         transitionSpec = {
-            fadeIn(animationSpec = androidx.compose.animation.core.tween(160)) togetherWith
-                fadeOut(animationSpec = androidx.compose.animation.core.tween(120))
+            val goingForward = initialState == SettingsSubPage.ROOT && targetState != SettingsSubPage.ROOT
+            val goingBack = initialState != SettingsSubPage.ROOT && targetState == SettingsSubPage.ROOT
+            when {
+                goingForward -> ContentTransform(
+                    targetContentEnter = fadeIn(animationSpec = tween(180)) +
+                        slideInHorizontally(animationSpec = tween(200)) { it / 12 },
+                    initialContentExit = fadeOut(animationSpec = tween(140)),
+                    targetContentZIndex = 1f,
+                    sizeTransform = null,
+                )
+                goingBack -> ContentTransform(
+                    targetContentEnter = fadeIn(animationSpec = tween(160)),
+                    initialContentExit = fadeOut(animationSpec = tween(140)) +
+                        slideOutHorizontally(animationSpec = tween(180)) { it / 12 },
+                    targetContentZIndex = 0f,
+                    sizeTransform = null,
+                )
+                else -> ContentTransform(
+                    targetContentEnter = fadeIn(animationSpec = tween(160)),
+                    initialContentExit = fadeOut(animationSpec = tween(120)),
+                    targetContentZIndex = 1f,
+                    sizeTransform = null,
+                )
+            }
         },
         label = "settingsDrill",
         modifier = Modifier.fillMaxSize(),
@@ -122,8 +145,10 @@ fun SettingsScreen(
         if (page == SettingsSubPage.ROOT) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.bgSheet),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (advancedMode) {
@@ -287,12 +312,10 @@ fun SettingsScreen(
             }
         } else {
             val scrollState = rememberScrollState()
-            LaunchedEffect(page) {
-                scrollState.scrollTo(0)
-            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(palette.bgSheet)
                     .clipToBounds()
                     .verticalScroll(scrollState)
                     .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
