@@ -154,6 +154,7 @@ SECTIONS = [
         "rows": [
             ("dl_limit", "mono", "Download speed limit", "0 means unlimited. Examples: 512K, 2M, 10M.", {"ph": "0"}),
             ("ul_limit", "mono", "Upload speed limit", "0 means unlimited. Examples: 512K, 2M.", {"ph": "0"}),
+            ("dl_ul_limit", "mono", "Upload limit while downloading", "Caps upload while downloading to save data (does not throttle publishing or seeding). 0 = unlimited.", {"ph": "64K", "presets": [("32K", "32K"), ("64K", "64K"), ("128K", "128K"), ("256K", "256K"), ("0", "Off")]}),
             ("alt_speed_enabled", "switch", "Use alternative speed limits", "Apply secondary bandwidth caps immediately.", {}),
             ("alt_dl_limit", "mono", "Alternative download limit", "Examples: 512K, 2M.", {"ph": "2M"}),
             ("alt_ul_limit", "mono", "Alternative upload limit", "Examples: 128K, 512K.", {"ph": "512K"}),
@@ -281,6 +282,7 @@ ROW_ICONS = {
     "reuse_uri": "link",
     "dl_limit": "arrow-down",
     "ul_limit": "arrow-up",
+    "dl_ul_limit": "arrow-up",
     "alt_speed_enabled": "gauge",
     "alt_dl_limit": "arrow-down",
     "alt_ul_limit": "arrow-up",
@@ -388,9 +390,23 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
             f'<button class="btn sm" type="button" id="pickDir">{icon("folder", 16)}<span>Browse</span></button></div>'
         )
     else:
-        ctl = f'<input class="input mono" type="text" style="width:240px" {data}{restart}{dis} value="{E(str(val if val is not None else ""))}" placeholder="{E(ex.get("ph", ""))}" aria-label="{E(title)}" autocomplete="off">'
+        presets = ex.get("presets")
+        if presets:
+            cur_up = str(val if val is not None else "").strip().upper()
+            pbtns = "".join(
+                f'<button type="button" class="btn sm speed-preset-btn{" active" if cur_up == pv.upper() else ""}" data-speed-preset="{E(pv)}" data-preset-key="{E(key)}"{dis}>{E(pl)}</button>'
+                for pv, pl in presets
+            )
+            ctl = (
+                f'<div class="speed-preset-ctl">'
+                f'<input class="input mono" type="text" {data}{restart}{dis} value="{E(str(val if val is not None else ""))}" placeholder="{E(ex.get("ph", ""))}" aria-label="{E(title)}" autocomplete="off">'
+                f'<div class="speed-presets" role="group" aria-label="{E(title)} presets">{pbtns}</div>'
+                f'</div>'
+            )
+        else:
+            ctl = f'<input class="input mono" type="text" style="width:240px" {data}{restart}{dis} value="{E(str(val if val is not None else ""))}" placeholder="{E(ex.get("ph", ""))}" aria-label="{E(title)}" autocomplete="off">'
 
-    fill = " fill" if kind == "path" else ""
+    fill = " fill" if (kind == "path" or ex.get("presets")) else ""
     rest = ' <span class="badge warn" title="Applies after restarting Kyoko">restart</span>' if ex.get("restart") and not row_disabled else ""
     plat_badge_html = f' <span class="badge" title="{E(plat_off_tip)}">{E(plat_off_badge)}</span>' if plat_off_badge else ""
     extra = ' <span class="badge" id="notifPermBadge"></span>' if (key == "notify_browser_desktop" and not row_disabled) else ""
