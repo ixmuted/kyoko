@@ -727,6 +727,12 @@ fun KyokoAppRoot(
                                     showToast("Settings restored to defaults")
                                 }
                             },
+                            onClearDownloadedFiles = {
+                                scope.launch {
+                                    val res = client.clearDownloadedFiles()
+                                    showToast(res.message ?: res.error ?: "Cleared stored files", !res.ok)
+                                }
+                            },
                             onDeleteAllData = {
                                 scope.launch {
                                     val res = client.deleteAllUserData()
