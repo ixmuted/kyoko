@@ -15,6 +15,7 @@ const state = {
   pollTimer: null, confirmRmId: null, confirmRmTimer: null,
   addedMagnets: new Set(), searchTimer: null, pairingInFlight: false,
   searchSeq: 0, pendingOfflineSearch: false,
+  activeTab: "queue", lastMainTab: "queue",
 };
 
 let toastTimer = null;
@@ -27,7 +28,18 @@ function showToast(msg, kind) {
   $("toastMsg").textContent = msg;
   el.classList.add("is-show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("is-show"), 2200);
+  toastTimer = setTimeout(() => el.classList.remove("is-show"), 2400);
+}
+
+function friendlyError(err, fallback) {
+  const raw = String((err && err.message) || err || "").trim();
+  if (navigator.onLine === false) return "No internet connection — will resume automatically when online.";
+  if (!raw) return fallback || "Something went wrong.";
+  if (/failed to fetch|networkerror|load failed|err_internet|err_name_not_resolved/i.test(raw)) {
+    return "Network unavailable — please check your connection.";
+  }
+  if (/timeout|aborted/i.test(raw)) return "Request timed out — please try again.";
+  return raw;
 }
 
 function fmtSpeed(bps) {
@@ -82,6 +94,139 @@ const HubAPI = {
   },
   updateSettings: (patch) => hubRequest("/api/settings", patch),
 };
+
+async function fetchJsonWithTimeout(url, ms = 5500) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function standaloneSearch(query) {
+  const q = String(query || "").trim();
+  const enc = encodeURIComponent(q);
+  const providers = [
+    async () => {
+      const data = await fetchJsonWithTimeout(`https://apibay.org/q.php?q=${enc}`);
+      if (!Array.isArray(data)) return [];
+      return data.slice(0, 30).map((row) => {
+        const ih = String(row.info_hash || "").trim();
+        const name = String(row.name || "").trim();
+        if (!ih || ih === "0".repeat(40) || !name) return null;
+        return {
+          name,
+          magnet: `magnet:?xt=urn:btih:${ih}&dn=${encodeURIComponent(name)}`,
+          info_hash: ih.toLowerCase(),
+          size: Number(row.size) || 0,
+          seeders: Number(row.seeders) || 0,
+          source: "APIBay",
+        };
+      }).filter(Boolean);
+    },
+    async () => {
+      const data = await fetchJsonWithTimeout(`https://torrents-csv.com/service/search?q=${enc}&size=25`);
+      const rows = Array.isArray(data && data.torrents) ? data.torrents : (Array.isArray(data) ? data : []);
+      return rows.slice(0, 25).map((row) => {
+        const ih = String(row.infohash || "").trim();
+        const name = String(row.name || "").trim();
+        if (!ih || !name) return null;
+        return {
+          name,
+          magnet: `magnet:?xt=urn:btih:${ih}&dn=${encodeURIComponent(name)}`,
+          info_hash: ih.toLowerCase(),
+          size: Number(row.size_bytes) || 0,
+          seeders: Number(row.seeders) || 0,
+          source: "Torrents-CSV",
+        };
+      }).filter(Boolean);
+    },
+    async () => {
+      const data = await fetchJsonWithTimeout(`https://bitsearch.eu/api/v1/search?q=${enc}&sort=seeders&limit=25`);
+      const rows = Array.isArray(data && data.results) ? data.results : (Array.isArray(data) ? data : []);
+      return rows.slice(0, 25).map((row) => {
+        const name = String(row.title || row.name || "").trim();
+        const ih = String(row.infohash || row.info_hash || "").trim();
+        const mag = String(row.magnet || "").trim() || (ih ? `magnet:?xt=urn:btih:${ih}&dn=${encodeURIComponent(name)}` : "");
+        if (!name || !mag) return null;
+        return {
+          name,
+          magnet: mag,
+          info_hash: ih.toLowerCase(),
+          size: Number(row.size) || 0,
+          seeders: Number(row.seeders) || 0,
+          source: "BitSearch",
+        };
+      }).filter(Boolean);
+    },
+    async () => {
+      const data = await fetchJsonWithTimeout(
+        `https://archive.org/advancedsearch.php?q=${enc}+AND+format%3A%22Archive+BitTorrent%22&fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=downloads&rows=15&page=1&output=json`
+      );
+      const docs = (data && data.response && Array.isArray(data.response.docs)) ? data.response.docs : [];
+      return docs.map((d) => {
+        const ident = String(d.identifier || "").trim();
+        const title = String(d.title || ident).trim();
+        if (!ident) return null;
+        return {
+          name: title,
+          magnet: `https://archive.org/download/${encodeURIComponent(ident)}/${encodeURIComponent(ident)}_archive.torrent`,
+          info_hash: "",
+          size: Number(d.item_size) || 0,
+          seeders: Math.max(1, Math.floor((Number(d.downloads) || 1) / 50)),
+          source: "Internet Archive",
+        };
+      }).filter(Boolean);
+    },
+    async () => {
+      const data = await fetchJsonWithTimeout(`https://yts.mx/api/v2/list_movies.json?query_term=${enc}&limit=10`);
+      const movies = (data && data.data && Array.isArray(data.data.movies)) ? data.data.movies : [];
+      const out = [];
+      for (const mv of movies) {
+        const title = `${mv.title || ""} (${mv.year || ""})`.trim();
+        for (const t of (Array.isArray(mv.torrents) ? mv.torrents : []).slice(0, 2)) {
+          const h = String(t.hash || "").trim();
+          if (!h) continue;
+          const qlabel = `${title} [${t.quality || ""} ${t.type || ""}]`.trim();
+          out.push({
+            name: qlabel,
+            magnet: `magnet:?xt=urn:btih:${h}&dn=${encodeURIComponent(qlabel)}`,
+            info_hash: h.toLowerCase(),
+            size: Number(t.size_bytes) || 0,
+            seeders: Number(t.seeds) || 0,
+            source: "YTS",
+          });
+        }
+      }
+      return out;
+    },
+  ];
+
+  const settled = await Promise.allSettled(providers.map((fn) => fn()));
+  const seen = new Set();
+  const merged = [];
+  let anySucceeded = false;
+  for (const s of settled) {
+    if (s.status === "fulfilled") {
+      anySucceeded = true;
+      for (const item of s.value || []) {
+        const key = item.info_hash || String(item.magnet || "").slice(0, 120);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        merged.push(item);
+      }
+    }
+  }
+  if (!anySucceeded) {
+    throw new Error(navigator.onLine === false ? "No internet connection." : "Public torrent indexes are unreachable right now.");
+  }
+  merged.sort((a, b) => (b.seeders || 0) - (a.seeders || 0));
+  return { ok: true, results: merged.slice(0, 20) };
+}
 
 const sysLightMq = window.matchMedia("(prefers-color-scheme: light)");
 function applyTheme(mode) {
@@ -205,7 +350,7 @@ function renderQueue() {
 
 async function controlTransfer(it, action) {
   try { await HubAPI.controlJob(it.id, action); showToast(action === "pause" ? "Transfer paused" : "Transfer resumed", "ok"); pollHub(); }
-  catch (e) { showToast(e.message || "Action failed", "err"); }
+  catch (e) { showToast(friendlyError(e, "Action failed"), "err"); }
 }
 
 async function removeTransfer(it) {
@@ -218,7 +363,7 @@ async function removeTransfer(it) {
     return;
   }
   try { await HubAPI.controlJob(it.id, "remove"); showToast("Transfer removed", "ok"); pollHub(); }
-  catch (e) { showToast(e.message || "Remove failed", "err"); }
+  catch (e) { showToast(friendlyError(e, "Remove failed"), "err"); }
 }
 
 async function trySilentAutoPair() {
@@ -263,41 +408,48 @@ async function pollHub() {
 async function addMagnetText(rawText) {
   const txt = String(rawText || "").trim();
   if (!txt) return false;
-  if (navigator.onLine === false) {
-    showToast("No internet connection", "err");
-    return false;
-  }
+  const offline = navigator.onLine === false;
   try {
     const res = await chrome.runtime.sendMessage({ type: "ADD_TORRENT", url: txt });
     if (res && res.ok) {
-      showToast(res.mode === "webtorrent" ? "Queued via WebRTC" : "Added to Kyoko", "ok");
+      if (offline) showToast("Queued — will start when internet returns", "ok");
+      else showToast(res.mode === "webtorrent" ? "Queued via WebRTC" : "Added to Kyoko", "ok");
       const data = await chrome.storage.local.get(["webrtcQueue"]);
       state.webrtcQueue = Array.isArray(data.webrtcQueue) ? data.webrtcQueue : [];
       pollHub();
       return true;
     }
-    showToast((res && res.error) || "Could not add link", "err");
+    showToast(friendlyError(res && res.error, "Could not add link"), "err");
     return false;
-  } catch (e) { showToast(e.message || "Could not add link", "err"); return false; }
+  } catch (e) { showToast(friendlyError(e, "Could not add link"), "err"); return false; }
 }
 
 async function importTorrentFiles(fileList) {
   const files = [...(fileList || [])].filter((f) => /\.torrent$/i.test(f.name));
   if (!files.length) { showToast("Select a .torrent file", "err"); return; }
-  if (navigator.onLine === false) { showToast("No internet connection", "err"); return; }
   if (!state.online) { await trySilentAutoPair(); try { await HubAPI.poll(); state.online = true; renderModeUI(); } catch (_e) {} }
-  if (!state.online) { showToast("Connect to local Kyoko Hub to import .torrent files", "err"); return; }
+  if (!state.online) { showToast("Start local Kyoko to import .torrent files", "err"); return; }
   const uploads = [];
   for (const f of files) {
     const b64 = await new Promise((resolve) => {
       const fr = new FileReader();
       fr.onload = () => resolve(String(fr.result || "").split(",")[1] || "");
+      fr.onerror = () => resolve("");
       fr.readAsDataURL(f);
     });
-    uploads.push({ name: f.name, b64 });
+    if (b64) uploads.push({ name: f.name, b64 });
   }
-  try { const res = await HubAPI.add({ text: "", files: uploads }); showToast(`Imported ${res.added || uploads.length} .torrent file(s)`, "ok"); pollHub(); }
-  catch (e) { showToast(e.message || "Import failed", "err"); }
+  if (!uploads.length) { showToast("Could not read selected .torrent file", "err"); return; }
+  try {
+    const res = await HubAPI.add({ text: "", files: uploads });
+    showToast(
+      navigator.onLine === false
+        ? `Queued ${res.added || uploads.length} file(s) — will start when online`
+        : `Imported ${res.added || uploads.length} .torrent file(s)`,
+      "ok"
+    );
+    pollHub();
+  } catch (e) { showToast(friendlyError(e, "Import failed"), "err"); }
 }
 
 function renderSearchSkeleton() {
@@ -326,71 +478,81 @@ async function runSearch() {
   renderSearchSkeleton();
   if (navigator.onLine === false) {
     state.pendingOfflineSearch = true;
+    $("searchStatus").textContent = "Waiting for internet...";
+    $("searchStatus").hidden = false;
     return;
   }
   state.pendingOfflineSearch = false;
-  if (!state.online) {
-    if (await trySilentAutoPair()) {
-      try {
-        await HubAPI.poll();
-        state.online = true;
-        renderModeUI();
-      } catch (_e) {}
-    }
-    if (seq !== state.searchSeq) return;
-    if (!state.online) {
-      $("searchResults").textContent = ""; $("searchStatus").hidden = true;
-      $("searchResults").appendChild(buildEmptyState("offline", "Local is offline", "Start main.py on your machine — retrying connection every 3s."));
-      return;
-    }
-  }
-  try {
-    const res = await HubAPI.search(q);
-    if (seq !== state.searchSeq) return;
-    const items = Array.isArray(res.results) ? res.results : [];
-    const cnt = items.length;
-    $("searchStatus").textContent = `${cnt} ${cnt === 1 ? "result" : "results"}`;
-    $("searchStatus").hidden = false;
-    const box = $("searchResults"); box.textContent = "";
-    if (!items.length) { box.appendChild(buildEmptyState("search", "No results found", "Try different keywords.")); return; }
 
-    const card = mk("div", "list-card");
-    for (const it of items.slice(0, 20)) {
-      const row = mk("div", "sr-item"), body = mk("div", "sr-body"), acts = mk("div", "sr-acts");
-      body.append(mk("div", "sr-title", it.name || "Untitled"), mk("div", "sr-meta mono", `${fmtSize(it.size)} · ${it.seeders || 0} seeds · ${it.source || "Web"}`));
-      if (it.magnet) acts.appendChild(makeIconAction("copy", "Copy magnet", (btn) => copyWithFeedback(it.magnet, btn, "magnet")));
-      const key = String(it.magnet || "").slice(0, 80), isAdded = key && state.addedMagnets.has(key);
-      const addBtn = mk("button", `btn sm${isAdded ? "" : " btn-primary"}`);
-      addBtn.type = "button"; addBtn.disabled = Boolean(isAdded || !it.magnet);
-      addBtn.append(Icons.iconEl(isAdded ? "check" : "plus", 13), mk("span", "", isAdded ? "Added" : "Add"));
-      addBtn.addEventListener("click", async () => {
-        if (navigator.onLine === false) { showToast("No internet connection", "err"); return; }
-        addBtn.disabled = true;
-        if (await addMagnetText(it.magnet)) {
-          state.addedMagnets.add(key); addBtn.classList.remove("btn-primary");
-          addBtn.textContent = ""; addBtn.append(Icons.iconEl("check", 13), mk("span", "", "Added"));
-        } else addBtn.disabled = false;
-      });
-      acts.appendChild(addBtn); row.append(body, acts); card.appendChild(row);
+  let res = null;
+  if (state.online) {
+    try {
+      res = await HubAPI.search(q);
+    } catch (_hubErr) {
+      res = null;
     }
-    box.appendChild(card);
-  } catch (e) {
-    if (seq !== state.searchSeq) return;
-    if (navigator.onLine === false) {
-      state.pendingOfflineSearch = true;
-      renderSearchSkeleton();
+  }
+  if (!res) {
+    try {
+      res = await standaloneSearch(q);
+    } catch (e) {
+      if (seq !== state.searchSeq) return;
+      if (navigator.onLine === false) {
+        state.pendingOfflineSearch = true;
+        $("searchStatus").textContent = "Waiting for internet...";
+        $("searchStatus").hidden = false;
+        renderSearchSkeleton();
+        return;
+      }
+      $("searchResults").textContent = "";
+      $("searchStatus").hidden = true;
+      $("searchResults").appendChild(buildEmptyState("offline", "Search unavailable", friendlyError(e, "Could not reach search indexes."), "Retry", "refresh-cw", () => runSearch()));
       return;
     }
-    $("searchResults").textContent = "";
-    $("searchResults").appendChild(buildEmptyState("offline", "Search failed", e.message || "Could not query Hub."));
   }
+
+  if (seq !== state.searchSeq) return;
+  const items = Array.isArray(res.results) ? res.results : [];
+  const cnt = items.length;
+  $("searchStatus").textContent = `${cnt} ${cnt === 1 ? "result" : "results"}`;
+  $("searchStatus").hidden = false;
+  const box = $("searchResults"); box.textContent = "";
+  if (!items.length) { box.appendChild(buildEmptyState("search", "No results found", "Try different keywords.")); return; }
+
+  const card = mk("div", "list-card");
+  for (const it of items.slice(0, 20)) {
+    const row = mk("div", "sr-item"), body = mk("div", "sr-body"), acts = mk("div", "sr-acts");
+    body.append(mk("div", "sr-title", it.name || "Untitled"), mk("div", "sr-meta mono", `${fmtSize(it.size)} · ${it.seeders || 0} seeds · ${it.source || "Web"}`));
+    if (it.magnet) acts.appendChild(makeIconAction("copy", "Copy magnet", (btn) => copyWithFeedback(it.magnet, btn, "magnet")));
+    const key = String(it.magnet || "").slice(0, 80), isAdded = key && state.addedMagnets.has(key);
+    const addBtn = mk("button", `btn sm${isAdded ? "" : " btn-primary"}`);
+    addBtn.type = "button"; addBtn.disabled = Boolean(isAdded || !it.magnet);
+    addBtn.append(Icons.iconEl(isAdded ? "check" : "plus", 13), mk("span", "", isAdded ? "Added" : "Add"));
+    addBtn.addEventListener("click", async () => {
+      addBtn.disabled = true;
+      if (await addMagnetText(it.magnet)) {
+        state.addedMagnets.add(key); addBtn.classList.remove("btn-primary");
+        addBtn.textContent = ""; addBtn.append(Icons.iconEl("check", 13), mk("span", "", "Added"));
+      } else addBtn.disabled = false;
+    });
+    acts.appendChild(addBtn); row.append(body, acts); card.appendChild(row);
+  }
+  box.appendChild(card);
 }
 
 function switchTab(name) {
+  state.activeTab = name;
+  if (name === "queue" || name === "search") state.lastMainTab = name;
   document.querySelectorAll(".utab").forEach((b) => {
     const on = b.dataset.tab === name;
     b.classList.toggle("is-active", on); b.setAttribute("aria-selected", on ? "true" : "false");
   });
+  const setBtn = $("btnOpenSettings");
+  if (setBtn) {
+    const setOn = name === "settings";
+    setBtn.classList.toggle("is-active", setOn);
+    setBtn.setAttribute("aria-pressed", setOn ? "true" : "false");
+  }
   ["queue", "search", "settings"].forEach((t) => {
     const p = $(`panel-${t}`), on = t === name;
     p.hidden = !on; p.classList.toggle("is-active", on);
@@ -410,6 +572,8 @@ async function init() {
   window.addEventListener("offline", syncOnlineUi);
   window.addEventListener("online", () => {
     syncOnlineUi();
+    chrome.runtime.sendMessage({ type: "REANNOUNCE_WEBRTC" }).catch(() => {});
+    pollHub();
     if (state.pendingOfflineSearch) {
       state.pendingOfflineSearch = false;
       runSearch();
@@ -429,6 +593,9 @@ async function init() {
   sysLightMq.addEventListener("change", () => { if (state.theme === "system") applyTheme("system"); });
 
   document.querySelectorAll(".utab").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+  $("btnOpenSettings").addEventListener("click", () => {
+    switchTab(state.activeTab === "settings" ? state.lastMainTab : "settings");
+  });
   $("btnOpenHub").addEventListener("click", openWorkstation);
 
   const qInp = $("quickAddInput"), qBtn = $("btnQuickAdd"), qForm = $("quickAddForm");
