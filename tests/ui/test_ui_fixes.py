@@ -493,5 +493,61 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn("sr-skel", q_loading)
         self.assertNotIn("Your workstation is clear", q_loading)
 
+    def test_details_seeding_mobile_only_hide_check_updates_and_delayed_skeleton(self):
+        from app.core.config import DEFAULT_SETTINGS
+        from app.engine.factory import ParallelTorrentManager
+        from app.engine.helpers import toggle_history_seed
+        from app.ui.pages.workstation import build_ui_html
+        from app.ui.pages.history import render_history_page
+        from app.ui.scripts.workstation import DASH_JS
+        from app.ui.scripts.details import DETAILS_MODAL_JS
+        from app.ui.scripts.settings import SETTINGS_UPDATES_JS
+        from app.ui.styles.components import CSS_COMPONENTS
+
+        # 1. Transfer details seeding button is mobile-only on Workstation, Library, and Publish
+        self.assertIn("((mob && (j.status === 'complete' || j.status === 'seeding'))", DASH_JS)
+        self.assertIn("function __kyIsPhoneDet()", DETAILS_MODAL_JS)
+        self.assertIn("isMob = __kyIsPhoneDet();", DETAILS_MODAL_JS)
+        self.assertIn("isMob && srcL ?", DETAILS_MODAL_JS)
+        self.assertIn("I(h.seeding ? 'pause' : 'sprout', 15)", DETAILS_MODAL_JS)
+        self.assertIn("I(u.seeding ? 'pause' : 'sprout', 15)", DETAILS_MODAL_JS)
+
+        # 2. History seeding detection and toggle handle missing info_hash via magnet btih fallback
+        ih = "a" * 40
+        mgr = ParallelTorrentManager.__new__(ParallelTorrentManager)
+        mgr.lock = __import__("threading").RLock()
+        mgr.settings = dict(DEFAULT_SETTINGS)
+        mgr.jobs = {
+            "j1": {"id": "j1", "gid": "g1", "dedupe_key": f"seed:{ih}", "info_hash": ih, "status": "seeding"}
+        }
+        mgr.history = [
+            {"id": "h1", "name": "Published Item", "magnet": f"magnet:?xt=urn:btih:{ih}", "status": "complete"}
+        ]
+        mgr._persist_queue = lambda force=False: None
+        mgr.engine = type("E", (), {"rpc": lambda self, m, p=None: None})()
+        hist_res = mgr.get_history(page=1)
+        self.assertTrue(hist_res["items"][0]["seeding"])
+        stop_res = toggle_history_seed(mgr, "h1", enable=False)
+        self.assertTrue(stop_res["ok"])
+        self.assertFalse(stop_res["seeding"])
+        self.assertEqual(mgr.jobs, {})
+
+        # 3. Check for updates button is hidden while updating (desktop + modal)
+        self.assertIn("if (btnCheck) btnCheck.classList.add('hidden');", SETTINGS_UPDATES_JS)
+        self.assertIn("if (!keepCheckHidden && btnCheck) btnCheck.classList.remove('hidden');", SETTINGS_UPDATES_JS)
+        self.assertIn("btnMCheck.classList.toggle('hidden', btnCheck.classList.contains('hidden'))", SETTINGS_UPDATES_JS)
+
+        # 4. Initial skeleton uses delayed reveal so fast local loads never flash on desktop; empty Library skips skeleton
+        self.assertIn(".sr-skel-delayed", CSS_COMPONENTS)
+        loading_html = build_ui_html(6888, "tok", settings=dict(DEFAULT_SETTINGS), initial_job_count=1)
+        q_loading = loading_html.split('id="queue"', 1)[1].split('id="qPager"', 1)[0]
+        self.assertIn("sr-skel-delayed", q_loading)
+
+        dummy_mgr = type("M", (), {"settings": dict(DEFAULT_SETTINGS), "history": [], "lock": __import__("threading").RLock()})()
+        empty_lib_html = render_history_page(dummy_mgr, 6888, "tok")
+        lib_box = empty_lib_html.split('id="libList"', 1)[1].split('id="libSentinel"', 1)[0]
+        self.assertNotIn("sr-skel", lib_box)
+        self.assertIn("Your library is empty", lib_box)
+
 if __name__ == "__main__":
     unittest.main()
