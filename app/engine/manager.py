@@ -1220,27 +1220,6 @@ class JobsBatchMixin:
             self.remove_job(jid)
         return {"ok": True, "removed": len(targets)}
 
-    def _prune_stale_completed(self, max_age_sec=3600.0):
-        """Auto-clear completed non-seeding Workstation items after max_age_sec (default 1 hour)."""
-        now = time.time()
-        with self.lock:
-            stale = []
-            for jid, j in self.jobs.items():
-                if j.get("status") != "complete":
-                    continue
-                is_seed = str(j.get("dedupe_key") or "").startswith("seed:") or bool(j.get("manual_seed_override"))
-                if is_seed:
-                    continue
-                done_at = float(j.get("completed_at") or j.get("created_at") or 0.0)
-                if done_at > 0.0 and (now - done_at) >= float(max_age_sec):
-                    stale.append(jid)
-        for jid in stale:
-            try:
-                self.remove_job(jid, delete_files=False)
-            except Exception:
-                pass
-        return len(stale)
-
 import os
 import re
 import json
@@ -1305,7 +1284,6 @@ class MonitorMixin:
             if self.settings.get("alt_schedule_enabled"):
                 self._check_bandwidth_schedule()
 
-            self._prune_stale_completed()
 
             if not tracked:
                 if self.settings.get("rss_feeds"):
