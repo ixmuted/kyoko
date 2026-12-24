@@ -733,7 +733,44 @@ DASH_JS_SEARCH = r"""
     return false;
   });
 
-  var sPage = 1, sSeq = 0, searchItems = [], added = {};
+  var sPage = 1, sSeq = 0, searchItems = [], added = {}, sMemPages = {};
+  function sQueryBaseKey(q, src, sort, minSeeds) { return [q.toLowerCase(), src, sort, minSeeds].join('|'); }
+  function getMemPage(baseKey, pg) {
+    var bucket = sMemPages[baseKey];
+    if (!bucket || !bucket.pages || !bucket.pages[pg]) return null;
+    var pgData = bucket.pages[pg];
+    return {
+      data: Object.assign({}, pgData, {
+        total: Math.max(Number(pgData.total || 0), Number(bucket.total || 0)),
+        total_pages: Math.max(Number(pgData.total_pages || 1), Number(bucket.total_pages || 1)),
+        loaded_pages: Math.max(Number(pgData.loaded_pages || 1), Number(bucket.loaded_pages || 1)),
+        more_available: !!bucket.more_available,
+        has_more: (pg < Math.max(Number(pgData.total_pages || 1), Number(bucket.total_pages || 1))) || !!bucket.more_available
+      }),
+      age: Math.max(0, Date.now() - (bucket.ts || Date.now())),
+      fresh: true
+    };
+  }
+  function putMemPage(baseKey, pg, data) {
+    if (!data || !data.ok) return;
+    var bucket = sMemPages[baseKey];
+    if (!bucket) { bucket = { ts: Date.now(), pages: {}, total: 0, total_pages: 1, loaded_pages: 1, more_available: false }; sMemPages[baseKey] = bucket; }
+    bucket.ts = bucket.ts || Date.now();
+    bucket.total = Math.max(bucket.total || 0, Number(data.total || 0));
+    bucket.total_pages = Math.max(bucket.total_pages || 1, Number(data.total_pages || 1));
+    bucket.loaded_pages = Math.max(bucket.loaded_pages || 1, Number(data.loaded_pages || data.total_pages || 1));
+    bucket.more_available = !!data.more_available;
+    bucket.pages[pg] = {
+      ok: true,
+      results: (data.results || []).slice(0, 40),
+      page: pg,
+      total: bucket.total,
+      total_pages: bucket.total_pages,
+      loaded_pages: bucket.loaded_pages,
+      more_available: bucket.more_available,
+      has_more: !!data.has_more
+    };
+  }
   function openSearch() {
     var isMob = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
     if (isMob && el('sInput')) el('sInput').value = '';
@@ -774,56 +811,86 @@ DASH_JS_SEARCH = r"""
     }).join('');
     if (el('sSourceLabel')) el('sSourceLabel').textContent = label;
   }
-  function syncCacheBtn(cachedAge) {
-    var b = el('sRefreshCacheBtn'); if (!b) return;
-    var show = cachedAge != null;
-    b.classList.toggle('hidden', !show);
-    b.classList.remove('is-spinning');
-    if (show) b.title = 'Cached ' + ageLabel(cachedAge) + ' — click to fetch live results';
+  function syncStatusBar(text, cachedAge, busy) {
+    var bar = el('sStatusBar'), stEl = el('sStatus'), dot = el('sStatusDot'), pill = el('sCachePill'), btn = el('sRefreshCacheBtn');
+    if (stEl) stEl.textContent = text || '';
+    if (!bar) return;
+    var showBar = !!(text || cachedAge != null || busy);
+    bar.classList.toggle('hidden', !showBar);
+    if (dot) {
+      dot.classList.toggle('is-busy', !!busy);
+      dot.classList.toggle('is-cached', !busy && cachedAge != null);
+    }
+    var showCache = !busy && cachedAge != null;
+    if (pill) {
+      pill.classList.toggle('hidden', !showCache);
+      if (showCache) pill.textContent = 'Cached · ' + ageLabel(cachedAge);
+    }
+    if (btn) {
+      btn.classList.toggle('hidden', !showCache);
+      btn.classList.remove('is-spinning');
+      if (showCache) btn.title = 'Cached ' + ageLabel(cachedAge) + ' — click to fetch live results';
+    }
   }
+  function syncCacheBtn(cachedAge) { syncStatusBar(el('sStatus') ? el('sStatus').textContent : '', cachedAge, false); }
   async function runSearch(p, opts) {
-    var q = el('sInput') ? el('sInput').value.trim() : '', box = el('sResults'), status = el('sStatus'), pager = el('sPager');
+    var q = el('sInput') ? el('sInput').value.trim() : '', box = el('sResults'), pager = el('sPager');
     var src = el('sSource') ? el('sSource').value : 'all', sort = el('sSort') ? el('sSort').value : 'seeders', seq = ++sSeq;
     if (!q && src.indexOf('custom:') !== 0) {
-      setSearchBusy(false); syncCacheBtn(null); searchItems = [];
+      setSearchBusy(false); syncStatusBar('', null, false); searchItems = [];
       var rv = cacheAllowed() ? recentViewed() : [];
       if (rv.length) { searchItems = rv; box.innerHTML = '<div class="sr-sec-label">Recently viewed</div>' + rv.map(resultHtml).join(''); }
       else box.innerHTML = '<div class="empty">' + I('search', 28) + '<h3>Search public indexes</h3><p>Type a query and press Enter.</p></div>';
-      status.textContent = ''; pager.classList.add('hidden'); return;
+      pager.classList.add('hidden'); return;
     }
     if (opts && opts.recordHistory && q) commitSHist(q);
     if (src.indexOf('custom:') === 0) { el('sUrl').value = src.slice(7); return runCustom(); }
     var reqPage = Math.max(1, Number(p) || 1); sPage = reqPage;
-    var minSeeds = Number((el('sSeeders') && el('sSeeders').value) || 0), ck = sCacheKey(q, src, sort, minSeeds, reqPage);
-    var hit = (opts && opts.force) ? null : getSCache(ck);
+    var minSeeds = Number((el('sSeeders') && el('sSeeders').value) || 0);
+    var baseKey = sQueryBaseKey(q, src, sort, minSeeds);
+    var ck = sCacheKey(q, src, sort, minSeeds, reqPage);
+    if (opts && opts.force) { delete sMemPages[baseKey]; }
+    var memHit = (opts && opts.force) ? null : getMemPage(baseKey, reqPage);
+    var hit = memHit || ((opts && opts.force) ? null : getSCache(ck));
     function paint(r, cachedAge) {
       searchItems = r.results || [];
       sPage = Math.max(1, Number(r.page || reqPage || 1));
       var totalPages = Math.max(1, Number(r.loaded_pages || r.total_pages || 1)), moreAvail = !!r.more_available;
       var isMobP = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
-      var loadedTxt = (r.total || searchItems.length) + (moreAvail ? ' loaded · more available' : ' result(s)');
-      syncCacheBtn(!isMobP ? cachedAge : null);
-      status.textContent = loadedTxt + (!isMobP && cachedAge != null ? (' · Cached ' + ageLabel(cachedAge)) : '');
+      var cnt = r.total || searchItems.length;
+      var loadedTxt = cnt + (cnt === 1 ? ' result' : ' results') + (moreAvail ? ' · more available' : '');
+      syncStatusBar(loadedTxt, cachedAge, false);
       box.innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="empty"><h3>No results found</h3></div>';
       box.classList.remove('ky-page-swap'); void box.offsetWidth; box.classList.add('ky-page-swap');
       if (totalPages > 1 || moreAvail) {
         pager.classList.remove('hidden');
         el('sInfo').textContent = (isMobP ? (sPage + ' / ' + totalPages) : ('Page ' + sPage + ' of ' + totalPages)) + (moreAvail ? '+' : '');
-        el('sPrev').disabled = sPage <= 1; el('sNext').disabled = !(sPage < totalPages || moreAvail || r.has_more);
-      } else pager.classList.add('hidden');
+        el('sPrev').disabled = sPage <= 1;
+        el('sNext').disabled = !(sPage < totalPages || moreAvail || r.has_more);
+      } else {
+        pager.classList.add('hidden');
+      }
       var db = el('searchDrawer').querySelector('.drawer-body'); if (db) db.scrollTop = 0;
     }
-    if (hit && (!hit.data.page || hit.data.page === reqPage)) {
+    if (hit && (!hit.data.page || Number(hit.data.page) === reqPage)) {
+      if (!memHit) putMemPage(baseKey, reqPage, hit.data);
       paint(hit.data, hit.age);
-      if (hit.fresh) { setSearchBusy(false); return; }
+      if (hit.fresh) return;
       setSearchBusy(true); /* stale: keep showing it, revalidate in the background */
-    } else { setSearchBusy(true); syncCacheBtn(null); status.textContent = reqPage > 1 ? ('Loading page ' + reqPage + '...') : ''; box.innerHTML = skelHtml(); if (reqPage <= 1) pager.classList.add('hidden'); }
+    } else {
+      setSearchBusy(true);
+      syncStatusBar(reqPage > 1 ? ('Loading page ' + reqPage + '...') : 'Searching indexes...', null, true);
+      box.innerHTML = skelHtml();
+      if (reqPage <= 1) pager.classList.add('hidden');
+    }
     var r = await act('search', { query: q, source: src, sort_by: sort, page: reqPage, page_size: 12, min_seeders: minSeeds, no_cache: !!(opts && opts.force) });
     if (seq !== sSeq) return;
     setSearchBusy(false);
-    if (!r.ok) { if (hit) return; searchItems = []; box.innerHTML = '<div class="empty">' + esc(r.error || 'Search unavailable offline') + '</div>'; return; }
-    if (reqPage > 1 && Number(r.page || 1) < reqPage && !r.more_available) toast('All sources loaded', 'info');
-    putSCache(sCacheKey(q, src, sort, minSeeds, Number(r.page || reqPage)), r);
+    if (!r.ok) { if (hit) return; syncStatusBar('', null, false); searchItems = []; box.innerHTML = '<div class="empty">' + esc(r.error || 'Search unavailable offline') + '</div>'; return; }
+    var actualPage = Math.max(1, Number(r.page || reqPage));
+    if (reqPage > 1 && actualPage < reqPage && !r.more_available) toast('All sources loaded', 'info');
+    putMemPage(baseKey, actualPage, r);
+    putSCache(sCacheKey(q, src, sort, minSeeds, actualPage), r);
     paint(r, null);
   }
   function renderSources() {
@@ -838,14 +905,14 @@ DASH_JS_SEARCH = r"""
     var url = el('sUrl').value.trim(), q = el('sInput').value.trim();
     if (!url) { toast('Enter a URL or RSS feed first', 'error'); safeFocus(el('sUrl')); return; }
     var seq = ++sSeq; setSearchBusy(true); syncCacheBtn(null);
-    el('sResults').innerHTML = skelHtml(); el('sPager').classList.add('hidden'); el('sStatus').textContent = '';
+    el('sResults').innerHTML = skelHtml(); el('sPager').classList.add('hidden'); syncStatusBar('Fetching custom URL...', null, true);
     var isMob = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
     var r = await act('search_custom_url', { url: url, query: q, save_source: isMob ? true : !!(el('sSave') && el('sSave').checked) });
     if (seq !== sSeq) return;
     setSearchBusy(false); if (r.state) apply(r.state);
     if (!r.ok) { searchItems = []; el('sResults').innerHTML = '<div class="empty">' + esc(r.error || 'Could not read URL') + '</div>'; return; }
     searchItems = r.results || [];
-    el('sStatus').textContent = searchItems.length + ' result(s) from custom URL';
+    syncStatusBar(searchItems.length + (searchItems.length === 1 ? ' result' : ' results') + ' from custom URL', null, false);
     el('sResults').innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="empty"><h3>No torrents found at that URL</h3></div>';
     if (!isMob && el('sSave') && el('sSave').checked) toast('Custom source saved', 'success');
   }
@@ -1241,6 +1308,46 @@ DASH_JS_DRAWERS = r"""
   if (el('sSeeders')) el('sSeeders').value = String(S.min_seeders_default || 0);
 
   syncSourceDropdown(); syncComposerBtn(); runSearch(0, { recordHistory: false });
+
+  /* Sidebar recent transfer clicks open the Inspector directly on Workstation */
+  document.addEventListener('click', function (e) {
+    var sbJob = e.target.closest && e.target.closest('[data-sb-job]');
+    if (!sbJob) return;
+    var jid = sbJob.getAttribute('data-sb-job');
+    if (jid && typeof openInspector === 'function') {
+      e.preventDefault();
+      openInspector(jid);
+    }
+  });
+
+  /* Keyboard shortcuts on Workstation */
+  document.addEventListener('kyoko:shortcut', function (e) {
+    var actName = e && e.detail && e.detail.action;
+    if (actName === 'open_search') { e.preventDefault(); openSearch(); }
+    else if (actName === 'import_torrent' && fileInp) { e.preventDefault(); fileInp.click(); }
+  });
+
+  /* Handle ?search=1 or ?q=... deep links from Command Palette / Search */
+  try {
+    var usp = new URLSearchParams(location.search || '');
+    var initQ = (usp.get('q') || '').trim();
+    if (usp.get('search') === '1' || initQ) {
+      openSearch();
+      if (initQ && sInput) {
+        sInput.value = initQ;
+        if (sClearBtn) sClearBtn.hidden = false;
+        commitSHist(initQ);
+        runSearch(1, { recordHistory: false });
+      }
+      if (history.replaceState) history.replaceState(null, '', location.pathname);
+    }
+  } catch (e) {}
+
+  /* Initial poll + live polling loop (also populates Sidebar Recents on Workstation) */
+  poll();
+  var _wsPollTimer = setInterval(function () { if (!document.hidden) poll(); }, 1500);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+  window.addEventListener('beforeunload', function () { clearInterval(_wsPollTimer); });
 
 """
 
