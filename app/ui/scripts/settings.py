@@ -644,7 +644,8 @@ SETTINGS_JS = r"""
   if (sClear) sClear.onclick = function () { sInput.value = ''; sClear.hidden = true; closePop(); sInput.focus(); };
   if (sPop) sPop.addEventListener('click', function (e) { var b = e.target.closest('.spop-row'); if (b) jumpToSetting(b.dataset.cat, b.dataset.field); });
   document.addEventListener('click', function (e) { if (sPop && sPop.getAttribute('data-open') === 'true' && !e.target.closest('#setSearchWrap')) closePop(); });
-  /* Instant auto-save & field validation */
+  /* Instant auto-save & strict field validation */
+  function isMobileUi() { return isPhone() || !!window.KyokoNative; }
   function readCtl(c) {
     var k = c.dataset.kind;
     if (k === 'switch') return c.checked;
@@ -657,24 +658,169 @@ SETTINGS_JS = r"""
     if (c.tagName === 'SELECT') refreshSelect(c);
     if (c.dataset.key === 'theme') syncThemeCards(c.value || 'system');
     if (c.dataset.key === 'download_dir') c.title = String(v || '');
+    if (c.dataset.key) syncSpeedPresets(c.dataset.key, v);
   }
   function syncThemeCards(m) { $$('#themePicker .theme-opt').forEach(function (b) { b.classList.toggle('active', b.dataset.themeVal === m); }); }
+  var fieldErrTimers = new WeakMap();
   function setFieldErr(c, msg) {
     var row = c && c.closest ? c.closest('[data-setting-row]') : null, err = row ? row.querySelector('[data-err]') : null;
-    if (err) { err.textContent = msg || ''; err.hidden = !msg; }
+    if (!err) return;
+    if (fieldErrTimers.has(err)) { clearTimeout(fieldErrTimers.get(err)); fieldErrTimers.delete(err); }
+    err.textContent = msg || '';
+    err.hidden = !msg;
+    if (msg) {
+      fieldErrTimers.set(err, setTimeout(function () { err.textContent = ''; err.hidden = true; fieldErrTimers.delete(err); }, 4500));
+    }
+  }
+  function revertCtl(c) {
+    if (!c || !c.dataset || !c.dataset.key) return;
+    var key = c.dataset.key;
+    var prev = serverSettings[key];
+    if (prev === undefined && K.settings && K.settings[key] !== undefined) prev = K.settings[key];
+    if (prev === undefined) prev = c.defaultValue != null ? c.defaultValue : '';
+    writeCtl(c, prev);
+  }
+  function reportInvalidCtl(c, msg) {
+    revertCtl(c);
+    if (isMobileUi()) {
+      setFieldErr(c, '');
+      return;
+    }
+    setFieldErr(c, msg);
+    if (window.toast) toast(msg, 'error');
+  }
+  function isValidProxyUrl(v) {
+    if (!v) return true;
+    if (/\s/.test(v)) return false;
+    try {
+      var u = new URL(v);
+      var okProto = ['http:', 'https:', 'socks4:', 'socks4a:', 'socks5:', 'socks5h:'].indexOf(u.protocol.toLowerCase()) >= 0;
+      if (!okProto || !u.hostname) return false;
+      if (u.port) {
+        var pn = Number(u.port);
+        if (!Number.isInteger(pn) || pn < 1 || pn > 65535) return false;
+      }
+      return true;
+    } catch (e) { return false; }
+  }
+  function isValidIpOrCidr(tok) {
+    var parts = tok.split('/');
+    if (parts.length > 2) return false;
+    var addr = parts[0], prefix = parts.length === 2 ? parts[1] : null;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(addr)) {
+      var octs = addr.split('.');
+      for (var i = 0; i < 4; i++) { var n = Number(octs[i]); if (n < 0 || n > 255) return false; }
+      if (prefix !== null) {
+        if (!/^\d{1,2}$/.test(prefix)) return false;
+        var p4 = Number(prefix); if (p4 < 0 || p4 > 32) return false;
+      }
+      return true;
+    }
+    if (addr.indexOf(':') >= 0 && /^[0-9a-fA-F:]+$/.test(addr) && addr.indexOf(':::') < 0) {
+      if (prefix !== null) {
+        if (!/^\d{1,3}$/.test(prefix)) return false;
+        var p6 = Number(prefix); if (p6 < 0 || p6 > 128) return false;
+      }
+      return true;
+    }
+    return false;
   }
   function validateCtl(c) {
-    if (c.dataset.kind === 'num') {
-      var v = Number(c.value), mn = c.min !== '' ? Number(c.min) : -Infinity, mx = c.max !== '' ? Number(c.max) : Infinity;
-      if (c.value === '' || isNaN(v) || v < mn || v > mx) { setFieldErr(c, 'Enter a value between ' + mn + ' and ' + mx + '.'); return false; }
+    var key = c.dataset.key || '', kind = c.dataset.kind || '';
+    var raw = String(c.value == null ? '' : c.value).trim();
+    if (kind === 'num') {
+      var mn = c.min !== '' ? Number(c.min) : -Infinity, mx = c.max !== '' ? Number(c.max) : Infinity;
+      var allowDecimal = c.step && String(c.step).indexOf('.') >= 0;
+      if ((c.validity && c.validity.badInput) || raw === '') {
+        return { ok: false, error: 'Enter a valid number between ' + mn + ' and ' + mx + '.' };
+      }
+      var v = Number(raw);
+      if (!isFinite(v) || v < mn || v > mx || (!allowDecimal && !Number.isInteger(v))) {
+        return { ok: false, error: 'Enter a ' + (allowDecimal ? 'number' : 'whole number') + ' between ' + mn + ' and ' + mx + '.' };
+      }
+      return { ok: true, value: v };
     }
-    if (c.dataset.key === 'download_dir' && !String(c.value || '').trim()) { setFieldErr(c, 'Download folder cannot be empty.'); return false; }
-    setFieldErr(c, ''); return true;
+    if (kind === 'time') {
+      var mt = raw.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+      if (!mt) return { ok: false, error: 'Enter a valid time in HH:MM format.' };
+      var normT = (mt[1].length === 1 ? '0' + mt[1] : mt[1]) + ':' + mt[2];
+      return { ok: true, value: normT };
+    }
+    if (key === 'download_dir') {
+      if (!raw || /[\x00\r\n]/.test(raw)) return { ok: false, error: 'Download folder cannot be empty.' };
+      if (!/^(\/|~|[A-Za-z]:[\\/]|\\\\)/.test(raw)) return { ok: false, error: 'Enter a valid folder path (e.g. /path/to/downloads).' };
+      var checkPart = raw.replace(/^[A-Za-z]:/, '');
+      if (/[<>"|?*]/.test(checkPart)) return { ok: false, error: 'Download folder contains invalid path characters.' };
+      return { ok: true, value: raw };
+    }
+    if (key === 'dl_limit' || key === 'ul_limit' || key === 'dl_ul_limit' || key === 'alt_dl_limit' || key === 'alt_ul_limit') {
+      var sp = raw.toUpperCase();
+      if (!/^(0|[1-9]\d*[KM])$/.test(sp)) return { ok: false, error: 'Enter 0 or a speed like 64K, 512K, 2M, 10M.' };
+      return { ok: true, value: sp };
+    }
+    if (key === 'min_split_size') {
+      var ms = raw.toUpperCase();
+      var mm = ms.match(/^([1-9]\d{0,3})M$/);
+      if (!mm || Number(mm[1]) < 1 || Number(mm[1]) > 1024) return { ok: false, error: 'Minimum split size must be between 1M and 1024M.' };
+      return { ok: true, value: ms };
+    }
+    if (key === 'bt_request_peer_speed_limit') {
+      if (raw.toLowerCase() === 'auto') return { ok: true, value: 'auto' };
+      var psl = raw.toUpperCase();
+      if (!/^[1-9]\d*[KM]$/.test(psl)) return { ok: false, error: 'Use auto or a speed like 200K, 15M, 50M.' };
+      return { ok: true, value: psl };
+    }
+    if (key === 'max_peers') {
+      if (raw.toLowerCase() === 'auto') return { ok: true, value: 'auto' };
+      if (!/^\d+$/.test(raw)) return { ok: false, error: 'Max peers must be auto or a whole number between 10 and 500.' };
+      var mp = Number(raw);
+      if (mp < 10 || mp > 500) return { ok: false, error: 'Max peers must be auto or a whole number between 10 and 500.' };
+      return { ok: true, value: mp };
+    }
+    if (key === 'proxy_url' || key === 'tor_socks5_proxy') {
+      if (!isValidProxyUrl(raw)) return { ok: false, error: 'Enter a valid proxy URL (e.g. socks5://127.0.0.1:9050) or leave blank.' };
+      return { ok: true, value: raw };
+    }
+    if (key === 'net_interface') {
+      if (raw && !/^[A-Za-z0-9][A-Za-z0-9._:@-]{0,63}$/.test(raw)) return { ok: false, error: 'Enter a valid network interface (e.g. eth0, wg0) or leave blank.' };
+      return { ok: true, value: raw };
+    }
+    if (key === 'lan_allowed_ips') {
+      if (!raw) return { ok: true, value: '' };
+      var toks = raw.split(','), cleaned = [];
+      for (var ti = 0; ti < toks.length; ti++) {
+        var tk = toks[ti].trim();
+        if (!tk || !isValidIpOrCidr(tk)) return { ok: false, error: 'Enter comma-separated IPs or CIDRs (e.g. 192.168.1.0/24).' };
+        cleaned.push(tk);
+      }
+      return { ok: true, value: cleaned.join(',') };
+    }
+    if (key === 'blocked_extensions') {
+      if (!raw) return { ok: true, value: '' };
+      var exts = raw.split(','), cleanExts = [];
+      for (var ei = 0; ei < exts.length; ei++) {
+        var ex = exts[ei].trim().toLowerCase();
+        if (!/^\.?[a-z0-9]{1,15}$/.test(ex)) return { ok: false, error: 'Enter comma-separated file extensions (e.g. .exe,.bat).' };
+        cleanExts.push(ex.charAt(0) === '.' ? ex : '.' + ex);
+      }
+      return { ok: true, value: cleanExts.join(',') };
+    }
+    if (key === 'user_agent') {
+      if (!raw || raw.length > 120 || /[\x00-\x1f]/.test(raw) || !/[A-Za-z0-9]/.test(raw)) {
+        return { ok: false, error: 'Enter a valid user agent (e.g. KYOKO/2.0).' };
+      }
+      return { ok: true, value: raw };
+    }
+    return { ok: true, value: readCtl(c) };
   }
-  async function savePatch(patch, restartHint) {
+  async function savePatch(patch, restartHint, sourceCtl) {
     if (!patch || !Object.keys(patch).length) return true;
     var r = await api('settings', patch);
-    if (!r.ok) { toast(r.error || 'Could not save setting', 'error'); return false; }
+    if (!r.ok) {
+      if (sourceCtl) reportInvalidCtl(sourceCtl, r.error || 'Could not save setting');
+      else if (!isMobileUi()) toast(r.error || 'Could not save setting', 'error');
+      return false;
+    }
     serverSettings = Object.assign(serverSettings, r.settings || patch);
     K.settings = Object.assign(K.settings || {}, serverSettings);
     K.timeFormat = serverSettings.time_format || K.timeFormat;
@@ -730,16 +876,26 @@ SETTINGS_JS = r"""
       var ok = await dialog({ title: 'Confirm change', text: DANGEROUS[key].msg, danger: true, confirm: c.checked ? 'Enable' : 'Disable' });
       if (!ok) { c.checked = !c.checked; return; }
     }
-    var p = {}; p[key] = readCtl(c); var okF = await savePatch(p, !!c.dataset.restart); if (key === 'notify_badge' && okF && window.KyokoNative && window.KyokoNative.setNotifBadge) { try { window.KyokoNative.setNotifBadge(!!p[key]); } catch (e) {} } if (key === 'ui_font' && okF) { var isNative = !!(window.KyokoNative || (window.pywebview && window.pywebview.api)); if (isNative) toast('Font saved — restart Kyoko to apply', 'info'); else { if (window.applyFont) applyFont(c.value); location.reload(); } }
+    if (kind === 'time') {
+      var tv = validateCtl(c);
+      if (!tv.ok) { reportInvalidCtl(c, tv.error); return; }
+      c.value = tv.value;
+      setFieldErr(c, '');
+    }
+    var p = {}; p[key] = readCtl(c); var okF = await savePatch(p, !!c.dataset.restart, c); if (key === 'notify_badge' && okF && window.KyokoNative && window.KyokoNative.setNotifBadge) { try { window.KyokoNative.setNotifBadge(!!p[key]); } catch (e) {} } if (key === 'ui_font' && okF) { var isNative = !!(window.KyokoNative || (window.pywebview && window.pywebview.api)); if (isNative) toast('Font saved — restart Kyoko to apply', 'info'); else { if (window.applyFont) applyFont(c.value); location.reload(); } }
   });
   function commitTextCtl(c) {
     if (!c || !c.dataset || !c.dataset.key || c.disabled) return;
-    if (c.dataset.kind === 'switch' || c.dataset.kind === 'select' || c.dataset.kind === 'time') return;
-    if (!validateCtl(c)) return;
-    var val = readCtl(c), key = c.dataset.key;
-    if (JSON.stringify(val) === JSON.stringify(serverSettings[key])) return;
-    var p = {}; p[key] = val; syncSpeedPresets(key, val); savePatch(p, !!c.dataset.restart);
+    if (c.dataset.kind === 'switch' || c.dataset.kind === 'select') return;
+    var chk = validateCtl(c);
+    if (!chk.ok) { reportInvalidCtl(c, chk.error); return; }
+    setFieldErr(c, '');
+    var val = chk.value, key = c.dataset.key;
+    if (String(c.value) !== String(val)) c.value = val;
+    if (JSON.stringify(val) === JSON.stringify(serverSettings[key])) { syncSpeedPresets(key, val); return; }
+    var p = {}; p[key] = val; syncSpeedPresets(key, val); savePatch(p, !!c.dataset.restart, c);
   }
+  document.addEventListener('focus', function (e) { if (e.target && e.target.dataset && e.target.dataset.key) setFieldErr(e.target, ''); }, true);
   document.addEventListener('blur', function (e) { if (e.target && e.target.dataset && e.target.dataset.key) commitTextCtl(e.target); }, true);
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.key && e.target.tagName === 'INPUT') { e.preventDefault(); commitTextCtl(e.target); e.target.blur(); }
@@ -825,9 +981,17 @@ SETTINGS_JS = r"""
     }).join('');
   }
   function addCat() {
-    var v = el('catNew').value.trim(); if (!v) return;
-    if (cats.indexOf(v) > -1) { toast('Category already exists', 'error'); return; }
-    cats.push(v); el('catNew').value = ''; renderCats(); renderRules(); fillRssCats(); saveCatsRules();
+    var inp = el('catNew');
+    var v = inp.value.trim(); if (!v) return;
+    var invalidMsg = '';
+    if (v.length > 32 || /[\/\\]|\.\.|[\x00-\x1f]/.test(v)) invalidMsg = 'Category name cannot contain slashes or control characters.';
+    else if (cats.some(function (c) { return c.toLowerCase() === v.toLowerCase(); })) invalidMsg = 'Category already exists';
+    if (invalidMsg) {
+      inp.value = '';
+      if (!isMobileUi()) toast(invalidMsg, 'error');
+      return;
+    }
+    cats.push(v); inp.value = ''; renderCats(); renderRules(); fillRssCats(); saveCatsRules();
   }
   el('catAdd').onclick = addCat; el('catNew').addEventListener('keydown', function (e) { if (e.key === 'Enter') addCat(); });
   document.addEventListener('click', function (e) {
@@ -843,7 +1007,30 @@ SETTINGS_JS = r"""
         '</select><button class="icon-btn sm" type="button" data-rmrule="' + i + '" aria-label="Remove rule">' + I('trash-2', 15) + '</button></div>';
     }).join('') : '<div class="row-desc">No automatic rules yet.</div>';
   }
-  document.addEventListener('blur', function (e) { var i = e.target.dataset && e.target.dataset.rext; if (i != null) { rules[Number(i)].ext = e.target.value; saveCatsRules(); } }, true);
+  document.addEventListener('blur', function (e) {
+    var i = e.target.dataset && e.target.dataset.rext;
+    if (i == null) return;
+    var idx = Number(i), raw = String(e.target.value || '').trim();
+    if (!raw) {
+      e.target.value = rules[idx] ? (rules[idx].ext || '') : '';
+      return;
+    }
+    var toks = raw.split(','), clean = [], ok = true;
+    for (var ti = 0; ti < toks.length; ti++) {
+      var tk = toks[ti].trim().replace(/^\.+/, '').toLowerCase();
+      if (!/^[a-z0-9]{1,15}$/.test(tk)) { ok = false; break; }
+      if (clean.indexOf(tk) < 0) clean.push(tk);
+    }
+    if (!ok || !clean.length) {
+      e.target.value = rules[idx] ? (rules[idx].ext || '') : '';
+      if (!isMobileUi()) toast('Enter comma-separated file extensions (e.g. mkv,mp4).', 'error');
+      return;
+    }
+    var joined = clean.join(',');
+    e.target.value = joined;
+    rules[idx].ext = joined;
+    saveCatsRules();
+  }, true);
   document.addEventListener('change', function (e) { var i = e.target.dataset && e.target.dataset.rcat; if (i != null) { rules[Number(i)].category = e.target.value; saveCatsRules(); } });
   el('ruleAdd').onclick = function () { rules.push({ ext: '', category: cats[0] || 'Default' }); renderRules(); };
   function renderSources() {
@@ -855,8 +1042,23 @@ SETTINGS_JS = r"""
     }).join('') : '';
   }
   el('srcAdd').onclick = async function () {
-    var r = await act('add_custom_search', { name: el('srcName').value, url: el('srcUrl').value });
-    if (!r.ok) { toast(r.error || 'Could not add source', 'error'); return; }
+    var nm = el('srcName').value.trim(), url = el('srcUrl').value.trim();
+    var validUrl = false;
+    try {
+      var pu = new URL(url.replace(/\{(?:query|q)\}/g, 'test'));
+      validUrl = (pu.protocol === 'http:' || pu.protocol === 'https:') && !!pu.hostname && (/\{query\}|\{q\}/.test(url));
+    } catch (e) {}
+    if (!nm || !validUrl) {
+      el('srcName').value = ''; el('srcUrl').value = '';
+      if (!isMobileUi()) toast(!nm ? 'Enter a source name' : 'Enter a valid http(s) URL containing {query} or {q}', 'error');
+      return;
+    }
+    var r = await act('add_custom_search', { name: nm, url: url });
+    if (!r.ok) {
+      el('srcName').value = ''; el('srcUrl').value = '';
+      if (!isMobileUi()) toast(r.error || 'Could not add source', 'error');
+      return;
+    }
     serverSettings.custom_search_urls = r.custom_search_urls; el('srcName').value = ''; el('srcUrl').value = ''; renderSources();
   };
   document.addEventListener('click', async function (e) {
@@ -872,8 +1074,22 @@ SETTINGS_JS = r"""
     }).join('') : '';
   }
   el('rssAdd').onclick = async function () {
-    var r = await act('add_rss', { name: el('rssName').value, url: el('rssUrl').value, pattern: el('rssPat').value, category: el('rssCat').value });
-    if (!r.ok) { toast(r.error || 'Could not add feed', 'error'); return; }
+    var rName = el('rssName').value.trim(), rUrl = el('rssUrl').value.trim(), rPat = el('rssPat').value.trim();
+    var urlOk = false;
+    try { var ru = new URL(rUrl); urlOk = (ru.protocol === 'http:' || ru.protocol === 'https:') && !!ru.hostname; } catch (e) {}
+    var patOk = true;
+    if (rPat) { try { new RegExp(rPat); } catch (e) { patOk = false; } }
+    if (!urlOk || !patOk) {
+      el('rssName').value = el('rssUrl').value = el('rssPat').value = '';
+      if (!isMobileUi()) toast(!urlOk ? 'Enter a valid http(s) RSS feed URL' : 'Enter a valid match pattern (regex)', 'error');
+      return;
+    }
+    var r = await act('add_rss', { name: rName, url: rUrl, pattern: rPat, category: el('rssCat').value });
+    if (!r.ok) {
+      el('rssName').value = el('rssUrl').value = el('rssPat').value = '';
+      if (!isMobileUi()) toast(r.error || 'Could not add feed', 'error');
+      return;
+    }
     var s = await api('settings', {}); serverSettings = s.settings || serverSettings; el('rssName').value = el('rssUrl').value = el('rssPat').value = ''; renderRss();
   };
   el('rssPoll').onclick = async function () {
