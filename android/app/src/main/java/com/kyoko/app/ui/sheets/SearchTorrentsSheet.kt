@@ -195,6 +195,9 @@ fun SearchTorrentsSheet(
         }
     }
 
+    var pendingOfflineSearch by remember { mutableStateOf<Triple<Int, Int, String>?>(null) }
+    var pendingOfflineCustom by remember { mutableStateOf(false) }
+
     fun runSearch(targetPage: Int = 1, forceSeeds: Int = minSeeders, forceSource: String = selectedSource) {
         val clean = query.trim()
         if (clean.isEmpty() && !showCustomPanel) return
@@ -205,6 +208,8 @@ fun SearchTorrentsSheet(
         if (!showCustomPanel) {
             val hit = pageCache[cacheKey(clean, forceSource, sortBy, forceSeeds, targetPage)]
             if (hit != null) {
+                pendingOfflineSearch = null
+                pendingOfflineCustom = false
                 results = hit.first
                 page = targetPage
                 totalPages = hit.second.coerceAtLeast(1)
@@ -214,8 +219,23 @@ fun SearchTorrentsSheet(
             }
         }
 
+        if (isOffline) {
+            if (showCustomPanel && customUrl.isNotBlank()) {
+                pendingOfflineCustom = true
+                pendingOfflineSearch = null
+            } else {
+                pendingOfflineSearch = Triple(targetPage, forceSeeds, forceSource)
+                pendingOfflineCustom = false
+            }
+            loading = true
+            return
+        }
+
+        pendingOfflineSearch = null
+        pendingOfflineCustom = false
         loading = true
         scope.launch {
+            var keepSkeleton = false
             if (showCustomPanel && customUrl.isNotBlank()) {
                 onSearchCustomUrl(customUrl.trim(), clean, customName.trim(), true)
                     .onSuccess { list ->
@@ -224,7 +244,14 @@ fun SearchTorrentsSheet(
                         totalPages = 1
                         showCustomPanel = false
                     }
-                    .onFailure { errorMsg = it.message ?: "Unable to fetch feed." }
+                    .onFailure {
+                        if (isOffline) {
+                            pendingOfflineCustom = true
+                            keepSkeleton = true
+                        } else {
+                            errorMsg = it.message ?: "Unable to fetch feed."
+                        }
+                    }
             } else {
                 onExecuteSearch(clean, forceSource, sortBy, forceSeeds, targetPage)
                     .onSuccess { (list, _, totPg) ->
@@ -239,9 +266,33 @@ fun SearchTorrentsSheet(
                         totalPages = safeTotal
                         prefetchNextPage(clean, forceSource, sortBy, forceSeeds, targetPage, safeTotal)
                     }
-                    .onFailure { errorMsg = it.message ?: "Search unavailable." }
+                    .onFailure {
+                        if (isOffline) {
+                            pendingOfflineSearch = Triple(targetPage, forceSeeds, forceSource)
+                            keepSkeleton = true
+                        } else {
+                            errorMsg = it.message ?: "Search unavailable."
+                        }
+                    }
             }
-            loading = false
+            if (!keepSkeleton) {
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(isOffline) {
+        if (!isOffline) {
+            if (pendingOfflineCustom) {
+                pendingOfflineCustom = false
+                runSearch(1)
+            } else {
+                val pending = pendingOfflineSearch
+                if (pending != null) {
+                    pendingOfflineSearch = null
+                    runSearch(pending.first, pending.second, pending.third)
+                }
+            }
         }
     }
 
