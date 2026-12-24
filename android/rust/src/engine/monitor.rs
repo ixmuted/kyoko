@@ -66,11 +66,16 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                             jm.notified_error = true;
                             error_events.push((jm.id.clone(), jsum.name.clone(), jsum.note.clone()));
                         }
-                        if is_finished && !jm.user_paused {
+                        if is_finished {
                             let is_published = jm.category.eq_ignore_ascii_case("Uploads");
-                            if !is_published && !jm.manual_seed_override {
-                                auto_pause_ids.push(jm.id.clone());
-                            } else {
+                            let allow_seed = is_published || jm.manual_seed_override;
+                            if !allow_seed {
+                                // Strictly block background seeding for completed downloads, retrying
+                                // even if user_paused is already set while the live handle still reports seeding.
+                                if !jm.user_paused || jsum.status == "seeding" {
+                                    auto_pause_ids.push(jm.id.clone());
+                                }
+                            } else if !jm.user_paused {
                                 let seed_start = if jm.completed_at > 0 { jm.completed_at } else { jm.created_at };
                                 if cfg.seed_ratio > 0.0 && jsum.ratio >= cfg.seed_ratio {
                                     jm.manual_seed_override = false;
@@ -116,7 +121,10 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
             }
 
             for id in auto_pause_ids {
-                core.pause_job(&id);
+                let res = core.pause_job(&id);
+                if !res.ok {
+                    core.log("warn", &format!("Auto-stop seeding retry pending for {id}: {}", res.message));
+                }
             }
 
             if let Some(cb) = core.listener.read().clone() {

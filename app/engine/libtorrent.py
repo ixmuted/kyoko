@@ -408,7 +408,23 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
                     handle.prioritize_files([4 if (i + 1) in sel else 0 for i in range(nf)])
             except Exception:
                 pass
-        if str(opts.get("pause", "")).lower() == "true" and hasattr(handle, "pause"):
+        if str(opts.get("pause", "")).lower() == "true":
+            self._pause_handle(handle)
+
+    def _pause_handle(self, handle):
+        """Pause a libtorrent handle strictly so auto_managed cannot resume it into seeding."""
+        if not handle:
+            return
+        try:
+            tf = getattr(self._lt, "torrent_flags", None)
+            am = getattr(tf, "auto_managed", None) if tf is not None else None
+            if am is not None and hasattr(handle, "unset_flags"):
+                handle.unset_flags(am)
+            elif hasattr(handle, "auto_managed"):
+                handle.auto_managed(False)
+        except Exception:
+            pass
+        if hasattr(handle, "pause"):
             handle.pause()
 
     def _new_gid(self):
@@ -588,11 +604,15 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         if method == "aria2.forcePause":
             with self._lock:
                 h = self._handles.get(params[0])
-            if h and hasattr(h, "pause"):
-                h.pause()
+            if h:
+                self._pause_handle(h)
                 self._save_resume(params[0], h)
             return params[0]
         if method == "aria2.forcePauseAll":
+            with self._lock:
+                handles = list(self._handles.values())
+            for h in handles:
+                self._pause_handle(h)
             if self.session and hasattr(self.session, "pause"):
                 self.session.pause()
             return "OK"
