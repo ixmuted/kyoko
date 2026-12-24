@@ -89,8 +89,19 @@ class KyokoApplication : Application() {
             }
         }
         appScope.launch {
-            isOffline.collect {
+            var wasOffline = isOffline.value
+            isOffline.collect { offlineNow ->
                 runCatching { KyokoDownloadsWidgetProvider.updateAll(this@KyokoApplication, client.snapshot.value) }
+                if (wasOffline && !offlineNow) {
+                    val jobs = client.snapshot.value.jobs
+                    for (job in jobs) {
+                        val st = job.status.lowercase()
+                        if (st == "downloading" || st == "queued" || st == "resolving" || st == "seeding") {
+                            runCatching { client.forceReannounce(job.id) }
+                        }
+                    }
+                }
+                wasOffline = offlineNow
             }
         }
         appScope.launch {
