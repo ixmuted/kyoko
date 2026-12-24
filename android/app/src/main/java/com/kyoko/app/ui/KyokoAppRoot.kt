@@ -777,7 +777,11 @@ fun KyokoAppRoot(
                             }
                             val res = client.addBatch(item.magnet, category = item.category.takeIf { it.isNotBlank() && it != "Default" } ?: "")
                             showToast(
-                                if (res.ok) "Added to queue" else (res.error ?: "Failed to add"),
+                                if (res.ok) {
+                                    if (isOffline) "Added to queue — will start when internet returns" else "Added to queue"
+                                } else {
+                                    res.error ?: "Failed to add"
+                                },
                                 !res.ok,
                             )
                         }
