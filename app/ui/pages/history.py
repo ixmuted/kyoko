@@ -334,6 +334,7 @@ HISTORY_JS = r"""
           toast(r.ok ? (r.seeding ? 'Seeding started' : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error');
           if (r.ok) {
             hs.seeding = !!r.seeding;
+            sdL.classList.toggle('primary', !hs.seeding);
             sdL.innerHTML = I(hs.seeding ? 'pause' : 'sprout', 15) + '<span>' + (hs.seeding ? 'Stop seeding' : 'Start seeding') + '</span>';
             load(true);
           }
@@ -361,7 +362,7 @@ HISTORY_JS = r"""
       KMenu.open(k, [
         { label: 'Transfer details', icon: 'info', onClick: function () { openLibraryDetails(h); } },
         { sep: true },
-        { label: h.seeding ? 'Stop seeding' : 'Start seeding', icon: 'sprout', hidden: !src, onClick: async function () {
+        { label: h.seeding ? 'Stop seeding' : 'Start seeding', icon: h.seeding ? 'pause' : 'sprout', hidden: !src, onClick: async function () {
           var r = await act('toggle_history_seed', { entry_id: h.id, enable: !h.seeding });
           toast(r.ok ? (r.seeding ? 'Seeding started' : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error');
           if (r.ok) load(true);
@@ -540,6 +541,21 @@ HISTORY_JS = r"""
 
 def render_history_page(manager, port, token, search_box_fn=None, pager_fn=None):
     s = dict(manager.settings)
+    try:
+        with manager.lock:
+            has_hist = len(manager.history) > 0
+    except Exception:
+        has_hist = len(getattr(manager, "history", None) or ()) > 0
+    if has_hist:
+        lib_initial = (
+            '<div class="sr-skel sr-skel-delayed" style="padding:12px 0">'
+            '<div class="sr-skel-card"><div class="sr-skel-bar" style="width:52%"></div><div class="sr-skel-bar" style="width:28%;height:9px"></div></div>'
+            '<div class="sr-skel-card"><div class="sr-skel-bar" style="width:68%"></div><div class="sr-skel-bar" style="width:36%;height:9px"></div></div>'
+            '<div class="sr-skel-card"><div class="sr-skel-bar" style="width:44%"></div><div class="sr-skel-bar" style="width:22%;height:9px"></div></div>'
+            '</div>'
+        )
+    else:
+        lib_initial = f'<div class="empty">{illustration("library")}<h3>Your library is empty</h3><p>Completed and removed transfers will appear here.</p></div>'
     body = f"""
 <div class="page">
   <header class="page-head">
@@ -594,11 +610,7 @@ def render_history_page(manager, port, token, search_box_fn=None, pager_fn=None)
   </div>
 
   <div id="libList" data-sel-heading="Library">
-    <div class="sr-skel" style="padding:12px 0">
-      <div class="sr-skel-card"><div class="sr-skel-bar" style="width:52%"></div><div class="sr-skel-bar" style="width:28%;height:9px"></div></div>
-      <div class="sr-skel-card"><div class="sr-skel-bar" style="width:68%"></div><div class="sr-skel-bar" style="width:36%;height:9px"></div></div>
-      <div class="sr-skel-card"><div class="sr-skel-bar" style="width:44%"></div><div class="sr-skel-bar" style="width:22%;height:9px"></div></div>
-    </div>
+    {lib_initial}
   </div>
   <div id="libSentinel" class="lib-sentinel hidden" aria-hidden="true"></div>
 </div>"""

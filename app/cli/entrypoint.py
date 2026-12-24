@@ -49,11 +49,14 @@ def build_page_provider(manager, http_srv, desktop_mode=False):
     def page_provider(route):
         st = dict(manager.settings)
         port_val, tok_val = http_srv.port, http_srv.token
-        try:
-            with manager.lock:
-                job_cnt = len(manager.jobs)
-        except Exception:
-            job_cnt = len(getattr(manager, "jobs", None) or ())
+        if str(st.get("torrent_engine_mode") or "auto").lower() == "webtorrent":
+            job_cnt = 0
+        else:
+            try:
+                with manager.lock:
+                    job_cnt = len(manager.jobs)
+            except Exception:
+                job_cnt = len(getattr(manager, "jobs", None) or ())
         if desktop_mode and route in ("/", "/home", "/workstation", "/dashboard"):
             return build_ui_html(port_val, tok_val, settings=st, initial_job_count=job_cnt)
         if route in ("/", "/home"):

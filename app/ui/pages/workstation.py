@@ -160,7 +160,7 @@ def build_ui_html(port, token, standalone=True, default_theme="system", time_for
     if has_initial_jobs:
         queue_cls = "queue-list list-card"
         queue_rk = ""
-        queue_inner = '<div class="sr-skel" style="padding:18px"><div class="sr-skel-card"><div class="sr-skel-bar" style="width:62%"></div><div class="sr-skel-bar" style="width:32%;height:9px"></div></div></div>'
+        queue_inner = '<div class="sr-skel sr-skel-delayed" style="padding:18px"><div class="sr-skel-card"><div class="sr-skel-bar" style="width:62%"></div><div class="sr-skel-bar" style="width:32%;height:9px"></div></div></div>'
     else:
         queue_cls = "queue-list"
         queue_rk = ' data-render-key="empty-desk"'
