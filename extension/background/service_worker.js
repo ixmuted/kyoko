@@ -107,8 +107,22 @@ async function queueWebRtc(uriText) {
   if (h && await ensureOffscreen()) {
     chrome.runtime.sendMessage({ type: "OFFSCREEN_ANNOUNCE", hash: h }).catch(() => {});
   }
-  notify("Queued via WebRTC", `${name} added to extension WebRTC queue.`);
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  notify(
+    offline ? "Queued (offline)" : "Queued via WebRTC",
+    offline ? `${name} saved — will start automatically when online.` : `${name} added to extension WebRTC queue.`
+  );
   return { ok: true, added: 1, mode: "webtorrent", item };
+}
+
+async function reannounceWebRtcQueue() {
+  const cfg = await getConfig();
+  const active = cfg.webrtcQueue.filter((x) => x && x.info_hash && x.status !== "paused");
+  if (!active.length) return;
+  if (!(await ensureOffscreen())) return;
+  for (const it of active) {
+    chrome.runtime.sendMessage({ type: "OFFSCREEN_ANNOUNCE", hash: it.info_hash }).catch(() => {});
+  }
 }
 
 async function sendToLocal(uriText, port, token) {
@@ -127,18 +141,22 @@ async function sendToLocal(uriText, port, token) {
       });
     }
   }
-  return res.json();
+  return res.json().catch(() => ({ ok: false, error: `Local Hub returned HTTP ${res.status}` }));
 }
 
 async function sendToKyoko(uriText) {
-  const cfg = await ensurePaired();
-  if (!cfg.token) {
-    return queueWebRtc(uriText);
-  }
   try {
+    const cfg = await ensurePaired();
+    if (!cfg.token) {
+      return queueWebRtc(uriText);
+    }
     const data = await sendToLocal(uriText, cfg.port, cfg.token);
     if (data && data.ok) {
-      notify("Queued in KYOKO", `Added ${data.added || 1} transfer(s) to local Hub.`);
+      const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+      notify(
+        offline ? "Queued in KYOKO (offline)" : "Queued in KYOKO",
+        offline ? "Added to queue — will start automatically when online." : `Added ${data.added || 1} transfer(s) to local Hub.`
+      );
       return { ...data, mode: "auto" };
     }
     notify("KYOKO Error", (data && data.error) || "Could not add link.");
@@ -226,6 +244,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || !msg.type) return;
   if (msg.type === "ADD_TORRENT" && msg.url) {
     sendToKyoko(msg.url).then((res) => { refreshBadge(); sendResponse(res); });
+    return true;
+  }
+  if (msg.type === "REANNOUNCE_WEBRTC") {
+    reannounceWebRtcQueue().then(() => sendResponse({ ok: true }));
     return true;
   }
   if (msg.type === "REFRESH_BADGE") {
