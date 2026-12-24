@@ -12,6 +12,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -413,52 +416,66 @@ fun M3ESegmentedControl(
     if (options.isEmpty()) return
     val clamped = selectedIndex.coerceIn(0, options.lastIndex)
 
-    Row(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(40.dp)
             .clip(KyokoShapes.Pill)
             .background(palette.bgSurface2)
             .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        options.forEachIndexed { idx, label ->
-            val active = idx == clamped
-            val pillBg by animateColorAsState(
-                targetValue = if (active) palette.bgSheet else Color.Transparent,
-                animationSpec = androidx.compose.animation.core.tween(160),
-                label = "segBg_$idx",
-            )
-            val txtColor by animateColorAsState(
-                targetValue = if (active) palette.inkPrimary else palette.inkMuted,
-                animationSpec = androidx.compose.animation.core.tween(160),
-                label = "segTxt_$idx",
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(34.dp)
-                    .clip(KyokoShapes.Pill)
-                    .background(pillBg)
-                    .then(
-                        if (active) Modifier.border(1.dp, palette.borderSubtle, KyokoShapes.Pill) else Modifier,
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onSelect(idx) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = typo.caption.copy(
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    ),
-                    color = txtColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        val slotWidth = maxWidth / options.size
+        val indicatorOffset by animateDpAsState(
+            targetValue = slotWidth * clamped,
+            animationSpec = spring(
+                dampingRatio = 0.86f,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+            label = "segIndicatorOffset",
+        )
+
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorOffset)
+                .width(slotWidth)
+                .fillMaxHeight()
+                .clip(KyokoShapes.Pill)
+                .background(palette.bgSheet)
+                .border(1.dp, palette.borderSubtle, KyokoShapes.Pill),
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            options.forEachIndexed { idx, label ->
+                val active = idx == clamped
+                val txtColor by animateColorAsState(
+                    targetValue = if (active) palette.inkPrimary else palette.inkMuted,
+                    animationSpec = androidx.compose.animation.core.tween(180),
+                    label = "segTxt_$idx",
                 )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(KyokoShapes.Pill)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onSelect(idx) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = typo.caption.copy(
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = txtColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

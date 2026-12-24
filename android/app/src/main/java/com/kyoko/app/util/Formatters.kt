@@ -8,6 +8,12 @@ import kotlin.math.abs
 object Formatters {
     private val units = arrayOf("B", "KB", "MB", "GB", "TB", "PB")
 
+    fun formatStorageSize(bytes: Long): String {
+        val safe = bytes.coerceAtLeast(0L)
+        if (safe < 1024L) return if (safe == 1L) "1 Byte" else "$safe Bytes"
+        return formatBytes(safe)
+    }
+
     fun formatBytes(bytes: Long): String {
         val safe = bytes.coerceAtLeast(0L)
         if (safe < 1024L) return "$safe B"

@@ -318,7 +318,7 @@ fun SettingsScreen(
                     .background(palette.bgSheet)
                     .clipToBounds()
                     .verticalScroll(scrollState)
-                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp),
             ) {
                 when (page) {
                     SettingsSubPage.APPEARANCE -> SettingsAppearancePage(settings, onUpdate)

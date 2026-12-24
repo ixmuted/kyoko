@@ -176,7 +176,7 @@ fun SettingsStorageEnginePage(
                             color = palette.inkPrimary,
                         )
                         Text(
-                            text = "${Formatters.formatBytes(storageUsed)} occupied",
+                            text = "${Formatters.formatStorageSize(storageUsed)} occupied",
                             style = typo.bodyMedium,
                             color = palette.accent,
                         )

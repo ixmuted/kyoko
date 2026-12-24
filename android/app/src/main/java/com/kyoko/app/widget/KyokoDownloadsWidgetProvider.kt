@@ -94,7 +94,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                 val done = snapshot?.doneCnt ?: 0
                 rv.setTextViewText(
                     R.id.widget_empty_hint,
-                    if (done > 0) "$done completed in Library" else "Queue is clear",
+                    if (done > 0) "No active downloads · $done in Library" else "No active downloads",
                 )
             } else {
                 val totalDl = snapshot?.aggDl ?: 0L

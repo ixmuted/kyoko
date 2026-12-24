@@ -10,13 +10,13 @@
     <color name="claude_ink_muted">#9E9E9E</color>
     <color name="claude_border">#2F2F2F</color>
 
-    <!-- Widget follows device theme: Claude Light -->
-    <color name="widget_bg">#FAF9F5</color>
-    <color name="widget_surface">#FFFFFF</color>
-    <color name="widget_surface2">#EFECE5</color>
-    <color name="widget_border">#E3DFD6</color>
+    <!-- Widget follows device theme: Claude Light (70% opaque glass) -->
+    <color name="widget_bg">#B3FAF9F5</color>
+    <color name="widget_surface">#CCFFFFFF</color>
+    <color name="widget_surface2">#CCEFECE5</color>
+    <color name="widget_border">#66E3DFD6</color>
     <color name="widget_accent">#C6613F</color>
-    <color name="widget_accent_soft">#1AC6613F</color>
+    <color name="widget_accent_soft">#22C6613F</color>
     <color name="widget_ink_primary">#141413</color>
-    <color name="widget_ink_muted">#6B6860</color>
+    <color name="widget_ink_muted">#5C5952</color>
 </resources>
