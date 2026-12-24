@@ -28,7 +28,13 @@
   ],
   "host_permissions": [
     "http://127.0.0.1/*",
-    "http://localhost/*"
+    "http://localhost/*",
+    "https://apibay.org/*",
+    "https://torrents-csv.com/*",
+    "https://archive.org/*",
+    "https://yts.mx/*",
+    "https://bitsearch.eu/*",
+    "https://eztvx.to/*"
   ],
   "background": {
     "service_worker": "background/service_worker.js"
