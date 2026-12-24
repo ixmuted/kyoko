@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Widget follows device theme: Dark -->
-    <color name="widget_bg">#DB252422</color>
-    <color name="widget_surface">#DE2A2927</color>
-    <color name="widget_surface2">#E0343330</color>
+    <color name="widget_bg">#FF252422</color>
+    <color name="widget_surface">#FF2A2927</color>
+    <color name="widget_surface2">#FF343330</color>
     <color name="widget_border">#26FFFFFF</color>
     <color name="widget_accent">#D46B47</color>
     <color name="widget_accent_soft">#2ED46B47</color>

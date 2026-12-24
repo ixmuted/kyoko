@@ -396,8 +396,16 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertNotIn("Sintel", preview_xml)
 
         widget_xml = (repo_root / "android/app/src/main/res/layout/widget_kyoko_downloads.xml").read_text(encoding="utf-8")
-        self.assertIn('android:adjustViewBounds="true"', widget_xml)
-        self.assertIn('android:scaleType="fitStart"', widget_xml)
+        self.assertIn('android:fontFamily="sans-serif"', widget_xml)
+        self.assertIn('android:textStyle="bold"', widget_xml)
+        self.assertIn('android:ellipsize="end"', widget_xml)
+        self.assertIn('android:singleLine="true"', widget_xml)
+        self.assertNotIn('android:fontFamily="serif"', preview_xml)
+
+        colors_light = (repo_root / "android/app/src/main/res/values/colors.xml").read_text(encoding="utf-8")
+        colors_dark = (repo_root / "android/app/src/main/res/values-night/colors.xml").read_text(encoding="utf-8")
+        self.assertIn('<color name="widget_bg">#FFF0EDE6</color>', colors_light)
+        self.assertIn('<color name="widget_bg">#FF252422</color>', colors_dark)
 
         # CI minimal browser/terminal ZIP job
         ci_yml = (repo_root / ".github/workflows/ci.yml").read_text(encoding="utf-8")

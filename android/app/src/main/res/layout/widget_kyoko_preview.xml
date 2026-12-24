@@ -29,9 +29,11 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:fontFamily="serif"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
             android:includeFontPadding="false"
             android:maxLines="1"
+            android:singleLine="true"
             android:text="@string/widget_title"
             android:textColor="@color/widget_ink_primary"
             android:textSize="16sp"
@@ -79,13 +81,14 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:ellipsize="middle"
+                android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
                 android:includeFontPadding="false"
                 android:maxLines="1"
+                android:singleLine="true"
                 android:text="Example 1"
                 android:textColor="@color/widget_ink_primary"
-                android:textSize="13sp" />
+                android:textSize="13.5sp" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -115,13 +118,14 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:ellipsize="middle"
+                android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
                 android:includeFontPadding="false"
                 android:maxLines="1"
+                android:singleLine="true"
                 android:text="Example 2"
                 android:textColor="@color/widget_ink_primary"
-                android:textSize="13sp" />
+                android:textSize="13.5sp" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -151,13 +155,14 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:ellipsize="middle"
+                android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
                 android:includeFontPadding="false"
                 android:maxLines="1"
+                android:singleLine="true"
                 android:text="Example 3"
                 android:textColor="@color/widget_ink_primary"
-                android:textSize="13sp" />
+                android:textSize="13.5sp" />
 
             <TextView
                 android:layout_width="wrap_content"

@@ -25,29 +25,33 @@
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_mark" />
 
-        <FrameLayout
+        <TextView
+            android:id="@+id/widget_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1">
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:text="@string/widget_title"
+            android:textColor="@color/widget_ink_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
 
-            <ImageView
-                android:id="@+id/widget_title"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="start|center_vertical"
-                android:adjustViewBounds="true"
-                android:importantForAccessibility="yes"
-                android:scaleType="fitStart" />
-        </FrameLayout>
-
-        <ImageView
+        <TextView
             android:id="@+id/widget_status"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
-            android:adjustViewBounds="true"
-            android:importantForAccessibility="yes"
-            android:scaleType="fitEnd" />
+            android:fontFamily="sans-serif"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:textColor="@color/widget_ink_muted"
+            android:textSize="11.5sp"
+            android:visibility="gone" />
 
         <ImageView
             android:id="@+id/widget_add"
@@ -80,38 +84,43 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <FrameLayout
+            <TextView
+                android:id="@+id/widget_row_1_name"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1">
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:textColor="@color/widget_ink_primary"
+                android:textSize="13.5sp" />
 
-                <ImageView
-                    android:id="@+id/widget_row_1_name"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="start|center_vertical"
-                    android:adjustViewBounds="true"
-                    android:importantForAccessibility="yes"
-                    android:scaleType="fitStart" />
-            </FrameLayout>
-
-            <ImageView
+            <TextView
                 android:id="@+id/widget_row_1_state"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
-                android:adjustViewBounds="true"
-                android:importantForAccessibility="yes"
-                android:scaleType="fitEnd" />
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:textColor="@color/widget_ink_muted"
+                android:textSize="11.5sp"
+                android:visibility="gone" />
 
-            <ImageView
+            <TextView
                 android:id="@+id/widget_row_1_pct"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:adjustViewBounds="true"
-                android:importantForAccessibility="yes"
-                android:scaleType="fitEnd" />
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:textColor="@color/widget_accent"
+                android:textSize="12.5sp" />
         </LinearLayout>
 
         <FrameLayout
@@ -128,38 +137,43 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <FrameLayout
+            <TextView
+                android:id="@+id/widget_row_2_name"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1">
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:textColor="@color/widget_ink_primary"
+                android:textSize="13.5sp" />
 
-                <ImageView
-                    android:id="@+id/widget_row_2_name"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="start|center_vertical"
-                    android:adjustViewBounds="true"
-                    android:importantForAccessibility="yes"
-                    android:scaleType="fitStart" />
-            </FrameLayout>
-
-            <ImageView
+            <TextView
                 android:id="@+id/widget_row_2_state"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
-                android:adjustViewBounds="true"
-                android:importantForAccessibility="yes"
-                android:scaleType="fitEnd" />
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:textColor="@color/widget_ink_muted"
+                android:textSize="11.5sp"
+                android:visibility="gone" />
 
-            <ImageView
+            <TextView
                 android:id="@+id/widget_row_2_pct"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:adjustViewBounds="true"
-                android:importantForAccessibility="yes"
-                android:scaleType="fitEnd" />
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:textColor="@color/widget_accent"
+                android:textSize="12.5sp" />
         </LinearLayout>
 
         <FrameLayout
@@ -176,38 +190,43 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <FrameLayout
+            <TextView
+                android:id="@+id/widget_row_3_name"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1">
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:textColor="@color/widget_ink_primary"
+                android:textSize="13.5sp" />
 
-                <ImageView
-                    android:id="@+id/widget_row_3_name"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="start|center_vertical"
-                    android:adjustViewBounds="true"
-                    android:importantForAccessibility="yes"
-                    android:scaleType="fitStart" />
-            </FrameLayout>
-
-            <ImageView
+            <TextView
                 android:id="@+id/widget_row_3_state"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
-                android:adjustViewBounds="true"
-                android:importantForAccessibility="yes"
-                android:scaleType="fitEnd" />
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:textColor="@color/widget_ink_muted"
+                android:textSize="11.5sp"
+                android:visibility="gone" />
 
-            <ImageView
+            <TextView
                 android:id="@+id/widget_row_3_pct"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:adjustViewBounds="true"
-                android:importantForAccessibility="yes"
-                android:scaleType="fitEnd" />
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:textColor="@color/widget_accent"
+                android:textSize="12.5sp" />
         </LinearLayout>
     </LinearLayout>
 
@@ -219,21 +238,32 @@
         android:gravity="center"
         android:orientation="vertical">
 
-        <ImageView
+        <TextView
             android:id="@+id/widget_empty_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:adjustViewBounds="true"
-            android:importantForAccessibility="yes"
-            android:scaleType="fitCenter" />
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:text="@string/widget_empty"
+            android:textColor="@color/widget_ink_primary"
+            android:textSize="15sp"
+            android:textStyle="bold" />
 
-        <ImageView
+        <TextView
             android:id="@+id/widget_empty_hint"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="5dp"
-            android:adjustViewBounds="true"
-            android:importantForAccessibility="yes"
-            android:scaleType="fitCenter" />
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:text="@string/widget_empty_hint"
+            android:textColor="@color/widget_ink_muted"
+            android:textSize="12sp" />
     </LinearLayout>
 </LinearLayout>
