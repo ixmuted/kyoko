@@ -5,9 +5,9 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_claude"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="16dp">
 
-    <!-- Header -->
+    <!-- Editorial Header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -16,58 +16,48 @@
 
         <ImageView
             android:id="@+id/widget_logo"
-            android:layout_width="22dp"
-            android:layout_height="22dp"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
             android:contentDescription="@string/app_name"
             android:src="@drawable/ic_kyoko_logo" />
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/widget_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="9dp"
+            android:layout_marginStart="8dp"
             android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/widget_title"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="Kyoko"
-                android:textColor="@color/widget_ink_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_summary"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="No active downloads"
-                android:textColor="@color/widget_ink_muted"
-                android:textSize="11sp" />
-        </LinearLayout>
+            android:ellipsize="end"
+            android:fontFamily="serif"
+            android:letterSpacing="-0.02"
+            android:maxLines="1"
+            android:text="@string/app_name"
+            android:textColor="@color/widget_ink_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/widget_add_icon"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:background="@drawable/widget_btn_accent"
-            android:gravity="center"
-            android:text="+"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
+            android:id="@+id/widget_summary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/widget_pill_bg"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="3dp"
+            android:text="Idle"
+            android:textColor="@color/widget_accent"
+            android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Active downloads container -->
+    <!-- Active downloads list -->
     <LinearLayout
         android:id="@+id/widget_active_container"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="12dp"
         android:layout_weight="1"
         android:orientation="vertical"
         android:visibility="gone">
@@ -77,11 +67,11 @@
             android:id="@+id/widget_row_1"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="6dp"
+            android:layout_marginBottom="7dp"
             android:background="@drawable/widget_row_bg"
             android:orientation="vertical"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="8dp"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="9dp"
             android:visibility="gone">
 
             <LinearLayout
@@ -96,16 +86,17 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
                     android:textColor="@color/widget_ink_primary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:textSize="12.5sp" />
 
                 <TextView
                     android:id="@+id/widget_row_1_meta"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
+                    android:fontFamily="monospace"
                     android:maxLines="1"
                     android:textColor="@color/widget_accent"
                     android:textSize="11sp" />
@@ -116,7 +107,7 @@
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
                 android:layout_height="4dp"
-                android:layout_marginTop="5dp"
+                android:layout_marginTop="6dp"
                 android:max="100"
                 android:progress="0"
                 android:progressDrawable="@drawable/widget_progress_bar" />
@@ -127,11 +118,11 @@
             android:id="@+id/widget_row_2"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="6dp"
+            android:layout_marginBottom="7dp"
             android:background="@drawable/widget_row_bg"
             android:orientation="vertical"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="8dp"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="9dp"
             android:visibility="gone">
 
             <LinearLayout
@@ -146,16 +137,17 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
                     android:textColor="@color/widget_ink_primary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:textSize="12.5sp" />
 
                 <TextView
                     android:id="@+id/widget_row_2_meta"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
+                    android:fontFamily="monospace"
                     android:maxLines="1"
                     android:textColor="@color/widget_accent"
                     android:textSize="11sp" />
@@ -166,7 +158,7 @@
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
                 android:layout_height="4dp"
-                android:layout_marginTop="5dp"
+                android:layout_marginTop="6dp"
                 android:max="100"
                 android:progress="0"
                 android:progressDrawable="@drawable/widget_progress_bar" />
@@ -179,8 +171,8 @@
             android:layout_height="wrap_content"
             android:background="@drawable/widget_row_bg"
             android:orientation="vertical"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="8dp"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="9dp"
             android:visibility="gone">
 
             <LinearLayout
@@ -195,16 +187,17 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
                     android:textColor="@color/widget_ink_primary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:textSize="12.5sp" />
 
                 <TextView
                     android:id="@+id/widget_row_3_meta"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
+                    android:fontFamily="monospace"
                     android:maxLines="1"
                     android:textColor="@color/widget_accent"
                     android:textSize="11sp" />
@@ -215,7 +208,7 @@
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
                 android:layout_height="4dp"
-                android:layout_marginTop="5dp"
+                android:layout_marginTop="6dp"
                 android:max="100"
                 android:progress="0"
                 android:progressDrawable="@drawable/widget_progress_bar" />
@@ -225,62 +218,47 @@
             android:id="@+id/widget_more_label"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="5dp"
+            android:fontFamily="sans-serif-medium"
             android:textColor="@color/widget_ink_muted"
             android:textSize="11sp"
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Idle / Empty State -->
+    <!-- Calm Empty State -->
     <LinearLayout
         android:id="@+id/widget_empty_container"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="12dp"
         android:layout_weight="1"
+        android:background="@drawable/widget_row_bg"
         android:gravity="center_vertical"
         android:orientation="vertical"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="12dp"
         android:visibility="visible">
+
+        <TextView
+            android:id="@+id/widget_empty_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:text="No active downloads"
+            android:textColor="@color/widget_ink_primary"
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/widget_empty_hint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Your transfer queue is clear."
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:maxLines="1"
+            android:text="Queue is clear"
             android:textColor="@color/widget_ink_muted"
-            android:textSize="12sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/widget_empty_add_btn"
-                android:layout_width="0dp"
-                android:layout_height="34dp"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:background="@drawable/widget_btn_accent"
-                android:gravity="center"
-                android:text="Add torrent"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_empty_search_btn"
-                android:layout_width="0dp"
-                android:layout_height="34dp"
-                android:layout_marginStart="6dp"
-                android:layout_weight="1"
-                android:background="@drawable/widget_btn_surface"
-                android:gravity="center"
-                android:text="Search"
-                android:textColor="@color/widget_ink_primary"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-        </LinearLayout>
+            android:textSize="11.5sp" />
     </LinearLayout>
 </LinearLayout>
