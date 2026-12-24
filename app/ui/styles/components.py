@@ -257,7 +257,9 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .shist-query:hover { color: var(--ink-primary); }
 .shist-del { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 3px; border: 0; border-radius: 50%; background: none; color: var(--ink-muted); cursor: pointer; }
 .shist-del:hover { background: var(--hover); color: var(--ink-primary); }
+@keyframes kySkelReveal { from { opacity: 0; } to { opacity: 1; } }
 .sr-skel { display: flex; flex-direction: column; gap: 14px; }
+.sr-skel-delayed { opacity: 0; animation: kySkelReveal 120ms ease 180ms forwards; }
 .sr-skel-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; }
 .sr-skel-bar { height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--bg-surface-2), var(--bg-surface-3), var(--bg-surface-2)); background-size: 200% 100%; animation: kShimmer 1.5s linear infinite; }
 
