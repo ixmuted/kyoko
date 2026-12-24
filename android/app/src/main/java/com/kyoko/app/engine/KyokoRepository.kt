@@ -130,7 +130,7 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         }.getOrElse { err ->
             ActionOutcome(
                 ok = false,
-                error = err.message?.ifBlank { "Unable to add transfer." } ?: "Unable to add transfer.",
+                error = friendlyError(err.message, "Unable to add transfer."),
             )
         }
     }
