@@ -172,7 +172,7 @@ SETTINGS_UPDATES_JS = r"""
       return;
     }
     latestData = res;
-    if (res.html_url && relLink) relLink.href = res.html_url;
+    if (res.releases_url && relLink) relLink.href = res.releases_url;
     var pMap = { windows: 'Windows', linux: 'Linux', colab: 'Colab', web: 'Web' };
     if (platBadge && res.platform) platBadge.textContent = pMap[res.platform] || 'Web';
     var pv = document.getElementById('updPlatVal'); if (pv && res.platform) pv.textContent = pMap[res.platform] || 'Web';
@@ -758,7 +758,7 @@ SETTINGS_JS = r"""
   if (el('scReset')) el('scReset').onclick = async function () {
     if (!await dialog({ title: 'Reset keyboard shortcuts?', confirm: 'Reset' })) return;
     var r = await act('reset_shortcuts');
-    if (r.ok && r.shortcuts) { shortcuts = Object.assign({}, r.shortcuts); K.shortcuts = Object.assign({}, shortcuts); renderShortcuts(); }
+    if (r.ok && r.shortcuts) { shortcuts = Object.assign({}, r.shortcuts); K.shortcuts = Object.assign(K.shortcuts || {}, shortcuts); renderShortcuts(); }
   };
   /* Categories, Rules, Sources, RSS, Drive, Token */
   function saveCatsRules() { savePatch({ categories: cats.slice(), auto_cat_rules: rules.filter(function (r) { return r.ext.trim(); }) }); }
