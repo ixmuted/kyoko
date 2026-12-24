@@ -238,8 +238,52 @@ impl AppSettings {
         self.disk_cache_mb = self.disk_cache_mb.clamp(16, 256);
         self.connect_timeout = self.connect_timeout.clamp(3, 120);
         self.tracker_timeout = self.tracker_timeout.clamp(3, 120);
+        if !self.seed_ratio.is_finite() {
+            self.seed_ratio = 0.0;
+        }
         self.seed_ratio = self.seed_ratio.clamp(0.0, 100.0);
         self.seed_time = self.seed_time.min(525_600);
+        fn sanitize_speed(val: &str, fallback: &str) -> String {
+            let s = val.trim().to_ascii_uppercase();
+            if s == "0" {
+                return s;
+            }
+            if s.len() >= 2 && (s.ends_with('K') || s.ends_with('M')) {
+                let num = &s[..s.len() - 1];
+                if !num.starts_with('0') && num.chars().all(|c| c.is_ascii_digit()) {
+                    return s;
+                }
+            }
+            fallback.to_string()
+        }
+        self.dl_limit = sanitize_speed(&self.dl_limit, "0");
+        self.ul_limit = sanitize_speed(&self.ul_limit, "0");
+        self.dl_ul_limit = sanitize_speed(&self.dl_ul_limit, "64K");
+        self.alt_dl_limit = sanitize_speed(&self.alt_dl_limit, "2M");
+        self.alt_ul_limit = sanitize_speed(&self.alt_ul_limit, "512K");
+        let mp = self.max_peers.trim().to_ascii_lowercase();
+        self.max_peers = if mp == "auto" {
+            "auto".to_string()
+        } else if let Ok(n) = mp.parse::<u32>() {
+            if (10..=500).contains(&n) { n.to_string() } else { "auto".to_string() }
+        } else {
+            "auto".to_string()
+        };
+        let px = self.proxy_url.trim();
+        let px_ok = px.is_empty()
+            || (!px.chars().any(|c| c.is_whitespace())
+                && ["http://", "https://", "socks4://", "socks4a://", "socks5://", "socks5h://"]
+                    .iter()
+                    .any(|scheme| {
+                        px.len() > scheme.len()
+                            && px[..scheme.len()].eq_ignore_ascii_case(scheme)
+                            && !px[scheme.len()..].is_empty()
+                    }));
+        if !px_ok {
+            self.proxy_url.clear();
+        } else {
+            self.proxy_url = px.to_string();
+        }
         let mut seen = std::collections::HashSet::new();
         self.categories.retain(|c| {
             let trimmed = c.trim();

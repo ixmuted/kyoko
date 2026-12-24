@@ -95,8 +95,13 @@ fun SettingsNetworkPage(
                         compact = true,
                         enabled = bwDirty,
                         onClick = {
-                            val dl = dlDraft.trim()
-                            val ul = ulDraft.trim()
+                            val dl = SettingsValidators.normalizeSpeedLimit(dlDraft)
+                            val ul = SettingsValidators.normalizeSpeedLimit(ulDraft)
+                            if (dl == null || ul == null) {
+                                if (dl == null) dlDraft = settings.dlLimit
+                                if (ul == null) ulDraft = settings.ulLimit
+                                return@M3EPillButton
+                            }
                             dlDraft = dl
                             ulDraft = ul
                             onUpdate(settings.copy(dlLimit = dl, ulLimit = ul), false)
@@ -124,7 +129,11 @@ fun SettingsNetworkPage(
                             compact = true,
                             enabled = dlUlDirty,
                             onClick = {
-                                val v = dlUlDraft.trim().ifEmpty { "0" }
+                                val v = SettingsValidators.normalizeSpeedLimit(dlUlDraft)
+                                if (v == null) {
+                                    dlUlDraft = settings.dlUlLimit
+                                    return@M3EPillButton
+                                }
                                 dlUlDraft = v
                                 onUpdate(settings.copy(dlUlLimit = v), false)
                             },
@@ -264,8 +273,13 @@ fun SettingsNetworkPage(
                             compact = true,
                             enabled = portPeersDirty,
                             onClick = {
-                                val port = (portDraft.trim().toIntOrNull() ?: 6881).coerceIn(1024, 65535)
-                                val peers = maxPeersDraft.trim()
+                                val port = SettingsValidators.parsePort(portDraft)
+                                val peers = SettingsValidators.normalizeMaxPeers(maxPeersDraft)
+                                if (port == null || peers == null) {
+                                    if (port == null) portDraft = settings.btPort.toString()
+                                    if (peers == null) maxPeersDraft = settings.maxPeers
+                                    return@M3EPillButton
+                                }
                                 portDraft = port.toString()
                                 maxPeersDraft = peers
                                 onUpdate(settings.copy(btPort = port, maxPeers = peers), true)
@@ -293,7 +307,11 @@ fun SettingsNetworkPage(
                             compact = true,
                             enabled = proxyDirty,
                             onClick = {
-                                val proxy = proxyDraft.trim()
+                                val proxy = SettingsValidators.normalizeProxyUrl(proxyDraft)
+                                if (proxy == null) {
+                                    proxyDraft = settings.proxyUrl
+                                    return@M3EPillButton
+                                }
                                 proxyDraft = proxy
                                 onUpdate(settings.copy(proxyUrl = proxy), true)
                             },

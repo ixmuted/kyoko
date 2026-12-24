@@ -1,0 +1,90 @@
+package com.kyoko.app.ui.screens.settings
+
+import java.net.URI
+
+internal object SettingsValidators {
+    private val SPEED_RE = Regex("^(0|[1-9]\\d*[KM])$")
+    private val EXT_TOKEN_RE = Regex("^[a-z0-9]{1,15}$")
+    private val PROXY_SCHEMES = setOf("http", "https", "socks4", "socks4a", "socks5", "socks5h")
+
+    fun normalizeSpeedLimit(raw: String): String? {
+        val cleaned = raw.trim().uppercase()
+        return if (SPEED_RE.matches(cleaned)) cleaned else null
+    }
+
+    fun parseParallelDownloads(raw: String): Int? {
+        val v = raw.trim().toIntOrNull() ?: return null
+        return if (v in 1..16) v else null
+    }
+
+    fun parseSeedRatio(raw: String): Double? {
+        val v = raw.trim().toDoubleOrNull() ?: return null
+        return if (v.isFinite() && v in 0.0..100.0) v else null
+    }
+
+    fun parsePort(raw: String): Int? {
+        val v = raw.trim().toIntOrNull() ?: return null
+        return if (v in 1024..65535) v else null
+    }
+
+    fun normalizeMaxPeers(raw: String): String? {
+        val cleaned = raw.trim().lowercase()
+        if (cleaned == "auto") return "auto"
+        val v = cleaned.toIntOrNull() ?: return null
+        return if (v in 10..500) v.toString() else null
+    }
+
+    fun normalizeProxyUrl(raw: String): String? {
+        val cleaned = raw.trim()
+        if (cleaned.isEmpty()) return ""
+        if (cleaned.any { it.isWhitespace() }) return null
+        return try {
+            val uri = URI(cleaned)
+            val scheme = uri.scheme?.lowercase() ?: return null
+            if (scheme !in PROXY_SCHEMES) return null
+            val host = uri.host ?: return null
+            if (host.isBlank()) return null
+            val port = uri.port
+            if (port != -1 && port !in 1..65535) return null
+            cleaned
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun normalizeCategoryName(raw: String, existing: List<String>): String? {
+        val cleaned = raw.trim()
+        if (cleaned.length !in 3..10) return null
+        if (cleaned.equals("Default", ignoreCase = true)) return null
+        if (cleaned.contains('/') || cleaned.contains('\\') || cleaned.contains("..") || cleaned.any { it.code < 32 }) {
+            return null
+        }
+        if (existing.any { it.equals(cleaned, ignoreCase = true) }) return null
+        return cleaned
+    }
+
+    fun normalizeExtensions(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val tokens = trimmed.split(',').map { it.trim().trimStart('.').lowercase() }
+        if (tokens.isEmpty() || tokens.any { !EXT_TOKEN_RE.matches(it) }) return null
+        return tokens.distinct().joinToString(",")
+    }
+
+    fun normalizeHttpUrl(raw: String): String? {
+        val cleaned = raw.trim()
+        if (cleaned.isEmpty() || cleaned.any { it.isWhitespace() }) return null
+        return try {
+            val uri = URI(cleaned)
+            val scheme = uri.scheme?.lowercase() ?: return null
+            if (scheme != "http" && scheme != "https") return null
+            val host = uri.host ?: return null
+            if (host.isBlank() || (!host.contains('.') && !host.equals("localhost", ignoreCase = true))) return null
+            val port = uri.port
+            if (port != -1 && port !in 1..65535) return null
+            cleaned
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
