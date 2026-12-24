@@ -21,12 +21,17 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
     def _client_ip(self):
         return (self.client_address[0] if self.client_address else "") or ""
 
+    def _is_loopback_client(self):
+        return self._client_ip() in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
     def _send_security_headers(self):
         st = self.server_ref._get_settings()
+        origin = self.headers.get("Origin", "").strip()
+        is_ext = self._is_extension_origin(origin, st)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Cross-Origin-Resource-Policy", "cross-origin" if is_ext else "same-origin")
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("X-Permitted-Cross-Domain-Policies", "none")
         self.send_header("X-DNS-Prefetch-Control", "off")
@@ -51,6 +56,7 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         if origin and self._is_valid_origin():
             self.send_header("Access-Control-Allow-Origin", safe_header_value(origin, 256))
             self.send_header("Access-Control-Allow-Credentials", "true")
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Kyoko-Token, X-Kyoko-Batch, X-Kyoko-Filename")
         self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
         self._send_security_headers()
@@ -70,6 +76,15 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         ext_id = (urllib.parse.urlparse(origin).hostname or "").strip().lower()
         return bool(ext_id) and ext_id in allowed
 
+    def _is_extension_origin(self, origin, st):
+        if not (origin.startswith("chrome-extension://") or origin.startswith("moz-extension://")):
+            return False
+        allowed = self._allowed_extension_ids(st)
+        if allowed:
+            ext_id = (urllib.parse.urlparse(origin).hostname or "").strip().lower()
+            return bool(ext_id) and ext_id in allowed
+        return self._is_loopback_client()
+
     def _is_valid_origin(self):
         st = self.server_ref._get_settings()
         if not st.get("strict_origin_guard", True):
@@ -79,7 +94,7 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
             return True
         if origin.startswith("http://127.0.0.1") or origin.startswith("http://localhost"):
             return True
-        if self._is_pinned_extension_origin(origin, st):
+        if self._is_extension_origin(origin, st):
             return True
         if st.get("lan_enabled", False):
             try:

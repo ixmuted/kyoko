@@ -14,6 +14,7 @@ const state = {
   autoIntercept: false, online: false, localItems: [], webrtcQueue: [],
   pollTimer: null, confirmRmId: null, confirmRmTimer: null,
   addedMagnets: new Set(), searchTimer: null, pairingInFlight: false,
+  searchSeq: 0, pendingOfflineSearch: false,
 };
 
 let toastTimer = null;
@@ -77,7 +78,7 @@ const HubAPI = {
     const q = String(query || "").trim();
     return /^https?:\/\//i.test(q)
       ? hubRequest("/api/action", { action: "search_custom_url", url: q })
-      : hubRequest("/api/action", { action: "search", query: q, source: "all" });
+      : hubRequest("/api/action", { action: "search", query: q, source: "all", page: 1, page_size: 20 });
   },
   updateSettings: (patch) => hubRequest("/api/settings", patch),
 };
@@ -91,17 +92,13 @@ function applyTheme(mode) {
 }
 
 function renderModeUI() {
-  const labels = { auto: "Auto", normal: "Normal", webtorrent: "WebRTC", both: "Both" };
-  $("footMode").textContent = `Mode: ${labels[state.engineMode] || "Auto"}`;
-  document.querySelectorAll("#modeGrid .seg-btn").forEach((b) => b.classList.toggle("is-active", b.dataset.mode === state.engineMode));
+  const foot = $("footMode");
+  if (foot) foot.textContent = state.online ? "Auto · Local" : "Auto · WebRTC";
 }
 
-function renderStatus() {
-  const pill = $("statusPill"), text = $("statusText");
-  pill.classList.remove("is-online", "is-webrtc", "is-offline");
-  if (state.online) { pill.classList.add("is-online"); text.textContent = state.engineMode === "both" ? "Local + WebRTC" : "Local"; }
-  else if (state.engineMode === "normal") { pill.classList.add("is-offline"); text.textContent = "Offline"; }
-  else { pill.classList.add("is-webrtc"); text.textContent = "WebRTC"; }
+function syncOnlineUi() {
+  const ico = $("extOfflineIco");
+  if (ico) ico.hidden = navigator.onLine !== false;
 }
 
 function syncConnSaveVisibility() {
@@ -232,9 +229,7 @@ async function trySilentAutoPair() {
     if (res && res.ok) {
       const wasDirty = !$("connSaveRow").hidden;
       state.port = res.port; state.token = res.token;
-      if (res.engineMode) state.engineMode = res.engineMode;
       if (!wasDirty) { $("cfgPort").value = String(state.port); $("cfgToken").value = state.token; syncConnSaveVisibility(); }
-      renderModeUI();
       return true;
     }
   } catch (_e) {} finally { state.pairingInFlight = false; }
@@ -247,9 +242,8 @@ async function pollHub() {
     const st = await HubAPI.poll();
     state.online = true;
     state.localItems = Array.isArray(st.jobs) ? st.jobs : [];
-    if (st.settings && st.settings.torrent_engine_mode) { state.engineMode = String(st.settings.torrent_engine_mode).toLowerCase(); renderModeUI(); }
-    $("footDl").textContent = fmtSpeed(st.total_dl || 0);
-    $("footUl").textContent = fmtSpeed(st.total_ul || 0);
+    $("footDl").textContent = fmtSpeed(st.agg_dl ?? st.total_dl ?? 0);
+    $("footUl").textContent = fmtSpeed(st.agg_ul ?? st.total_ul ?? 0);
   } catch (_e) {
     state.online = false; state.localItems = [];
     $("footDl").textContent = "0 B/s"; $("footUl").textContent = "0 B/s";
@@ -257,17 +251,22 @@ async function pollHub() {
       try {
         const st = await HubAPI.poll();
         state.online = true; state.localItems = Array.isArray(st.jobs) ? st.jobs : [];
-        $("footDl").textContent = fmtSpeed(st.total_dl || 0); $("footUl").textContent = fmtSpeed(st.total_ul || 0);
+        $("footDl").textContent = fmtSpeed(st.agg_dl ?? st.total_dl ?? 0);
+        $("footUl").textContent = fmtSpeed(st.agg_ul ?? st.total_ul ?? 0);
       } catch (_e2) {}
     }
   }
-  renderStatus();
+  renderModeUI();
   renderQueue();
 }
 
 async function addMagnetText(rawText) {
   const txt = String(rawText || "").trim();
   if (!txt) return false;
+  if (navigator.onLine === false) {
+    showToast("No internet connection", "err");
+    return false;
+  }
   try {
     const res = await chrome.runtime.sendMessage({ type: "ADD_TORRENT", url: txt });
     if (res && res.ok) {
@@ -285,6 +284,8 @@ async function addMagnetText(rawText) {
 async function importTorrentFiles(fileList) {
   const files = [...(fileList || [])].filter((f) => /\.torrent$/i.test(f.name));
   if (!files.length) { showToast("Select a .torrent file", "err"); return; }
+  if (navigator.onLine === false) { showToast("No internet connection", "err"); return; }
+  if (!state.online) { await trySilentAutoPair(); try { await HubAPI.poll(); state.online = true; renderModeUI(); } catch (_e) {} }
   if (!state.online) { showToast("Connect to local Kyoko Hub to import .torrent files", "err"); return; }
   const uploads = [];
   for (const f of files) {
@@ -311,6 +312,7 @@ function renderSearchSkeleton() {
 }
 
 function renderSearchIdle() {
+  state.pendingOfflineSearch = false;
   const box = $("searchResults");
   box.textContent = ""; $("searchStatus").hidden = true;
   box.appendChild(buildEmptyState("search", "Search public indexes", "Type a title or paste a search/RSS URL and press Enter."));
@@ -318,18 +320,37 @@ function renderSearchIdle() {
 
 async function runSearch() {
   const q = $("searchQuery").value.trim();
+  const seq = ++state.searchSeq;
   if (!q) { renderSearchIdle(); return; }
-  if (!state.online) {
-    $("searchResults").textContent = ""; $("searchStatus").hidden = true;
-    $("searchResults").appendChild(buildEmptyState("offline", "Local is offline", "Start kyoko.py on your machine — retrying connection every 3s."));
-    return;
-  }
   $("searchStatus").hidden = true;
   renderSearchSkeleton();
+  if (navigator.onLine === false) {
+    state.pendingOfflineSearch = true;
+    return;
+  }
+  state.pendingOfflineSearch = false;
+  if (!state.online) {
+    if (await trySilentAutoPair()) {
+      try {
+        await HubAPI.poll();
+        state.online = true;
+        renderModeUI();
+      } catch (_e) {}
+    }
+    if (seq !== state.searchSeq) return;
+    if (!state.online) {
+      $("searchResults").textContent = ""; $("searchStatus").hidden = true;
+      $("searchResults").appendChild(buildEmptyState("offline", "Local is offline", "Start main.py on your machine — retrying connection every 3s."));
+      return;
+    }
+  }
   try {
     const res = await HubAPI.search(q);
+    if (seq !== state.searchSeq) return;
     const items = Array.isArray(res.results) ? res.results : [];
-    $("searchStatus").textContent = `${items.length} result(s)`; $("searchStatus").hidden = false;
+    const cnt = items.length;
+    $("searchStatus").textContent = `${cnt} ${cnt === 1 ? "result" : "results"}`;
+    $("searchStatus").hidden = false;
     const box = $("searchResults"); box.textContent = "";
     if (!items.length) { box.appendChild(buildEmptyState("search", "No results found", "Try different keywords.")); return; }
 
@@ -343,6 +364,7 @@ async function runSearch() {
       addBtn.type = "button"; addBtn.disabled = Boolean(isAdded || !it.magnet);
       addBtn.append(Icons.iconEl(isAdded ? "check" : "plus", 13), mk("span", "", isAdded ? "Added" : "Add"));
       addBtn.addEventListener("click", async () => {
+        if (navigator.onLine === false) { showToast("No internet connection", "err"); return; }
         addBtn.disabled = true;
         if (await addMagnetText(it.magnet)) {
           state.addedMagnets.add(key); addBtn.classList.remove("btn-primary");
@@ -353,6 +375,12 @@ async function runSearch() {
     }
     box.appendChild(card);
   } catch (e) {
+    if (seq !== state.searchSeq) return;
+    if (navigator.onLine === false) {
+      state.pendingOfflineSearch = true;
+      renderSearchSkeleton();
+      return;
+    }
     $("searchResults").textContent = "";
     $("searchResults").appendChild(buildEmptyState("offline", "Search failed", e.message || "Could not query Hub."));
   }
@@ -378,11 +406,21 @@ function openWorkstation() {
 
 async function init() {
   Icons.hydrateAll(document);
-  const stored = await chrome.storage.local.get(["port", "token", "autoIntercept", "engineMode", "theme", "webrtcQueue"]);
+  syncOnlineUi();
+  window.addEventListener("offline", syncOnlineUi);
+  window.addEventListener("online", () => {
+    syncOnlineUi();
+    if (state.pendingOfflineSearch) {
+      state.pendingOfflineSearch = false;
+      runSearch();
+    }
+  });
+
+  const stored = await chrome.storage.local.get(["port", "token", "autoIntercept", "theme", "webrtcQueue"]);
   state.port = Number(stored.port) || 6888;
   state.token = String(stored.token || "").trim();
   state.autoIntercept = Boolean(stored.autoIntercept);
-  state.engineMode = String(stored.engineMode || "auto").toLowerCase();
+  state.engineMode = "auto";
   state.theme = String(stored.theme || "system");
   state.webrtcQueue = Array.isArray(stored.webrtcQueue) ? stored.webrtcQueue : [];
 
@@ -431,11 +469,6 @@ async function init() {
     pollHub();
   });
 
-  document.querySelectorAll("#modeGrid .seg-btn").forEach((b) => b.addEventListener("click", async () => {
-    state.engineMode = b.dataset.mode; renderModeUI(); await chrome.storage.local.set({ engineMode: state.engineMode });
-    if (state.online) HubAPI.updateSettings({ torrent_engine_mode: state.engineMode }).catch(() => {});
-    showToast(`Engine mode: ${b.textContent}`, "ok");
-  }));
   $("cfgIntercept").addEventListener("change", async () => {
     state.autoIntercept = $("cfgIntercept").checked; await chrome.storage.local.set({ autoIntercept: state.autoIntercept });
     showToast(state.autoIntercept ? "Magnet interception enabled" : "Magnet interception disabled", "ok");

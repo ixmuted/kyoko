@@ -227,7 +227,7 @@ def build_handler_class(server_ref_obj):
                 is_loop = cip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
                 qs_pair = urllib.parse.parse_qs(parsed.query)
                 st = self.server_ref._get_settings()
-                ext_allowed = bool(st.get("allow_ext_pairing", False)) and self._is_pinned_extension_origin(origin, st)
+                ext_allowed = self._is_extension_origin(origin, st) or (not origin and sec_site in ("", "none"))
                 if is_loop and sec_site != "cross-site" and (self._is_authorized(qs_pair) or ext_allowed):
                     self._send_json({"ok": True, "app": "KYOKO", "port": self.server_ref.port, "token": self.server_ref.token, "torrent_engine_mode": st.get("torrent_engine_mode", "auto")}, code=200)
                 else:

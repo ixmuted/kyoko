@@ -12,13 +12,13 @@ function extractInfoHash(uri) {
 
 async function getConfig() {
   const data = await chrome.storage.local.get([
-    "port", "token", "autoIntercept", "engineMode", "theme", "webrtcQueue", "customSearchUrls",
+    "port", "token", "autoIntercept", "theme", "webrtcQueue", "customSearchUrls",
   ]);
   return {
     port: Number(data.port) || DEFAULT_PORT,
     token: String(data.token || "").trim(),
     autoIntercept: Boolean(data.autoIntercept),
-    engineMode: String(data.engineMode || "auto").toLowerCase(),
+    engineMode: "auto",
     theme: String(data.theme || "system"),
     webrtcQueue: Array.isArray(data.webrtcQueue) ? data.webrtcQueue : [],
     customSearchUrls: Array.isArray(data.customSearchUrls) ? data.customSearchUrls : [],
@@ -56,10 +56,8 @@ async function autoPair(preferredPort) {
         if (data && data.ok && String(data.app || "").toLowerCase() === "kyoko" && data.token) {
           const finalPort = Number(data.port) || port;
           const token = String(data.token).trim();
-          const patch = { port: finalPort, token };
-          if (data.torrent_engine_mode) patch.engineMode = String(data.torrent_engine_mode).toLowerCase();
-          await chrome.storage.local.set(patch);
-          return { ok: true, port: finalPort, token, engineMode: patch.engineMode || "auto" };
+          await chrome.storage.local.set({ port: finalPort, token, engineMode: "auto" });
+          return { ok: true, port: finalPort, token, engineMode: "auto" };
         }
       } catch (_e) {
       }
@@ -72,7 +70,7 @@ async function ensurePaired() {
   const cfg = await getConfig();
   if (cfg.token) return cfg;
   const paired = await autoPair(cfg.port);
-  return paired.ok ? { ...cfg, port: paired.port, token: paired.token, engineMode: paired.engineMode || cfg.engineMode } : cfg;
+  return paired.ok ? { ...cfg, port: paired.port, token: paired.token, engineMode: "auto" } : cfg;
 }
 
 const _seenJobStatus = new Map();
@@ -134,30 +132,18 @@ async function sendToLocal(uriText, port, token) {
 
 async function sendToKyoko(uriText) {
   const cfg = await ensurePaired();
-  const mode = cfg.engineMode || "auto";
-  if (mode === "webtorrent") return queueWebRtc(uriText);
-
   if (!cfg.token) {
-    if (mode === "normal") {
-      notify("KYOKO Offline", "Terminal offline (Normal-only mode). Start kyoko.py or switch to Auto.");
-      return { ok: false, error: "Local KYOKO engine not detected." };
-    }
     return queueWebRtc(uriText);
   }
   try {
     const data = await sendToLocal(uriText, cfg.port, cfg.token);
     if (data && data.ok) {
-      if (mode === "both") await queueWebRtc(uriText);
       notify("Queued in KYOKO", `Added ${data.added || 1} transfer(s) to local Hub.`);
-      return { ...data, mode };
+      return { ...data, mode: "auto" };
     }
     notify("KYOKO Error", (data && data.error) || "Could not add link.");
     return data || { ok: false, error: "Could not add link." };
   } catch (_err) {
-    if (mode === "normal") {
-      notify("KYOKO Offline", `Could not reach 127.0.0.1:${cfg.port}.`);
-      return { ok: false, error: `Cannot connect to 127.0.0.1:${cfg.port}` };
-    }
     return queueWebRtc(uriText);
   }
 }
@@ -179,11 +165,8 @@ async function refreshBadge() {
     if (res.status === 401 || res.status === 403) { await autoPair(cfg.port); return; }
     if (!res.ok) return;
     const st = await res.json();
-    if (st.settings) {
-      const patch = {};
-      if (st.settings.torrent_engine_mode) patch.engineMode = String(st.settings.torrent_engine_mode).toLowerCase();
-      if (st.settings.theme) patch.theme = String(st.settings.theme).toLowerCase();
-      if (Object.keys(patch).length) await chrome.storage.local.set(patch);
+    if (st.settings && st.settings.theme) {
+      await chrome.storage.local.set({ theme: String(st.settings.theme).toLowerCase() });
     }
     const jobs = Array.isArray(st.jobs) ? st.jobs : [];
     const s = st.settings || {};
@@ -261,8 +244,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg.type === "PAIR_TOKEN" && msg.token) {
-    const patch = { port: Number(msg.port) || DEFAULT_PORT, token: String(msg.token).trim() };
-    if (msg.engineMode) patch.engineMode = String(msg.engineMode).toLowerCase();
+    const patch = { port: Number(msg.port) || DEFAULT_PORT, token: String(msg.token).trim(), engineMode: "auto" };
     if (Array.isArray(msg.customSearchUrls)) patch.customSearchUrls = msg.customSearchUrls;
     chrome.storage.local.set(patch).then(() => { refreshBadge(); sendResponse({ ok: true, ...patch }); });
     return true;

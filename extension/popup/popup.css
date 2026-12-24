@@ -98,16 +98,8 @@ body { width: 392px; height: 580px; background: var(--bg-canvas); color: var(--i
 .ext-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ext-logo { border-radius: 6px; flex: none; }
 .ext-wordmark { font-family: var(--font-serif); font-size: 18px; font-weight: 500; letter-spacing: -0.02em; color: var(--ink-primary); line-height: 1; }
+.ext-offline-ico { display: inline-flex; align-items: center; justify-content: center; color: var(--status-danger); opacity: 0.92; flex: none; }
 .ext-head-acts { display: flex; align-items: center; gap: 4px; }
-
-.status-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: var(--r-pill); font-size: 11px; font-weight: 500; background: var(--bg-surface-2); color: var(--ink-secondary); white-space: nowrap; }
-.status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-muted); }
-.status-pill.is-online { background: var(--status-ok-soft); color: var(--status-ok); }
-.status-pill.is-online .status-dot { background: var(--status-ok); }
-.status-pill.is-webrtc { background: var(--accent-brand-soft); color: var(--accent-brand-ink); }
-.status-pill.is-webrtc .status-dot { background: var(--accent-brand); }
-.status-pill.is-offline { background: var(--status-danger-soft); color: var(--status-danger); }
-.status-pill.is-offline .status-dot { background: var(--status-danger); }
 
 .ext-tabs-wrap { padding: 10px 14px 8px; background: var(--bg-canvas); }
 .utabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; border-radius: 10px; background: var(--bg-sidebar); border: 1px solid var(--border-hairline); }
@@ -215,11 +207,6 @@ body { width: 392px; height: 580px; background: var(--bg-canvas); color: var(--i
 .set-label { font-size: 12.5px; font-weight: 500; color: var(--ink-primary); }
 .set-desc { font-size: 11.5px; color: var(--ink-muted); }
 .tok-wrap { display: flex; align-items: center; gap: 6px; }
-
-.seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px; border-radius: var(--r-sm); background: var(--bg-sidebar); border: 1px solid var(--border-hairline); }
-.seg-btn { height: 27px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-muted); font: inherit; font-size: 11.5px; font-weight: 500; cursor: pointer; transition: background 120ms var(--ease), color 120ms var(--ease); }
-.seg-btn:hover { color: var(--ink-primary); }
-.seg-btn.is-active { background: var(--bg-surface); color: var(--ink-primary); box-shadow: var(--shadow-sm); }
 
 .sw { position: relative; display: inline-flex; align-items: center; width: 34px; height: 20px; flex: none; cursor: pointer; }
 .sw input { position: absolute; opacity: 0; width: 0; height: 0; }

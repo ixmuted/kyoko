@@ -12,9 +12,8 @@
       <div class="ext-brand">
         <img src="../icons/icon48.png" alt="Kyoko" class="ext-logo" width="22" height="22">
         <span class="ext-wordmark">Kyoko</span>
-        <span id="statusPill" class="status-pill is-webrtc" role="status" aria-live="polite">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span id="statusText">Connecting…</span>
+        <span id="extOfflineIco" class="ext-offline-ico" title="No internet connection" aria-label="No internet connection" hidden>
+          <span data-ico="wifi-off" data-ico-size="16"></span>
         </span>
       </div>
       <div class="ext-head-acts">
@@ -105,21 +104,6 @@
         </div>
 
         <div class="set-group">
-          <div class="set-group-title">Engine Mode</div>
-          <div class="set-rows">
-            <div class="set-row col">
-              <div id="modeGrid" class="seg" role="radiogroup" aria-label="Engine routing mode">
-                <button class="seg-btn" type="button" data-mode="auto">Auto</button>
-                <button class="seg-btn" type="button" data-mode="normal">Normal</button>
-                <button class="seg-btn" type="button" data-mode="webtorrent">WebRTC</button>
-                <button class="seg-btn" type="button" data-mode="both">Both</button>
-              </div>
-              <span class="set-desc">Auto routes to your local daemon and falls back to WebRTC when offline.</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="set-group">
           <div class="set-group-title">Behavior</div>
           <div class="set-rows">
             <div class="set-row">
@@ -167,7 +151,7 @@
           <span id="footUl" class="mono">0 B/s</span>
         </span>
       </div>
-      <span id="footMode" class="foot-mode">Mode: Auto</span>
+      <span id="footMode" class="foot-mode">Auto</span>
     </footer>
   </div>
 
