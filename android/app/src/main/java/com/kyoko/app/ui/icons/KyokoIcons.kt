@@ -336,6 +336,14 @@ fun KyokoIconName.toImageVector(): ImageVector = iconCache.getOrPut(this) {
                 stroke("M22 10v4")
                 stroke("M6 10v4")
             }
+            KyokoIconName.ForceStart -> {
+                stroke("M4.5 5.5v13l9.5-6.5-9.5-6.5Z")
+                stroke("m16.5 6.5 4.5 5.5-4.5 5.5")
+            }
+            KyokoIconName.Edit -> {
+                stroke("M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7")
+                stroke("M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z")
+            }
             KyokoIconName.ForceRestart -> {
                 stroke("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8")
                 stroke("M3 3v5h5")
