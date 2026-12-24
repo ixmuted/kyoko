@@ -79,7 +79,7 @@ fun SettingsInfoPage() {
                 "Deleting your data" to "Delete all data and Panic wipe clear history and records. They keep active transfers and downloaded files.",
             )
             else -> listOf(
-                "Encrypted backups" to "Settings backups use AES-256-GCM with a key derived by PBKDF2-HMAC-SHA512, 200,000 rounds. A lost passphrase cannot be recovered.",
+                "Encrypted backups" to "Passphrase-protected settings backups. A lost passphrase cannot be recovered.",
                 "Network guards" to "Custom RSS and URL fetches block private network addresses, so a feed cannot probe your router.",
                 "Archive safety" to "ZIP export rejects path traversal, so entries cannot escape the archive folder.",
                 "File checks" to "Run a scan from Transfer details to flag risky types and see a SHA-512. It is a heuristic, not an antivirus.",

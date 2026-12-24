@@ -157,7 +157,7 @@ SECTIONS = [
             ("ul_limit", "mono", "Upload speed limit", "0 means unlimited. Examples: 512K, 2M.", {"ph": "0"}),
             ("dl_ul_limit", "mono", "Upload limit while downloading", "Caps upload while downloading to save data (does not throttle publishing or seeding). 0 = unlimited; use 1K for minimum.", {"ph": "64K", "presets": [("32K", "32K"), ("64K", "64K"), ("128K", "128K"), ("256K", "256K"), ("0", "Off")]}),
             ("daily_data_limit", "mono", "Daily data limit", "Pauses transfers once daily data usage reaches this cap (resets at midnight). 0 = Unlimited.", {"ph": "0", "presets": [("2G", "2G"), ("5G", "5G"), ("10G", "10G"), ("25G", "25G"), ("0", "Unlimited")]}),
-            ("min_battery_percent", "mono", "Low-battery auto-pause (%)", "Pauses all active transfers and idles the engine when laptop battery drops to or below this level while unplugged. 0 = Off.", {"ph": "5", "presets": [("0", "Off"), ("5", "5%"), ("10", "10%"), ("15", "15%"), ("20", "20%")]}),
+            ("min_battery_percent", "mono", "Low-battery auto-pause (%)", "Pauses all active transfers and idles the engine when laptop battery drops to or below this level while unplugged. 0 = Off.", {"ph": "0", "presets": [("0", "Off"), ("5", "5%"), ("10", "10%"), ("15", "15%"), ("20", "20%")]}),
             ("battery_saver_on_battery", "switch", "Power optimization on battery", "Automatically throttle transfer speeds (using alternative speed limits) when running on laptop battery power.", {}),
             ("alt_speed_enabled", "switch", "Use alternative speed limits", "Apply secondary bandwidth caps immediately.", {}),
             ("alt_dl_limit", "mono", "Alternative download limit", "Examples: 512K, 2M.", {"ph": "2M"}),

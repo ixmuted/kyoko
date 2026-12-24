@@ -39,7 +39,7 @@ DEFAULT_SETTINGS = {
     "dl_ul_limit": "64K",
     "max_storage_limit": "0",
     "daily_data_limit": "0",
-    "min_battery_percent": 5,
+    "min_battery_percent": 0,
     "battery_saver_on_battery": False,
     "alt_speed_enabled": False,
     "alt_dl_limit": "2M",
@@ -223,6 +223,14 @@ CONFIG = {
     ],
 }
 
+_SENSITIVE_SETTINGS_KEYS = (
+    "proxy_url",
+    "tor_socks5_proxy",
+    "notify_webhook_url",
+    "jackett_api_key",
+    "rss_auth_header",
+)
+
 def load_settings():
     """Load persisted KYOKO settings merged over defaults."""
     merged = dict(DEFAULT_SETTINGS)
@@ -231,6 +239,13 @@ def load_settings():
             with open(CONFIG["SETTINGS_FILE"], "r", encoding="utf-8") as fh:
                 saved = json.load(fh)
             if isinstance(saved, dict):
+                try:
+                    from app.core.security import decrypt_at_rest_value
+                    for k in _SENSITIVE_SETTINGS_KEYS:
+                        if isinstance(saved.get(k), str) and saved[k].startswith("aes256gcm:"):
+                            saved[k] = decrypt_at_rest_value(saved[k])
+                except Exception:
+                    pass
                 merged.update(saved)
     except Exception:
         pass
@@ -244,11 +259,20 @@ def load_settings():
     return merged
 
 def save_settings(settings):
-    """Persist KYOKO settings atomically to disk."""
+    """Persist KYOKO settings atomically to disk, encrypting sensitive fields at rest."""
     os.makedirs(CONFIG["STATE_DIR"], exist_ok=True)
+    to_write = dict(settings)
+    try:
+        from app.core.security import encrypt_at_rest_value
+        for k in _SENSITIVE_SETTINGS_KEYS:
+            val = to_write.get(k)
+            if isinstance(val, str) and val.strip():
+                to_write[k] = encrypt_at_rest_value(val)
+    except Exception:
+        pass
     tmp = CONFIG["SETTINGS_FILE"] + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(settings, fh, indent=2)
+        json.dump(to_write, fh, indent=2)
     os.replace(tmp, CONFIG["SETTINGS_FILE"])
 
 DEFAULT_SHORTCUTS = {

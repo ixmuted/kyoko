@@ -1,8 +1,11 @@
-"""Tests for desktop/laptop battery optimization and low-battery auto-pause."""
+"""Tests for desktop/laptop battery optimization, low-battery auto-pause, and AES-256-GCM at-rest settings."""
+import json
+import os
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from app.core.config import DEFAULT_SETTINGS
+from app.core.config import CONFIG, DEFAULT_SETTINGS, load_settings, save_settings
 from app.engine.manager import JobsBatchMixin, JobsControlMixin, MonitorMixin
 
 
@@ -24,14 +27,15 @@ class BatteryPowerOptimizationTests(unittest.TestCase):
         mgr.log = lambda msg, level="info": mgr.logs.append((level, msg))
         return mgr
 
-    def test_defaults_exist(self):
-        self.assertEqual(DEFAULT_SETTINGS["min_battery_percent"], 5)
+    def test_defaults_off_for_web(self):
+        self.assertEqual(DEFAULT_SETTINGS["min_battery_percent"], 0)
         self.assertFalse(DEFAULT_SETTINGS["battery_saver_on_battery"])
 
     @patch("app.engine.helpers.get_system_battery_status")
     def test_low_battery_pauses_active_and_blocks_resume(self, mock_bat):
         mock_bat.return_value = {"has_battery": True, "percent": 4, "charging": False, "on_battery": True}
         mgr = self._make_mgr()
+        mgr.settings["min_battery_percent"] = 5
         blocked = mgr._check_battery_power_guard(force=True)
         self.assertTrue(blocked)
         self.assertTrue(mgr._low_battery_paused)
@@ -44,6 +48,7 @@ class BatteryPowerOptimizationTests(unittest.TestCase):
     def test_charging_or_desktop_does_not_pause(self, mock_bat):
         mock_bat.return_value = {"has_battery": True, "percent": 3, "charging": True, "on_battery": False}
         mgr = self._make_mgr()
+        mgr.settings["min_battery_percent"] = 5
         self.assertFalse(mgr._check_battery_power_guard(force=True))
         self.assertEqual(mgr.jobs["j1"]["status"], "downloading")
 
@@ -73,6 +78,28 @@ class BatteryPowerOptimizationTests(unittest.TestCase):
             "aria2.changeGlobalOption",
             [{"max-overall-download-limit": "0", "max-overall-upload-limit": "0"}],
         )
+
+    def test_sensitive_settings_encrypted_at_rest(self):
+        try:
+            import cryptography  # noqa: F401
+        except ImportError:
+            self.skipTest("cryptography not installed in test env")
+        with tempfile.TemporaryDirectory() as td:
+            old_state = CONFIG["STATE_DIR"]
+            old_file = CONFIG["SETTINGS_FILE"]
+            try:
+                CONFIG["STATE_DIR"] = td
+                CONFIG["SETTINGS_FILE"] = os.path.join(td, "settings.json")
+                sample = dict(DEFAULT_SETTINGS)
+                sample["proxy_url"] = "socks5://user:secret@127.0.0.1:9050"
+                save_settings(sample)
+                raw = json.loads(open(CONFIG["SETTINGS_FILE"], encoding="utf-8").read())
+                self.assertTrue(str(raw["proxy_url"]).startswith("aes256gcm:"))
+                loaded = load_settings()
+                self.assertEqual(loaded["proxy_url"], "socks5://user:secret@127.0.0.1:9050")
+            finally:
+                CONFIG["STATE_DIR"] = old_state
+                CONFIG["SETTINGS_FILE"] = old_file
 
 
 if __name__ == "__main__":

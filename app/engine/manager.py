@@ -1380,7 +1380,7 @@ class JobsBatchMixin:
     def resume_job(self, job_id):
         if self._check_battery_power_guard(force=True):
             st = getattr(self, "_battery_status", {}) or {}
-            min_bat = int(self.settings.get("min_battery_percent", 5) or 0)
+            min_bat = int(self.settings.get("min_battery_percent", 0) or 0)
             return {
                 "ok": False,
                 "error": f"Low battery ({st.get('percent')}% <= {min_bat}%) — plug in or charge above {min_bat}% to resume transfers.",
@@ -1633,7 +1633,7 @@ class MonitorMixin:
         from app.engine.helpers import get_system_battery_status
         st = get_system_battery_status()
         self._battery_status = st
-        min_bat = int(self.settings.get("min_battery_percent", 5) or 0)
+        min_bat = int(self.settings.get("min_battery_percent", 0) or 0)
         has_bat = bool(st.get("has_battery"))
         pct = st.get("percent")
         charging = bool(st.get("charging", True))

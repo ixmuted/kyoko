@@ -375,7 +375,7 @@ def render_info_page(settings=None, port=8080, token=""):
             "<p>File paths are strictly contained within your chosen download directory, XML/RSS feeds are parsed safely, and archive extraction rejects path-traversal entries.</p>",
         ),
         _info_card(
-            "key", "Encrypted backups & panic wipe", "Export AES-protected vaults or erase local traces.",
+            "key", "Encrypted backups & panic wipe", "Export passphrase-protected backups or erase local traces.",
             "<p>Settings supports passphrase-encrypted configuration backups and an instant Panic wipe in Advanced settings to clear history, logs, and local auth keys.</p>",
         ),
     ])

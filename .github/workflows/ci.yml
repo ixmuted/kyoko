@@ -271,8 +271,16 @@ jobs:
 
       - name: Install Android SDK 37.2, Build-Tools 37.0.0 & NDK 29
         run: |
-          { yes || true; } | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-37.2" "build-tools;37.0.0" "ndk;29.0.14206865"
+          ANDROID_CLI="$(command -v android || true)"
+          if [ -z "$ANDROID_CLI" ] && [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/android" ]; then
+            ANDROID_CLI="${ANDROID_HOME}/cmdline-tools/latest/bin/android"
+          fi
+          if [ -n "$ANDROID_CLI" ]; then
+            { yes || true; } | "$ANDROID_CLI" --no-metrics sdk install "platforms/android-37.2" "build-tools/37.0.0" "ndk/29.0.14206865"
+          else
+            { yes || true; } | sdkmanager --licenses >/dev/null 2>&1 || true
+            sdkmanager "platforms;android-37.2" "build-tools;37.0.0" "ndk;29.0.14206865"
+          fi
 
       - name: Ensure cmake & Rust Android targets
         run: |
