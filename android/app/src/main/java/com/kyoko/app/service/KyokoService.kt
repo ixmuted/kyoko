@@ -68,11 +68,14 @@ class KyokoService : Service() {
             setReferenceCounted(false)
         }
 
-        powerObserver = PowerNetworkObserver(this) { batterySaver, metered ->
-            serviceScope.launch {
-                app.client.setPowerNetworkState(batterySaver, metered)
-            }
-        }.also { it.start() }
+        powerObserver = PowerNetworkObserver(
+            context = this,
+            onChange = { batterySaver, metered ->
+                serviceScope.launch {
+                    app.client.setPowerNetworkState(batterySaver, metered)
+                }
+            },
+        ).also { it.start() }
 
         collectorJob = serviceScope.launch {
             var lastNotifMs = 0L
