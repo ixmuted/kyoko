@@ -57,13 +57,20 @@ SETTINGS_GUARDS_JS = r"""
       }
     }
   }
+  function setRowHidden(key, hidden) {
+    var row = document.querySelector('[data-setting-row="' + key + '"]');
+    if (!row) return;
+    row.hidden = !!hidden;
+    row.style.display = hidden ? 'none' : '';
+  }
   function applyPlatformCapabilityGuards() {
     var desktop = !!(window.pywebview && window.pywebview.api);
+    var android = !!window.KyokoNative;
     var inColab = !!(K && K.inColab);
-    toggleRowDisabled('notify_badge', !desktop, 'Desktop only', 'Available in the KYOKO Desktop app');
-    toggleRowDisabled('keep_running_in_background', inColab || !desktop, inColab ? 'Colab unavailable' : 'Desktop only', 'Requires the installed desktop app');
+    setRowHidden('notify_badge', !android && !desktop);
+    setRowHidden('keep_running_in_background', inColab || !desktop);
     if (!window.RTCPeerConnection && !window.webkitRTCPeerConnection) {
-      toggleRowDisabled('webtorrent_enabled', true, 'Unsupported', 'Browser does not support WebRTC');
+      setRowHidden('webtorrent_enabled', true);
     }
     var scBox = el('scList'), scRes = el('scReset');
     if (false) {
@@ -168,6 +175,8 @@ SETTINGS_UPDATES_JS = r"""
     if (res.html_url && relLink) relLink.href = res.html_url;
     var pMap = { windows: 'Windows', linux: 'Linux', colab: 'Colab', web: 'Web' };
     if (platBadge && res.platform) platBadge.textContent = pMap[res.platform] || 'Web';
+    var pv = document.getElementById('updPlatVal'); if (pv && res.platform) pv.textContent = pMap[res.platform] || 'Web';
+    var cv = document.getElementById('updChanVal'); if (cv) cv.textContent = res.update_channel === 'commit' ? ('main (' + (res.current_commit || res.latest_commit || 'git') + ')') : 'GitHub Releases';
 
     var isCm = res.update_channel === 'commit';
     if (res.has_update) {
@@ -412,41 +421,31 @@ def render_updates_widget(plat_label):
     from app.core.updater import APP_VERSION, RELEASES_URL
     E = _hl.escape
     return (
-        f'<button type="button" class="upd-mobile-trigger-card" id="btnOpenUpdModal" aria-haspopup="dialog">'
-        f'<div class="row-main"><div class="row-title">Version &amp; Status</div>'
-        f'<div class="upd-meta-lines"><div class="upd-meta-line"><span>Version</span><span class="mono">v{E(APP_VERSION)}</span></div>'
-        f'<div class="upd-meta-line"><span>Platform</span><span>{E(plat_label)}</span></div><div class="upd-meta-line"><span>Status</span><span id="updMobileSummary">Up to date</span></div></div></div>'
-        f'<span class="set-nav-chev" aria-hidden="true">{_ic("chevron-right", 18)}</span></button>'
-        '<div class="upd-inline-desktop">'
-        '<div class="row" data-setting-row="version_status" data-cat="updates" data-label="Version and updates" data-hay="version update github release auto check download install">'
-        '<div class="row-main">'
-        f'<div class="row-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
-        f'<span>KYOKO v<span id="updCurVer">{E(APP_VERSION)}</span></span>'
+        '<div class="upd-panel" data-setting-row="version_status" data-cat="updates" data-label="Version and updates" data-hay="version update github release auto check download install">'
+        '<div class="upd-head">'
+        '<div class="upd-head-main">'
+        f'<div class="upd-title-row"><span class="upd-ver">KYOKO <span class="mono">v<span id="updCurVer">{E(APP_VERSION)}</span></span></span>'
         f'<span class="badge" id="updPlatBadge">{E(plat_label)}</span>'
-        f'<span class="badge" id="updStatusBadge">Not checked</span></div>'
-        '<div class="row-desc" id="updDesc">Check GitHub Releases for newer builds.</div></div>'
-        '<div class="row-ctl" style="display:flex;gap:8px;flex-wrap:wrap">'
+        '<span class="badge" id="updStatusBadge">Not checked</span></div>'
+        '<div class="row-desc" id="updDesc">Check GitHub Releases for newer builds and fixes.</div>'
+        '</div>'
+        '<div class="upd-actions">'
         f'<button class="btn sm" type="button" id="btnCheckUpd">{_ic("refresh-cw", 14)}<span>Check for updates</span></button>'
         f'<button class="btn sm primary hidden" type="button" id="btnInstallUpd">{_ic("download", 14)}<span id="btnInstallUpdLbl">Download &amp; install</span></button>'
         f'<a class="btn btn-ghost sm" id="updRelLink" href="{E(RELEASES_URL)}" target="_blank" rel="noopener">{_ic("external-link", 14)}<span>Releases</span></a>'
         '</div></div>'
-        '<div class="row hidden" id="updProgRow" data-setting-row="version_progress" data-cat="updates" data-label="Update progress" data-hay="update progress download">'
-        '<div class="row-main" style="width:100%">'
-        '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-muted);margin-bottom:6px">'
-        '<span id="updProgLbl">Downloading update…</span><span id="updProgPct" class="mono">0%</span></div>'
-        '<div style="height:4px;border-radius:999px;background:var(--bg-hover);overflow:hidden">'
-        '<div id="updProgBar" style="height:100%;width:0%;background:var(--accent);border-radius:999px;transition:width .22s ease"></div></div></div></div>'
-        '<div class="row hidden" id="updNotesRow" data-setting-row="version_notes" data-cat="updates" data-label="Release notes" data-hay="release notes changelog">'
-        '<div class="row-main" style="width:100%">'
-        '<div class="row-title" id="updNotesTitle">Release notes</div>'
-        '<pre id="updNotesBody" class="hash" style="margin:8px 0 0;padding:12px;max-height:220px;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.5;border-radius:10px"></pre>'
-        '</div></div></div>'
-        '<div class="upd-modal-scrim" id="updModalScrim" role="dialog" aria-modal="true" aria-label="Updates and Version"><div class="upd-modal-card">'
-        f'<div class="upd-modal-head"><div class="upd-modal-title-wrap">{_ic("refresh-cw", 20)}<span>Updates</span></div><button type="button" class="upd-modal-close" id="btnCloseUpdModal" aria-label="Close">{_ic("x", 18)}</button></div>'
-        '<p class="upd-modal-desc" id="updModalDesc">Check GitHub Releases for newer builds.</p>'
-        '<div class="hidden" id="updModalProgWrap"><div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-muted);margin-bottom:6px"><span id="updModalProgLbl">Downloading update…</span><span id="updModalProgPct" class="mono">0%</span></div><div style="height:4px;border-radius:999px;background:var(--bg-surface-2);overflow:hidden"><div id="updModalProgBar" style="height:100%;width:0%;background:var(--m-accent);border-radius:999px;transition:width .22s ease"></div></div></div>'
-        '<div class="upd-modal-notes hidden" id="updModalNotes"></div>'
-        f'<div class="upd-modal-actions"><button class="btn" type="button" id="btnModalCheckUpd">{_ic("refresh-cw", 18)}<span>Check for updates</span></button><button class="btn primary hidden" type="button" id="btnModalInstallUpd">{_ic("download", 18)}<span id="btnModalInstallLbl">Download &amp; install</span></button><a class="btn btn-ghost" id="updModalRelLink" href="{E(RELEASES_URL)}" target="_blank" rel="noopener">{_ic("external-link", 18)}<span>View Releases</span></a></div></div></div>'
+        '<div class="upd-meta-grid">'
+        f'<div class="upd-meta-cell"><span class="upd-meta-k">Installed version</span><span class="upd-meta-v mono">v{E(APP_VERSION)}</span></div>'
+        f'<div class="upd-meta-cell"><span class="upd-meta-k">Platform</span><span class="upd-meta-v" id="updPlatVal">{E(plat_label)}</span></div>'
+        '<div class="upd-meta-cell"><span class="upd-meta-k">Channel</span><span class="upd-meta-v" id="updChanVal">GitHub Releases</span></div>'
+        '</div>'
+        '<div class="upd-prog hidden" id="updProgRow" data-setting-row="version_progress" data-cat="updates" data-label="Update progress" data-hay="update progress download">'
+        '<div class="upd-prog-top"><span id="updProgLbl">Downloading update…</span><span id="updProgPct" class="mono">0%</span></div>'
+        '<div class="progress"><span id="updProgBar" style="width:0%"></span></div></div>'
+        '<div class="upd-notes hidden" id="updNotesRow" data-setting-row="version_notes" data-cat="updates" data-label="Release notes" data-hay="release notes changelog">'
+        '<div class="upd-notes-head" id="updNotesTitle">Release notes</div>'
+        '<pre id="updNotesBody" class="upd-notes-body"></pre>'
+        '</div></div>'
     )
 
 SETTINGS_JS = r"""
@@ -508,6 +507,7 @@ SETTINGS_JS = r"""
     });
     sIndex = [];
     $$('[data-setting-row]').forEach(function (row) {
+      if (row.hidden || row.style.display === 'none') return;
       if (isPhone() && (row.dataset.settingRow === 'rpc_token' || row.dataset.settingRow === 'privacy_prefs')) return;
       var cid = row.dataset.cat || 'general', meta = catMeta[cid] || { label: cid, icon: '' };
       var descEl = row.querySelector('.row-desc');
