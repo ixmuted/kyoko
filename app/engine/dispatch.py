@@ -293,6 +293,8 @@ def dispatch_api(manager, endpoint, payload):
                 )
             elif act == "panic_wipe":
                 res = manager.panic_wipe()
+            elif act == "clear_downloaded_files":
+                res = manager.clear_downloaded_files()
             elif act == "delete_all_user_data":
                 res = manager.delete_all_user_data()
             elif act == "export_e2ee_backup":
