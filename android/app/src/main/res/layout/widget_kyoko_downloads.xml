@@ -5,50 +5,57 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_claude"
     android:orientation="vertical"
-    android:paddingBottom="6dp"
+    android:paddingBottom="8dp"
     android:paddingEnd="16dp"
     android:paddingStart="16dp"
-    android:paddingTop="8dp">
+    android:paddingTop="10dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingBottom="4dp">
+        android:paddingBottom="8dp">
 
         <ImageView
-            android:layout_width="13dp"
-            android:layout_height="13dp"
+            android:layout_width="12dp"
+            android:layout_height="12dp"
             android:layout_marginEnd="8dp"
             android:importantForAccessibility="no"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_mark" />
 
-        <ImageView
-            android:id="@+id/widget_title"
+        <FrameLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:importantForAccessibility="yes"
-            android:tint="@color/widget_ink_primary"
-            android:layout_weight="1"
-            android:adjustViewBounds="true"
-            android:scaleType="fitStart" />
+            android:layout_weight="1">
+
+            <ImageView
+                android:id="@+id/widget_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start|center_vertical"
+                android:importantForAccessibility="yes"
+                android:scaleType="matrix"
+                android:tint="@color/widget_ink_primary" />
+        </FrameLayout>
 
         <ImageView
             android:id="@+id/widget_status"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
             android:importantForAccessibility="yes"
-            android:tint="@color/widget_ink_muted"
-            android:layout_marginEnd="6dp" />
+            android:scaleType="matrix"
+            android:tint="@color/widget_ink_muted" />
 
         <ImageView
             android:id="@+id/widget_add"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:layout_marginEnd="-6dp"
             android:contentDescription="@string/shortcut_add_torrent_long"
-            android:padding="8dp"
+            android:padding="6dp"
             android:src="@drawable/ic_widget_add" />
     </LinearLayout>
 
@@ -73,31 +80,38 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1">
+
                 <ImageView
                     android:id="@+id/widget_row_1_name"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:importantForAccessibility="yes"
-                    android:tint="@color/widget_ink_primary"
-                    android:layout_weight="1"
-                    android:adjustViewBounds="true"
-                    android:scaleType="fitStart" />
-
-                <ImageView
-                    android:id="@+id/widget_row_1_state"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_gravity="start|center_vertical"
                     android:importantForAccessibility="yes"
-                    android:tint="@color/widget_ink_muted"
-                    android:layout_marginStart="12dp" />
+                    android:scaleType="matrix"
+                    android:tint="@color/widget_ink_primary" />
+            </FrameLayout>
 
-                <ImageView
-                    android:id="@+id/widget_row_1_pct"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:importantForAccessibility="yes"
-                    android:tint="@color/widget_accent"
-                    android:layout_marginStart="8dp" />
+            <ImageView
+                android:id="@+id/widget_row_1_state"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:importantForAccessibility="yes"
+                android:scaleType="matrix"
+                android:tint="@color/widget_ink_muted" />
+
+            <ImageView
+                android:id="@+id/widget_row_1_pct"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:importantForAccessibility="yes"
+                android:scaleType="matrix"
+                android:tint="@color/widget_accent" />
         </LinearLayout>
 
         <FrameLayout
@@ -114,31 +128,38 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1">
+
                 <ImageView
                     android:id="@+id/widget_row_2_name"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:importantForAccessibility="yes"
-                    android:tint="@color/widget_ink_primary"
-                    android:layout_weight="1"
-                    android:adjustViewBounds="true"
-                    android:scaleType="fitStart" />
-
-                <ImageView
-                    android:id="@+id/widget_row_2_state"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_gravity="start|center_vertical"
                     android:importantForAccessibility="yes"
-                    android:tint="@color/widget_ink_muted"
-                    android:layout_marginStart="12dp" />
+                    android:scaleType="matrix"
+                    android:tint="@color/widget_ink_primary" />
+            </FrameLayout>
 
-                <ImageView
-                    android:id="@+id/widget_row_2_pct"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:importantForAccessibility="yes"
-                    android:tint="@color/widget_accent"
-                    android:layout_marginStart="8dp" />
+            <ImageView
+                android:id="@+id/widget_row_2_state"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:importantForAccessibility="yes"
+                android:scaleType="matrix"
+                android:tint="@color/widget_ink_muted" />
+
+            <ImageView
+                android:id="@+id/widget_row_2_pct"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:importantForAccessibility="yes"
+                android:scaleType="matrix"
+                android:tint="@color/widget_accent" />
         </LinearLayout>
 
         <FrameLayout
@@ -155,31 +176,38 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1">
+
                 <ImageView
                     android:id="@+id/widget_row_3_name"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:importantForAccessibility="yes"
-                    android:tint="@color/widget_ink_primary"
-                    android:layout_weight="1"
-                    android:adjustViewBounds="true"
-                    android:scaleType="fitStart" />
-
-                <ImageView
-                    android:id="@+id/widget_row_3_state"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_gravity="start|center_vertical"
                     android:importantForAccessibility="yes"
-                    android:tint="@color/widget_ink_muted"
-                    android:layout_marginStart="12dp" />
+                    android:scaleType="matrix"
+                    android:tint="@color/widget_ink_primary" />
+            </FrameLayout>
 
-                <ImageView
-                    android:id="@+id/widget_row_3_pct"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:importantForAccessibility="yes"
-                    android:tint="@color/widget_accent"
-                    android:layout_marginStart="8dp" />
+            <ImageView
+                android:id="@+id/widget_row_3_state"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:importantForAccessibility="yes"
+                android:scaleType="matrix"
+                android:tint="@color/widget_ink_muted" />
+
+            <ImageView
+                android:id="@+id/widget_row_3_pct"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:importantForAccessibility="yes"
+                android:scaleType="matrix"
+                android:tint="@color/widget_accent" />
         </LinearLayout>
     </LinearLayout>
 
@@ -196,14 +224,16 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:importantForAccessibility="yes"
+            android:scaleType="matrix"
             android:tint="@color/widget_ink_primary" />
 
         <ImageView
             android:id="@+id/widget_empty_hint"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
             android:importantForAccessibility="yes"
-            android:tint="@color/widget_ink_muted"
-            android:layout_marginTop="5dp" />
+            android:scaleType="matrix"
+            android:tint="@color/widget_ink_muted" />
     </LinearLayout>
 </LinearLayout>

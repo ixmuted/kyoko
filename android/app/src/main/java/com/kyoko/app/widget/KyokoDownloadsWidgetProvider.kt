@@ -129,16 +129,16 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                 else -> null
             }
             rv.setViewVisibility(R.id.widget_status, if (status == null) View.GONE else View.VISIBLE)
-            if (status != null) rv.setText(R.id.widget_status, text.draw(status, text.body, 11.5f), status)
+            if (status != null) rv.setText(R.id.widget_status, text.draw(status, text.muted, 11.5f), status)
 
             if (active.isEmpty()) {
                 rv.setViewVisibility(R.id.widget_active_container, View.GONE)
                 rv.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
                 val emptyTitle = context.getString(if (offline) R.string.widget_offline_title else R.string.widget_empty)
                 val emptyHint = context.getString(if (offline) R.string.widget_offline_hint else R.string.widget_empty_hint)
-                val maxPx = ((widthDp - SIDE_PADDING_DP) * density).toInt()
+                val maxPx = ((widthDp - SIDE_PADDING_DP) * density).toInt().coerceAtLeast(1)
                 rv.setText(R.id.widget_empty_title, text.draw(emptyTitle, text.heading, 15f, maxPx), emptyTitle)
-                rv.setText(R.id.widget_empty_hint, text.draw(emptyHint, text.body, 12f, maxPx), emptyHint)
+                rv.setText(R.id.widget_empty_hint, text.draw(emptyHint, text.muted, 12f, maxPx), emptyHint)
                 return rv
             }
 
@@ -161,7 +161,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                 var nameWidth = (widthDp - SIDE_PADDING_DP - GAP_DP) * density
 
                 val pct = "${job.pct.roundToInt().coerceIn(0, 100)}%"
-                val pctBitmap = text.draw(pct, text.mono, 12f)
+                val pctBitmap = text.draw(pct, text.mono, 12.5f)
                 rv.setText(row.pct, pctBitmap, pct)
                 nameWidth -= pctBitmap.width
 
@@ -170,7 +170,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                     rv.setViewVisibility(row.state, View.GONE)
                 } else {
                     val label = Formatters.stateBadgeLabel(state)
-                    val labelBitmap = text.draw(label, text.body, 11f)
+                    val labelBitmap = text.draw(label, text.muted, 11.5f)
                     rv.setViewVisibility(row.state, View.VISIBLE)
                     rv.setText(row.state, labelBitmap, label)
                     nameWidth -= labelBitmap.width + STATE_GAP_DP * density

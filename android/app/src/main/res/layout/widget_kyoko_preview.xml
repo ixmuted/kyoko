@@ -5,21 +5,21 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_claude"
     android:orientation="vertical"
-    android:paddingBottom="6dp"
+    android:paddingBottom="8dp"
     android:paddingEnd="16dp"
     android:paddingStart="16dp"
-    android:paddingTop="8dp">
+    android:paddingTop="10dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingBottom="4dp">
+        android:paddingBottom="8dp">
 
         <ImageView
-            android:layout_width="13dp"
-            android:layout_height="13dp"
+            android:layout_width="12dp"
+            android:layout_height="12dp"
             android:layout_marginEnd="8dp"
             android:importantForAccessibility="no"
             android:scaleType="fitCenter"
@@ -28,19 +28,32 @@
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:fontFamily="@font/fraunces_semibold"
+            android:layout_weight="1"
+            android:fontFamily="serif"
             android:includeFontPadding="false"
             android:maxLines="1"
             android:text="@string/widget_title"
             android:textColor="@color/widget_ink_primary"
             android:textSize="16sp"
-            android:layout_weight="1" />
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:fontFamily="sans-serif"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="+2 more"
+            android:textColor="@color/widget_ink_muted"
+            android:textSize="11.5sp" />
 
         <ImageView
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:layout_marginEnd="-6dp"
             android:contentDescription="@string/shortcut_add_torrent_long"
-            android:padding="8dp"
+            android:padding="6dp"
             android:src="@drawable/ic_widget_add" />
     </LinearLayout>
 
@@ -62,28 +75,28 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@font/dm_sans_medium"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="Ubuntu 24.04 Desktop.iso"
-                    android:textColor="@color/widget_ink_primary"
-                    android:textSize="13sp"
-                    android:layout_weight="1"
-                    android:ellipsize="middle" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="middle"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="Example 1"
+                android:textColor="@color/widget_ink_primary"
+                android:textSize="13sp" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@font/ibm_plex_mono_medium"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="74%"
-                    android:textColor="@color/widget_accent"
-                    android:textSize="12sp"
-                    android:layout_marginStart="12dp" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="74%"
+                android:textColor="@color/widget_accent"
+                android:textSize="12.5sp" />
         </LinearLayout>
 
         <FrameLayout
@@ -98,28 +111,28 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@font/dm_sans_medium"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="Blender Open Movie Pack"
-                    android:textColor="@color/widget_ink_primary"
-                    android:textSize="13sp"
-                    android:layout_weight="1"
-                    android:ellipsize="middle" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="middle"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="Example 2"
+                android:textColor="@color/widget_ink_primary"
+                android:textSize="13sp" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@font/ibm_plex_mono_medium"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="31%"
-                    android:textColor="@color/widget_accent"
-                    android:textSize="12sp"
-                    android:layout_marginStart="12dp" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="31%"
+                android:textColor="@color/widget_accent"
+                android:textSize="12.5sp" />
         </LinearLayout>
 
         <FrameLayout
@@ -134,28 +147,39 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@font/dm_sans_medium"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="Sintel 4K Remaster.mkv"
-                    android:textColor="@color/widget_ink_primary"
-                    android:textSize="13sp"
-                    android:layout_weight="1"
-                    android:ellipsize="middle" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="middle"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="Example 3"
+                android:textColor="@color/widget_ink_primary"
+                android:textSize="13sp" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@font/ibm_plex_mono_medium"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="8%"
-                    android:textColor="@color/widget_accent"
-                    android:textSize="12sp"
-                    android:layout_marginStart="12dp" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="Paused"
+                android:textColor="@color/widget_ink_muted"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="8%"
+                android:textColor="@color/widget_accent"
+                android:textSize="12.5sp" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>
