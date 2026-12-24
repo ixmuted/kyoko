@@ -2,3 +2,4 @@ __pycache__/
 *.py[cod]
 *.torrent
 .DS_Store
+app/.kyoko_commit
