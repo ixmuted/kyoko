@@ -29,6 +29,7 @@ if exist "extension\icons\icon128.png" (
   )
 )
 
+for /f "delims=" %%i in ('git rev-parse HEAD 2^>nul') do echo %%i>app\.kyoko_commit
 echo [KYOKO v1.2] Building single portable windows\dist\kyoko.exe ...
 python -m PyInstaller ^
   --noconfirm ^
