@@ -1274,10 +1274,10 @@ class MonitorMixin:
                 tracked = [
                     (jid, j["gid"])
                     for j, jid in ((self.jobs[k], k) for k in self.jobs)
-                    if j.get("gid") and j["status"] in ("resolving", "downloading", "queued", "paused")
+                    if j.get("gid") and j["status"] in ("resolving", "downloading", "queued", "paused", "seeding")
                 ]
                 has_active_work = any(
-                    j["status"] in ("resolving", "downloading", "queued")
+                    j["status"] in ("resolving", "downloading", "queued", "seeding")
                     for j in self.jobs.values()
                 )
 
