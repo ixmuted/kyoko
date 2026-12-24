@@ -29,6 +29,75 @@ object FileTransfer {
         }
     }
 
+    /**
+     * Moves [root] (file or folder) into the picked folder with minimal peak storage overhead:
+     * each file is streamed, flushed, verified by exact byte length, and its original is deleted
+     * immediately before starting the next file. Call on Dispatchers.IO after releasing torrent handles.
+     */
+    suspend fun moveToTree(
+        context: Context,
+        root: File,
+        tree: Uri,
+        protectedRoots: List<String>,
+        onProgress: (Float) -> Unit,
+    ): Boolean {
+        val files = ContentFiles.listFiles(root)
+        check(files.isNotEmpty()) { "There are no files to move." }
+        val destination = DocumentFile.fromTreeUri(context, tree) ?: error("Cannot open that folder.")
+        val total = files.sumOf { it.length() }.coerceAtLeast(1L)
+        var done = 0L
+        var allDeleted = true
+        val folders = HashMap<String, DocumentFile>()
+
+        fun folderFor(relative: String): DocumentFile {
+            if (relative.isEmpty()) return destination
+            return folders.getOrPut(relative) {
+                val parent = folderFor(relative.substringBeforeLast('/', ""))
+                val name = relative.substringAfterLast('/')
+                parent.findFile(name)?.takeIf { it.isDirectory }
+                    ?: parent.createDirectory(name)
+                    ?: error("Cannot create folder $name.")
+            }
+        }
+
+        for (file in files) {
+            val relative = if (root.isDirectory) {
+                "${root.name}${file.parentFile?.absolutePath.orEmpty().removePrefix(root.absolutePath)}"
+            } else {
+                ""
+            }
+            val doc = folderFor(relative).createFile(MediaExportHelper.mimeOf(file), file.name)
+                ?: error("Cannot create ${file.name}.")
+            try {
+                val out = context.contentResolver.openOutputStream(doc.uri) ?: error("Cannot write ${file.name}.")
+                val expected = file.length()
+                val copied = out.use { sink ->
+                    file.inputStream().use { input ->
+                        pump(input, sink, expected) { p ->
+                            onProgress(((done + p * expected) / total).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+                check(copied == expected) { "Copy of ${file.name} is incomplete." }
+                done += copied
+            } catch (t: Throwable) {
+                runCatching { doc.delete() }
+                throw t
+            }
+            val deleted = ContentFiles.safeDelete(file, protectedRoots)
+            if (deleted) {
+                MediaExportHelper.scan(context, listOf(file.absolutePath))
+            } else {
+                allDeleted = false
+            }
+        }
+        if (root.exists()) {
+            val cleaned = ContentFiles.safeDelete(root, protectedRoots)
+            if (cleaned) MediaExportHelper.scan(context, listOf(root.absolutePath))
+        }
+        return allDeleted
+    }
+
     /** Recreates [root] (file or folder) inside the picked folder. Call on Dispatchers.IO. */
     suspend fun copyToTree(context: Context, root: File, tree: Uri, onProgress: (Float) -> Unit) {
         val files = ContentFiles.listFiles(root)

@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <external-files-path name="ext_downloads" path="." />
-    <files-path name="internal_files" path="." />
-    <cache-path name="cache" path="." />
-    <external-path name="external_storage" path="." />
-    <root-path name="removable" path="storage/" />
+    <external-files-path name="ext_downloads" path="Download/" />
+    <files-path name="internal_downloads" path="Kyoko/" />
+    <files-path name="state_tmp_zips" path="kyoko_state/tmp_zips/" />
+    <files-path name="legacy_tmp_zips" path="state/tmp_zips/" />
+    <files-path name="tmp_zips" path="tmp_zips/" />
+    <cache-path name="cache_tmp_zips" path="tmp_zips/" />
+    <external-path name="public_downloads" path="Download/" />
+    <external-path name="public_movies" path="Movies/Kyoko/" />
+    <external-path name="public_music" path="Music/Kyoko/" />
+    <external-path name="public_pictures" path="Pictures/Kyoko/" />
+    <external-path name="public_documents" path="Documents/Kyoko/" />
 </paths>

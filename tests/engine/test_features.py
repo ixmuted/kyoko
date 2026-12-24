@@ -131,7 +131,14 @@ class TestKyokoV2Features(unittest.TestCase):
                 for route in ("/", "/dashboard", "/security"):
                     with urllib.request.urlopen(f"http://127.0.0.1:{port}{route}", timeout=3) as r:
                         self.assertEqual(r.status, 200)
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ext_pair", timeout=3) as r:
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ext_pair", timeout=3)
+                self.assertEqual(ctx.exception.code, 403)
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/ext_pair",
+                    headers={"X-Kyoko-Token": srv.token},
+                )
+                with urllib.request.urlopen(req, timeout=3) as r:
                     self.assertEqual(r.status, 200)
                     data = json.loads(r.read().decode("utf-8"))
                     self.assertTrue(data.get("ok"))

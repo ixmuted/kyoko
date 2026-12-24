@@ -118,23 +118,42 @@ fun FileActionsHost(
         state.busy[request.key] = 0f
         scope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    val report: (Float) -> Unit = { state.busy[request.key] = it }
-                    if (request.root.isFile) {
-                        FileTransfer.copyToDocument(context, request.root, target, report)
-                    } else {
-                        FileTransfer.copyToTree(context, request.root, target, report)
-                    }
-                }
+                val report: (Float) -> Unit = { state.busy[request.key] = it }
                 if (move) {
-                    request.releaseSource()
-                    val removed = withContext(Dispatchers.IO) {
-                        ContentFiles.safeDelete(request.root, protectedRoots()).also {
-                            MediaExportHelper.scan(context, listOf(request.root.absolutePath))
+                    if (request.root.isFile) {
+                        withContext(Dispatchers.IO) {
+                            FileTransfer.copyToDocument(context, request.root, target, report)
+                        }
+                        request.releaseSource()
+                        val removed = withContext(Dispatchers.IO) {
+                            ContentFiles.safeDelete(request.root, protectedRoots()).also {
+                                MediaExportHelper.scan(context, listOf(request.root.absolutePath))
+                            }
+                        }
+                        onToast(
+                            if (removed) "Moved ${request.title} and freed space"
+                            else "Saved, but the original could not be deleted",
+                            !removed,
+                        )
+                    } else {
+                        request.releaseSource()
+                        val removed = withContext(Dispatchers.IO) {
+                            FileTransfer.moveToTree(context, request.root, target, protectedRoots(), report)
+                        }
+                        onToast(
+                            if (removed) "Moved ${request.title} and freed space"
+                            else "Saved, but some originals could not be deleted",
+                            !removed,
+                        )
+                    }
+                } else {
+                    withContext(Dispatchers.IO) {
+                        if (request.root.isFile) {
+                            FileTransfer.copyToDocument(context, request.root, target, report)
+                        } else {
+                            FileTransfer.copyToTree(context, request.root, target, report)
                         }
                     }
-                    onToast(if (removed) "Moved ${request.title}" else "Copied, but the original could not be deleted", !removed)
-                } else {
                     onToast("Saved a copy of ${request.title}", false)
                 }
             } catch (e: CancellationException) {
@@ -236,21 +255,21 @@ fun FileActionsHost(
         ) {
             Text("Save to…", style = typo.sheetTitle, color = palette.inkPrimary)
             Text(
-                "Copy keeps the original. Move deletes it after the copy is verified and stops sharing it.",
+                "Move saves to your chosen folder and safely deletes Kyoko's original copy once verified so no extra storage is used.",
                 style = typo.body,
                 color = palette.inkSecondary,
             )
             M3EPillButton(
-                text = "Save a copy",
-                icon = KyokoIconName.Copy,
+                text = "Move & free space",
+                icon = KyokoIconName.Save,
                 primary = true,
-                onClick = { launch(request, move = false) },
+                onClick = { launch(request, move = true) },
                 modifier = Modifier.fillMaxWidth(),
             )
             M3EPillButton(
-                text = "Move",
-                icon = KyokoIconName.Save,
-                onClick = { launch(request, move = true) },
+                text = "Keep a copy",
+                icon = KyokoIconName.Copy,
+                onClick = { launch(request, move = false) },
                 modifier = Modifier.fillMaxWidth(),
             )
             M3EPillButton(text = "Cancel", onClick = { state.clearSaveRequest() }, modifier = Modifier.fillMaxWidth())

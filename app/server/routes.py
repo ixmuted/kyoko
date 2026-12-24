@@ -195,9 +195,14 @@ def build_handler_class(server_ref_obj):
                 return ("bad_request", None)
 
             real_target = os.path.realpath(raw_path)
-            work_prefix = os.path.realpath(str(self.server_ref.work_dir or CONFIG["WORK_DIR"])) + os.sep
-            state_prefix = os.path.realpath(str(CONFIG["STATE_DIR"])) + os.sep
-            if not (real_target.startswith(work_prefix) or real_target.startswith(state_prefix)):
+            allowed_prefixes = [
+                os.path.realpath(str(self.server_ref.work_dir or CONFIG["WORK_DIR"])) + os.sep,
+            ]
+            for cfg_key in ("TMP_ZIPS_DIR", "UPLOADS_DIR"):
+                d = CONFIG.get(cfg_key)
+                if d:
+                    allowed_prefixes.append(os.path.realpath(str(d)) + os.sep)
+            if not any(real_target.startswith(pref) for pref in allowed_prefixes):
                 self.server_ref.audit("PATH_TRAVERSAL_BLOCKED", f"{self._client_ip()} tried {raw_path}")
                 return ("forbidden", None)
             if not os.path.isfile(real_target):
@@ -220,11 +225,13 @@ def build_handler_class(server_ref_obj):
                 origin = self.headers.get("Origin", "").strip()
                 sec_site = self.headers.get("Sec-Fetch-Site", "").strip().lower()
                 is_loop = cip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
-                is_ext = origin.startswith("chrome-extension://") or origin.startswith("moz-extension://")
-                if is_loop and sec_site != "cross-site" and (is_ext or not origin):
-                    st = self.server_ref._get_settings()
+                qs_pair = urllib.parse.parse_qs(parsed.query)
+                st = self.server_ref._get_settings()
+                ext_allowed = bool(st.get("allow_ext_pairing", False)) and self._is_pinned_extension_origin(origin, st)
+                if is_loop and sec_site != "cross-site" and (self._is_authorized(qs_pair) or ext_allowed):
                     self._send_json({"ok": True, "app": "KYOKO", "port": self.server_ref.port, "token": self.server_ref.token, "torrent_engine_mode": st.get("torrent_engine_mode", "auto")}, code=200)
                 else:
+                    self.server_ref.audit("EXT_PAIR_BLOCKED", f"Unauthorized ext_pair from {cip} origin={origin or 'none'}")
                     self._send_json({"ok": False, "error": "Forbidden"}, code=403)
                 return
 
@@ -313,8 +320,11 @@ def build_handler_class(server_ref_obj):
                 allowed_roots = [
                     os.path.realpath(os.path.abspath(self.server_ref._get_settings().get("download_dir", CONFIG["WORK_DIR"]))),
                     os.path.realpath(os.path.abspath(CONFIG["WORK_DIR"])),
-                    os.path.realpath(os.path.abspath(CONFIG["STATE_DIR"])),
                 ]
+                for cfg_key in ("TMP_ZIPS_DIR", "UPLOADS_DIR"):
+                    d = CONFIG.get(cfg_key)
+                    if d:
+                        allowed_roots.append(os.path.realpath(os.path.abspath(d)))
                 if not any(cand == r or cand.startswith(r + os.sep) for r in allowed_roots) or not os.path.isfile(cand):
                     self._send_json({"ok": False, "error": "File not found or outside allowed workspace."}, code=404)
                     return

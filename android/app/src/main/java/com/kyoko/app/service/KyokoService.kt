@@ -12,6 +12,7 @@ import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import com.kyoko.app.KyokoApplication
 import com.kyoko.app.engine.EngineSnapshotUi
+import com.kyoko.app.util.MediaExportHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +40,7 @@ class KyokoService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var collectorJob: Job? = null
+    private var cleanupJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var powerObserver: PowerNetworkObserver? = null
@@ -76,6 +78,13 @@ class KyokoService : Service() {
                 }
             },
         ).also { it.start() }
+
+        cleanupJob = serviceScope.launch(Dispatchers.IO) {
+            while (true) {
+                delay(30L * 60L * 1000L)
+                runCatching { MediaExportHelper.cleanupTempStorage(this@KyokoService) }
+            }
+        }
 
         collectorJob = serviceScope.launch {
             var lastNotifMs = 0L
@@ -163,6 +172,7 @@ class KyokoService : Service() {
     override fun onDestroy() {
         powerObserver?.stop()
         releaseLocks()
+        cleanupJob?.cancel()
         collectorJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()

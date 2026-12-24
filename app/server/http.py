@@ -69,8 +69,20 @@ class KyokoHttpServer:
                 log_path = CONFIG.get("SECURITY_LOG_FILE")
                 if log_path:
                     os.makedirs(os.path.dirname(log_path), exist_ok=True)
-                    with open(log_path, "a", encoding="utf-8") as f:
-                        f.write(line + "\n")
+                    with self._lock:
+                        with open(log_path, "a", encoding="utf-8") as f:
+                            f.write(line + "\n")
+                        if os.path.getsize(log_path) > 512 * 1024:
+                            with open(log_path, "rb") as rf:
+                                rf.seek(-128 * 1024, os.SEEK_END)
+                                tail = rf.read()
+                            nl = tail.find(b"\n")
+                            if nl != -1:
+                                tail = tail[nl + 1:]
+                            tmp_log = log_path + ".tmp"
+                            with open(tmp_log, "wb") as wf:
+                                wf.write(tail)
+                            os.replace(tmp_log, log_path)
             except Exception:
                 pass
 

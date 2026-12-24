@@ -518,7 +518,8 @@ def decrypt_e2ee_vault(vault_obj, passphrase):
         salt = base64.b64decode(vault_obj["salt_b64"])
         nonce = base64.b64decode(vault_obj["nonce_b64"])
         ct = base64.b64decode(vault_obj["ciphertext_b64"])
-        key = hashlib.pbkdf2_hmac("sha512", str(passphrase or "").encode("utf-8"), salt, int(vault_obj.get("kdf_iterations") or 200000), dklen=32)
+        iters = max(10_000, min(1_000_000, int(vault_obj.get("kdf_iterations") or 200000)))
+        key = hashlib.pbkdf2_hmac("sha512", str(passphrase or "").encode("utf-8"), salt, iters, dklen=32)
         pt = AESGCM(key).decrypt(nonce, ct, b"KYOKO-E2EE-V1")
         return {"ok": True, "data": json.loads(pt.decode("utf-8"))}
     except Exception:
@@ -536,10 +537,18 @@ def validate_safe_external_url(url):
     if parsed.scheme.lower() not in ("http", "https"):
         return False, "", "Only http:// and https:// URLs are allowed."
     host = (parsed.hostname or "").strip().lower()
-    if not host or host in ("localhost", "localhost.localdomain") or host.endswith(".local"):
+    if (
+        not host
+        or host in ("localhost", "localhost.localdomain")
+        or host.endswith(".local")
+        or host.endswith(".internal")
+        or host.endswith(".localhost")
+    ):
         return False, "", "Blocked local/internal hostname (SSRF protection)."
     try:
         infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+        if not infos:
+            return False, "", "Could not resolve hostname (SSRF protection)."
         for info in infos:
             ip = ipaddress.ip_address(info[4][0])
             if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
@@ -547,10 +556,10 @@ def validate_safe_external_url(url):
     except socket.gaierror:
         try:
             ip = ipaddress.ip_address(host)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
                 return False, "", f"Blocked non-public IP ({ip}) by SSRF guard."
         except ValueError:
-            pass
+            return False, "", "Could not resolve hostname (SSRF protection)."
     except Exception as e:
         return False, "", f"Invalid URL: {e}"
     return True, raw, ""

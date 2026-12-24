@@ -225,9 +225,16 @@ def _is_blocked_ssrf_host(host):
         return True
     try:
         ip = ipaddress.ip_address(h)
-        return ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified
+        return (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        )
     except ValueError:
-        return h.endswith(".local") or h.endswith(".internal")
+        return h.endswith(".local") or h.endswith(".internal") or h.endswith(".localhost")
 
 def is_safe_http_url(url, allow_schemes=_WEB_SEED_SCHEMES, block_private=True):
     """Validate URL scheme and block SSRF targets (file://, metadata IPs, loopback)."""

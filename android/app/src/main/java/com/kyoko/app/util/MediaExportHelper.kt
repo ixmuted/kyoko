@@ -30,35 +30,17 @@ object MediaExportHelper {
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
 
     /**
-     * Makes a finished download visible to the gallery, music and file apps.
-     * Files already in shared storage are only indexed; files in the app's private
-     * folder are copied into Movies, Pictures, Music or Download (once each).
-     * Returns the number of files that could not be published.
+     * Indexes finished downloads already in shared storage so they appear in gallery/file apps
+     * without duplicating private-storage downloads (preventing 2x storage usage).
+     * Users can explicitly move files out of private storage via Save / Move.
      */
     suspend fun publishCompleted(context: Context, root: File?): Int = withContext(Dispatchers.IO) {
         publishLock.withLock {
             val files = ContentFiles.listFiles(root)
             if (root == null || files.isEmpty()) return@withLock 0
-            val toScan = mutableListOf<String>()
-            val ledger = context.getSharedPreferences(LEDGER, Context.MODE_PRIVATE)
-            var failed = 0
-            for (file in files) {
-                if (isShared(context, file)) {
-                    toScan.add(file.absolutePath)
-                    continue
-                }
-                val key = "${file.absolutePath}|${file.length()}"
-                if (ledger.contains(key)) continue
-                val subDir = if (root.isDirectory) {
-                    val parent = file.parentFile?.absolutePath.orEmpty()
-                    "/${root.name}${parent.removePrefix(root.absolutePath)}"
-                } else {
-                    ""
-                }
-                if (copyToShared(context, file, subDir)) ledger.edit().putBoolean(key, true).apply() else failed++
-            }
+            val toScan = files.filter { isShared(context, it) }.map { it.absolutePath }
             if (toScan.isNotEmpty()) scan(context, toScan)
-            failed
+            0
         }
     }
 
@@ -101,6 +83,21 @@ object MediaExportHelper {
                 if (!keep && child.lastModified() < cutoff) {
                     runCatching { child.deleteRecursively() }
                 }
+            }
+        }
+        context.cacheDir.listFiles()?.forEach { child ->
+            if (child.isFile && child.name.endsWith(".tmp") && child.lastModified() < cutoff) {
+                runCatching { child.delete() }
+            }
+        }
+        runCatching {
+            val ledger = context.getSharedPreferences(LEDGER, Context.MODE_PRIVATE)
+            val stale = ledger.all.keys.filter { key ->
+                val srcPath = key.substringBefore('|')
+                srcPath.isNotEmpty() && !File(srcPath).exists()
+            }
+            if (stale.isNotEmpty()) {
+                ledger.edit().apply { stale.forEach { remove(it) } }.apply()
             }
         }
     }

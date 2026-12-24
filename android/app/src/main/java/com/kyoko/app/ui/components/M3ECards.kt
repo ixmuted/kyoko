@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -508,6 +509,7 @@ fun M3ETextField(
     leadingIcon: KyokoIconName? = null,
     trailingContent: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -551,6 +553,7 @@ fun M3ETextField(
                     maxLines = maxLines,
                     cursorBrush = SolidColor(palette.accent),
                     keyboardOptions = keyboardOptions,
+                    visualTransformation = visualTransformation,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

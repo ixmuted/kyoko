@@ -45,14 +45,28 @@ pub fn validate_safe_external_url(raw_url: &str) -> Result<String, String> {
         .trim()
         .trim_matches(|c| c == '[' || c == ']')
         .to_ascii_lowercase();
-    if host.is_empty() || host == "localhost" || host == "localhost.localdomain" || host.ends_with(".local") {
+    if host.is_empty()
+        || host == "localhost"
+        || host == "localhost.localdomain"
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+        || host.ends_with(".localhost")
+    {
         return Err("Blocked local/internal hostname (SSRF protection).".to_string());
     }
     if let Ok(ip) = host.parse::<IpAddr>() {
         if is_non_public_ip(ip) {
             return Err(format!("Blocked non-public IP ({ip}) by SSRF guard."));
         }
-    } else if let Ok(addrs) = (host.as_str(), parsed.port_or_known_default().unwrap_or(443)).to_socket_addrs() {
+    } else {
+        let port = parsed.port_or_known_default().unwrap_or(443);
+        let addrs: Vec<_> = (host.as_str(), port)
+            .to_socket_addrs()
+            .map_err(|_| "Could not resolve hostname (SSRF protection).".to_string())?
+            .collect();
+        if addrs.is_empty() {
+            return Err("Could not resolve hostname (SSRF protection).".to_string());
+        }
         for addr in addrs {
             if is_non_public_ip(addr.ip()) {
                 return Err(format!("Blocked non-public IP ({}) by SSRF guard.", addr.ip()));

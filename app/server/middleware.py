@@ -1,6 +1,7 @@
 import gzip
 import hmac
 import json
+import os
 import urllib.parse
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler
@@ -49,6 +50,21 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
         self._send_security_headers()
 
+    def _allowed_extension_ids(self, st):
+        raw = st.get("allowed_extension_ids") or os.environ.get("KYOKO_ALLOWED_EXTENSIONS", "")
+        if isinstance(raw, (list, tuple, set)):
+            return {str(x).strip().lower() for x in raw if str(x).strip()}
+        return {x.strip().lower() for x in str(raw).split(",") if x.strip()}
+
+    def _is_pinned_extension_origin(self, origin, st):
+        if not (origin.startswith("chrome-extension://") or origin.startswith("moz-extension://")):
+            return False
+        allowed = self._allowed_extension_ids(st)
+        if not allowed:
+            return False
+        ext_id = (urllib.parse.urlparse(origin).hostname or "").strip().lower()
+        return bool(ext_id) and ext_id in allowed
+
     def _is_valid_origin(self):
         st = self.server_ref._get_settings()
         if not st.get("strict_origin_guard", True):
@@ -56,12 +72,9 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin", "").strip()
         if not origin:
             return True
-        if (
-            origin.startswith("http://127.0.0.1")
-            or origin.startswith("http://localhost")
-            or origin.startswith("chrome-extension://")
-            or origin.startswith("moz-extension://")
-        ):
+        if origin.startswith("http://127.0.0.1") or origin.startswith("http://localhost"):
+            return True
+        if self._is_pinned_extension_origin(origin, st):
             return True
         if st.get("lan_enabled", False):
             try:
