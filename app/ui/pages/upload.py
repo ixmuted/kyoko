@@ -11,7 +11,7 @@ def render_upload_body(trackers, search_box_fn, pager_fn):
       <p class="page-sub">Package files into a torrent and start seeding in one step.</p>
     </div>
     <div class="page-actions">
-      <button type="button" class="btn primary" id="btnCreateTorrent">{icon("plus", 16)}<span>Create torrent</span></button>
+      <button type="button" class="btn primary" id="btnCreateTorrent" data-tip="Create torrent" data-kbd="C">{icon("plus", 16)}<span>Create torrent</span></button>
     </div>
   </header>
 
@@ -279,7 +279,7 @@ UPLOAD_JS = r"""
     var udc = e.target.closest('[data-up-det-copy]');
     if (udc) { var uc = findUpload(udc.dataset.upDetCopy); if (uc && uc.magnet) copyText(uc.magnet).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); return; }
     var udq = e.target.closest('[data-up-det-qr]');
-    if (udq) { var uq = findUpload(udq.dataset.upDetQr); if (uq) { var dm = document.querySelector('.modal-scrim.open .modal-close'); if (dm) dm.click(); setTimeout(function () { openQrModal(uq.name, uq.magnet, uq.info_hash || extractInfoHash(uq.magnet || '')); }, 180); } return; }
+    if (udq) { var uq = findUpload(udq.dataset.upDetQr); if (uq) { var dm = document.querySelector('.modal-backdrop [data-dlg-close]'); if (dm) dm.click(); setTimeout(function () { openQrModal(uq.name, uq.magnet, uq.info_hash || extractInfoHash(uq.magnet || '')); }, 180); } return; }
     var udd = e.target.closest('[data-up-det-dl]');
     if (udd) { var udl = findUpload(udd.dataset.upDetDl); if (udl && udl.download_url) dl(udl.download_url); return; }
     var uds = e.target.closest('[data-up-det-seed]');
@@ -288,7 +288,7 @@ UPLOAD_JS = r"""
       if (us) {
         var r = await act('toggle_upload_seed', { upload_id: us.id, enable: !us.seeding });
         toast(r.ok ? (r.seeding ? (r.hours ? 'Seeding for ' + r.hours + 'h' : 'Seeding started') : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error');
-        var dm2 = document.querySelector('.modal-scrim.open .modal-close'); if (dm2) dm2.click();
+        var dm2 = document.querySelector('.modal-backdrop [data-dlg-close]'); if (dm2) dm2.click();
         if (r.ok) loadUploads(upPage);
       }
       return;
@@ -383,6 +383,7 @@ UPLOAD_JS = r"""
     picked = [];
     renderPicked();
     toast(pubName + ' created (seeding off)', 'success');
+    closeCreateSheet();
     loadUploads(1);
   });
 
@@ -509,6 +510,58 @@ UPLOAD_JS = r"""
     upSel.clear(); upSelecting = false; loadUploads(upPage);
   });
   window.__escStack.push(function () { if (upSelecting) { setUpSelecting(false); return true; } return false; });
+
+  /* Create Torrent popup / sheet open & close */
+  var createSheet = el('createTorrentSheet'), createScrim = el('createTorrentScrim'), createPrevFocus = null;
+  function openCreateSheet() {
+    if (!createSheet) return;
+    createPrevFocus = document.activeElement;
+    createSheet.classList.add('is-open');
+    createSheet.setAttribute('aria-hidden', 'false');
+    if (createScrim) {
+      createScrim.classList.add('is-open');
+      createScrim.setAttribute('aria-hidden', 'false');
+    }
+    document.body.classList.add('sheet-open');
+    setTimeout(function () {
+      var tgt = el('tname') || el('pickFileBtn');
+      if (tgt && typeof safeFocus === 'function') safeFocus(tgt);
+      else if (tgt && tgt.focus) tgt.focus();
+    }, 60);
+  }
+  function closeCreateSheet() {
+    if (!createSheet || !createSheet.classList.contains('is-open')) return;
+    createSheet.classList.remove('is-open');
+    createSheet.setAttribute('aria-hidden', 'true');
+    if (createScrim) {
+      createScrim.classList.remove('is-open');
+      createScrim.setAttribute('aria-hidden', 'true');
+    }
+    document.body.classList.remove('sheet-open');
+    if (createPrevFocus && createPrevFocus.focus) { try { createPrevFocus.focus(); } catch (e) {} }
+  }
+  window.openCreateTorrentSheet = openCreateSheet;
+  window.closeCreateTorrentSheet = closeCreateSheet;
+  if (el('btnCreateTorrent')) el('btnCreateTorrent').addEventListener('click', openCreateSheet);
+  if (el('createClose')) el('createClose').addEventListener('click', closeCreateSheet);
+  if (createScrim) createScrim.addEventListener('click', closeCreateSheet);
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[data-open-create]')) { e.preventDefault(); openCreateSheet(); }
+  });
+  window.__escStack.push(function () {
+    if (createSheet && createSheet.classList.contains('is-open')) { closeCreateSheet(); return true; }
+    return false;
+  });
+  document.addEventListener('kyoko:shortcut', function (e) {
+    if (e && e.detail && e.detail.action === 'create_torrent') { e.preventDefault(); openCreateSheet(); }
+  });
+  try {
+    var usp = new URLSearchParams(location.search || '');
+    if (usp.get('create') === '1') {
+      openCreateSheet();
+      if (history.replaceState) history.replaceState(null, '', location.pathname);
+    }
+  } catch (e) {}
 
   bindSearch(el('upSearch'), function (q) { upQuery = q; loadUploads(1); }, 220);
   el('upPrev').addEventListener('click', function () { loadUploads(upPage - 1); });

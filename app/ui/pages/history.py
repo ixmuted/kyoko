@@ -49,7 +49,7 @@ HISTORY_JS = r"""
     var wk = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getDay()];
     var mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()];
     var yr = d.getFullYear() !== now.getFullYear() ? (' ' + d.getFullYear()) : '';
-    return wk + ' ' + d.getDate() + ' ' + mo + yr;
+    return wk + ', ' + d.getDate() + ' ' + mo + yr;
   }
   function fmtTime(d) {
     if (!d) return '';
@@ -144,15 +144,14 @@ HISTORY_JS = r"""
     var d = itemTs(h), src = source(h);
     var st = LIB_ST[h.status] || [h.status || 'Unknown', 'plain', 'file'];
     var meta = [];
-    if (h.size) meta.push('<span class="m"><b>' + esc(fmtBytes(h.size)) + '</b></span>');
     if (h.category && h.category !== 'Default') meta.push('<span class="m">' + esc(h.category) + '</span>');
-    if (!meta.length) meta.push('<span class="m">No size recorded</span>');
+    if (h.size) meta.push('<span class="m lib-mob-size"><b>' + esc(fmtBytes(h.size)) + '</b></span>');
     var cls = st[1] === 'plain' ? '' : ' st-' + st[1];
-    return '<div class="job' + cls + (sel.has(h.id) ? ' selected' : '') + '" data-hid="' + esc(h.id) + '">' +
+    return '<div class="job lib-row' + cls + (sel.has(h.id) ? ' selected' : '') + '" data-hid="' + esc(h.id) + '">' +
       '<span class="job-check"><input type="checkbox" data-hsel="' + esc(h.id) + '"' + (sel.has(h.id) ? ' checked' : '') + ' aria-label="Select entry"></span>' +
-      '<span class="job-ico">' + I(st[2], 18) + '</span>' +
-      '<div class="job-info"><div class="job-line"><span class="job-name" title="' + esc(h.name) + '">' + esc(h.name || 'Untitled transfer') + '</span>' +
-        '<span class="pill ' + st[1] + '">' + esc(st[0]) + '</span></div><div class="job-meta">' + meta.join('') + '</div></div>' +
+      '<span class="job-ico" data-tip="' + esc(st[0]) + '" aria-label="' + esc(st[0]) + '">' + I(st[2], 18) + '</span>' +
+      '<div class="job-info"><div class="job-line"><span class="job-name" title="' + esc(h.name) + '">' + esc(h.name || 'Untitled transfer') + '</span></div>' +
+        (meta.length ? '<div class="job-meta">' + meta.join('') + '</div>' : '') + '</div>' +
       '<span class="job-sel-size">' + esc(h.size ? fmtBytes(h.size) : '--') + '</span>' +
       '<span class="job-time"' + (d ? ' data-tip="' + esc(fmtFullDateTime(d)) + '"' : '') + '>' + esc(fmtTime(d)) + '</span>' +
       '<div class="job-actions">' +
@@ -182,7 +181,8 @@ HISTORY_JS = r"""
     });
     box.classList.remove('ky-page-swap'); void box.offsetWidth; box.classList.add('ky-page-swap');
     box.innerHTML = groups.map(function (g) {
-      return '<div class="group-head"><span class="group-date"' + (g.tip ? ' data-tip="' + esc(g.tip) + '"' : '') + '>' + esc(g.label) + '</span><span class="n">' + g.rows.length + '</span></div>' + g.rows.map(rowHtml).join('');
+      var n = g.rows.length;
+      return '<div class="group-head"><span class="group-date"' + (g.tip ? ' data-tip="' + esc(g.tip) + '"' : '') + '>' + esc(g.label) + '</span><span class="group-dot" aria-hidden="true">·</span><span class="n">' + n + (n === 1 ? ' item' : ' items') + '</span></div>' + g.rows.map(rowHtml).join('');
     }).join('');
   }
 

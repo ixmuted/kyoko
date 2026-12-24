@@ -54,7 +54,7 @@ def _drawers_html():
       </div>
     </div>
     <div class="sr-filters">
-      <select id="sSource" class="sm" aria-label="Torrent search source" data-w="164px">
+      <select id="sSource" class="sm" aria-label="Torrent search source">
         <option value="all">All sources</option>
         <option value="apibay">APIBay</option>
         <option value="archive">Internet Archive</option>
@@ -70,12 +70,12 @@ def _drawers_html():
         <option value="distrowatch">DistroWatch</option>
         <option value="linuxtracker">LinuxTracker</option>
       </select>
-      <select id="sSort" class="sm" aria-label="Sort search results" data-w="136px">
+      <select id="sSort" class="sm" aria-label="Sort search results">
         <option value="seeders">Sort: Seeders</option>
         <option value="size">Sort: Size</option>
         <option value="name">Sort: Name</option>
       </select>
-      <select id="sSeeders" class="sm" aria-label="Minimum seeders" data-w="118px">
+      <select id="sSeeders" class="sm" aria-label="Minimum seeders">
         <option value="0">Seeders: Any</option>
         <option value="1">Seeders: 1+</option>
         <option value="5">Seeders: 5+</option>
@@ -83,10 +83,7 @@ def _drawers_html():
         <option value="50">Seeders: 50+</option>
         <option value="100">Seeders: 100+</option>
       </select>
-      <div class="sr-tool-row">
-        <button class="sr-tool-btn" id="sUrlBtn" type="button" title="Search a custom index or RSS feed">{icon("link", 14)}<span>Custom URL</span></button>
-        <button class="sr-tool-btn sr-refresh-btn hidden" id="sRefreshCacheBtn" type="button" title="Refresh cached results" aria-label="Refresh cached results"><svg class="ico sr-refresh-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg><span>Refresh cache</span></button>
-      </div>
+      <button class="sr-tool-btn" id="sUrlBtn" type="button" title="Search a custom index or RSS feed">{icon("link", 14)}<span>Custom URL</span></button>
     </div>
     <div class="shist-wrap" id="sHistWrap" hidden>
       <div class="shist-head">
@@ -111,7 +108,16 @@ def _drawers_html():
     </div>
   </div>
   <div class="drawer-body">
-    <div class="text-muted" style="font-size:12.5px" id="sStatus"></div>
+    <div class="sr-status-bar hidden" id="sStatusBar">
+      <div class="sr-status-left">
+        <span class="sr-status-dot" id="sStatusDot" aria-hidden="true"></span>
+        <span class="sr-status-text" id="sStatus"></span>
+      </div>
+      <div class="sr-status-right">
+        <span class="sr-cache-pill hidden" id="sCachePill"></span>
+        <button class="sr-refresh-btn hidden" id="sRefreshCacheBtn" type="button" title="Fetch fresh live results" aria-label="Refresh cached results"><svg class="ico sr-refresh-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg><span>Refresh</span></button>
+      </div>
+    </div>
     <div id="sResults"></div>
   </div>
   <div class="sr-foot hidden" id="sPager">

@@ -29,15 +29,21 @@ DOCS_ROUTES = ("help", "privacy", "terms", "cookies", "security", "info", "not_f
 BRAND_SVG = f'<img class="brand-avatar" src="{KYOKO_LOGO_DATA_URI}" alt="KYOKO">'
 MOBILE_BRAND_SVG = f'<picture class="brand-pic"><img class="brand-avatar" src="{KYOKO_LOGO_DATA_URI}" alt="KYOKO"></picture>'
 FAVICON_TAG = f'<link rel="icon" type="image/svg+xml" href="{KYOKO_LOGO_DATA_URI}">'
-GOOGLE_FONTS_TAG = (
-    '<link rel="preconnect" href="https://fonts.googleapis.com">'
-    '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
-    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
+_GOOGLE_FONTS_URL = (
+    'https://fonts.googleapis.com/css2?'
     'family=Bricolage+Grotesque:opsz,wght@12..96,500;600;700'
     '&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400'
     '&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400'
     '&family=IBM+Plex+Mono:wght@400;500;600'
-    '&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">'
+    '&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap'
+)
+GOOGLE_FONTS_TAG = (
+    '<link rel="preconnect" href="https://fonts.googleapis.com">'
+    '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
+    '<script>(function(){try{var l=document.createElement("link");l.rel="stylesheet";l.href="'
+    + _GOOGLE_FONTS_URL
+    + '";document.head.appendChild(l);}catch(e){}})();</script>'
+    '<noscript><link rel="stylesheet" href="' + _GOOGLE_FONTS_URL + '"></noscript>'
 )
 
 NAV_ITEMS = [
@@ -87,7 +93,7 @@ def _render_sidebar(active):
     </div>
     <div class="sb-recents-search" id="sbRecentSearchWrap" data-open="false">
       {icon("search", 13)}
-      <input type="text" id="sbRecentSearch" placeholder="Filter recents…" aria-label="Search recent transfers" autocomplete="off" spellcheck="false">
+      <input type="text" id="sbRecentSearch" placeholder="Filter recents" aria-label="Search recent transfers" autocomplete="off" spellcheck="false">
       <button type="button" class="search-clear-btn" id="sbRecentSearchClear" aria-label="Clear filter" hidden>{icon("x", 13)}</button>
     </div>
     <ul class="sb-recents" id="sbRecentsList" role="list"></ul>
