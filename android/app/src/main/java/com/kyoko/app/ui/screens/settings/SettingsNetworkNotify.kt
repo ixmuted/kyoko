@@ -12,6 +12,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
 import com.kyoko.app.engine.AppSettingsUi
 import com.kyoko.app.ui.components.M3EActionTile
 import com.kyoko.app.ui.components.M3ECardGroup
