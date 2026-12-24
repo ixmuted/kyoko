@@ -44,12 +44,8 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
             val active = activeDownloads(snapshot)
             val sig = buildString {
                 append(active.size)
-                append('|')
-                append(snapshot?.aggDl ?: 0L)
-                append('|')
-                append(snapshot?.doneCnt ?: 0)
                 active.take(3).forEach { j ->
-                    append('|').append(j.id).append(':').append(j.pct.roundToInt()).append(':').append(j.dlSpeed)
+                    append('|').append(j.id).append(':').append(j.pct.roundToInt())
                 }
             }
             val now = System.currentTimeMillis()
@@ -88,55 +84,32 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
 
             val active = activeDownloads(snapshot)
             if (active.isEmpty()) {
-                rv.setTextViewText(R.id.widget_summary, "Idle")
                 rv.setViewVisibility(R.id.widget_active_container, View.GONE)
                 rv.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
-                val done = snapshot?.doneCnt ?: 0
-                rv.setTextViewText(
-                    R.id.widget_empty_hint,
-                    if (done > 0) "No active downloads · $done in Library" else "No active downloads",
-                )
+                rv.setTextViewText(R.id.widget_empty_hint, "No active downloads")
             } else {
-                val totalDl = snapshot?.aggDl ?: 0L
-                val pillText = if (totalDl > 0L) {
-                    "↓ ${Formatters.formatSpeed(totalDl.toDouble())}"
-                } else {
-                    "${active.size} active"
-                }
-                rv.setTextViewText(R.id.widget_summary, pillText)
                 rv.setViewVisibility(R.id.widget_empty_container, View.GONE)
                 rv.setViewVisibility(R.id.widget_active_container, View.VISIBLE)
 
-                val rowIds = listOf(
-                    Triple(R.id.widget_row_1, R.id.widget_row_1_name, Pair(R.id.widget_row_1_meta, R.id.widget_row_1_progress)),
-                    Triple(R.id.widget_row_2, R.id.widget_row_2_name, Pair(R.id.widget_row_2_meta, R.id.widget_row_2_progress)),
-                    Triple(R.id.widget_row_3, R.id.widget_row_3_name, Pair(R.id.widget_row_3_meta, R.id.widget_row_3_progress)),
+                val rows = listOf(
+                    Triple(R.id.widget_row_1, R.id.widget_row_1_name, R.id.widget_row_1_meta),
+                    Triple(R.id.widget_row_2, R.id.widget_row_2_name, R.id.widget_row_2_meta),
+                    Triple(R.id.widget_row_3, R.id.widget_row_3_name, R.id.widget_row_3_meta),
                 )
-                for (i in rowIds.indices) {
-                    val (rowId, nameId, metaProg) = rowIds[i]
-                    val (metaId, progId) = metaProg
+                for (i in rows.indices) {
+                    val (rowId, nameId, pctId) = rows[i]
                     val job = active.getOrNull(i)
                     if (job != null) {
                         rv.setViewVisibility(rowId, View.VISIBLE)
                         rv.setTextViewText(nameId, Formatters.truncateName(job.name.ifBlank { job.infoHash }, 28))
                         val pct = job.pct.roundToInt().coerceIn(0, 100)
-                        val metaText = when {
-                            job.status.equals("paused", ignoreCase = true) -> "$pct% · Paused"
-                            job.dlSpeed > 0L -> "$pct% · ${Formatters.formatSpeed(job.dlSpeed.toDouble())}"
-                            else -> "$pct% · ${Formatters.stateBadgeLabel(job.status)}"
-                        }
-                        rv.setTextViewText(metaId, metaText)
-                        rv.setProgressBar(progId, 100, pct, false)
+                        rv.setTextViewText(pctId, "$pct%")
                     } else {
                         rv.setViewVisibility(rowId, View.GONE)
                     }
                 }
-                if (active.size > 3) {
-                    rv.setViewVisibility(R.id.widget_more_label, View.VISIBLE)
-                    rv.setTextViewText(R.id.widget_more_label, "+${active.size - 3} more in queue")
-                } else {
-                    rv.setViewVisibility(R.id.widget_more_label, View.GONE)
-                }
+                rv.setViewVisibility(R.id.widget_divider_1, if (active.size >= 2) View.VISIBLE else View.GONE)
+                rv.setViewVisibility(R.id.widget_divider_2, if (active.size >= 3) View.VISIBLE else View.GONE)
             }
             return rv
         }

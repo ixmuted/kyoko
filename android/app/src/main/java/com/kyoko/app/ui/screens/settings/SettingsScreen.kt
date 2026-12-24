@@ -1,12 +1,5 @@
 package com.kyoko.app.ui.screens.settings
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,8 +18,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,37 +103,12 @@ fun SettingsScreen(
         )
     }
 
-    AnimatedContent(
-        targetState = currentPage,
-        transitionSpec = {
-            val goingForward = initialState == SettingsSubPage.ROOT && targetState != SettingsSubPage.ROOT
-            val goingBack = initialState != SettingsSubPage.ROOT && targetState == SettingsSubPage.ROOT
-            when {
-                goingForward -> ContentTransform(
-                    targetContentEnter = fadeIn(animationSpec = tween(180)) +
-                        slideInHorizontally(animationSpec = tween(200)) { it / 12 },
-                    initialContentExit = fadeOut(animationSpec = tween(140)),
-                    targetContentZIndex = 1f,
-                    sizeTransform = null,
-                )
-                goingBack -> ContentTransform(
-                    targetContentEnter = fadeIn(animationSpec = tween(160)),
-                    initialContentExit = fadeOut(animationSpec = tween(140)) +
-                        slideOutHorizontally(animationSpec = tween(180)) { it / 12 },
-                    targetContentZIndex = 0f,
-                    sizeTransform = null,
-                )
-                else -> ContentTransform(
-                    targetContentEnter = fadeIn(animationSpec = tween(160)),
-                    initialContentExit = fadeOut(animationSpec = tween(120)),
-                    targetContentZIndex = 1f,
-                    sizeTransform = null,
-                )
-            }
-        },
-        label = "settingsDrill",
-        modifier = Modifier.fillMaxSize(),
-    ) { page ->
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.bgSheet),
+    ) {
+        val page = currentPage
         if (page == SettingsSubPage.ROOT) {
             LazyColumn(
                 state = listState,
@@ -301,15 +268,15 @@ fun SettingsScreen(
                 }
             }
         } else {
-            val scrollState = rememberScrollState()
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(palette.bgSheet)
-                    .clipToBounds()
-                    .verticalScroll(scrollState)
-                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp),
-            ) {
+            key(page) {
+                val scrollState = rememberScrollState()
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(palette.bgSheet)
+                        .verticalScroll(scrollState)
+                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp),
+                ) {
                 when (page) {
                     SettingsSubPage.APPEARANCE -> SettingsAppearancePage(settings, onUpdate)
                     SettingsSubPage.STORAGE -> SettingsStorageEnginePage(
@@ -343,8 +310,9 @@ fun SettingsScreen(
                         onPanicWipe = onPanicWipe,
                         onNotifyToast = onNotifyToast,
                     )
-                    SettingsSubPage.INFO -> SettingsInfoPage()
-                    SettingsSubPage.ROOT -> Unit
+                        SettingsSubPage.INFO -> SettingsInfoPage()
+                        SettingsSubPage.ROOT -> Unit
+                    }
                 }
             }
         }

@@ -5,8 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,7 +27,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.kyoko.app.theme.KyokoMotion
 import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.icons.KyokoIcon
@@ -48,16 +45,15 @@ fun KyokoBottomDock(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(KyokoMotion.fastFadeTween()) + slideInVertically { it / 2 },
-        exit = fadeOut(KyokoMotion.fastFadeTween()) + slideOutVertically { it / 2 },
-        modifier = modifier
-            .fillMaxWidth()
-            .background(palette.bgSheet)
-            .navigationBarsPadding(),
+        enter = fadeIn(tween(140)),
+        exit = fadeOut(tween(90)),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(palette.bgSheet)
+                .navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) {

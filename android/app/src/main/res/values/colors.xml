@@ -19,4 +19,5 @@
     <color name="widget_accent_soft">#22C6613F</color>
     <color name="widget_ink_primary">#141413</color>
     <color name="widget_ink_muted">#5C5952</color>
+    <color name="widget_divider">#24141413</color>
 </resources>

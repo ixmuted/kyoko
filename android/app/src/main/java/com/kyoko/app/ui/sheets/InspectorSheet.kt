@@ -126,9 +126,9 @@ fun InspectorSheet(
 
     KyokoSnapBottomSheet(
         visible = visible && job != null,
-        initialDetent = SheetSnapDetent.HALF,
-        minDetent = SheetSnapDetent.HALF,
-        maxDetent = if (currentPage == InspectorPage.MENU) SheetSnapDetent.HALF else SheetSnapDetent.FULL,
+        initialDetent = SheetSnapDetent.LARGE,
+        minDetent = SheetSnapDetent.LARGE,
+        maxDetent = if (currentPage == InspectorPage.MENU) SheetSnapDetent.LARGE else SheetSnapDetent.FULL,
         onDismiss = onDismiss,
     ) { _, setDetent ->
         val j = job ?: return@KyokoSnapBottomSheet
@@ -162,7 +162,7 @@ fun InspectorSheet(
                             .background(palette.circleButton)
                             .clickable {
                                 currentPage = InspectorPage.MENU
-                                setDetent(SheetSnapDetent.HALF)
+                                setDetent(SheetSnapDetent.LARGE)
                             },
                         contentAlignment = Alignment.Center,
                     ) {

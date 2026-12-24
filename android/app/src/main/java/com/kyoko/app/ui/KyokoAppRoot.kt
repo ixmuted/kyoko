@@ -5,7 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.ContentTransform
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
@@ -589,8 +589,11 @@ fun KyokoAppRoot(
                 AnimatedContent(
                     targetState = selectedTab,
                     transitionSpec = {
-                        (fadeIn(KyokoMotion.pageEnterTween()) + slideInVertically(KyokoMotion.pageEnterTween()) { it / 28 }) togetherWith
-                            fadeOut(KyokoMotion.fastFadeTween())
+                        ContentTransform(
+                            targetContentEnter = fadeIn(KyokoMotion.pageEnterTween()) + slideInVertically(KyokoMotion.pageEnterTween()) { it / 28 },
+                            initialContentExit = fadeOut(KyokoMotion.fastFadeTween()),
+                            sizeTransform = null,
+                        )
                     },
                     label = "tabSwitch",
                     modifier = Modifier.fillMaxSize(),

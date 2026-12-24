@@ -5,249 +5,155 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_claude"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:paddingHorizontal="18dp"
+    android:paddingVertical="14dp">
 
-    <!-- Editorial Header -->
-    <LinearLayout
+    <TextView
+        android:id="@+id/widget_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:text="@string/app_name"
+        android:textColor="@color/widget_ink_primary"
+        android:textSize="17sp"
+        android:textStyle="bold" />
 
-        <ImageView
-            android:id="@+id/widget_logo"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:contentDescription="@string/app_name"
-            android:src="@drawable/ic_kyoko_logo" />
-
-        <TextView
-            android:id="@+id/widget_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:fontFamily="serif"
-            android:letterSpacing="-0.02"
-            android:maxLines="1"
-            android:text="@string/app_name"
-            android:textColor="@color/widget_ink_primary"
-            android:textSize="16sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widget_summary"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/widget_pill_bg"
-            android:ellipsize="end"
-            android:fontFamily="monospace"
-            android:maxLines="1"
-            android:paddingHorizontal="9dp"
-            android:paddingVertical="3dp"
-            android:text="Idle"
-            android:textColor="@color/widget_accent"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- Active downloads list -->
     <LinearLayout
         android:id="@+id/widget_active_container"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="8dp"
         android:layout_weight="1"
         android:orientation="vertical"
         android:visibility="gone">
 
-        <!-- Row 1 -->
         <LinearLayout
             android:id="@+id/widget_row_1"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="7dp"
-            android:background="@drawable/widget_row_bg"
-            android:orientation="vertical"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="9dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingVertical="8dp"
             android:visibility="gone">
 
-            <LinearLayout
-                android:layout_width="match_parent"
+            <TextView
+                android:id="@+id/widget_row_1_name"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:textColor="@color/widget_ink_primary"
+                android:textSize="14sp" />
 
-                <TextView
-                    android:id="@+id/widget_row_1_name"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium"
-                    android:maxLines="1"
-                    android:textColor="@color/widget_ink_primary"
-                    android:textSize="12.5sp" />
-
-                <TextView
-                    android:id="@+id/widget_row_1_meta"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:fontFamily="monospace"
-                    android:maxLines="1"
-                    android:textColor="@color/widget_accent"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <ProgressBar
-                android:id="@+id/widget_row_1_progress"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="4dp"
-                android:layout_marginTop="6dp"
-                android:max="100"
-                android:progress="0"
-                android:progressDrawable="@drawable/widget_progress_bar" />
+            <TextView
+                android:id="@+id/widget_row_1_meta"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:fontFamily="sans-serif"
+                android:maxLines="1"
+                android:textColor="@color/widget_ink_primary"
+                android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Row 2 -->
+        <View
+            android:id="@+id/widget_divider_1"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/widget_divider"
+            android:visibility="gone" />
+
         <LinearLayout
             android:id="@+id/widget_row_2"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="7dp"
-            android:background="@drawable/widget_row_bg"
-            android:orientation="vertical"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="9dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingVertical="8dp"
             android:visibility="gone">
 
-            <LinearLayout
-                android:layout_width="match_parent"
+            <TextView
+                android:id="@+id/widget_row_2_name"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:textColor="@color/widget_ink_primary"
+                android:textSize="14sp" />
 
-                <TextView
-                    android:id="@+id/widget_row_2_name"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium"
-                    android:maxLines="1"
-                    android:textColor="@color/widget_ink_primary"
-                    android:textSize="12.5sp" />
-
-                <TextView
-                    android:id="@+id/widget_row_2_meta"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:fontFamily="monospace"
-                    android:maxLines="1"
-                    android:textColor="@color/widget_accent"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <ProgressBar
-                android:id="@+id/widget_row_2_progress"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="4dp"
-                android:layout_marginTop="6dp"
-                android:max="100"
-                android:progress="0"
-                android:progressDrawable="@drawable/widget_progress_bar" />
+            <TextView
+                android:id="@+id/widget_row_2_meta"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:fontFamily="sans-serif"
+                android:maxLines="1"
+                android:textColor="@color/widget_ink_primary"
+                android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Row 3 -->
+        <View
+            android:id="@+id/widget_divider_2"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/widget_divider"
+            android:visibility="gone" />
+
         <LinearLayout
             android:id="@+id/widget_row_3"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/widget_row_bg"
-            android:orientation="vertical"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="9dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingVertical="8dp"
             android:visibility="gone">
 
-            <LinearLayout
-                android:layout_width="match_parent"
+            <TextView
+                android:id="@+id/widget_row_3_name"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:textColor="@color/widget_ink_primary"
+                android:textSize="14sp" />
 
-                <TextView
-                    android:id="@+id/widget_row_3_name"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium"
-                    android:maxLines="1"
-                    android:textColor="@color/widget_ink_primary"
-                    android:textSize="12.5sp" />
-
-                <TextView
-                    android:id="@+id/widget_row_3_meta"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:fontFamily="monospace"
-                    android:maxLines="1"
-                    android:textColor="@color/widget_accent"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <ProgressBar
-                android:id="@+id/widget_row_3_progress"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="4dp"
-                android:layout_marginTop="6dp"
-                android:max="100"
-                android:progress="0"
-                android:progressDrawable="@drawable/widget_progress_bar" />
+            <TextView
+                android:id="@+id/widget_row_3_meta"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:fontFamily="sans-serif"
+                android:maxLines="1"
+                android:textColor="@color/widget_ink_primary"
+                android:textSize="13sp" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/widget_more_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="5dp"
-            android:fontFamily="sans-serif-medium"
-            android:textColor="@color/widget_ink_muted"
-            android:textSize="11sp"
-            android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Calm Empty State (single clean line) -->
-    <LinearLayout
+    <FrameLayout
         android:id="@+id/widget_empty_container"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="12dp"
         android:layout_weight="1"
-        android:background="@drawable/widget_row_bg"
-        android:gravity="center_vertical"
-        android:orientation="vertical"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="12dp"
         android:visibility="visible">
 
         <TextView
             android:id="@+id/widget_empty_hint"
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_gravity="center"
             android:ellipsize="end"
-            android:fontFamily="sans-serif-medium"
+            android:fontFamily="sans-serif"
             android:maxLines="1"
             android:text="No active downloads"
             android:textColor="@color/widget_ink_muted"
-            android:textSize="12.5sp" />
-    </LinearLayout>
+            android:textSize="14sp" />
+    </FrameLayout>
 </LinearLayout>

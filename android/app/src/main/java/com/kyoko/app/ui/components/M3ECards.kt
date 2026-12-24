@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -40,6 +39,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -416,34 +420,44 @@ fun M3ESegmentedControl(
     if (options.isEmpty()) return
     val clamped = selectedIndex.coerceIn(0, options.lastIndex)
 
-    BoxWithConstraints(
+    val animatedIndex by animateFloatAsState(
+        targetValue = clamped.toFloat(),
+        animationSpec = spring(
+            dampingRatio = 0.86f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "segIndicatorIndex",
+    )
+    val indicatorFill = palette.bgSheet
+    val indicatorStroke = palette.borderSubtle
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(40.dp)
             .clip(KyokoShapes.Pill)
             .background(palette.bgSurface2)
-            .padding(3.dp),
+            .padding(3.dp)
+            .drawBehind {
+                val slotW = size.width / options.size
+                val radius = CornerRadius(size.height / 2f, size.height / 2f)
+                val left = slotW * animatedIndex
+                val pillSize = Size(slotW, size.height)
+                drawRoundRect(
+                    color = indicatorFill,
+                    topLeft = Offset(left, 0f),
+                    size = pillSize,
+                    cornerRadius = radius,
+                )
+                drawRoundRect(
+                    color = indicatorStroke,
+                    topLeft = Offset(left, 0f),
+                    size = pillSize,
+                    cornerRadius = radius,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            },
     ) {
-        val slotWidth = maxWidth / options.size
-        val indicatorOffset by animateDpAsState(
-            targetValue = slotWidth * clamped,
-            animationSpec = spring(
-                dampingRatio = 0.86f,
-                stiffness = Spring.StiffnessMediumLow,
-            ),
-            label = "segIndicatorOffset",
-        )
-
-        Box(
-            modifier = Modifier
-                .offset(x = indicatorOffset)
-                .width(slotWidth)
-                .fillMaxHeight()
-                .clip(KyokoShapes.Pill)
-                .background(palette.bgSheet)
-                .border(1.dp, palette.borderSubtle, KyokoShapes.Pill),
-        )
-
         Row(
             modifier = Modifier.fillMaxWidth().fillMaxHeight(),
             verticalAlignment = Alignment.CenterVertically,

@@ -1,6 +1,5 @@
 package com.kyoko.app.ui.screens.settings
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -105,7 +104,6 @@ fun SettingsStorageEnginePage(
     }
 
     Column(
-        modifier = Modifier.animateContentSize(animationSpec = KyokoMotion.sheetSnapSpring()),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         M3ESectionLabel("Storage")
