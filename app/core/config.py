@@ -240,10 +240,10 @@ def load_settings():
                 saved = json.load(fh)
             if isinstance(saved, dict):
                 try:
-                    from app.core.security import decrypt_at_rest_value
+                    from app.core.security import decrypt_secret_at_rest
                     for k in _SENSITIVE_SETTINGS_KEYS:
                         if isinstance(saved.get(k), str) and saved[k].startswith("aes256gcm:"):
-                            saved[k] = decrypt_at_rest_value(saved[k])
+                            saved[k] = decrypt_secret_at_rest(saved[k])
                 except Exception:
                     pass
                 merged.update(saved)
@@ -263,11 +263,11 @@ def save_settings(settings):
     os.makedirs(CONFIG["STATE_DIR"], exist_ok=True)
     to_write = dict(settings)
     try:
-        from app.core.security import encrypt_at_rest_value
+        from app.core.security import encrypt_secret_at_rest
         for k in _SENSITIVE_SETTINGS_KEYS:
             val = to_write.get(k)
             if isinstance(val, str) and val.strip():
-                to_write[k] = encrypt_at_rest_value(val)
+                to_write[k] = encrypt_secret_at_rest(val)
     except Exception:
         pass
     tmp = CONFIG["SETTINGS_FILE"] + ".tmp"
