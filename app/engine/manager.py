@@ -2019,6 +2019,11 @@ class HistoryUploadsMixin:
                     active_seed_hashes.add(ih_j)
         for it in chunk:
             ih_h = str(it.get("info_hash") or "").strip().lower()
+            if not ih_h:
+                mag_h = str(it.get("magnet") or it.get("source_uri") or "")
+                m_ih = re.search(r"btih:([a-fA-F0-9]{40}|[A-Za-z2-7]{32})", mag_h, re.I)
+                if m_ih:
+                    ih_h = (normalize_btih_hex(m_ih.group(1)) or m_ih.group(1)).lower()
             it["seeding"] = bool(ih_h and ih_h in active_seed_hashes)
         return {
             "ok": True,
@@ -2196,6 +2201,7 @@ class HistoryUploadsMixin:
                 "size": rec["size"],
                 "size_h": rec["size_h"],
                 "magnet": rec["magnet"],
+                "info_hash": rec["info_hash"],
                 "save_path": rec["source_path"],
                 "torrent_path": rec["torrent_path"],
                 "finished_at": now_ts,
