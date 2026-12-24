@@ -33,15 +33,16 @@ SHORTCUT_GROUPS = [
     ("Navigation", [
         ("Ctrl K", "Open Command Palette"),
         ("[", "Toggle sidebar"),
-        ("G D", "Go to Workstation"),
+        ("G W", "Go to Workstation"),
         ("G U", "Go to Upload"),
-        ("G Y", "Go to Library"),
+        ("G L", "Go to Library"),
         ("G S", "Go to Settings"),
     ]),
-    ("Workstation", [
+    ("Transfers & Upload", [
         ("N", "Focus New Transfer bar"),
-        ("Space", "Pause or resume selected transfer"),
+        ("C", "Create torrent"),
         ("T", "Import .torrent file"),
+        ("Space", "Pause or resume selected transfer"),
     ]),
     ("Search & Overlays", [
         ("/", "Focus search or open Search Torrents"),
@@ -241,17 +242,20 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
     adv = " adv-only" if ex.get("adv") else ""
     from app.core.updater import detect_platform
     _plat = detect_platform()
+    # Hide options that are unsupported on the current platform
+    if IN_COLAB and key in COLAB_UNSUPPORTED:
+        return ""
+    if (not IN_COLAB) and key in COLAB_ONLY:
+        return ""
+    if key == "notify_badge" and _plat != "android":
+        return ""
+    if key == "keep_running_in_background" and (IN_COLAB or _plat not in ("windows", "linux")):
+        return ""
     plat_off_badge = ""
     plat_off_tip = ""
-    if IN_COLAB and key in COLAB_UNSUPPORTED:
-        plat_off_badge, plat_off_tip = "Colab unavailable", "Disabled in Google Colab"
-    elif (not IN_COLAB) and key in COLAB_ONLY:
-        plat_off_badge, plat_off_tip = "Colab only", "Only available in Google Colab"
-    elif key == "notify_badge" and _plat != "android":
-        plat_off_badge, plat_off_tip = "Android only", "Only available in the KYOKO Android app"
-    row_disabled = bool(plat_off_badge)
-    dis = " disabled" if row_disabled else ""
-    row_cls = f"row{adv}{' colab-disabled' if row_disabled else ''}"
+    row_disabled = False
+    dis = ""
+    row_cls = f"row{adv}"
     id_attr = f' id="{E(ex["id"])}"' if ex.get("id") else ""
     data = f'data-key="{key}" data-kind="{kind}"' + (' data-int="1"' if ex.get("int") else "")
     restart = ' data-restart="1"' if ex.get("restart") else ""
@@ -365,12 +369,7 @@ def render_widget(kind, s, port=6888):
         )
     if kind == "drive":
         if not IN_COLAB:
-            return (
-                '<div class="row colab-disabled" data-setting-row="drive_status" data-cat="general" data-label="Google Drive status" data-hay="google drive colab mount status cloud">'
-                '<div class="row-main"><div class="row-title">Google Drive status <span class="badge" title="Only available in Google Colab">Colab only</span></div>'
-                '<div class="row-desc" id="driveState">Disabled outside Google Colab.</div></div>'
-                '<div class="row-ctl"></div></div>'
-            )
+            return ""
         return (
             '<div class="row" data-setting-row="drive_status" data-cat="general" data-label="Google Drive status" data-hay="google drive colab mount status cloud">'
             '<div class="row-main"><div class="row-title">Google Drive status</div><div class="row-desc" id="driveState">Checking…</div></div>'

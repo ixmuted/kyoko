@@ -267,8 +267,20 @@ def run_parallel_wave(pool, fns, sess, filter_fn, need, deadline_sec=3.5, grace_
             filtered = filter_fn(list(sess["items"]))
         if filtered and first_hit_at is None:
             first_hit_at = time.monotonic()
+    pfuts = sess.setdefault("pending_futs", set())
     for straggler in pending:
-        straggler.add_done_callback(lambda f: _merge(f.result()) if not f.cancelled() and not f.exception() else None)
+        with slock:
+            pfuts.add(straggler)
+        def _on_straggler(f, _pf=pfuts):
+            try:
+                if not f.cancelled() and not f.exception():
+                    _merge(f.result())
+            except Exception:
+                pass
+            finally:
+                with slock:
+                    _pf.discard(f)
+        straggler.add_done_callback(_on_straggler)
     return filtered
 
 import os
@@ -328,7 +340,7 @@ class SearchCoreMixin:
         cache_key = f"{q.lower()}|{want_src}"
         sess = None if no_cache else self._search_cache.get(cache_key)
         if not sess or (time.time() - sess.get("ts", 0)) >= 180:
-            sess = {"ts": time.time(), "items": [], "seen": set(), "next_wave": 0, "done": False, "lock": threading.Lock()}
+            sess = {"ts": time.time(), "items": [], "seen": set(), "next_wave": 0, "done": False, "pending_futs": set(), "lock": threading.Lock()}
             if len(self._search_cache) >= 40:
                 oldest = min(self._search_cache, key=lambda k: self._search_cache[k].get("ts", 0))
                 self._search_cache.pop(oldest, None)
@@ -585,7 +597,32 @@ class SearchCoreMixin:
         slock = sess.setdefault("lock", threading.Lock())
         with slock:
             filtered = _filter_sort(list(sess["items"]))
+            in_flight = set(sess.get("pending_futs") or ())
         need = pg * ps
+        # If previous wave stragglers are still finishing and we need more items for this page, await them briefly.
+        if in_flight and len(filtered) < need:
+            dl = time.monotonic() + 1.8
+            while in_flight and len(filtered) < need:
+                rem = dl - time.monotonic()
+                if rem <= 0:
+                    break
+                done_f, in_flight = _cf_wait(in_flight, timeout=max(0.05, rem), return_when=FIRST_COMPLETED)
+                if not done_f:
+                    break
+                with slock:
+                    for df in done_f:
+                        try:
+                            if not df.cancelled() and not df.exception():
+                                for item in (df.result(timeout=0) or []):
+                                    ih = str(item.get("info_hash") or "").lower()
+                                    key = ih if ih else str(item.get("magnet") or "")[:120]
+                                    if key and key not in sess["seen"]:
+                                        sess["seen"].add(key)
+                                        sess["items"].append(item)
+                        except Exception:
+                            pass
+                        sess.setdefault("pending_futs", set()).discard(df)
+                    filtered = _filter_sort(list(sess["items"]))
         if not sess["done"] and len(filtered) < need:
             pool = getattr(self, "_search_pool", None)
             if pool is None:
@@ -604,10 +641,11 @@ class SearchCoreMixin:
         with slock:
             filtered = _filter_sort(list(sess["items"]))
             sources = sorted({it.get("source", "Other") for it in sess["items"]})
+            has_pending = bool(sess.get("pending_futs"))
         total = len(filtered)
         pg, ps, total_pages, start = clamp_page(pg, ps, total, min_ps=6, max_ps=40, default_ps=12)
         chunk = filtered[start:start + ps]
-        more_avail = not sess["done"]
+        more_avail = (not sess["done"]) or has_pending
         return {
             "ok": True,
             "results": chunk,

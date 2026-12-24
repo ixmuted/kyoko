@@ -650,29 +650,108 @@ def bootstrap_local_venv(venv_dir=".venv", requirements_path="requirements.txt")
         print("[KYOKO] Could not install optional TUI packages into .venv. You can still run `python3 kyoko.py --web`.")
         return False
 
-def ensure_rich_installed(silent=False):
-    """Check for `rich` for the terminal dashboard without noisy PEP 668 errors."""
+def _refresh_import_paths():
+    """Ensure newly installed user-site or system packages are importable in-process."""
+    import importlib
+    import site
     try:
-        import rich
-        return True
-    except ImportError:
+        user_site = site.getusersitepackages()
+        if user_site and os.path.isdir(user_site) and user_site not in sys.path:
+            site.addsitedir(user_site)
+    except Exception:
         pass
+    importlib.invalidate_caches()
+
+
+def ensure_package_installed(import_name, pip_spec=None, apt_package=None, silent=False, log_fn=None, timeout=90):
+    """Auto-install a Python package safely across venvs, PEP 668 systems, and Debian/Ubuntu."""
+    import importlib
+    try:
+        importlib.import_module(import_name)
+        return True
+    except Exception:
+        pass
+    if getattr(sys, "frozen", False) or os.environ.get("KYOKO_SKIP_AUTO_INSTALL") == "1":
+        return False
+
+    def log(msg):
+        if silent:
+            return
+        if log_fn:
+            log_fn(msg)
+        else:
+            print(f"[KYOKO] {msg}")
+
+    spec = pip_spec or import_name
+    log(f"{import_name} not found — installing automatically...")
+
+    base_pip = [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check"]
     in_venv = (
         getattr(sys, "base_prefix", sys.prefix) != sys.prefix
         or bool(os.environ.get("VIRTUAL_ENV") or os.environ.get("CONDA_PREFIX"))
     )
-    if in_venv and not is_externally_managed():
+    cmds = []
+    if in_venv or not is_externally_managed():
+        cmds.append(base_pip + [spec])
+    if is_externally_managed():
+        cmds.append(base_pip + ["--break-system-packages", spec])
+        cmds.append(base_pip + ["--user", "--break-system-packages", spec])
+    else:
+        cmds.append(base_pip + ["--user", spec])
+
+    if apt_package and platform.system().lower() == "linux" and shutil.which("apt-get"):
+        is_root = hasattr(os, "geteuid") and os.geteuid() == 0
+        sudo = "" if is_root else ("sudo -n " if shutil.which("sudo") else "")
+        cmds.append(["bash", "-c", f"{sudo}apt-get update -qq && {sudo}apt-get install -y -qq {apt_package}"])
+
+    for cmd in cmds:
         try:
-            subprocess.run(
-                [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "rich"],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            import rich
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
+            _refresh_import_paths()
+            importlib.import_module(import_name)
+            log(f"{import_name} installed successfully.")
             return True
         except Exception:
+            continue
+    return False
+
+
+def ensure_requirements_installed(include_rich=True, silent=False, log_fn=None):
+    """Ensure all missing Python requirements are installed automatically on first run."""
+    if getattr(sys, "frozen", False) or os.environ.get("KYOKO_SKIP_AUTO_INSTALL") == "1":
+        return {}
+    results = {}
+    results["libtorrent"] = ensure_libtorrent_installed(log_fn=log_fn if not silent else (lambda _m: None))
+    if include_rich:
+        results["rich"] = ensure_rich_installed(silent=silent)
+    # Also scan requirements.txt for any additional packages
+    req_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "requirements.txt")
+    if os.path.isfile(req_path):
+        import re
+        pkg_map = {"libtorrent": "libtorrent", "rich": "rich"}
+        try:
+            with open(req_path, "r", encoding="utf-8") as fh:
+                for raw in fh:
+                    line = raw.split("#", 1)[0].strip()
+                    if not line or line.startswith("-"):
+                        continue
+                    m = re.match(r"^([A-Za-z0-9_.-]+)", line)
+                    if not m:
+                        continue
+                    name = m.group(1).lower()
+                    if name in pkg_map:
+                        continue
+                    mod = name.replace("-", "_")
+                    results[name] = ensure_package_installed(mod, pip_spec=line, silent=silent, log_fn=log_fn)
+        except Exception:
             pass
+    return results
+
+
+def ensure_rich_installed(silent=False):
+    """Ensure `rich` is installed for the terminal dashboard, including on PEP 668 systems."""
+    if ensure_package_installed("rich", pip_spec="rich>=15.0.0", apt_package="python3-rich", silent=silent):
+        return True
     if not silent:
         print(
             "[KYOKO] Optional `rich` TUI not installed (using clean CLI). "
@@ -740,41 +819,14 @@ def ensure_aria2_installed(log_fn=None):
 
 def ensure_libtorrent_installed(log_fn=None):
     """Auto-install python-libtorrent on Web/Colab/Desktop; returns True if importable, else False."""
-    try:
-        import libtorrent
-        return True
-    except Exception:
-        pass
-    if getattr(sys, "frozen", False):
-        return False
-
-    def log(msg):
-        if log_fn:
-            log_fn(msg)
-        else:
-            print(f"[KYOKO] {msg}")
-
-    log("libtorrent not found — installing automatically (falls back to aria2c if unavailable)...")
-    pip_cmd = [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "libtorrent"]
-    cmds = [pip_cmd]
-    if is_externally_managed():
-        cmds.append(pip_cmd + ["--break-system-packages"])
-    if platform.system().lower() == "linux" and shutil.which("apt-get"):
-        is_root = hasattr(os, "geteuid") and os.geteuid() == 0
-        sudo = "" if is_root else ("sudo -n " if shutil.which("sudo") else "")
-        cmds.append(["bash", "-c", f"{sudo}apt-get update -qq && {sudo}apt-get install -y -qq python3-libtorrent"])
-
-    for cmd in cmds:
-        try:
-            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90)
-            import importlib
-            importlib.invalidate_caches()
-            import libtorrent
-            log("libtorrent installed successfully.")
-            return True
-        except Exception:
-            continue
-    return False
+    return ensure_package_installed(
+        "libtorrent",
+        pip_spec="libtorrent>=2.1.3",
+        apt_package="python3-libtorrent",
+        silent=False,
+        log_fn=log_fn,
+        timeout=90,
+    )
 
 def list_network_interfaces():
     """Return a sorted list of active OS network interface names (e.g., eth0, wlan0, tun0, wg0)."""
