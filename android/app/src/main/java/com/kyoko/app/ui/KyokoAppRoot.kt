@@ -76,6 +76,7 @@ import com.kyoko.app.ui.navigation.KyokoTab
 import com.kyoko.app.ui.navigation.WorkstationTopActions
 import com.kyoko.app.ui.screens.library.ClearRangeDialog
 import com.kyoko.app.ui.screens.library.LibraryDetailSheet
+import com.kyoko.app.ui.screens.library.RenameHistoryDialog
 import com.kyoko.app.ui.screens.library.LibraryHandlers
 import com.kyoko.app.ui.screens.library.LibraryScreen
 import com.kyoko.app.ui.screens.library.libraryMenu
