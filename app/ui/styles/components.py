@@ -473,9 +473,6 @@ html[data-theme="light"] .sheet-grabber { background: rgba(20, 20, 19, 0.2); }
 }
 @media (min-width: 900px) {
   #searchDrawer .sheet-drag-zone, #searchDrawer .sr-kebab, #searchDrawer .sheet-filter-row, .tb-group.ws-toolbar, .doc-back-btn, .doc-switch, .doc-topbar-title { display: none; }
-  #createTorrentSheet.ky-bottom-sheet { left: 50%; top: 50%; width: min(560px, calc(100vw - 32px)); max-height: 88vh; border-radius: 24px; border: 1px solid var(--border-subtle); box-shadow: var(--shadow-modal); transform: translate3d(-50%, -46%, 0) scale(0.98); opacity: 0; visibility: hidden; pointer-events: none; transition: transform 240ms var(--ease-sheet-in), opacity 180ms var(--ease-out), visibility 0s linear 240ms; }
-  #createTorrentSheet.ky-bottom-sheet.is-open { transform: translate3d(-50%, -50%, 0) scale(1); opacity: 1; visibility: visible; pointer-events: auto; transition: transform 240ms var(--ease-sheet-in), opacity 180ms var(--ease-out), visibility 0s linear 0s; }
-  #createTorrentSheet .sheet-drag-zone { display: none; }
 }
 html.is-low-end .ky-dd-menu, html.is-low-end .ky-kebab-menu, html.is-low-end .ky-bottom-sheet { box-shadow: 0 4px 12px rgba(0, 0, 0, 0.38); }
 html.is-low-end * { text-rendering: optimizeSpeed; }
@@ -485,14 +482,6 @@ html.is-low-end * { text-rendering: optimizeSpeed; }
 
 .ky-scrim { position: fixed; inset: 0; z-index: 1100; background: var(--bg-scrim); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 180ms var(--ease), visibility 0s linear 180ms; }
 .ky-scrim.is-open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 180ms var(--ease), visibility 0s linear 0s; }
-#createTorrentSheet.form-card { padding: 0; gap: 0; border: 0; border-radius: 0; overflow: hidden; background: var(--bg-sheet, var(--bg-surface)); }
-#createTorrentSheet .form-card-head { display: none; }
-#createTorrentSheet .ky-sheet-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--border-hairline); }
-#createTorrentSheet .ky-sheet-title { flex: 1; min-width: 0; margin: 0; font-family: var(--font-display); font-size: 20px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#createTorrentSheet .ky-sheet-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 16px; padding: 18px 22px; scrollbar-width: thin; }
-#createTorrentSheet .ky-sheet-foot { flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 14px 22px 18px; border-top: 1px solid var(--border-hairline); background: var(--bg-surface); }
-#createTorrentSheet .ky-sheet-foot .form-hint { text-align: center; }
-@media (min-width: 900px) { #createTorrentSheet.form-card { border: 1px solid var(--border-subtle); border-radius: 22px; background: var(--bg-surface); } #createTorrentSheet .ky-sheet-head { padding: 16px 20px; flex-direction: row-reverse; } }
 @media (max-width: 899px) { body[data-page="upload"] .page-actions { display: none; } }
 """
 

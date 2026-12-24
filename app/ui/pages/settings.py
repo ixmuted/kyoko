@@ -96,7 +96,9 @@ SECTIONS = [
             }),
             ("first_last_piece", "switch", "Prioritize first and last pieces", "Helps media players read headers sooner.", {"adv": True}),
             ("seed_ratio", "num", "Stop seeding at ratio", "0 keeps seeding until stopped manually.", {"min": 0, "max": 100, "step": "0.1", "adv": True}),
-            ("seed_time", "num", "Stop seeding after (minutes)", "0 keeps seeding until stopped manually.", {"min": 0, "max": 525600, "adv": True}),
+            ("seed_time", "select", "Auto-stop seeding", "Downloads do not seed automatically (use Start seeding). Published torrents and manual seeding stop after this limit.", {
+                "options": [("60", "1 hour"), ("180", "3 hours"), ("360", "6 hours (Default)"), ("720", "12 hours"), ("1440", "24 hours"), ("0", "Off (Unlimited)")], "int": True
+            }),
             ("zip_compression_level", "select", "ZIP compression", "Store is fastest; max produces smaller archives.", {
                 "options": [("store", "Store"), ("fast", "Fast"), ("balanced", "Balanced"), ("max", "Maximum")], "adv": True
             }),
@@ -232,6 +234,95 @@ SECTIONS = [
     },
 ]
 
+ROW_ICONS = {
+    "download_dir": "folder",
+    "time_format": "clock",
+    "search_source_default": "search",
+    "min_seeders_default": "sprout",
+    "keep_running_in_background": "activity",
+    "auto_drive": "cloud-upload",
+    "theme": "palette",
+    "ui_font": "type",
+    "card_detail_level": "list",
+    "show_saved_path_on_cards": "folder-open",
+    "show_save_to_device_btn": "download",
+    "sequential": "layers",
+    "start_paused": "pause",
+    "max_parallel": "gauge",
+    "save_device_zip_mode": "file-archive",
+    "first_last_piece": "zap",
+    "seed_ratio": "share-2",
+    "seed_time": "hourglass",
+    "zip_compression_level": "package",
+    "auto_cleanup_temp_zips": "trash",
+    "rss_poll_minutes": "rss",
+    "engine_backend": "cpu",
+    "torrent_engine_mode": "sliders",
+    "webtorrent_enabled": "globe",
+    "file_allocation": "hard-drive",
+    "max_connections_per_server": "network",
+    "split_count": "layers",
+    "min_split_size": "hard-drive-download",
+    "bt_max_open_files": "files",
+    "bt_request_peer_speed_limit": "gauge",
+    "max_tries": "refresh-cw",
+    "piece_retry_wait": "clock",
+    "connect_timeout": "hourglass",
+    "tracker_timeout": "radio",
+    "user_agent": "terminal",
+    "optimize_concurrent_downloads": "sparkles",
+    "save_metadata": "save",
+    "check_integrity": "shield-check",
+    "allow_overwrite": "file-text",
+    "reuse_uri": "link",
+    "dl_limit": "arrow-down",
+    "ul_limit": "arrow-up",
+    "alt_speed_enabled": "gauge",
+    "alt_dl_limit": "arrow-down",
+    "alt_ul_limit": "arrow-up",
+    "alt_schedule_enabled": "calendar",
+    "alt_schedule_start": "clock",
+    "alt_schedule_end": "clock",
+    "bt_port": "port-forward",
+    "max_peers": "peer-exchange",
+    "enable_dht": "radio-tower",
+    "enable_dht6": "radio",
+    "enable_pex": "peer-exchange",
+    "enable_lpd": "wifi",
+    "enable_upnp": "port-forward",
+    "enable_natpmp": "port-forward",
+    "announce_to_all_trackers": "radio",
+    "require_crypto": "lock",
+    "proxy_url": "globe",
+    "net_interface": "network",
+    "disk_cache_mb": "hard-drive",
+    "notify_on_complete": "circle-check",
+    "notify_on_error": "triangle-alert",
+    "notify_on_upload": "upload",
+    "notify_toasts": "bell",
+    "notify_browser_desktop": "monitor",
+    "notify_badge": "circle-dot",
+    "notify_sound": "volume-2",
+    "ephemeral_mode": "eye-off",
+    "dedupe_downloads": "filter",
+    "lan_enabled": "network",
+    "lan_allowed_ips": "shield",
+    "lan_port": "port-forward",
+    "strict_origin_guard": "shield-check",
+    "csp_strict": "lock",
+    "rsa_sign_responses": "key-round",
+    "security_audit_enabled": "file-text",
+    "search_rate_limit": "gauge",
+    "api_rate_limit": "activity",
+    "malware_magic_scan": "scan-search",
+    "blocked_extensions": "shield-alert",
+    "privacy_mask_ip": "eye-off",
+    "tor_socks5_proxy": "globe",
+    "privacy_kill_switch": "shield-alert",
+    "auto_update_check": "refresh-cw",
+    "auto_update_install": "download",
+}
+
 def render_row(sec_id, key, kind, title, desc, ex, val):
     if IN_COLAB and key in ("auto_update_check", "auto_update_install"):
         return ""
@@ -279,29 +370,31 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
         ctl = f'<input type="hidden" {data} value="{E(cur)}"><div class="theme-picker" id="themePicker">{cards}</div>'
     elif kind == "select":
         opts = "".join(f'<option value="{E(str(v))}"{" selected" if str(val) == str(v) else ""}>{E(l)}</option>' for v, l in ex["options"])
-        ctl = f'<select {data}{restart}{dis} aria-label="{E(title)}" data-w="220px">{opts}</select>'
+        ctl = f'<select {data}{restart}{dis} aria-label="{E(title)}" data-w="240px">{opts}</select>'
     elif kind == "num":
         step = f' step="{ex["step"]}"' if ex.get("step") else ""
-        ctl = f'<input class="input mono" type="number" style="width:140px" {data}{restart}{dis} min="{ex.get("min", 0)}" max="{ex.get("max", 999999)}"{step} value="{E(str(val if val is not None else ""))}" aria-label="{E(title)}">'
+        ctl = f'<input class="input mono" type="number" style="width:240px" {data}{restart}{dis} min="{ex.get("min", 0)}" max="{ex.get("max", 999999)}"{step} value="{E(str(val if val is not None else ""))}" aria-label="{E(title)}">'
     elif kind == "time":
-        ctl = f'<input class="input mono" type="time" style="width:140px" {data}{restart}{dis} value="{E(str(val or ""))}" aria-label="{E(title)}">'
+        ctl = f'<input class="input mono" type="time" style="width:240px" {data}{restart}{dis} value="{E(str(val or ""))}" aria-label="{E(title)}">'
     elif kind == "path":
+        p_val = E(str(val or ""))
         ctl = (
-            f'<div class="cluster dir-path-wrap" style="flex-wrap:nowrap;width:100%">'
-            f'<input class="input mono dir-path-input" type="text" {data} value="{E(str(val or ""))}" aria-label="{E(title)}" autocomplete="off">'
-            f'<span class="dir-display mono" id="downloadDirDisplay">{E(str(val or ""))}</span>'
+            f'<div class="cluster dir-path-wrap">'
+            f'<input class="input mono dir-path-input" type="text" {data} value="{p_val}" title="{p_val}" placeholder="/path/to/downloads" aria-label="{E(title)}" autocomplete="off">'
             f'<button class="btn sm" type="button" id="pickDir">{icon("folder", 16)}<span>Browse</span></button></div>'
         )
     else:
-        ctl = f'<input class="input mono" type="text" style="width:220px" {data}{restart}{dis} value="{E(str(val if val is not None else ""))}" placeholder="{E(ex.get("ph", ""))}" aria-label="{E(title)}" autocomplete="off">'
+        ctl = f'<input class="input mono" type="text" style="width:240px" {data}{restart}{dis} value="{E(str(val if val is not None else ""))}" placeholder="{E(ex.get("ph", ""))}" aria-label="{E(title)}" autocomplete="off">'
 
     fill = " fill" if kind == "path" else ""
     rest = ' <span class="badge warn" title="Applies after restarting Kyoko">restart</span>' if ex.get("restart") and not row_disabled else ""
     plat_badge_html = f' <span class="badge" title="{E(plat_off_tip)}">{E(plat_off_badge)}</span>' if plat_off_badge else ""
     extra = ' <span class="badge" id="notifPermBadge"></span>' if (key == "notify_browser_desktop" and not row_disabled) else ""
     err_slot = '<div class="row-desc" data-err style="color:var(--status-danger)" hidden></div>'
+    row_ico = ROW_ICONS.get(key) or "sliders"
     return (
         f'<div class="{row_cls}" data-setting-row="{E(key)}" data-cat="{E(sec_id)}" data-label="{E(title)}" data-hay="{hay}">'
+        f'<span class="row-ico" aria-hidden="true">{icon(row_ico, 17)}</span>'
         f'<div class="row-main"><div class="row-title">{E(title)}{rest}{plat_badge_html}{extra}</div>'
         + (f'<div class="row-desc">{E(desc)}</div>' if desc else "")
         + err_slot
