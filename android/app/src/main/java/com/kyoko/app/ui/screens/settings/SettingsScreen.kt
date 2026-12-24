@@ -151,16 +151,6 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (advancedMode) {
-                    item(key = "adv_banner") {
-                        Text(
-                            "Advanced options enabled",
-                            style = typo.caption,
-                            color = palette.accent,
-                            modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
-                        )
-                    }
-                }
 
                 // Clean unboxed brand card
                 item(key = "app_identity") {

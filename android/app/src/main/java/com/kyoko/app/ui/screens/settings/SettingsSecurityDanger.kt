@@ -111,7 +111,7 @@ fun SettingsSecurityPage(
         M3ECardGroup {
             M3EActionTile(
                 title = "Export encrypted backup",
-                subtitle = "AES-256-GCM passphrase vault",
+                subtitle = "Protect settings with a passphrase",
                 icon = KyokoIconName.KeyRound,
                 index = 0,
                 count = 4,
@@ -207,7 +207,7 @@ fun SettingsSecurityPage(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     M3EPillButton(text = "Cancel", onClick = { showE2eeExport = false }, modifier = Modifier.weight(1f))
                     M3EPillButton(
-                        text = "Encrypt & Copy",
+                        text = "Encrypt",
                         primary = true,
                         enabled = passphrase.length >= 6,
                         onClick = {
@@ -216,7 +216,7 @@ fun SettingsSecurityPage(
                                 showE2eeExport = false
                                 if (res.ok) {
                                     clipboard.setText(AnnotatedString(res.text))
-                                    onNotifyToast("Encrypted E2EE vault copied", false)
+                                    onNotifyToast("Encrypted backup copied", false)
                                 } else {
                                     onNotifyToast(res.error ?: "Encryption failed", true)
                                 }

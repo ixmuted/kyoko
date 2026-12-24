@@ -86,10 +86,19 @@ fun SettingsNetworkPage(
                         label = "Upload limit",
                         modifier = Modifier.weight(1f),
                     )
+                    val bwDirty = dlDraft.trim() != settings.dlLimit.trim() || ulDraft.trim() != settings.ulLimit.trim()
                     M3EPillButton(
                         text = "Save",
+                        primary = true,
                         compact = true,
-                        onClick = { onUpdate(settings.copy(dlLimit = dlDraft.trim(), ulLimit = ulDraft.trim()), false) },
+                        enabled = bwDirty,
+                        onClick = {
+                            val dl = dlDraft.trim()
+                            val ul = ulDraft.trim()
+                            dlDraft = dl
+                            ulDraft = ul
+                            onUpdate(settings.copy(dlLimit = dl, ulLimit = ul), false)
+                        },
                     )
                 }
             }
@@ -201,12 +210,18 @@ fun SettingsNetworkPage(
                             label = "Max peers",
                             modifier = Modifier.weight(1f),
                         )
+                        val portPeersDirty = portDraft.trim() != settings.btPort.toString() || maxPeersDraft.trim() != settings.maxPeers.trim()
                         M3EPillButton(
                             text = "Apply",
+                            primary = true,
                             compact = true,
+                            enabled = portPeersDirty,
                             onClick = {
                                 val port = (portDraft.trim().toIntOrNull() ?: 6881).coerceIn(1024, 65535)
-                                onUpdate(settings.copy(btPort = port, maxPeers = maxPeersDraft.trim()), true)
+                                val peers = maxPeersDraft.trim()
+                                portDraft = port.toString()
+                                maxPeersDraft = peers
+                                onUpdate(settings.copy(btPort = port, maxPeers = peers), true)
                             },
                         )
                     }
@@ -224,10 +239,17 @@ fun SettingsNetworkPage(
                             placeholder = "socks5://127.0.0.1:9050",
                             modifier = Modifier.weight(1f),
                         )
+                        val proxyDirty = proxyDraft.trim() != settings.proxyUrl.trim()
                         M3EPillButton(
                             text = "Save",
+                            primary = true,
                             compact = true,
-                            onClick = { onUpdate(settings.copy(proxyUrl = proxyDraft.trim()), true) },
+                            enabled = proxyDirty,
+                            onClick = {
+                                val proxy = proxyDraft.trim()
+                                proxyDraft = proxy
+                                onUpdate(settings.copy(proxyUrl = proxy), true)
+                            },
                         )
                     }
                 }

@@ -1,11 +1,8 @@
 package com.kyoko.app.ui.screens.settings
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -251,22 +248,17 @@ fun SettingsStorageEnginePage(
                         modifier = Modifier.weight(1f),
                     )
                     val maxParDirty = maxParDraft.trim() != settings.maxParallel.toString()
-                    AnimatedVisibility(
-                        visible = maxParDirty,
-                        enter = fadeIn(tween(140)),
-                        exit = fadeOut(tween(120)),
-                    ) {
-                        M3EPillButton(
-                            text = "Save",
-                            primary = true,
-                            compact = true,
-                            onClick = {
-                                val v = (maxParDraft.trim().toIntOrNull() ?: 4).coerceIn(1, 20)
-                                maxParDraft = v.toString()
-                                onUpdate(settings.copy(maxParallel = v), false)
-                            },
-                        )
-                    }
+                    M3EPillButton(
+                        text = "Save",
+                        primary = true,
+                        compact = true,
+                        enabled = maxParDirty,
+                        onClick = {
+                            val v = (maxParDraft.trim().toIntOrNull() ?: 4).coerceIn(1, 20)
+                            maxParDraft = v.toString()
+                            onUpdate(settings.copy(maxParallel = v), false)
+                        },
+                    )
                 }
             }
 
@@ -295,11 +287,15 @@ fun SettingsStorageEnginePage(
                             label = "Stop seeding at ratio (0 = unlimited)",
                             modifier = Modifier.weight(1f),
                         )
+                        val seedRatioDirty = seedRatioDraft.trim() != settings.seedRatio.toString()
                         M3EPillButton(
                             text = "Save",
+                            primary = true,
                             compact = true,
+                            enabled = seedRatioDirty,
                             onClick = {
                                 val r = (seedRatioDraft.trim().toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                                seedRatioDraft = r.toString()
                                 onUpdate(settings.copy(seedRatio = r), false)
                             },
                         )
