@@ -438,6 +438,7 @@ interface KyokoEngineClient {
         sort: String = "newest",
     ): List<HistoryItemUi>
 
+    suspend fun renameHistoryEntry(entryId: String, newName: String): ActionOutcome
     suspend fun deleteHistoryItems(ids: List<String>): ActionOutcome
     suspend fun deleteHistoryRange(hours: Long): ActionOutcome
     suspend fun clearHistory(): ActionOutcome
@@ -448,6 +449,7 @@ interface KyokoEngineClient {
     suspend fun importSettingsJson(raw: String): ActionOutcome
     suspend fun exportE2eeBackup(passphrase: String): TextOutcome
     suspend fun importE2eeBackup(vaultJson: String, passphrase: String): ActionOutcome
+    suspend fun clearDownloadedFiles(): ActionOutcome
     suspend fun deleteAllUserData(): ActionOutcome
     suspend fun panicWipe(): ActionOutcome
     suspend fun generateQr(text: String): QrMatrixUi
