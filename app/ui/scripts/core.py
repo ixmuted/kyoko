@@ -144,7 +144,13 @@ CORE_JS_PART1 = r"""
       return { ok: false, offline: true, error: 'Cannot reach the local Kyoko server.' };
     }
   };
-  window.act = function (action, extra) { return api('action', Object.assign({ action: action }, extra || {})); };
+  var _HIST_MUT_ACTS = { delete_history: 1, bulk_delete_history: 1, delete_history_range: 1, clear_history: 1, panic_wipe: 1 };
+  window.act = function (action, extra) {
+    return api('action', Object.assign({ action: action }, extra || {})).then(function (r) {
+      if (_HIST_MUT_ACTS[action] && r && r.ok && typeof window.refreshSidebarRecents === 'function') window.refreshSidebarRecents();
+      return r;
+    });
+  };
   window.colabDownload = async function (path) {
     if (!path) return;
     if (!K.standalone && window.google && google.colab && google.colab.kernel) {
@@ -1125,13 +1131,18 @@ CORE_JS_PART3 = r"""
         });
       }
       if (!sbHistFetched) {
-        sbHistFetched = true;
-        act('get_history', { query: '', category: 'all', status: 'all', sort: 'newest', page: 1, page_size: 50 }).then(function (r) {
-          if (r && Array.isArray(r.items)) { sbRecentHist = r.items.map(function (x) { return Object.assign({ _hist: true }, x); }); drawSidebarRecents(); }
-        }).catch(function () {});
+        window.refreshSidebarRecents();
       }
     }
     drawSidebarRecents();
+  };
+  window.refreshSidebarRecents = function () {
+    palHistLoaded = false;
+    sbHistFetched = true;
+    return act('get_history', { query: '', category: 'all', status: 'all', sort: 'newest', page: 1, page_size: 50 }).then(function (r) {
+      sbRecentHist = (r && Array.isArray(r.items)) ? r.items.map(function (x) { return Object.assign({ _hist: true }, x); }) : [];
+      drawSidebarRecents();
+    }).catch(function () {});
   };
   function initTooltips() {
     if (!window.matchMedia || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
@@ -1181,6 +1192,7 @@ CORE_JS_PART3 = r"""
     var act = jobs.filter(function (j) { return ['downloading', 'resolving', 'syncing_drive', 'packaging'].indexOf(j.status) > -1; }).length;
     var b = $('#sbActiveCount'); if (b) { b.textContent = String(act); b.hidden = act === 0; }
     var d = $('#sbConnDot'); if (d) d.setAttribute('data-state', 'ok');
+    var st = $('#sbStatusText'); if (st && st.textContent === 'Engine offline') st.textContent = 'Your Desktop';
     var sp = $('#sbSpeed'); if (sp) sp.textContent = (r.agg_dl > 0 || r.agg_ul > 0) ? '\u2193 ' + fmtRate(r.agg_dl) + '  \u2191 ' + fmtRate(r.agg_ul) : 'Idle';
     window.renderSidebarRecents(jobs);
   }
