@@ -45,7 +45,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
             val sig = buildString {
                 append(active.size)
                 append('|')
-                append(snapshot?.totalDlSpeed ?: 0L)
+                append(snapshot?.aggDl ?: 0L)
                 active.take(3).forEach { j ->
                     append('|').append(j.id).append(':').append(j.pct.roundToInt()).append(':').append(j.dlSpeed)
                 }
@@ -117,7 +117,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                     if (done > 0) "$done completed in Library • Queue is clear" else "No downloads in progress",
                 )
             } else {
-                val totalDl = snapshot?.totalDlSpeed ?: 0L
+                val totalDl = snapshot?.aggDl ?: 0L
                 val summary = if (totalDl > 0L) {
                     "${active.size} in progress • ↓ ${Formatters.formatSpeed(totalDl.toDouble())}"
                 } else {
