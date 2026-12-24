@@ -110,5 +110,158 @@ class TestUpdater(unittest.TestCase):
             self.assertFalse(ok)
             self.assertGreater(wait_s, 0)
 
+    def test_safe_rel_path_blocks_traversal(self):
+        self.assertTrue(updater._is_safe_rel_path("app/core/updater.py"))
+        self.assertTrue(updater._is_safe_rel_path("main.py"))
+        self.assertFalse(updater._is_safe_rel_path("../secret.txt"))
+        self.assertFalse(updater._is_safe_rel_path("app/../../evil.py"))
+        self.assertFalse(updater._is_safe_rel_path("/etc/passwd"))
+        self.assertFalse(updater._is_safe_rel_path("C:/Windows/win.ini"))
+        self.assertFalse(updater._is_safe_rel_path("app/foo\x00bar.py"))
+
+    def test_slim_web_delta_updates_only_changed_web_files(self):
+        base_sha = "1111111111111111111111111111111111111111"
+        head_sha = "2222222222222222222222222222222222222222"
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "app", "core"), exist_ok=True)
+            with open(os.path.join(td, "app", "core", "old.py"), "w", encoding="utf-8") as fh:
+                fh.write("old")
+            with open(os.path.join(td, ".kyoko_commit"), "w", encoding="utf-8") as fh:
+                fh.write(base_sha + "\n")
+
+            fake_diff = {
+                "status": "ahead",
+                "head_sha": head_sha,
+                "ahead_by": 1,
+                "behind_by": 0,
+                "files": [
+                    {"filename": "app/core/new_mod.py", "status": "added"},
+                    {"filename": "app/core/old.py", "status": "removed"},
+                    {"filename": "android/rust/src/lib.rs", "status": "modified"},
+                ],
+            }
+            fetched_urls = []
+
+            class _FakeResp:
+                def __init__(self, body):
+                    self._bio = io.BytesIO(body)
+                def __enter__(self):
+                    return self
+                def __exit__(self, *a):
+                    return False
+                def read(self, n=-1):
+                    return self._bio.read(n)
+
+            def _fake_urlopen(req, timeout=30):
+                url = req.full_url if hasattr(req, "full_url") else str(req)
+                fetched_urls.append(url)
+                return _FakeResp(b"# updated content\n")
+
+            with mock.patch.object(updater, "_fetch_compare_diff", return_value=fake_diff), \
+                 mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen), \
+                 mock.patch.object(updater, "_schedule_process_restart") as mrestart:
+                res = updater._try_source_delta_update(td, base_sha, head_sha, slim_web=True, label="2222222")
+                self.assertTrue(res["ok"])
+                self.assertTrue(res["delta"])
+                self.assertTrue(res["restarting"])
+                self.assertEqual(res["files_updated"], 2)
+                self.assertEqual(len(fetched_urls), 1)
+                self.assertIn("app/core/new_mod.py", fetched_urls[0])
+                self.assertTrue(os.path.isfile(os.path.join(td, "app", "core", "new_mod.py")))
+                self.assertFalse(os.path.exists(os.path.join(td, "app", "core", "old.py")))
+                with open(os.path.join(td, ".kyoko_commit"), encoding="utf-8") as fh:
+                    self.assertEqual(fh.read().strip(), head_sha)
+                mrestart.assert_called_once()
+
+    def test_slim_web_delta_noop_when_only_non_web_files_changed(self):
+        base_sha = "1111111111111111111111111111111111111111"
+        head_sha = "3333333333333333333333333333333333333333"
+        with tempfile.TemporaryDirectory() as td:
+            fake_diff = {
+                "status": "ahead",
+                "head_sha": head_sha,
+                "ahead_by": 1,
+                "behind_by": 0,
+                "files": [{"filename": "android/app/build.gradle.kts", "status": "modified"}],
+            }
+            with mock.patch.object(updater, "_fetch_compare_diff", return_value=fake_diff), \
+                 mock.patch("urllib.request.urlopen") as mopen:
+                res = updater._try_source_delta_update(td, base_sha, head_sha, slim_web=True, label="3333333")
+                self.assertTrue(res["ok"])
+                self.assertTrue(res["delta"])
+                self.assertFalse(res["restarting"])
+                self.assertEqual(res["files_updated"], 0)
+                mopen.assert_not_called()
+                with open(os.path.join(td, ".kyoko_commit"), encoding="utf-8") as fh:
+                    self.assertEqual(fh.read().strip(), head_sha)
+
+    def test_frozen_overlay_delta_seeds_and_patches_app_only(self):
+        base_sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        head_sha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        with tempfile.TemporaryDirectory() as td:
+            bundled = os.path.join(td, "bundled_app")
+            os.makedirs(os.path.join(bundled, "engine"), exist_ok=True)
+            with open(os.path.join(bundled, "__init__.py"), "w", encoding="utf-8") as fh:
+                fh.write("APP_VERSION = '1.2.0'\n")
+            with open(os.path.join(bundled, "engine", "manager.py"), "w", encoding="utf-8") as fh:
+                fh.write("OLD = 1\n")
+            ov_root = os.path.join(td, "overlay")
+            fake_diff = {
+                "status": "ahead",
+                "head_sha": head_sha,
+                "ahead_by": 1,
+                "behind_by": 0,
+                "files": [{"filename": "app/engine/manager.py", "status": "modified"}],
+            }
+
+            class _FakeResp:
+                def __init__(self, body):
+                    self._bio = io.BytesIO(body)
+                def __enter__(self):
+                    return self
+                def __exit__(self, *a):
+                    return False
+                def read(self, n=-1):
+                    return self._bio.read(n)
+
+            with mock.patch.object(updater, "_local_commit", return_value=base_sha), \
+                 mock.patch.object(updater, "_bundled_app_dir", return_value=bundled), \
+                 mock.patch.object(updater, "_overlay_root", return_value=ov_root), \
+                 mock.patch.object(updater, "_binary_fingerprint", return_value="12345:999"), \
+                 mock.patch.object(updater, "_fetch_compare_diff", return_value=fake_diff), \
+                 mock.patch("urllib.request.urlopen", return_value=_FakeResp(b"NEW = 2\n")), \
+                 mock.patch.object(updater, "_schedule_process_restart") as mrestart:
+                res = updater._try_overlay_delta_update("linux", {"latest_commit_full": head_sha})
+                self.assertIsNotNone(res)
+                self.assertTrue(res["ok"])
+                self.assertTrue(res["delta"])
+                self.assertTrue(res["restarting"])
+                with open(os.path.join(ov_root, "app", "engine", "manager.py"), encoding="utf-8") as fh:
+                    self.assertEqual(fh.read(), "NEW = 2\n")
+                with open(os.path.join(ov_root, ".kyoko_commit"), encoding="utf-8") as fh:
+                    self.assertEqual(fh.read().strip(), head_sha)
+                with open(os.path.join(ov_root, ".kyoko_base_bin"), encoding="utf-8") as fh:
+                    self.assertEqual(fh.read().strip(), "12345:999")
+                mrestart.assert_called_once()
+
+    def test_frozen_overlay_falls_back_to_full_when_runtime_deps_change(self):
+        base_sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        head_sha = "cccccccccccccccccccccccccccccccccccccccc"
+        fake_diff = {
+            "status": "ahead",
+            "head_sha": head_sha,
+            "ahead_by": 1,
+            "behind_by": 0,
+            "files": [
+                {"filename": "app/engine/manager.py", "status": "modified"},
+                {"filename": "windows/requirements.txt", "status": "modified"},
+            ],
+        }
+        with mock.patch.object(updater, "_local_commit", return_value=base_sha), \
+             mock.patch.object(updater, "_fetch_compare_diff", return_value=fake_diff):
+            res = updater._try_overlay_delta_update("windows", {"latest_commit_full": head_sha})
+            self.assertIsNone(res)
+
+
 if __name__ == "__main__":
     unittest.main()
