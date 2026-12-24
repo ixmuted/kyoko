@@ -74,7 +74,7 @@ fn test_torrent_builder_scanner_vault_zip_and_qr() {
     assert!(built.private);
     assert!(PathBuf::from(&built.torrent_path).exists());
 
-    let scan = scan_path_security(&src, "", true);
+    let scan = scan_path_security(&src, "", true, false);
     assert!(scan.ok);
     assert!(!scan.safe);
     assert_eq!(scan.risk, "high");
