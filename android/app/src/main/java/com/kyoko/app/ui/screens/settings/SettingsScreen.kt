@@ -307,6 +307,7 @@ fun SettingsScreen(
                         onExportPlainJson = onExportPlainJson,
                         onLoadLogs = onLoadLogs,
                         onResetSettings = onResetSettings,
+                        onClearDownloadedFiles = onClearDownloadedFiles,
                         onDeleteAllData = onDeleteAllData,
                         onPanicWipe = onPanicWipe,
                         onNotifyToast = onNotifyToast,
