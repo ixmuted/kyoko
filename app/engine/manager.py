@@ -1733,13 +1733,74 @@ class MonitorMixin:
 
     def _compute_storage_used(self):
         now = time.time()
-        if (now - self._last_storage_scan) < 60.0:
+        if (now - self._last_storage_scan) < 60.0 and self._last_storage_scan > 0:
             return self._storage_used
         self._last_storage_scan = now
         from app.engine.helpers import scan_directory_size
         with self.lock:
             has_jobs = bool(self.jobs)
-        total = scan_directory_size(CONFIG["WORK_DIR"], has_jobs)
+            job_paths = []
+            for j in self.jobs.values():
+                if j.get("job_dir"):
+                    job_paths.append(j["job_dir"])
+                for f in (j.get("files") or []):
+                    if isinstance(f, dict) and f.get("path"):
+                        job_paths.append(f["path"])
+            hist_paths = [
+                h.get("save_path")
+                for h in self.history
+                if isinstance(h, dict) and h.get("save_path")
+            ]
+
+        work_dir = os.path.abspath(CONFIG["WORK_DIR"])
+        state_dir = os.path.abspath(CONFIG.get("STATE_DIR") or "")
+        base_name = os.path.basename(work_dir).lower()
+        is_dedicated = base_name in ("kyoko", "kyoko_downloads", "kyoko-downloads") or (
+            bool(state_dir) and (work_dir == state_dir or work_dir.startswith(state_dir + os.sep))
+        )
+
+        if is_dedicated:
+            total = scan_directory_size(work_dir, has_jobs)
+        else:
+            seen_dirs = set()
+            seen_files = set()
+            total = 0
+            work_real = os.path.realpath(work_dir)
+            for raw in job_paths + hist_paths:
+                if not raw:
+                    continue
+                try:
+                    real = os.path.realpath(str(raw))
+                except Exception:
+                    continue
+                if real == work_real:
+                    continue
+                if os.path.isdir(real):
+                    if any(real == d or real.startswith(d + os.sep) for d in seen_dirs):
+                        continue
+                    seen_dirs.add(real)
+                    try:
+                        for root_d, _dirs, files in os.walk(real):
+                            for fn in files:
+                                fp = os.path.join(root_d, fn)
+                                if fp in seen_files:
+                                    continue
+                                seen_files.add(fp)
+                                try:
+                                    total += os.path.getsize(fp)
+                                except OSError:
+                                    pass
+                    except OSError:
+                        pass
+                elif os.path.isfile(real):
+                    if real in seen_files or any(real.startswith(d + os.sep) for d in seen_dirs):
+                        continue
+                    seen_files.add(real)
+                    try:
+                        total += os.path.getsize(real)
+                    except OSError:
+                        pass
+
         self._storage_used = total
         return total
 
