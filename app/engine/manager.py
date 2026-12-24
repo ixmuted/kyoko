@@ -1,5 +1,6 @@
 import os
 import re
+import math
 import json
 import time
 import uuid
@@ -189,31 +190,85 @@ class SettingsQueueMixin:
             pass
         self._apply_download_ul_limits()
 
+    @staticmethod
+    def _parse_strict_int(val, lo, hi, label):
+        if isinstance(val, bool) or val is None:
+            raise ValueError(f"Enter a whole number between {lo} and {hi} for {label}.")
+        if isinstance(val, int):
+            num = val
+        elif isinstance(val, float):
+            if not math.isfinite(val) or not val.is_integer():
+                raise ValueError(f"Enter a whole number between {lo} and {hi} for {label}.")
+            num = int(val)
+        else:
+            raw = str(val).strip()
+            if not re.fullmatch(r"-?\d+", raw):
+                raise ValueError(f"Enter a whole number between {lo} and {hi} for {label}.")
+            num = int(raw)
+        if num < lo or num > hi:
+            raise ValueError(f"Enter a value between {lo} and {hi} for {label}.")
+        return num
+
+    @staticmethod
+    def _validate_proxy_url(raw, label):
+        val = str(raw if raw is not None else "").strip()
+        if not val:
+            return ""
+        if any(ch.isspace() for ch in val):
+            raise ValueError(f"Invalid {label}: spaces are not allowed.")
+        parsed = urllib.parse.urlparse(val)
+        if parsed.scheme.lower() not in ("http", "https", "socks4", "socks4a", "socks5", "socks5h"):
+            raise ValueError(f"Invalid {label}: use http://, https://, or socks5://host:port.")
+        if not parsed.hostname:
+            raise ValueError(f"Invalid {label}: missing host name.")
+        try:
+            port = parsed.port
+        except ValueError:
+            raise ValueError(f"Invalid {label}: port must be between 1 and 65535.")
+        if port is not None and not (1 <= port <= 65535):
+            raise ValueError(f"Invalid {label}: port must be between 1 and 65535.")
+        return val
+
     def update_settings(self, patch):
         """Validate, persist, and live-apply settings from /settings."""
         if not isinstance(patch, dict):
             return {"ok": False, "error": "Invalid settings payload."}
 
+        import ipaddress
         restart_needed = False
         with self.lock:
             s = dict(self.settings)
 
-            if "download_dir" in patch and str(patch["download_dir"]).strip():
-                new_dir = os.path.abspath(os.path.expanduser(str(patch["download_dir"]).strip()))
-                os.makedirs(new_dir, exist_ok=True)
+            if "download_dir" in patch:
+                raw_dir = str(patch["download_dir"] if patch["download_dir"] is not None else "").strip()
+                if not raw_dir or any(c in raw_dir for c in ("\x00", "\r", "\n")):
+                    return {"ok": False, "error": "Download folder cannot be empty."}
+                if not re.match(r"^(/|~|[A-Za-z]:[\\/]|\\\\)", raw_dir):
+                    return {"ok": False, "error": "Enter a valid folder path (for example /path/to/downloads or C:\\Downloads)."}
+                check_part = re.sub(r"^[A-Za-z]:", "", raw_dir)
+                if re.search(r'[<>"|?*]', check_part):
+                    return {"ok": False, "error": "Download folder contains invalid path characters."}
+                try:
+                    new_dir = os.path.abspath(os.path.expanduser(raw_dir))
+                    os.makedirs(new_dir, exist_ok=True)
+                except OSError:
+                    return {"ok": False, "error": "Could not access or create that download folder."}
                 s["download_dir"] = new_dir
                 CONFIG["WORK_DIR"] = new_dir
                 self._last_storage_scan = 0.0
 
             if "max_parallel" in patch:
-                s["max_parallel"] = max(1, min(16, int(patch["max_parallel"])))
+                try:
+                    s["max_parallel"] = self._parse_strict_int(patch["max_parallel"], 1, 16, "Parallel downloads")
+                except ValueError as exc:
+                    return {"ok": False, "error": str(exc)}
                 self.max_parallel = s["max_parallel"]
 
             for key in ("dl_limit", "ul_limit", "dl_ul_limit", "alt_dl_limit", "alt_ul_limit"):
                 if key in patch:
-                    val = str(patch[key] or "0").strip().upper()
-                    if not re.fullmatch(r"(0|\d+[KM])", val):
-                        return {"ok": False, "error": f"Invalid speed value for {key}: use 0, 512K, 2M, 10M."}
+                    val = str(patch[key] if patch[key] is not None else "").strip().upper()
+                    if not re.fullmatch(r"(0|[1-9]\d*[KM])", val):
+                        return {"ok": False, "error": f"Invalid speed value for {key}: use 0, 64K, 512K, 2M, 10M."}
                     s[key] = val
 
             if "alt_speed_enabled" in patch:
@@ -225,19 +280,40 @@ class SettingsQueueMixin:
             if "auto_drive" in patch:
                 s["auto_drive"] = bool(patch["auto_drive"]) if IN_COLAB else False
             if "seed_ratio" in patch:
-                s["seed_ratio"] = max(0.0, min(100.0, float(patch["seed_ratio"] or 0.0)))
+                try:
+                    raw_sr = patch["seed_ratio"]
+                    if isinstance(raw_sr, bool) or raw_sr is None or str(raw_sr).strip() == "":
+                        raise ValueError()
+                    sr = float(raw_sr)
+                    if not math.isfinite(sr) or sr < 0.0 or sr > 100.0:
+                        raise ValueError()
+                except (TypeError, ValueError):
+                    return {"ok": False, "error": "Enter a seed ratio between 0 and 100."}
+                s["seed_ratio"] = sr
                 restart_needed = True
             if "seed_time" in patch:
-                s["seed_time"] = max(0, min(525600, int(patch["seed_time"] or 0)))
+                try:
+                    s["seed_time"] = self._parse_strict_int(patch["seed_time"], 0, 525600, "Auto-stop seeding")
+                except ValueError as exc:
+                    return {"ok": False, "error": str(exc)}
                 restart_needed = True
             if "bt_port" in patch:
-                new_port = max(1024, min(65535, int(patch["bt_port"] or 6881)))
+                try:
+                    new_port = self._parse_strict_int(patch["bt_port"], 1024, 65535, "BitTorrent port")
+                except ValueError as exc:
+                    return {"ok": False, "error": str(exc)}
                 if new_port != s.get("bt_port"):
                     s["bt_port"] = new_port
                     restart_needed = True
             if "max_peers" in patch:
-                raw_mp = str(patch["max_peers"] if patch["max_peers"] is not None else "auto").strip().lower()
-                s["max_peers"] = "auto" if (not raw_mp or raw_mp == "auto") else max(10, min(500, int(raw_mp)))
+                raw_mp = str(patch["max_peers"] if patch["max_peers"] is not None else "").strip().lower()
+                if raw_mp == "auto":
+                    s["max_peers"] = "auto"
+                else:
+                    try:
+                        s["max_peers"] = self._parse_strict_int(raw_mp, 10, 500, "Max peers")
+                    except ValueError:
+                        return {"ok": False, "error": "Max peers must be auto or a number between 10 and 500."}
             for bkey in ("enable_dht", "enable_pex", "enable_lpd", "require_crypto"):
                 if bkey in patch:
                     nv = bool(patch[bkey])
@@ -245,24 +321,41 @@ class SettingsQueueMixin:
                         s[bkey] = nv
                         restart_needed = True
             if "proxy_url" in patch:
-                np = str(patch["proxy_url"] or "").strip()
+                try:
+                    np = self._validate_proxy_url(patch["proxy_url"], "Proxy URL")
+                except ValueError as exc:
+                    return {"ok": False, "error": str(exc)}
                 if np != s.get("proxy_url", ""):
                     s["proxy_url"] = np
             if "net_interface" in patch:
-                ni = str(patch["net_interface"] or "").strip()
+                ni = str(patch["net_interface"] if patch["net_interface"] is not None else "").strip()
+                if ni and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,63}", ni):
+                    return {"ok": False, "error": "Invalid network interface name (for example eth0, wlan0, wg0)."}
                 if ni != s.get("net_interface", ""):
                     s["net_interface"] = ni
                     restart_needed = True
             if "categories" in patch and isinstance(patch["categories"], list):
-                cats = [str(c).strip() for c in patch["categories"] if str(c).strip()]
+                cats = []
+                for c in patch["categories"]:
+                    cs = str(c).strip()
+                    if not cs:
+                        continue
+                    if len(cs) > 32 or "/" in cs or "\\" in cs or ".." in cs or any(ord(ch) < 32 for ch in cs):
+                        return {"ok": False, "error": "Category names cannot contain slashes or control characters."}
+                    cats.append(cs)
                 if "Default" not in cats:
                     cats.insert(0, "Default")
                 s["categories"] = list(dict.fromkeys(cats))
             if "rss_feeds" in patch and isinstance(patch["rss_feeds"], list):
                 s["rss_feeds"] = patch["rss_feeds"]
             if "rss_poll_minutes" in patch:
-                s["rss_poll_minutes"] = max(1, min(1440, int(patch["rss_poll_minutes"] or 15)))
-            if "theme" in patch and patch["theme"] in ("dark", "light", "system"):
+                try:
+                    s["rss_poll_minutes"] = self._parse_strict_int(patch["rss_poll_minutes"], 1, 1440, "RSS check interval")
+                except ValueError as exc:
+                    return {"ok": False, "error": str(exc)}
+            if "theme" in patch:
+                if patch["theme"] not in ("dark", "light", "system"):
+                    return {"ok": False, "error": "Invalid theme."}
                 s["theme"] = patch["theme"]
 
             handled = {
@@ -299,21 +392,74 @@ class SettingsQueueMixin:
                             return {"ok": False, "error": f"Invalid value for {key}."}
                     elif key in ranges:
                         lo, hi = ranges[key]
-                        nv = max(lo, min(hi, int(val)))
+                        nv = self._parse_strict_int(val, lo, hi, key.replace("_", " "))
                     elif key in ("min_split_size", "bt_request_peer_speed_limit", "alt_schedule_start", "alt_schedule_end"):
-                        nv = str(val).strip().upper() if key != "alt_schedule_start" and key != "alt_schedule_end" else str(val).strip()
+                        nv = str(val if val is not None else "").strip().upper() if key not in ("alt_schedule_start", "alt_schedule_end") else str(val if val is not None else "").strip()
                         if key.startswith("alt_schedule"):
-                            if not re.fullmatch(r"\d{1,2}:\d{2}", nv):
-                                return {"ok": False, "error": "Use HH:MM for schedule times."}
+                            m_t = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", nv)
+                            if not m_t:
+                                return {"ok": False, "error": "Use a valid 24-hour time (HH:MM) for schedule times."}
+                            nv = f"{int(m_t.group(1)):02d}:{m_t.group(2)}"
                         elif key == "min_split_size":
-                            if not re.fullmatch(r"\d{1,4}M", nv) or not 1 <= int(nv[:-1]) <= 1024:
+                            if not re.fullmatch(r"[1-9]\d{0,3}M", nv) or not 1 <= int(nv[:-1]) <= 1024:
                                 return {"ok": False, "error": "Minimum split size must be between 1M and 1024M."}
                         elif key == "bt_request_peer_speed_limit" and nv.lower() == "auto":
                             nv = "auto"
-                        elif not re.fullmatch(r"\d+[KM]", nv):
+                        elif not re.fullmatch(r"[1-9]\d*[KM]", nv):
                             return {"ok": False, "error": f"Invalid size for {key}: use auto, 200K, 15M, 50M."}
+                    elif key == "tor_socks5_proxy":
+                        nv = self._validate_proxy_url(val, "SOCKS5 proxy")
+                    elif key == "lan_allowed_ips":
+                        raw_ips = str(val if val is not None else "").strip()
+                        if not raw_ips:
+                            nv = ""
+                        else:
+                            clean_ips = []
+                            for tok in raw_ips.split(","):
+                                t = tok.strip()
+                                if not t:
+                                    return {"ok": False, "error": "Enter comma-separated IP addresses or CIDRs (e.g. 192.168.1.0/24)."}
+                                ipaddress.ip_network(t, strict=False)
+                                clean_ips.append(t)
+                            nv = ",".join(clean_ips)
+                    elif key == "blocked_extensions":
+                        raw_ext = str(val if val is not None else "").strip()
+                        if not raw_ext:
+                            nv = ""
+                        else:
+                            clean_exts = []
+                            for tok in raw_ext.split(","):
+                                t = tok.strip().lower()
+                                if not re.fullmatch(r"\.?[a-z0-9]{1,15}", t):
+                                    return {"ok": False, "error": "Flagged extensions must be comma-separated file extensions (e.g. .exe,.bat)."}
+                                clean_exts.append(t if t.startswith(".") else "." + t)
+                            nv = ",".join(dict.fromkeys(clean_exts))
+                    elif key == "auto_cat_rules":
+                        if not isinstance(val, list):
+                            return {"ok": False, "error": "Invalid automatic category rules."}
+                        clean_rules = []
+                        for item in val:
+                            if not isinstance(item, dict):
+                                return {"ok": False, "error": "Invalid automatic category rule."}
+                            ext_raw = str(item.get("ext") or "").strip()
+                            cat_raw = str(item.get("category") or "Default").strip() or "Default"
+                            if not ext_raw:
+                                continue
+                            toks = []
+                            for tok in ext_raw.split(","):
+                                t = tok.strip().lstrip(".").lower()
+                                if not re.fullmatch(r"[a-z0-9]{1,15}", t):
+                                    return {"ok": False, "error": "Rule extensions must be comma-separated alphanumeric extensions (e.g. mkv,mp4)."}
+                                toks.append(t)
+                            clean_rules.append({"ext": ",".join(dict.fromkeys(toks)), "category": cat_raw})
+                        nv = clean_rules
                     elif key == "user_agent":
-                        nv = re.sub(r"[\r\n]+", " ", str(val)).strip()[:120] or dv
+                        raw_ua = str(val if val is not None else "")
+                        if any(ord(ch) < 32 for ch in raw_ua):
+                            return {"ok": False, "error": "User agent cannot contain control characters."}
+                        nv = raw_ua.strip()
+                        if not nv or len(nv) > 120 or not re.search(r"[A-Za-z0-9]", nv):
+                            return {"ok": False, "error": "Enter a valid user agent (e.g. KYOKO/2.0)."}
                     elif isinstance(dv, bool):
                         nv = bool(val)
                     elif isinstance(dv, int):
@@ -328,8 +474,8 @@ class SettingsQueueMixin:
                         nv = val
                     else:
                         continue
-                except (TypeError, ValueError):
-                    return {"ok": False, "error": f"Invalid value for {key}."}
+                except (TypeError, ValueError) as exc:
+                    return {"ok": False, "error": str(exc) or f"Invalid value for {key}."}
                 if nv != s.get(key):
                     s[key] = nv
                     if key in ENGINE_RESTART_KEYS or key in SERVER_RESTART_KEYS:
