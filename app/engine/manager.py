@@ -1374,13 +1374,13 @@ class JobsBatchMixin:
     def _upgrade_magnet_metadata_async(self, job_id, uri, opts):
         return upgrade_magnet_metadata_async(self, job_id, uri, opts)
 
-    def add_batch(self, raw_text="", uploaded_files=None, auto_drive=None, category="Default", tags=None, start_paused=False):
+    def add_batch(self, raw_text="", uploaded_files=None, auto_drive=None, category="Default", tags=None, start_paused=False, allow_local_paths=False):
         """Queue magnets, info hashes, URLs, or .torrent files with smart deduplication."""
         ks_err = check_proxy_kill_switch(self.settings)
         if ks_err:
             return ks_err
         uploaded_files = uploaded_files or []
-        parsed_text, invalid_tokens = parse_batch_text_inputs(raw_text)
+        parsed_text, invalid_tokens = parse_batch_text_inputs(raw_text, allow_local_paths=bool(allow_local_paths))
 
         items = list(parsed_text)
         seen_batch = {it[3] for it in items}
@@ -1808,7 +1808,7 @@ class JobsBatchMixin:
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
-    def remove_job(self, job_id, delete_files=True):
+    def remove_job(self, job_id, delete_files=False):
         with self.lock:
             job = self.jobs.pop(job_id, None)
         if not job:
@@ -1824,17 +1824,33 @@ class JobsBatchMixin:
                     pass
 
         tp = job.get("torrent_path") or ""
-        if tp and os.path.isfile(tp):
-            try: os.remove(tp)
-            except OSError: pass
+        if tp and os.path.isfile(tp) and not os.path.islink(tp):
+            try:
+                os.remove(tp)
+            except OSError:
+                pass
         if delete_files:
-            if job.get("zip_path") and os.path.exists(job["zip_path"]):
+            zp = job.get("zip_path") or ""
+            if zp and os.path.isfile(zp) and not os.path.islink(zp):
                 try:
-                    os.remove(job["zip_path"])
+                    os.remove(zp)
                 except OSError:
                     pass
-            if job.get("job_dir"):
-                shutil.rmtree(job["job_dir"], ignore_errors=True)
+            jdir = job.get("job_dir") or ""
+            owns_dir = job.get("owns_job_dir", None)
+            is_seed = str(job.get("dedupe_key") or "").startswith("seed:")
+            if jdir and not is_seed and owns_dir is not False:
+                try:
+                    real_j = os.path.realpath(jdir)
+                    real_w = os.path.realpath(CONFIG["WORK_DIR"])
+                    if (
+                        real_j != real_w
+                        and os.path.commonpath([real_w, real_j]) == real_w
+                        and not os.path.islink(jdir)
+                    ):
+                        shutil.rmtree(real_j, ignore_errors=True)
+                except (OSError, ValueError):
+                    pass
             self._last_storage_scan = 0.0
         prev_st = job.get("status")
         if prev_st not in ("complete", "error"):
@@ -1843,14 +1859,14 @@ class JobsBatchMixin:
         self._wake_monitor()
         return {"ok": True}
 
-    def clear_finished(self):
+    def clear_finished(self, delete_files=False):
         with self.lock:
             targets = [
                 jid for jid, j in self.jobs.items()
                 if j["status"] in ("complete", "error")
             ]
         for jid in targets:
-            self.remove_job(jid)
+            self.remove_job(jid, delete_files=bool(delete_files))
         return {"ok": True, "removed": len(targets)}
 
 import os
@@ -1945,13 +1961,13 @@ class MonitorMixin:
                     j["note"] = reason
                     j["note_level"] = level
         if targets:
-            self.log(reason, level)
+            self._log(level, reason)
 
     def _enforce_runtime_guards(self):
         from app.engine.helpers import check_proxy_kill_switch, parse_size_limit_bytes
         now = time.time()
         # 1. Live Proxy Kill-Switch check every 5s
-        if self.settings.get("privacy_mask_ip") and self.settings.get("privacy_kill_switch"):
+        if (self.settings.get("privacy_mask_ip") or self.settings.get("anonymous_mode")) and self.settings.get("privacy_kill_switch"):
             if now - getattr(self, "_last_ks_check", 0.0) >= 5.0:
                 self._last_ks_check = now
                 ks_err = check_proxy_kill_switch(self.settings)
@@ -2012,7 +2028,7 @@ class MonitorMixin:
                     "max-overall-download-limit": dl_cap,
                     "max-overall-upload-limit": ul_cap,
                 }])
-                self.log(f"Power optimization active on battery ({pct}%): limits set to {dl_cap} / {ul_cap}.", "info")
+                self._log("info", f"Power optimization active on battery ({pct}%): limits set to {dl_cap} / {ul_cap}.")
             except Exception:
                 pass
         elif (not want_throttle) and was_throttled:
@@ -2023,7 +2039,7 @@ class MonitorMixin:
                         "max-overall-download-limit": str(self.settings.get("dl_limit") or "0"),
                         "max-overall-upload-limit": str(self.settings.get("ul_limit") or "0"),
                     }])
-                    self.log("Power optimization cleared (AC power restored).", "info")
+                    self._log("info", "Power optimization cleared (AC power restored).")
             except Exception:
                 pass
         return False
@@ -2077,7 +2093,7 @@ class MonitorMixin:
                     j["ul_speed"] = 0
                     j["note"] = f"Malware detected: {reason}"
                     j["note_level"] = "err"
-            self.log(f"Malware detected — paused transfer: {reason}", "err")
+            self._log("err", f"Malware detected — paused transfer: {reason}")
             return True
         return False
 
@@ -2384,6 +2400,7 @@ class MonitorMixin:
                     self.peak_agg_speed = agg_dl
             for _mjid, _mgid, _mfiles, _mdir, _mdone in mw_candidates:
                 self._check_job_malware(_mjid, _mgid, _mfiles, _mdir, _mdone)
+            with self.lock:
                 has_active_dl = any(j["status"] in ("downloading", "resolving") for j in self.jobs.values())
             if has_active_dl:
                 self._auto_tune_peers()
@@ -3345,7 +3362,6 @@ class RssSecurityMixin:
             try:
                 from app.core.security import open_safe_external_url
                 from app.core.guards import is_safe_xml
-                from app.core.config import effective_proxy_url
                 with open_safe_external_url(
                     feed["url"],
                     headers={"User-Agent": "KYOKO-RSS/1.0"},
@@ -3525,15 +3541,19 @@ class RssSecurityMixin:
             "algorithm": pub.get("algorithm", ""),
         }
 
-    def import_signed_backup(self, bundle):
+    def import_signed_backup(self, bundle, allow_unsigned=False):
         if not isinstance(bundle, dict):
             return {"ok": False, "error": "Invalid backup JSON."}
         payload = bundle.get("backup") if "backup" in bundle else bundle
+        if not isinstance(payload, dict):
+            return {"ok": False, "error": "Invalid backup payload."}
         sig = bundle.get("rsa_signature_sha512")
-        sig_verified = None
-        if sig and isinstance(payload, dict):
+        sig_verified = False
+        if sig:
             canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-            sig_verified = get_crypto().verify_sha512(canonical, sig)
+            sig_verified = bool(get_crypto().verify_sha512(canonical, sig))
+        if not sig_verified and not allow_unsigned:
+            return {"ok": False, "error": "Backup signature missing or invalid.", "signature_verified": sig_verified}
         if isinstance(payload.get("settings"), dict):
             self.update_settings(payload["settings"])
         if isinstance(payload.get("shortcuts"), dict):

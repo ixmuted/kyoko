@@ -24,7 +24,7 @@ class BatteryPowerOptimizationTests(unittest.TestCase):
         }
         mgr.engine = MagicMock()
         mgr.logs = []
-        mgr.log = lambda msg, level="info": mgr.logs.append((level, msg))
+        mgr._log = lambda level, msg: mgr.logs.append((level, msg))
         return mgr
 
     def test_defaults_off_for_web(self):
