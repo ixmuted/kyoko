@@ -86,6 +86,7 @@ impl KyokoCore {
             return ActionResult::fail(format!("Failed saving settings: {e}"));
         }
         crate::search::indexers::set_search_proxy(&next.effective_proxy_url());
+        crate::search::indexers::set_search_doh(next.doh_enabled);
         *self.engine.settings.write() = next;
         self.engine.apply_runtime_limits();
 

@@ -933,7 +933,7 @@ SETTINGS_JS = r"""
         title: 'Disable security protection?',
         text: 'This turns off real-time malware scanning, executable download hardening, and extra safety checks. Only disable protection if you trust every torrent you download.',
         danger: true,
-        confirm: 'Disable protection',
+        confirm: 'Disable',
       });
       if (!okOff) {
         c.value = String((serverSettings && serverSettings.security_protection_level) || 'normal');

@@ -17,6 +17,7 @@ pub struct SearchResultItem {
 }
 
 static SEARCH_PROXY: OnceLock<parking_lot::RwLock<String>> = OnceLock::new();
+static SEARCH_DOH: OnceLock<std::sync::atomic::AtomicBool> = OnceLock::new();
 static SHARED_CLIENT: OnceLock<parking_lot::RwLock<(String, Option<reqwest::Client>)>> = OnceLock::new();
 
 pub fn set_search_proxy(proxy: &str) {
@@ -24,11 +25,50 @@ pub fn set_search_proxy(proxy: &str) {
     *lock.write() = proxy.trim().to_string();
 }
 
+pub fn set_search_doh(enabled: bool) {
+    SEARCH_DOH
+        .get_or_init(|| std::sync::atomic::AtomicBool::new(false))
+        .store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn is_search_doh_enabled() -> bool {
+    SEARCH_DOH
+        .get_or_init(|| std::sync::atomic::AtomicBool::new(false))
+        .load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn current_search_proxy() -> String {
     SEARCH_PROXY
         .get_or_init(|| parking_lot::RwLock::new(String::new()))
         .read()
         .clone()
+}
+
+pub async fn doh_resolve_host(host: &str) -> Option<std::net::IpAddr> {
+    if !is_search_doh_enabled() || host.is_empty() {
+        return None;
+    }
+    let client = shared_client()?;
+    let url = format!("https://1.1.1.1/dns-query?name={host}&type=A");
+    let resp = client
+        .get(&url)
+        .header("Accept", "application/dns-json")
+        .timeout(Duration::from_secs(3))
+        .send()
+        .await
+        .ok()?;
+    let body: serde_json::Value = resp.json().await.ok()?;
+    let answers = body.get("Answer")?.as_array()?;
+    for ans in answers {
+        if ans.get("type").and_then(|v| v.as_u64()) == Some(1) {
+            if let Some(ip_str) = ans.get("data").and_then(|v| v.as_str()) {
+                if let Ok(ip) = ip_str.parse::<std::net::IpAddr>() {
+                    return Some(ip);
+                }
+            }
+        }
+    }
+    None
 }
 
 pub fn shared_client() -> Option<reqwest::Client> {

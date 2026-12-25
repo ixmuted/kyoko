@@ -323,6 +323,7 @@ ROW_ICONS = {
     "notify_badge": "circle-dot",
     "notify_sound": "volume-2",
     "ephemeral_mode": "eye-off",
+    "safe_search": "globe",
     "dedupe_downloads": "filter",
     "lan_enabled": "network",
     "lan_allowed_ips": "shield",
@@ -595,9 +596,9 @@ def render_widget(kind, s, port=6888):
     if kind == "danger":
         mode_row = ('<div class="row" data-setting-row="settings_mode" data-cat="danger" data-label="Advanced settings mode" data-hay="advanced standard normal settings mode expert"><div class="row-main"><div class="row-title">Settings mode</div><div class="row-desc">Show or hide advanced engine, network, and security controls.</div></div>' + f'<div class="row-ctl"><button type="button" class="btn sm" id="modeBtn" aria-label="Switch settings mode">{icon("sliders-horizontal", 15)}<span>Switch to Advanced settings</span></button></div></div>')
         rows = [
-            ("clear_downloaded_files", "Clear downloaded files", "Delete all stored files in your downloads folder. Settings and library history are kept.", "Clear files", "clearDownloadedFiles"),
             ("clear_history", "Clear transfer history", "Remove all past transfer entries. Files remain on disk.", "Clear history", "clearHistory"),
             ("reset_settings", "Reset settings", "Restore every setting to factory defaults.", "Reset settings", "resetSettings"),
+            ("clear_downloaded_files", "Clear downloaded files", "Delete all stored files in your downloads folder. Settings and library history are kept.", "Clear files", "clearDownloadedFiles"),
             ("delete_all", "Delete all Kyoko data", "Erase history, searches, saved uploads, and temp archives.", "Delete data", "deleteAll"),
             ("panic_wipe", "Panic wipe", "Immediately erase history, logs, and local auth keys.", "Panic wipe", "panic"),
         ]

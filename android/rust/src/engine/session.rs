@@ -238,6 +238,7 @@ impl KyokoEngine {
         let anon = cfg.anonymous_mode || cfg.privacy_mask_ip;
         let eff_proxy = cfg.effective_proxy_url();
         crate::search::indexers::set_search_proxy(&eff_proxy);
+        crate::search::indexers::set_search_doh(cfg.doh_enabled);
         let eff_dht = cfg.enable_dht && !(anon && cfg.disable_dht_anon);
         let eff_lpd = cfg.enable_lpd && !(anon && cfg.disable_lpd_pex_anon);
 

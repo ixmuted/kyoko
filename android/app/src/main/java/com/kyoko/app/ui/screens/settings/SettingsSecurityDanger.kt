@@ -86,7 +86,7 @@ fun SettingsSecurityPage(
                 subtitle = "Hide inappropriate results and malware-lure torrents in search",
                 checked = settings.safeSearch,
                 onCheckedChange = { onUpdate(settings.copy(safeSearch = it), false) },
-                icon = KyokoIconName.ShieldCheck,
+                icon = KyokoIconName.Globe,
                 index = 0,
                 count = 5,
             )
@@ -219,21 +219,21 @@ fun SettingsSecurityPage(
         M3ESectionLabel("Danger Zone")
         M3ECardGroup {
             M3EActionTile(
+                title = "Reset settings",
+                subtitle = "Restore defaults; keep downloads",
+                icon = KyokoIconName.Refresh,
+                index = 0,
+                count = 4,
+                onClick = { showResetConfirm = true },
+            )
+            M3EActionTile(
                 title = "Clear downloaded files",
                 subtitle = "Delete stored files on disk; keep settings & history",
                 icon = KyokoIconName.FolderOpen,
                 danger = true,
-                index = 0,
-                count = 4,
-                onClick = { showClearFilesConfirm = true },
-            )
-            M3EActionTile(
-                title = "Reset settings",
-                subtitle = "Restore defaults; keep downloads",
-                icon = KyokoIconName.Refresh,
                 index = 1,
                 count = 4,
-                onClick = { showResetConfirm = true },
+                onClick = { showClearFilesConfirm = true },
             )
             M3EActionTile(
                 title = "Delete all data",
@@ -393,7 +393,7 @@ fun SettingsSecurityPage(
         KyokoConfirmDialog(
             title = "Disable security protection?",
             body = "This turns off real-time malware scanning, executable download hardening, and extra safety checks. Only disable protection if you trust every torrent you download.",
-            confirmLabel = "Disable protection",
+            confirmLabel = "Disable",
             danger = true,
             onDismiss = { showDisableSecurityConfirm = false },
             onConfirm = {
