@@ -3,6 +3,7 @@ import re
 import json
 import time
 import base64
+import tempfile
 import urllib.parse
 from pathlib import Path
 
@@ -24,9 +25,108 @@ from app.core.guards import (
 )
 from app.server.middleware import KyokoHandlerBase
 
+def _in_allowed_roots(real_target, roots):
+    for r in roots:
+        if not r:
+            continue
+        real_r = os.path.realpath(os.path.abspath(str(r)))
+        try:
+            if os.path.commonpath([real_r, real_target]) == real_r:
+                return True
+        except ValueError:
+            continue
+    return False
+
+_EXT_ALLOWED_ENDPOINTS = frozenset({
+    "api/add", "add",
+    "api/poll", "poll",
+    "api/action", "action",
+    "api/settings", "settings",
+})
+_EXT_ALLOWED_ACTIONS = frozenset({
+    "pause", "resume", "remove", "search", "search_custom_url",
+})
+_EXT_SAFE_POLL_SETTINGS = frozenset({
+    "theme", "notify_on_complete", "notify_on_error", "torrent_engine_mode",
+})
+
+def _sanitize_ext_poll(res):
+    if not isinstance(res, dict):
+        return res
+    out = dict(res)
+    if isinstance(res.get("settings"), dict):
+        out["settings"] = {k: v for k, v in res["settings"].items() if k in _EXT_SAFE_POLL_SETTINGS}
+    return out
+
 def build_handler_class(server_ref_obj):
     class Handler(KyokoHandlerBase):
         server_ref = server_ref_obj
+
+        def _require_auth_with_lockout(self, qs):
+            cip = self._client_ip()
+            ok_lock, lock_s = self.server_ref._check_auth_lockout(cip)
+            if not ok_lock:
+                return ("locked", lock_s)
+            if self._is_authorized(qs):
+                self.server_ref._clear_auth_failures(cip)
+                return ("master", 0)
+            if self._is_ext_authorized():
+                self.server_ref._clear_auth_failures(cip)
+                return ("ext", 0)
+            self.server_ref._record_auth_failure(cip)
+            return ("unauthorized", 0)
+
+        def _handle_ext_pair_verify(self, st):
+            cip = self._client_ip()
+            origin = self.headers.get("Origin", "").strip()
+            sec_site = self.headers.get("Sec-Fetch-Site", "").strip().lower()
+            is_loop = cip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+            ok_rate, retry_s = self.server_ref._check_pair_rate(cip)
+            if not ok_rate:
+                self._send_json({"ok": False, "error": f"Rate limit reached. Wait {retry_s}s.", "retry_after": retry_s}, code=429)
+                return
+            if not (is_loop and sec_site != "cross-site" and self._is_extension_origin(origin, st) and self.headers.get("X-Kyoko-Ext", "") == "1"):
+                self.server_ref.audit("EXT_PAIR_BLOCKED", f"Unauthorized ext_pair POST from {cip} origin={origin or 'none'}")
+                self._send_json({"ok": False, "error": "Forbidden"}, code=403)
+                return
+            ok_len, clen, code, err = parse_content_length(self.headers.get("Content-Length"), 4096)
+            if not ok_len:
+                self._send_json({"ok": False, "error": err}, code=code)
+                return
+            raw = self.rfile.read(clen) if clen > 0 else b"{}"
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+            except Exception:
+                self._send_json({"ok": False, "error": "Invalid handshake payload."}, code=400)
+                return
+            if not isinstance(body, dict) or body.get("step") != "verify":
+                self._send_json({"ok": False, "error": "Invalid handshake step."}, code=400)
+                return
+            valid = self.server_ref.verify_ext_challenge(
+                origin=origin,
+                nonce=body.get("nonce"),
+                ts=body.get("ts"),
+                challenge_mac=body.get("challenge_mac"),
+                client_nonce=body.get("client_nonce"),
+                proof=body.get("proof"),
+                client_ip=cip,
+            )
+            if not valid:
+                self.server_ref.audit("EXT_PAIR_FAILED", f"Invalid or replayed challenge from {cip} origin={origin}")
+                self._send_json({"ok": False, "error": "Handshake verification failed."}, code=403)
+                return
+            ext_id = (urllib.parse.urlparse(origin).hostname or "").strip().lower()
+            ext_tok = self.server_ref.issue_ext_token(origin=origin, ext_id=ext_id)
+            self.server_ref.audit("EXT_PAIRED", f"Issued scoped token for ext={ext_id}")
+            self._send_json({
+                "ok": True,
+                "app": "KYOKO",
+                "port": self.server_ref.port,
+                "token": ext_tok,
+                "scope": "extension",
+                "expires_in": 86400,
+                "torrent_engine_mode": st.get("torrent_engine_mode", "auto"),
+            }, code=200)
 
         def _handle_stream_upload(self):
             ok_rate, retry_s = self.server_ref._check_rate(self._client_ip(), is_search=False)
@@ -52,26 +152,39 @@ def build_handler_class(server_ref_obj):
             if not has_disk_headroom(staging_root, clen):
                 self._send_json({"ok": False, "error": "Not enough free disk space for this upload."}, code=507)
                 return
-            os.makedirs(batch_dir, exist_ok=True)
-            existing = [n for n in os.listdir(batch_dir) if not n.endswith(".part")]
-            if len(existing) >= MAX_BATCH_FILES:
+            os.makedirs(batch_dir, mode=0o700, exist_ok=True)
+            existing = [n for n in os.listdir(batch_dir) if not n.endswith(".part") and not n.startswith(".part_")]
+            if fname not in existing and len(existing) >= MAX_BATCH_FILES:
                 self._send_json({"ok": False, "error": f"Batch exceeds {MAX_BATCH_FILES} files limit."}, code=400)
                 return
             dest = os.path.join(batch_dir, fname)
             if not is_within_dir(dest, batch_dir):
                 self._send_json({"ok": False, "error": "Invalid filename."}, code=400)
                 return
-            part = dest + ".part"
+            fd, part = tempfile.mkstemp(prefix=".part_", dir=batch_dir)
             written = 0
             try:
-                with open(part, "wb") as f:
+                try:
+                    os.chmod(part, 0o600)
+                except OSError:
+                    pass
+                with os.fdopen(fd, "wb") as f:
                     while written < clen:
                         chunk = self.rfile.read(min(UPLOAD_CHUNK_BYTES, clen - written))
                         if not chunk:
                             raise IOError("Upload stream interrupted before completion.")
                         f.write(chunk)
                         written += len(chunk)
+                    f.flush()
+                    try:
+                        os.fsync(f.fileno())
+                    except OSError:
+                        pass
                 os.replace(part, dest)
+                try:
+                    os.chmod(dest, 0o600)
+                except OSError:
+                    pass
             except Exception as e:
                 try:
                     if os.path.exists(part):
@@ -92,26 +205,44 @@ def build_handler_class(server_ref_obj):
                 return
             parsed = urllib.parse.urlparse(self.path)
             qs = urllib.parse.parse_qs(parsed.query)
+            endpoint = parsed.path.lstrip("/")
+
+            if endpoint in ("api/ext_pair", "ext_pair"):
+                self._handle_ext_pair_verify(st)
+                return
 
             if not self._is_valid_origin():
                 self.server_ref.audit("BLOCKED_ORIGIN", f"Origin={self.headers.get('Origin','')} from {self._client_ip()}")
                 self._send_json({"ok": False, "error": "Forbidden origin."}, code=403)
                 return
 
-            ok_lock, lock_s = self.server_ref._check_auth_lockout(self._client_ip())
-            if not ok_lock:
+            auth_st, lock_s = self._require_auth_with_lockout(qs)
+            if auth_st == "locked":
                 self._send_json({"ok": False, "error": f"Too many failed attempts. Wait {lock_s}s.", "retry_after": lock_s}, code=429)
                 return
-            if not self._is_authorized(qs):
-                self.server_ref._record_auth_failure(self._client_ip())
+            if auth_st not in ("master", "ext"):
                 self.server_ref.audit("UNAUTHORIZED_API", f"{self._client_ip()} -> {parsed.path}")
                 self._send_json({"ok": False, "error": "Unauthorized. Check your KYOKO API token."}, code=401)
                 return
-            self.server_ref._clear_auth_failures(self._client_ip())
+            is_ext_scope = auth_st == "ext"
 
-            endpoint = parsed.path.lstrip("/")
+            if is_ext_scope and endpoint not in _EXT_ALLOWED_ENDPOINTS:
+                self.server_ref.audit("EXT_SCOPE_DENIED", f"Extension token denied on {endpoint}")
+                self._send_json({"ok": False, "error": "Forbidden for extension scope."}, code=403)
+                return
+
             if endpoint in ("api/upload_file", "upload_file"):
                 self._handle_stream_upload()
+                return
+
+            # Rate-limit BEFORE reading/parsing up to 32 MB JSON bodies
+            ok_rate, retry_s = self.server_ref._check_rate(self._client_ip(), is_search=False)
+            if not ok_rate:
+                self.server_ref.audit("RATE_LIMIT", f"{self._client_ip()} (api)")
+                self._send_json(
+                    {"ok": False, "error": f"Rate limit reached. Please wait {retry_s}s and try again.", "retry_after": retry_s},
+                    code=429,
+                )
                 return
 
             ok_len, clen, code, err = parse_content_length(self.headers.get("Content-Length"), MAX_JSON_BYTES)
@@ -128,14 +259,39 @@ def build_handler_class(server_ref_obj):
             if not check_json_depth(payload):
                 self._send_json({"ok": False, "error": "JSON payload too deeply nested or large."}, code=400)
                 return
-            is_search = endpoint in ("api/action", "action") and (payload or {}).get("action") == "search"
-            ok_rate, retry_s = self.server_ref._check_rate(self._client_ip(), is_search=is_search)
-            if not ok_rate:
-                self.server_ref.audit("RATE_LIMIT", f"{self._client_ip()} ({'search' if is_search else 'api'})")
-                self._send_json(
-                    {"ok": False, "error": f"Rate limit reached. Please wait {retry_s}s and try again.", "retry_after": retry_s},
-                    code=429,
-                )
+
+            if is_ext_scope:
+                if endpoint in ("api/action", "action"):
+                    act = str((payload or {}).get("action") or "").strip() if isinstance(payload, dict) else ""
+                    if act not in _EXT_ALLOWED_ACTIONS:
+                        self.server_ref.audit("EXT_SCOPE_DENIED", f"Extension token denied action={act}")
+                        self._send_json({"ok": False, "error": "Action forbidden for extension scope."}, code=403)
+                        return
+                    if act == "remove":
+                        payload["delete_files"] = False
+                elif endpoint in ("api/settings", "settings"):
+                    if not isinstance(payload, dict) or not payload or any(k != "theme" for k in payload.keys()):
+                        self.server_ref.audit("EXT_SCOPE_DENIED", "Extension token attempted non-theme settings update")
+                        self._send_json({"ok": False, "error": "Only theme setting may be changed from extension."}, code=403)
+                        return
+
+            is_search = endpoint in ("api/action", "action") and isinstance(payload, dict) and payload.get("action") == "search"
+            if is_search:
+                ok_rate, retry_s = self.server_ref._check_rate(self._client_ip(), is_search=True)
+                if not ok_rate:
+                    self.server_ref.audit("RATE_LIMIT", f"{self._client_ip()} (search)")
+                    self._send_json(
+                        {"ok": False, "error": f"Rate limit reached. Please wait {retry_s}s and try again.", "retry_after": retry_s},
+                        code=429,
+                    )
+                    return
+
+            if endpoint in ("api/ext_token", "ext_token"):
+                if not self._is_loopback_client():
+                    self._send_json({"ok": False, "error": "Forbidden"}, code=403)
+                    return
+                ext_tok = self.server_ref.issue_ext_token(origin=self.headers.get("Origin", ""), ext_id="web_bridge")
+                self._send_json({"ok": True, "token": ext_tok, "scope": "extension", "port": self.server_ref.port}, code=200)
                 return
 
             if endpoint in ("api/rotate_token", "rotate_token"):
@@ -176,6 +332,8 @@ def build_handler_class(server_ref_obj):
 
             try:
                 res = self.server_ref.api_handler(endpoint, payload)
+                if is_ext_scope and endpoint in ("api/poll", "poll"):
+                    res = _sanitize_ext_poll(res)
             except Exception as e:
                 res = {"ok": False, "error": str(e)}
             self._send_json(res, code=200)
@@ -183,7 +341,10 @@ def build_handler_class(server_ref_obj):
         def _resolve_download(self):
             parsed = urllib.parse.urlparse(self.path)
             qs = urllib.parse.parse_qs(parsed.query)
-            if not self._is_authorized(qs):
+            auth_st, lock_s = self._require_auth_with_lockout(qs)
+            if auth_st == "locked":
+                return ("locked", lock_s)
+            if auth_st != "ok":
                 return ("forbidden", None)
             b64_path = (qs.get("p") or [""])[0]
             if not b64_path:
@@ -195,14 +356,12 @@ def build_handler_class(server_ref_obj):
                 return ("bad_request", None)
 
             real_target = os.path.realpath(raw_path)
-            allowed_prefixes = [
-                os.path.realpath(str(self.server_ref.work_dir or CONFIG["WORK_DIR"])) + os.sep,
-            ]
+            allowed_roots = [self.server_ref.work_dir or CONFIG["WORK_DIR"]]
             for cfg_key in ("TMP_ZIPS_DIR", "UPLOADS_DIR"):
                 d = CONFIG.get(cfg_key)
                 if d:
-                    allowed_prefixes.append(os.path.realpath(str(d)) + os.sep)
-            if not any(real_target.startswith(pref) for pref in allowed_prefixes):
+                    allowed_roots.append(d)
+            if not _in_allowed_roots(real_target, allowed_roots):
                 self.server_ref.audit("PATH_TRAVERSAL_BLOCKED", f"{self._client_ip()} tried {raw_path}")
                 return ("forbidden", None)
             if not os.path.isfile(real_target):
@@ -227,9 +386,34 @@ def build_handler_class(server_ref_obj):
                 is_loop = cip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
                 qs_pair = urllib.parse.parse_qs(parsed.query)
                 st = self.server_ref._get_settings()
-                ext_allowed = self._is_extension_origin(origin, st) or (not origin and sec_site in ("", "none"))
-                if is_loop and sec_site != "cross-site" and (self._is_authorized(qs_pair) or ext_allowed):
-                    self._send_json({"ok": True, "app": "KYOKO", "port": self.server_ref.port, "token": self.server_ref.token, "torrent_engine_mode": st.get("torrent_engine_mode", "auto")}, code=200)
+                ok_rate, retry_s = self.server_ref._check_pair_rate(cip)
+                if not ok_rate:
+                    self._send_json({"ok": False, "error": f"Rate limit reached. Wait {retry_s}s.", "retry_after": retry_s}, code=429)
+                    return
+                step = (qs_pair.get("step") or [""])[0].strip().lower()
+                ext_allowed = self._is_extension_origin(origin, st) and self.headers.get("X-Kyoko-Ext", "") == "1"
+                if is_loop and sec_site != "cross-site" and step == "challenge" and ext_allowed:
+                    ch = self.server_ref.create_ext_challenge(origin=origin, client_ip=cip)
+                    self._send_json({
+                        "ok": True,
+                        "step": "challenge",
+                        "app": "KYOKO",
+                        "port": self.server_ref.port,
+                        "alg": "HMAC-SHA256",
+                        **ch,
+                    }, code=200)
+                elif is_loop and sec_site != "cross-site" and self._is_authorized(qs_pair):
+                    ext_id = (urllib.parse.urlparse(origin).hostname or "authorized").strip().lower() if origin else "authorized"
+                    ext_tok = self.server_ref.issue_ext_token(origin=origin, ext_id=ext_id)
+                    self._send_json({
+                        "ok": True,
+                        "app": "KYOKO",
+                        "port": self.server_ref.port,
+                        "token": ext_tok,
+                        "scope": "extension",
+                        "expires_in": 86400,
+                        "torrent_engine_mode": st.get("torrent_engine_mode", "auto"),
+                    }, code=200)
                 else:
                     self.server_ref.audit("EXT_PAIR_BLOCKED", f"Unauthorized ext_pair from {cip} origin={origin or 'none'}")
                     self._send_json({"ok": False, "error": "Forbidden"}, code=403)
@@ -290,15 +474,29 @@ def build_handler_class(server_ref_obj):
 
             if path == "/thumb":
                 status, target = self._resolve_download()
+                if status == "locked":
+                    self._send_json({"ok": False, "error": f"Too many failed attempts. Wait {target}s.", "retry_after": target}, code=429)
+                    return
                 ext = os.path.splitext(target or "")[1].lower()
                 mime_map = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
-                if status != "ok" or ext not in mime_map or os.path.getsize(target) > 12 * 1024 * 1024:
+                max_thumb = 12 * 1024 * 1024
+                if status != "ok" or ext not in mime_map:
                     self.send_response(404)
                     self._send_cors()
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
-                data = Path(target).read_bytes()
+                try:
+                    with open(target, "rb") as tfh:
+                        data = tfh.read(max_thumb + 1)
+                except OSError:
+                    data = None
+                if data is None or len(data) > max_thumb:
+                    self.send_response(404)
+                    self._send_cors()
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 self.send_response(200)
                 self._send_cors()
                 self.send_header("Content-Type", mime_map[ext])
@@ -311,7 +509,11 @@ def build_handler_class(server_ref_obj):
 
             if path == "/download_file":
                 qs = urllib.parse.parse_qs(parsed.query)
-                if not self._is_authorized(qs):
+                auth_st, lock_s = self._require_auth_with_lockout(qs)
+                if auth_st == "locked":
+                    self._send_json({"ok": False, "error": f"Too many failed attempts. Wait {lock_s}s.", "retry_after": lock_s}, code=429)
+                    return
+                if auth_st != "ok":
                     self._send_json({"ok": False, "error": "Unauthorized"}, code=401)
                     return
                 raw_path = (qs.get("path") or [""])[0]
@@ -320,14 +522,14 @@ def build_handler_class(server_ref_obj):
                     return
                 cand = os.path.realpath(os.path.abspath(raw_path))
                 allowed_roots = [
-                    os.path.realpath(os.path.abspath(self.server_ref._get_settings().get("download_dir", CONFIG["WORK_DIR"]))),
-                    os.path.realpath(os.path.abspath(CONFIG["WORK_DIR"])),
+                    self.server_ref._get_settings().get("download_dir", CONFIG["WORK_DIR"]),
+                    CONFIG["WORK_DIR"],
                 ]
                 for cfg_key in ("TMP_ZIPS_DIR", "UPLOADS_DIR"):
                     d = CONFIG.get(cfg_key)
                     if d:
-                        allowed_roots.append(os.path.realpath(os.path.abspath(d)))
-                if not any(cand == r or cand.startswith(r + os.sep) for r in allowed_roots) or not os.path.isfile(cand):
+                        allowed_roots.append(d)
+                if not _in_allowed_roots(cand, allowed_roots) or not os.path.isfile(cand):
                     self._send_json({"ok": False, "error": "File not found or outside allowed workspace."}, code=404)
                     return
                 import mimetypes as _mt
@@ -361,7 +563,11 @@ def build_handler_class(server_ref_obj):
 
             if path == "/download_zip":
                 qs = urllib.parse.parse_qs(parsed.query)
-                if not self._is_authorized(qs):
+                auth_st, lock_s = self._require_auth_with_lockout(qs)
+                if auth_st == "locked":
+                    self._send_json({"ok": False, "error": f"Too many failed attempts. Wait {lock_s}s.", "retry_after": lock_s}, code=429)
+                    return
+                if auth_st != "ok":
                     self._send_json({"ok": False, "error": "Unauthorized"}, code=401)
                     return
                 zid = re.sub(r"[^a-fA-F0-9]", "", (qs.get("id") or [""])[0])
@@ -371,13 +577,14 @@ def build_handler_class(server_ref_obj):
                     for fn in os.listdir(zip_dir):
                         if fn.startswith(zid + "__") and fn.endswith(".zip"):
                             cand = os.path.realpath(os.path.join(zip_dir, fn))
-                            if cand.startswith(os.path.realpath(zip_dir) + os.sep) and os.path.isfile(cand):
+                            if _in_allowed_roots(cand, [zip_dir]) and os.path.isfile(cand):
                                 target_zip = cand
                                 break
                 if not target_zip:
                     self._send_json({"ok": False, "error": "Zip archive expired or not found."}, code=404)
                     return
-                dl_name = os.path.basename(target_zip).split("__", 1)[-1]
+                raw_dl_name = os.path.basename(target_zip).split("__", 1)[-1]
+                dl_name = re.sub(r'[\r\n"\\]+', '_', raw_dl_name) or "kyoko_bundle.zip"
                 fsize = os.path.getsize(target_zip)
                 self.send_response(200)
                 self._send_cors()
@@ -427,6 +634,9 @@ def build_handler_class(server_ref_obj):
                 return
 
             status, target = self._resolve_download()
+            if status == "locked":
+                self._send_json({"ok": False, "error": f"Too many failed attempts. Wait {target}s.", "retry_after": target}, code=429)
+                return
             if status != "ok":
                 code = {"forbidden": 403, "bad_request": 400, "not_found": 404}.get(status, 404)
                 msg = status.encode("utf-8")
@@ -449,24 +659,38 @@ def build_handler_class(server_ref_obj):
             is_partial = False
             range_hdr = self.headers.get("Range")
             if range_hdr and range_hdr.startswith("bytes="):
-                m = re.match(r"bytes=(\d*)-(\d*)", range_hdr.strip())
-                if m:
-                    s_str, e_str = m.group(1), m.group(2)
-                    if s_str and e_str:
-                        start = int(s_str)
-                        end = min(int(e_str), file_size - 1)
-                    elif s_str:
-                        start = int(s_str)
-                    elif e_str:
-                        start = max(0, file_size - int(e_str))
-                    if start > end or start >= file_size:
+                m = re.match(r"bytes=(\d*)-(\d*)$", range_hdr.strip())
+                s_str, e_str = (m.group(1), m.group(2)) if m else ("", "")
+                if not m or (not s_str and not e_str) or file_size == 0:
+                    self.send_response(416)
+                    self._send_cors()
+                    self.send_header("Content-Range", f"bytes */{file_size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if s_str and e_str:
+                    start = int(s_str)
+                    end = min(int(e_str), file_size - 1)
+                elif s_str:
+                    start = int(s_str)
+                elif e_str:
+                    suffix_len = int(e_str)
+                    if suffix_len <= 0:
                         self.send_response(416)
                         self._send_cors()
                         self.send_header("Content-Range", f"bytes */{file_size}")
                         self.send_header("Content-Length", "0")
                         self.end_headers()
                         return
-                    is_partial = True
+                    start = max(0, file_size - suffix_len)
+                if start > end or start >= file_size:
+                    self.send_response(416)
+                    self._send_cors()
+                    self.send_header("Content-Range", f"bytes */{file_size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                is_partial = True
 
             length = (end - start + 1) if file_size > 0 else 0
             self.send_response(206 if is_partial else 200)

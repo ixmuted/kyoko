@@ -47,6 +47,7 @@ import com.kyoko.app.ui.components.M3ESegmentedItem
 import com.kyoko.app.ui.components.M3ETextField
 import com.kyoko.app.ui.components.M3EToggleRow
 import com.kyoko.app.ui.icons.KyokoIconName
+import com.kyoko.app.util.MediaExportHelper
 import kotlinx.coroutines.launch
 
 @Composable
@@ -70,6 +71,7 @@ fun SettingsSecurityPage(
 
     var showE2eeExport by remember { mutableStateOf(false) }
     var showE2eeImport by remember { mutableStateOf(false) }
+    var showPlainJsonConfirm by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
     var logsList by remember { mutableStateOf<List<String>>(emptyList()) }
     var showResetConfirm by remember { mutableStateOf(false) }
@@ -139,10 +141,23 @@ fun SettingsSecurityPage(
                 subtitle = "Inspect file headers for hidden executables",
                 checked = settings.malwareMagicScan && !settings.securityProtectionLevel.equals("off", ignoreCase = true),
                 onCheckedChange = { enabled ->
-                    if (!enabled && settings.securityProtectionLevel.equals("strict", ignoreCase = true)) {
-                        onUpdate(settings.copy(securityProtectionLevel = "normal", malwareMagicScan = false), false)
-                    } else {
-                        onUpdate(settings.copy(malwareMagicScan = enabled), false)
+                    when {
+                        enabled && settings.securityProtectionLevel.equals("off", ignoreCase = true) -> {
+                            onUpdate(
+                                settings.copy(
+                                    securityProtectionLevel = "normal",
+                                    malwareGuard = true,
+                                    malwareMagicScan = true,
+                                ),
+                                false,
+                            )
+                        }
+                        !enabled && settings.securityProtectionLevel.equals("strict", ignoreCase = true) -> {
+                            onUpdate(settings.copy(securityProtectionLevel = "normal", malwareMagicScan = false), false)
+                        }
+                        else -> {
+                            onUpdate(settings.copy(malwareMagicScan = enabled), false)
+                        }
                     }
                 },
                 icon = KyokoIconName.Shield,
@@ -189,17 +204,11 @@ fun SettingsSecurityPage(
             )
             M3EActionTile(
                 title = "Copy settings JSON",
-                subtitle = "Unencrypted portable backup",
+                subtitle = "Unencrypted backup (may include proxy credentials)",
                 icon = KyokoIconName.Copy,
                 index = 2,
                 count = 4,
-                onClick = {
-                    scope.launch {
-                        val raw = onExportPlainJson()
-                        copySensitiveToClipboard(context, "Kyoko settings backup", raw)
-                        onNotifyToast("Settings copied", false)
-                    }
-                },
+                onClick = { showPlainJsonConfirm = true },
             )
             M3EActionTile(
                 title = "View logs",
@@ -256,6 +265,23 @@ fun SettingsSecurityPage(
         }
     }
 
+    if (showPlainJsonConfirm) {
+        KyokoConfirmDialog(
+            title = "Copy unencrypted backup?",
+            body = "Plain settings JSON is not encrypted and may include proxy URLs, credentials, or feed URLs. Consider using \"Export encrypted backup\" instead.",
+            confirmLabel = "Copy JSON",
+            onDismiss = { showPlainJsonConfirm = false },
+            onConfirm = {
+                showPlainJsonConfirm = false
+                scope.launch {
+                    val raw = onExportPlainJson()
+                    MediaExportHelper.copySensitiveToClipboard(context, "Kyoko settings backup", raw)
+                    onNotifyToast("Settings copied", false)
+                }
+            },
+        )
+    }
+
     if (showE2eeExport) {
         var passphrase by remember { mutableStateOf("") }
         Dialog(onDismissRequest = { showE2eeExport = false }) {
@@ -288,7 +314,7 @@ fun SettingsSecurityPage(
                                 val res = onExportE2ee(passphrase)
                                 showE2eeExport = false
                                 if (res.ok) {
-                                    copySensitiveToClipboard(context, "Kyoko encrypted vault", res.text)
+                                    MediaExportHelper.copySensitiveToClipboard(context, "Kyoko encrypted vault", res.text)
                                     onNotifyToast("Encrypted backup copied", false)
                                 } else {
                                     onNotifyToast(res.error ?: "Encryption failed", true)
@@ -321,7 +347,9 @@ fun SettingsSecurityPage(
                     onValueChange = { vaultRaw = it },
                     label = "Vault JSON",
                     placeholder = "Paste encrypted vault JSON",
-                    singleLine = true,
+                    singleLine = false,
+                    minLines = 3,
+                    maxLines = 6,
                 )
                 M3ETextField(
                     value = passphrase,
@@ -453,7 +481,7 @@ fun SettingsSecurityPage(
     if (showPanicWipeConfirm) {
         KyokoConfirmDialog(
             title = "Panic Wipe Local Traces",
-            body = "Immediately removes local history, searches, uploads metadata, and log files.",
+            body = "Immediately removes local history, searches, uploads metadata, temporary caches, and log files.",
             confirmLabel = "Wipe traces",
             danger = true,
             requiredTypeWord = "WIPE",
@@ -464,18 +492,4 @@ fun SettingsSecurityPage(
             },
         )
     }
-}
-
-private fun copySensitiveToClipboard(context: Context, label: String, text: String) {
-    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    val clip = ClipData.newPlainText(label, text).apply {
-        description.extras = PersistableBundle().apply {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-            } else {
-                putBoolean("android.content.extra.IS_SENSITIVE", true)
-            }
-        }
-    }
-    cm.setPrimaryClip(clip)
 }

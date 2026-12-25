@@ -23,9 +23,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 class KyokoApplication : Application() {
+    @Volatile
+    var isClientInitialized: Boolean = false
+        private set
+
     val client: KyokoEngineClient by lazy {
         AndroidTlsInit.init(this)
-        KyokoRepository(this)
+        KyokoRepository(this).also { isClientInitialized = true }
     }
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -37,6 +41,58 @@ class KyokoApplication : Application() {
 
     @Volatile
     private var observing = false
+    private val powerDispatchLock = Any()
+    private var lastBatteryLevel: Int = -1
+    private var lastCharging: Boolean? = null
+    private var lastBatterySaver: Boolean? = null
+    private var lastMetered: Boolean? = null
+
+    suspend fun activeUploadPaths(): Set<String> {
+        if (!isClientInitialized) return emptySet()
+        return runCatching {
+            client.listUploads().mapNotNull { it.targetPath.takeIf(String::isNotBlank) }.toSet()
+        }.getOrDefault(emptySet())
+    }
+
+    fun scheduleTempCleanup() {
+        appScope.launch(Dispatchers.IO) {
+            val protected = activeUploadPaths()
+            runCatching { MediaExportHelper.cleanupTempStorage(this@KyokoApplication, protected) }
+        }
+    }
+
+    private fun dispatchPowerNetworkState(
+        batteryLevel: Int,
+        isCharging: Boolean,
+        batterySaver: Boolean,
+        metered: Boolean,
+    ) {
+        if (!observing) return
+        val sendBattery: Boolean
+        val sendPowerNet: Boolean
+        synchronized(powerDispatchLock) {
+            sendBattery = batteryLevel != lastBatteryLevel || isCharging != lastCharging
+            if (sendBattery) {
+                lastBatteryLevel = batteryLevel
+                lastCharging = isCharging
+            }
+            sendPowerNet = batterySaver != lastBatterySaver || metered != lastMetered
+            if (sendPowerNet) {
+                lastBatterySaver = batterySaver
+                lastMetered = metered
+            }
+        }
+        if (sendBattery || sendPowerNet) {
+            appScope.launch(Dispatchers.IO) {
+                if (sendBattery) {
+                    runCatching { client.setBatteryState(batteryLevel, isCharging) }
+                }
+                if (sendPowerNet) {
+                    runCatching { client.setPowerNetworkState(batterySaver, metered) }
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -46,17 +102,18 @@ class KyokoApplication : Application() {
             context = this,
             onStateChange = { state ->
                 _isOffline.value = state.offline
-                if (observing) {
-                    runCatching { client.setBatteryState(state.batteryLevel, state.isCharging) }
-                }
+                dispatchPowerNetworkState(
+                    batteryLevel = state.batteryLevel,
+                    isCharging = state.isCharging,
+                    batterySaver = state.batterySaver,
+                    metered = state.metered,
+                )
             },
         )
         _isOffline.value = obs.currentDetailedState().offline
         obs.start()
         netObserver = obs
-        appScope.launch(Dispatchers.IO) {
-            MediaExportHelper.cleanupTempStorage(this@KyokoApplication)
-        }
+        scheduleTempCleanup()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var startedCount = 0
             override fun onActivityStarted(activity: Activity) {
@@ -65,9 +122,7 @@ class KyokoApplication : Application() {
             override fun onActivityStopped(activity: Activity) {
                 startedCount = (startedCount - 1).coerceAtLeast(0)
                 if (startedCount == 0 && !activity.isChangingConfigurations) {
-                    appScope.launch(Dispatchers.IO) {
-                        MediaExportHelper.cleanupTempStorage(this@KyokoApplication)
-                    }
+                    scheduleTempCleanup()
                 }
             }
             override fun onActivityCreated(a: Activity, s: Bundle?) {}
@@ -85,7 +140,12 @@ class KyokoApplication : Application() {
             observing = true
         }
         netObserver?.currentDetailedState()?.let { st ->
-            runCatching { client.setBatteryState(st.batteryLevel, st.isCharging) }
+            dispatchPowerNetworkState(
+                batteryLevel = st.batteryLevel,
+                isCharging = st.isCharging,
+                batterySaver = st.batterySaver,
+                metered = st.metered,
+            )
         }
         appScope.launch {
             client.snapshot.collect { snap ->
@@ -118,14 +178,16 @@ class KyokoApplication : Application() {
                 when (event) {
                     is EngineEvent.Completed -> {
                         launch(Dispatchers.IO) {
-                            val context = this@KyokoApplication
-                            val root = ContentFiles.contentRoot(
-                                jobDir = event.outputDir,
-                                name = event.name,
-                                downloadRoots = StorageRoots.all(context, cfg.downloadDir),
-                            )
-                            MediaExportHelper.publishCompleted(context, root)
-                            runCatching { KyokoDownloadsWidgetProvider.updateAll(context, client.snapshot.value, force = true) }
+                            runCatching {
+                                val context = this@KyokoApplication
+                                val root = ContentFiles.contentRoot(
+                                    jobDir = event.outputDir,
+                                    name = event.name,
+                                    downloadRoots = StorageRoots.all(context, cfg.downloadDir),
+                                )
+                                MediaExportHelper.publishCompleted(context, root)
+                                KyokoDownloadsWidgetProvider.updateAll(context, client.snapshot.value, force = true)
+                            }
                         }
                         if (cfg.notifyOnComplete) {
                             NotificationHelper.postCompletionNotification(
@@ -135,6 +197,8 @@ class KyokoApplication : Application() {
                                 detail = "Ready to open",
                                 useBadge = cfg.notifyBadge,
                                 playSound = cfg.notifySound,
+                                notificationKey = event.jobId.ifBlank { event.name },
+                                redactContent = cfg.ephemeralMode,
                             )
                         }
                     }
@@ -147,6 +211,8 @@ class KyokoApplication : Application() {
                                 detail = event.message.ifBlank { "Unable to continue transfer" },
                                 useBadge = cfg.notifyBadge,
                                 playSound = cfg.notifySound,
+                                notificationKey = event.jobId.ifBlank { event.name },
+                                redactContent = cfg.ephemeralMode,
                             )
                         }
                     }

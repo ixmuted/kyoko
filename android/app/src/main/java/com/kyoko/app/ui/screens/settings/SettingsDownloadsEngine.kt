@@ -194,7 +194,7 @@ fun SettingsStorageEnginePage(
                         M3ETextField(
                             value = maxStorageDraft,
                             onValueChange = { maxStorageDraft = it },
-                            label = "Maximum storage limit (0 = No limit, e.g. 10G, 50G)",
+                            label = "Maximum storage limit (0 = Off, e.g. 10G, 50G)",
                             modifier = Modifier.weight(1f),
                         )
                         val storDirty = maxStorageDraft.trim().uppercase() != settings.maxStorageLimit.trim().uppercase()
@@ -206,7 +206,7 @@ fun SettingsStorageEnginePage(
                             onClick = {
                                 val v = SettingsValidators.normalizeSizeLimit(maxStorageDraft)
                                 if (v == null) {
-                                    onNotifyToast("Use 0 (No limit) or a valid size like 500M, 10G, or 1T", true)
+                                    onNotifyToast("Use 0 (Off) or a valid size like 500M, 10G, or 1T", true)
                                     maxStorageDraft = settings.maxStorageLimit
                                     return@M3EPillButton
                                 }
@@ -219,7 +219,7 @@ fun SettingsStorageEnginePage(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        val presets = listOf("10G" to "10G", "25G" to "25G", "50G" to "50G", "100G" to "100G", "0" to "None")
+                        val presets = listOf("10G" to "10G", "25G" to "25G", "50G" to "50G", "100G" to "100G", "0" to "Off")
                         val cur = settings.maxStorageLimit.trim().uppercase()
                         presets.forEach { (presetVal, presetLabel) ->
                             val isSelected = cur == presetVal || (presetVal == "0" && (cur.isEmpty() || cur == "0"))
@@ -393,8 +393,7 @@ fun SettingsStorageEnginePage(
                         color = palette.inkMuted,
                     )
                     val options = listOf(60 to "1h", 180 to "3h", 360 to "6h", 720 to "12h", 1440 to "24h", 0 to "Off")
-                    val rawSeedIdx = options.indexOfFirst { it.first == settings.seedTime }
-                    val selectedIdx = if (rawSeedIdx >= 0) rawSeedIdx else 2
+                    val selectedIdx = options.indexOfFirst { it.first == settings.seedTime }
                     M3ESegmentedControl(
                         options = options.map { it.second },
                         selectedIndex = selectedIdx,
@@ -421,7 +420,9 @@ fun SettingsStorageEnginePage(
                     modifier = Modifier
                         .clip(KyokoShapes.Pill)
                         .clickable {
-                            onUpdate(settings.copy(categories = emptyList(), autoCatRules = emptyList()), false)
+                            pendingRemoval = "all categories and their auto-category rules" to {
+                                onUpdate(settings.copy(categories = emptyList(), autoCatRules = emptyList()), false)
+                            }
                         }
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                 )
@@ -534,7 +535,7 @@ fun SettingsStorageEnginePage(
                                     }
                                     onUpdate(
                                         settings.copy(
-                                            autoCatRules = visibleRules + AutoCatRuleUi(ext = cleanExt, category = selectedRuleCat),
+                                            autoCatRules = settings.autoCatRules + AutoCatRuleUi(ext = cleanExt, category = selectedRuleCat),
                                         ),
                                         false,
                                     )
@@ -593,10 +594,11 @@ fun SettingsStorageEnginePage(
                                     .semantics { contentDescription = "Remove rule ${rule.ext}" }
                                     .clickable {
                                         pendingRemoval = "this auto-category rule" to {
-                                            onUpdate(
-                                                settings.copy(autoCatRules = visibleRules.filterIndexed { i, _ -> i != idx }),
-                                                false,
-                                            )
+                                            val nextRules = settings.autoCatRules.toMutableList().apply {
+                                                val matchIdx = indexOf(rule)
+                                                if (matchIdx >= 0) removeAt(matchIdx)
+                                            }
+                                            onUpdate(settings.copy(autoCatRules = nextRules), false)
                                         }
                                     },
                                 contentAlignment = Alignment.Center,
@@ -632,7 +634,7 @@ fun SettingsStorageEnginePage(
                                 return@M3EPillButton
                             }
                             val feed = RssFeedUi(
-                                id = "rss_${System.currentTimeMillis() % 100000}",
+                                id = "rss_${java.util.UUID.randomUUID()}",
                                 url = validUrl,
                             )
                             onUpdate(settings.copy(rssFeeds = settings.rssFeeds + feed), false)

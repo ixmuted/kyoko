@@ -109,7 +109,7 @@ def bootstrap_services(
 
     def _load_live_trackers():
         try:
-            live = fetch_live_trackers()
+            live = fetch_live_trackers(settings=settings)
             if live:
                 manager.trackers = live
         except Exception:
@@ -148,8 +148,17 @@ def run_colab():
             from google.colab import files as colab_files
 
             pth = str((payload or {}).get("path") or "").strip()
-            if pth and os.path.isfile(pth):
-                colab_files.download(pth)
+            if not pth or os.path.islink(pth):
+                return JSON({"ok": False, "error": "Invalid or disallowed file path."})
+            work_real = os.path.realpath(os.path.abspath(CONFIG["WORK_DIR"]))
+            state_real = os.path.realpath(os.path.abspath(CONFIG["STATE_DIR"]))
+            target_real = os.path.realpath(os.path.abspath(pth))
+            if os.path.commonpath([state_real, target_real]) == state_real:
+                return JSON({"ok": False, "error": "Access denied."})
+            if os.path.commonpath([work_real, target_real]) != work_real:
+                return JSON({"ok": False, "error": "File outside allowed workspace."})
+            if os.path.isfile(target_real):
+                colab_files.download(target_real)
                 return JSON({"ok": True})
             return JSON({"ok": False, "error": "File not found."})
         except Exception as exc:
@@ -172,12 +181,14 @@ def parse_cli_args(saved_settings):
     parser.add_argument("--web", action="store_true")
     parser.add_argument("--daemon", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
-    parser.add_argument("--no-prune", action="store_true", help="Keep platform/dev files when launching in --web mode")
+    parser.add_argument("--prune-web", action="store_true", help="Explicitly remove platform/dev files in --web mode")
+    parser.add_argument("--no-prune", action="store_true", help="Keep platform/dev files when launching in --web mode (default)")
+    parser.add_argument("--show-token", action="store_true", help="Print the full API token to stdout")
     return parser.parse_args()
 
 def main_cli():
     args = parse_cli_args(load_settings())
-    if args.web and not args.no_prune:
+    if args.web and args.prune_web and not args.no_prune:
         try:
             from app.core.updater import prune_non_web_files
             prune_non_web_files()
@@ -201,11 +212,13 @@ def main_cli():
     try:
         if args.web or args.daemon:
             mode_label = "Headless Extension Daemon" if args.daemon else "Web Workstation"
+            tok = str(http_srv.token or "")
+            tok_display = tok if args.show_token else (f"{tok[:6]}...{tok[-6:]} (saved in {CONFIG['AUTH_TOKEN_FILE']})" if len(tok) > 12 else "(hidden)")
             print(f"\n  * {APP_NAME} v{APP_VERSION} — {mode_label}", flush=True)
             print(f"    Bind:        {http_srv.bind_host}:{http_srv.port}", flush=True)
             print(f"    Home:        {web_url}", flush=True)
             print(f"    Workstation: {web_url}workstation", flush=True)
-            print(f"    Ext Token:   {http_srv.token}", flush=True)
+            print(f"    Ext Token:   {tok_display}", flush=True)
             print(f"    Directory:   {CONFIG['WORK_DIR']}", flush=True)
             if args.web and not args.no_browser:
                 opened, msg = open_web_url_safely(web_url)

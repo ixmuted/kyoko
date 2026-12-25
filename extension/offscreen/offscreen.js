@@ -71,15 +71,20 @@ function attachTrackerSocket(hash, url, binHash, sdp) {
         ws.close();
       } catch (_err) {}
     };
+    ws.onclose = () => {
+      if (sockets.get(key) === ws) sockets.delete(key);
+    };
   } catch (_err) {}
 }
 
 async function announceHash(hash) {
-  if (!hash || hash.length !== 40) return;
-  const binHash = hexToBinary(hash);
+  const cleanHash = String(hash || "").trim().toLowerCase();
+  if (!/^[0-9a-f]{40}$/.test(cleanHash)) return;
+  if (TRACKERS.every((u) => { const s = sockets.get(`${cleanHash}@${u}`); return s && s.readyState <= 1; })) return;
+  const binHash = hexToBinary(cleanHash);
   const sdp = await createRtcOffer();
   for (const url of TRACKERS) {
-    attachTrackerSocket(hash, url, binHash, sdp);
+    attachTrackerSocket(cleanHash, url, binHash, sdp);
   }
 }
 
@@ -94,8 +99,9 @@ function stopSockets(hash) {
   }
 }
 
-chrome.runtime.onMessage.addListener((msg) => {
-  if (!msg) return;
+chrome.runtime.onMessage.addListener((msg, _sender) => {
+  if (!_sender || _sender.id !== chrome.runtime.id) return;
+  if (!msg || typeof msg.type !== "string") return;
   if (msg.type === "OFFSCREEN_ANNOUNCE" && msg.hash) announceHash(msg.hash);
   if (msg.type === "OFFSCREEN_STOP") stopSockets(msg.hash);
 });

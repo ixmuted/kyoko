@@ -97,42 +97,39 @@ SETTINGS_GUARDS_JS = r"""
 
   async function refreshStorageAndUsage() {
     try {
-      var st = await api('/api/state?force_storage=1');
+      var st = await api('poll', { refresh_storage: true });
       var desc = el('storageUsageDesc'), fill = el('storageUsageFill');
-      if (desc && fill && st) {
+      if (desc && fill && st && st.ok !== false) {
         var used = Number(st.storage_used || 0);
         var free = Number(st.vm_free || 0);
         var lim = Number(st.storage_limit_bytes || 0);
         var denom = lim > 0 ? lim : Math.max(1, used + free);
         var pct = used <= 0 ? 0 : Math.min(100, Math.max(2, Math.round((used / denom) * 100)));
-        var limText = lim > 0 ? (' / ' + fmtBytes(lim) + ' limit') : ' (No limit)';
-        desc.textContent = 'Kyoko is using ' + fmtBytes(used) + limText + ' \u2022 ' + fmtBytes(free) + ' free on disk';
+        var limText = lim > 0 ? (' / ' + fmtBytes(lim) + ' limit') : ' (Off)';
+        desc.textContent = 'Using ' + fmtBytes(used) + limText + ' \u2022 ' + fmtBytes(free) + ' free';
         fill.style.width = pct + '%';
         fill.classList.toggle('warn', lim > 0 && pct >= 85);
       }
       var dailyRow = document.querySelector('[data-setting-row="daily_data_limit"] .row-desc');
-      if (dailyRow && st) {
+      if (dailyRow && st && st.ok !== false) {
         var du = Number(st.daily_data_used || 0);
         var dl = Number(st.daily_data_limit_bytes || 0);
-        var base = 'Pauses transfers once daily data usage reaches this cap (resets at midnight). 0 = Unlimited.';
-        dailyRow.textContent = base + ' Used today: ' + fmtBytes(du) + (dl > 0 ? (' / ' + fmtBytes(dl)) : '') + '.';
+        dailyRow.textContent = 'Daily cap (0 = Off) \u2022 Today: ' + fmtBytes(du) + (dl > 0 ? (' / ' + fmtBytes(dl)) : '');
       }
       var batRow = document.querySelector('[data-setting-row="min_battery_percent"] .row-desc');
       if (batRow && st && st.battery_status) {
         var bs = st.battery_status;
-        var bBase = 'Pauses all active transfers and idles the engine when laptop battery drops to or below this level while unplugged. 0 = Off.';
         if (bs.has_battery && bs.percent != null) {
-          var stateTxt = bs.charging ? 'Plugged in' : 'On battery';
-          var pausedTxt = st.low_battery_paused ? ' \\u2022 Paused for low battery' : '';
-          batRow.textContent = bBase + ' Current: ' + bs.percent + '% (' + stateTxt + ')' + pausedTxt + '.';
-        } else {
-          batRow.textContent = bBase + ' Current: Desktop / AC power.';
+          var stateTxt = bs.charging ? 'Charging' : 'On battery';
+          var pausedTxt = st.low_battery_paused ? ' \u2022 Paused' : '';
+          batRow.textContent = 'Max 20% (0 = Off) \u2022 Now: ' + bs.percent + '% (' + stateTxt + ')' + pausedTxt;
         }
       }
     } catch (_) {}
   }
   refreshStorageAndUsage();
-  setInterval(refreshStorageAndUsage, 15000);
+  var _storagePollTimer = setInterval(refreshStorageAndUsage, 15000);
+  window.addEventListener('beforeunload', function () { clearInterval(_storagePollTimer); });
 })();
 """
 
@@ -541,7 +538,7 @@ def render_updates_widget(plat_label):
         '<div class="upd-actions">'
         f'<button class="btn sm" type="button" id="btnCheckUpd">{_ic("refresh-cw", 14)}<span>Check for updates</span></button>'
         f'<button class="btn sm primary hidden" type="button" id="btnInstallUpd">{_ic("download", 14)}<span id="btnInstallUpdLbl">Download &amp; install</span></button>'
-        f'<a class="btn btn-ghost sm" id="updRelLink" href="{E(RELEASES_URL)}" target="_blank" rel="noopener">{_ic("external-link", 14)}<span>Releases</span></a>'
+        f'<a class="btn btn-ghost sm" id="updRelLink" href="{E(RELEASES_URL)}" target="_blank" rel="noopener noreferrer">{_ic("external-link", 14)}<span>Releases</span></a>'
         '</div></div>'
         '<div class="upd-meta-grid">'
         f'<div class="upd-meta-cell"><span class="upd-meta-k">Installed version</span><span class="upd-meta-v mono">v{E(APP_VERSION)}</span></div>'
@@ -560,6 +557,7 @@ def render_updates_widget(plat_label):
 SETTINGS_JS = r"""
 (function () {
   var K = window.KYOKO, el = function (id) { return document.getElementById(id); };
+  function cssEsc(v) { return (window.CSS && CSS.escape) ? CSS.escape(String(v || '')) : String(v || '').replace(/["\\\]\[]/g, '\\$&'); }
   function isPhone() { return window.matchMedia && window.matchMedia('(max-width: 899px)').matches; }
   var cats = [], rules = [], serverSettings = {}, activeCat = 'general';
   var MODE_LABELS = { auto: 'Auto', normal: 'Normal', webtorrent: 'WebRTC', both: 'Both' };
@@ -572,7 +570,7 @@ SETTINGS_JS = r"""
   };
   /* Category navigation & hash deep links */
   function activateCat(id) {
-    if (!document.querySelector('[data-cat-pane="' + id + '"]')) id = 'general';
+    if (!id || !document.querySelector('[data-cat-pane="' + cssEsc(id) + '"]')) id = 'general';
     activeCat = id;
     $$('[data-cat-pane]').forEach(function (p) { p.hidden = p.dataset.catPane !== id; });
     $$('[data-cat-btn]').forEach(function (b) {
@@ -588,7 +586,7 @@ SETTINGS_JS = r"""
   });
   function syncHash() {
     var h = (location.hash || '').replace(/^#(?:sec-)?/, '');
-    if (h && document.querySelector('[data-cat-pane="' + h + '"]')) activateCat(h);
+    if (h && document.querySelector('[data-cat-pane="' + cssEsc(h) + '"]')) activateCat(h);
   }
   window.addEventListener('hashchange', syncHash);
   /* Standard / Advanced mode */
@@ -622,7 +620,7 @@ SETTINGS_JS = r"""
   var sInput = el('settingsSearchInput'), sPop = el('settingsSearchPopover'), sClear = el('settingsSearchClear');
   var sIndex = [], sMatches = [], sCursor = -1;
   function buildSearchIndex() {
-    var catMeta = {};
+    var catMeta = Object.create(null);
     $$('[data-cat-btn]').forEach(function (b) {
       var svg = b.querySelector('svg');
       catMeta[b.dataset.catBtn] = { label: (b.textContent || '').trim(), icon: svg ? svg.outerHTML : '' };
@@ -642,9 +640,16 @@ SETTINGS_JS = r"""
     });
   }
   function highlightMatch(text, query) {
-    var safe = esc(text), q = String(query || '').trim();
-    if (!q) return safe;
-    return safe.replace(new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'), '<mark class="hl-match">$1</mark>');
+    var raw = String(text == null ? '' : text), q = String(query || '').trim();
+    if (!q) return esc(raw);
+    var re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    var out = '', last = 0, m;
+    while ((m = re.exec(raw)) !== null) {
+      if (!m[0].length) break;
+      out += esc(raw.slice(last, m.index)) + '<mark class="hl-match">' + esc(m[0]) + '</mark>';
+      last = m.index + m[0].length;
+    }
+    return out + esc(raw.slice(last));
   }
   function closePop() { if (sPop) { sPop.setAttribute('data-open', 'false'); sCursor = -1; } }
   function paintCursor() {
@@ -671,11 +676,11 @@ SETTINGS_JS = r"""
   }
   function jumpToSetting(catId, fieldId) {
     closePop();
-    var target = document.querySelector('[data-setting-row="' + fieldId + '"]');
+    var target = document.querySelector('[data-setting-row="' + cssEsc(fieldId) + '"]');
     if (target && target.classList.contains('adv-only') && mode === 'standard') setMode('advanced');
     activateCat(catId);
     requestAnimationFrame(function () {
-      var row = document.querySelector('[data-setting-row="' + fieldId + '"]'); if (!row) return;
+      var row = document.querySelector('[data-setting-row="' + cssEsc(fieldId) + '"]'); if (!row) return;
       row.scrollIntoView({ behavior: 'smooth', block: 'center' });
       row.classList.remove('row-flash'); void row.offsetWidth; row.classList.add('row-flash');
       setTimeout(function () { row.classList.remove('row-flash'); }, 1200);
@@ -937,7 +942,7 @@ SETTINGS_JS = r"""
       });
       if (!okOff) {
         c.value = String((serverSettings && serverSettings.security_protection_level) || 'normal');
-        if (window.K && K.syncSelects) K.syncSelects();
+        if (c.tagName === 'SELECT') refreshSelect(c);
         return;
       }
     }
@@ -1008,18 +1013,30 @@ SETTINGS_JS = r"""
     if (r && r.ok && r.shortcuts) { shortcuts = Object.assign({}, r.shortcuts); K.shortcuts = Object.assign(K.shortcuts || {}, shortcuts); }
     renderShortcuts();
   }
+  var _activeScFinish = null;
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-sc-key]'); if (!b) return;
+    if (_activeScFinish) { _activeScFinish(null); _activeScFinish = null; }
     var key = b.dataset.scKey;
     $$('.sc-btn.recording').forEach(function (x) { x.classList.remove('recording'); });
     b.classList.add('recording'); b.textContent = 'Press key…'; window.__recordingShortcut = true;
     function finish(combo) {
+      if (_activeScFinish === finish) _activeScFinish = null;
       window.__recordingShortcut = false; document.removeEventListener('keydown', onKey, true); b.classList.remove('recording');
       if (combo) {
+        var prev = shortcuts[key];
         shortcuts[key] = combo; K.shortcuts = Object.assign(K.shortcuts || {}, shortcuts); b.textContent = combo;
-        act('save_shortcuts', { shortcuts: shortcuts }).then(function (r) { if (!r.ok) toast(r.error || 'Could not save', 'error'); });
+        act('save_shortcuts', { shortcuts: shortcuts }).then(function (r) {
+          if (!r.ok) {
+            shortcuts[key] = prev;
+            if (K.shortcuts) K.shortcuts[key] = prev;
+            b.textContent = prev || 'Unset';
+            toast(r.error || 'Could not save', 'error');
+          }
+        });
       } else b.textContent = shortcuts[key] || 'Unset';
     }
+    _activeScFinish = finish;
     function onKey(ev) {
       ev.preventDefault(); ev.stopPropagation();
       if (ev.key === 'Escape') { finish(null); return; }

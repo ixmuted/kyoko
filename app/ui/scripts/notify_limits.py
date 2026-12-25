@@ -36,10 +36,13 @@ NOTIFY_LIMITS_JS = r"""
     return clean.slice(0, Math.max(1, limit - 1)).trimEnd() + '…';
   };
 
+  var _AUDIO_DATA_URI_RE = /^data:audio\/(mpeg|mp3|wav|x-wav|ogg|mp4|aac|flac|opus|webm);base64,[A-Za-z0-9+/=\s]+$/i;
+  var _notifyAudioCtx = null;
+
   window.playNotifySound = function (overrideB64) {
-    var s = K.settings || {}, b64 = overrideB64 !== undefined ? overrideB64 : (s.notify_custom_sound_b64 || '');
+    var s = K.settings || {}, b64 = String(overrideB64 !== undefined ? overrideB64 : (s.notify_custom_sound_b64 || '')).trim();
     stopActiveNotifyAudio();
-    if (b64) {
+    if (b64 && _AUDIO_DATA_URI_RE.test(b64)) {
       try {
         var audio = new Audio(b64);
         audio.volume = 0.85;
@@ -56,7 +59,10 @@ NOTIFY_LIMITS_JS = r"""
     }
     try {
       var C = window.AudioContext || window.webkitAudioContext; if (!C) return;
-      var ctx = new C(), t = ctx.currentTime;
+      if (!_notifyAudioCtx || _notifyAudioCtx.state === 'closed') _notifyAudioCtx = new C();
+      var ctx = _notifyAudioCtx;
+      if (ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(function () {});
+      var t = ctx.currentTime;
       [587.33, 880].forEach(function (f, i) {
         var o = ctx.createOscillator(), g = ctx.createGain();
         o.type = 'sine'; o.frequency.setValueAtTime(f, t + i * 0.11);

@@ -21,5 +21,13 @@ pub extern "system" fn Java_com_kyoko_app_engine_AndroidTlsInit_nativeInit<'loca
         let _ = rustls_platform_verifier::android::init_with_env(env, context)?;
         Ok(())
     });
-    let _ = outcome.into_outcome();
+    match outcome.into_outcome() {
+        jni::Outcome::Ok(()) => {}
+        jni::Outcome::Err(e) => {
+            log::warn!("AndroidTlsInit failed: {e}");
+        }
+        jni::Outcome::Panic(_) => {
+            log::warn!("AndroidTlsInit panicked during TLS verifier initialization");
+        }
+    }
 }

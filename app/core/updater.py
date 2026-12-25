@@ -1,6 +1,8 @@
+import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -8,6 +10,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -22,6 +25,16 @@ COMPARE_API = f"https://api.github.com/repos/{GITHUB_REPO}/compare/{{base}}...{{
 RAW_FILE_URL = f"https://raw.githubusercontent.com/{GITHUB_REPO}/{{ref}}/{{path}}"
 CACHE_TTL_SEC = 600
 DELTA_MAX_FILES = 80
+MAX_BINARY_DOWNLOAD_BYTES = 250 * 1024 * 1024
+MAX_DELTA_FILE_BYTES = 10 * 1024 * 1024
+MAX_EXTRACT_BYTES = 500 * 1024 * 1024
+_ALLOWED_UPDATE_HOSTS = frozenset({
+    "github.com",
+    "api.github.com",
+    "objects.githubusercontent.com",
+    "raw.githubusercontent.com",
+    "codeload.github.com",
+})
 SLIM_WEB_KEEP_TOP = frozenset({"main.py", "requirements.txt", "app", "extension"})
 SLIM_WEB_PRESERVE_RUNTIME = frozenset({
     ".kyoko_commit", ".kyoko", ".venv", "venv", ".env",
@@ -37,9 +50,24 @@ RUNTIME_REBUILD_PATHS = frozenset({
     "pyproject.toml",
 })
 _SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 _cache_lock = threading.Lock()
 _cache = {"ts": 0.0, "data": None}
+
+def _is_trusted_update_url(url):
+    try:
+        p = urllib.parse.urlparse(str(url or ""))
+        return p.scheme.lower() == "https" and (p.hostname or "").lower() in _ALLOWED_UPDATE_HOSTS
+    except Exception:
+        return False
+
+class _TrustedUpdateRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, hdrs, newurl):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        if not _is_trusted_update_url(resolved):
+            raise urllib.error.URLError(f"Refused redirect to untrusted update host: {resolved}")
+        return super().redirect_request(req, fp, code, msg, hdrs, resolved)
 
 def parse_version(tag):
     clean = re.sub(r"^[^0-9]*", "", str(tag or "").strip())
@@ -257,7 +285,7 @@ def _partition_diff_files(diff_files, allowed_fn):
 
 def _download_changed_files(head_ref, rel_paths, staging_dir):
     total = len(rel_paths)
-    _set_prog("downloading", 0, max(1, total), f"Downloading {total} updated file{'s' if total != 1 else ''}…")
+    _set_prog("downloading", 0, max(1, total), f"Downloading {total} updated file{'s' if total != 1 else ''}…", unit="files")
     base_real = os.path.realpath(staging_dir)
     for idx, rel in enumerate(rel_paths, 1):
         if not _is_safe_rel_path(rel):
@@ -270,8 +298,21 @@ def _download_changed_files(head_ref, rel_paths, staging_dir):
         url = RAW_FILE_URL.format(ref=urllib.parse.quote(str(head_ref), safe=""), path=enc_path)
         req = urllib.request.Request(url, headers={"User-Agent": f"KYOKO/{APP_VERSION}"})
         with urllib.request.urlopen(req, timeout=30) as resp, open(dest, "wb") as out:
-            shutil.copyfileobj(resp, out, length=65536)
-        _set_prog("downloading", idx, total, f"Updated {idx}/{total} files…")
+            geturl = getattr(resp, "geturl", None)
+            if callable(geturl):
+                final_url = geturl()
+                if final_url and not _is_trusted_update_url(final_url):
+                    raise ValueError(f"Refused redirect to untrusted update host: {final_url}")
+            written = 0
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > MAX_DELTA_FILE_BYTES:
+                    raise ValueError(f"Delta file exceeds size limit: {rel}")
+                out.write(chunk)
+        _set_prog("downloading", idx, total, f"Updated {idx}/{total} files…", unit="files")
 
 def _apply_staged_changes(staging_dir, dest_root, fetched_paths, delete_paths):
     dest_real = os.path.realpath(dest_root)
@@ -433,16 +474,17 @@ def check_update(force=False):
             return info
         remote_sha = str(cm.get("sha") or "").strip().lower()
         local_sha = _local_commit()
+        valid_local = bool(_SHA_RE.match(local_sha))
         short_r = remote_sha[:7]
-        short_l = local_sha[:7]
+        short_l = local_sha[:7] if valid_local else ""
         msg = str(((cm.get("commit") or {}).get("message") or "")).strip()
-        same = bool(local_sha and remote_sha and (remote_sha.startswith(local_sha) or local_sha.startswith(remote_sha)))
+        same = bool(valid_local and _SHA_RE.match(remote_sha) and (remote_sha.startswith(local_sha) or local_sha.startswith(remote_sha)))
         has_upd = bool(remote_sha and not same)
         info.update({
             "latest": short_r or APP_VERSION,
             "tag": "main",
             "update_channel": "commit",
-            "update_mode": "git" if info["is_git"] else ("delta" if local_sha else "full"),
+            "update_mode": "git" if info["is_git"] else ("delta" if valid_local else "full"),
             "current_commit": short_l,
             "latest_commit": short_r,
             "latest_commit_full": remote_sha,
@@ -453,6 +495,8 @@ def check_update(force=False):
             "asset_name": "",
             "asset_url": "",
             "asset_size": 0,
+            "asset_sha256": "",
+            "asset_sha256_url": "",
             "colab_cmd": "!git -C /content/kyoko pull --ff-only" if plat == "colab" else "",
             "checked_at": int(now),
         })
@@ -473,7 +517,20 @@ def check_update(force=False):
 
         tag = str(rel.get("tag_name") or "").strip()
         latest = tag.lstrip("vV") or APP_VERSION
-        asset = _asset_match(rel.get("assets") or [], plat)
+        assets = rel.get("assets") or []
+        asset = _asset_match(assets, plat)
+        asset_sha256 = ""
+        asset_sha256_url = ""
+        if asset:
+            raw_digest = str(asset.get("digest") or "").strip().lower()
+            if raw_digest.startswith("sha256:") and _SHA256_RE.match(raw_digest[7:]):
+                asset_sha256 = raw_digest[7:]
+            else:
+                want_sum = str(asset.get("name") or "").lower() + ".sha256"
+                for ca in assets:
+                    if str(ca.get("name") or "").lower() == want_sum:
+                        asset_sha256_url = str(ca.get("browser_download_url") or "")
+                        break
         rel_has_upd = parse_version(latest) > parse_version(APP_VERSION)
         info.update({
             "latest": latest,
@@ -486,6 +543,8 @@ def check_update(force=False):
             "asset_name": str(asset.get("name") or "") if asset else "",
             "asset_url": str(asset.get("browser_download_url") or "") if asset else "",
             "asset_size": int(asset.get("size") or 0) if asset else 0,
+            "asset_sha256": asset_sha256,
+            "asset_sha256_url": asset_sha256_url,
             "checked_at": int(now),
         })
 
@@ -529,54 +588,122 @@ def check_update(force=False):
     return info
 
 _prog_lock = threading.Lock()
-_progress = {"phase": "idle", "done": 0, "total": 0, "pct": 0, "msg": ""}
+_progress = {"phase": "idle", "done": 0, "total": 0, "pct": 0, "unit": "bytes", "msg": ""}
 
-def _set_prog(phase, done=0, total=0, msg=""):
+def _set_prog(phase, done=0, total=0, msg="", unit="bytes"):
     pct = int(min(100, (done * 100) / total)) if total > 0 else (100 if phase in ("restarting", "done") else 0)
     with _prog_lock:
-        _progress.update({"phase": phase, "done": int(done), "total": int(total), "pct": pct, "msg": str(msg or "")})
+        _progress.update({
+            "phase": phase,
+            "done": int(done),
+            "total": int(total),
+            "pct": pct,
+            "unit": str(unit or "bytes"),
+            "msg": str(msg or ""),
+        })
 
 def get_update_progress():
     with _prog_lock:
         return {"ok": True, **dict(_progress)}
 
-def _download_file(url, dest_path, total_hint=0):
+def _download_file(url, dest_path, total_hint=0, max_bytes=MAX_BINARY_DOWNLOAD_BYTES):
+    if not _is_trusted_update_url(url):
+        raise ValueError("Refused untrusted update download URL.")
+    opener = urllib.request.build_opener(_TrustedUpdateRedirectHandler())
     req = urllib.request.Request(url, headers={"User-Agent": f"KYOKO/{APP_VERSION}"})
-    with urllib.request.urlopen(req, timeout=90) as resp, open(dest_path, "wb") as out:
-        hdr_len = int(resp.headers.get("Content-Length") or 0)
-        total = hdr_len or int(total_hint or 0)
+    with opener.open(req, timeout=90) as resp, open(dest_path, "wb") as out:
+        raw_hdr_len = resp.headers.get("Content-Length") if getattr(resp, "headers", None) else None
+        try:
+            hdr_len = int(raw_hdr_len or 0)
+        except (ValueError, TypeError):
+            hdr_len = 0
+        if hdr_len > max_bytes:
+            raise ValueError("Update download exceeds maximum allowed size.")
+        total = max(0, hdr_len or int(total_hint or 0))
         done = 0
-        _set_prog("downloading", 0, total, "Downloading update…")
+        _set_prog("downloading", 0, total, "Downloading update…", unit="bytes")
         while True:
             chunk = resp.read(65536)
             if not chunk:
                 break
-            out.write(chunk)
             done += len(chunk)
+            if done > max_bytes:
+                raise ValueError("Update download exceeded maximum allowed size.")
+            out.write(chunk)
             _set_prog("downloading", done, total, "Downloading update…")
     _set_prog("extracting", done, done or total, "Extracting files…")
 
-def _safe_extract_zip(zf, dest_dir):
-    base = os.path.realpath(dest_dir)
-    for info in zf.infolist():
-        if info.filename.startswith(("/", "\\")) or ".." in info.filename.replace("\\", "/").split("/"):
-            raise ValueError(f"Unsafe zip member path: {info.filename}")
-        target = os.path.realpath(os.path.join(base, info.filename))
-        if target != base and not target.startswith(base + os.sep):
-            raise ValueError(f"Zip slip blocked: {info.filename}")
-    zf.extractall(dest_dir)
+def _verify_sha256_file(path, expected_hex):
+    want = str(expected_hex or "").strip().lower()
+    if not _SHA256_RE.match(want):
+        return False
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest().lower() == want
 
-def _safe_extract_tar(tf, dest_dir):
+def _fetch_expected_sha256(status):
+    digest = str((status or {}).get("asset_sha256") or "").strip().lower()
+    if _SHA256_RE.match(digest):
+        return digest
+    sum_url = str((status or {}).get("asset_sha256_url") or "").strip()
+    if not sum_url or not _is_trusted_update_url(sum_url):
+        return ""
+    try:
+        opener = urllib.request.build_opener(_TrustedUpdateRedirectHandler())
+        req = urllib.request.Request(sum_url, headers={"User-Agent": f"KYOKO/{APP_VERSION}"})
+        with opener.open(req, timeout=15) as resp:
+            text = resp.read(4096).decode("utf-8", errors="ignore").strip()
+        m = re.search(r"\b([0-9a-fA-F]{64})\b", text)
+        return m.group(1).lower() if m else ""
+    except Exception:
+        return ""
+
+def _safe_extract_zip(zf, dest_dir, max_total_bytes=MAX_EXTRACT_BYTES):
     base = os.path.realpath(dest_dir)
+    total_size = 0
+    safe_members = []
+    for info in zf.infolist():
+        mode = (info.external_attr >> 16) & 0o170000
+        if mode == 0o120000:
+            continue
+        name = info.filename
+        if "\x00" in name or name.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", name):
+            raise ValueError(f"Unsafe zip member path: {name}")
+        if ".." in name.replace("\\", "/").split("/"):
+            raise ValueError(f"Unsafe zip member path: {name}")
+        target = os.path.realpath(os.path.join(base, name))
+        if target != base and not target.startswith(base + os.sep):
+            raise ValueError(f"Zip slip blocked: {name}")
+        total_size += max(0, int(info.file_size or 0))
+        if total_size > max_total_bytes:
+            raise ValueError("Update archive exceeds maximum extracted size limit.")
+        safe_members.append(info)
+    for info in safe_members:
+        zf.extract(info, dest_dir)
+
+def _safe_extract_tar(tf, dest_dir, max_total_bytes=MAX_EXTRACT_BYTES):
+    base = os.path.realpath(dest_dir)
+    total_size = 0
     safe_members = []
     for m in tf.getmembers():
-        if m.issym() or m.islnk() or m.isdev():
+        if m.issym() or m.islnk() or m.isdev() or m.isfifo():
             continue
-        if m.name.startswith(("/", "\\")) or ".." in m.name.replace("\\", "/").split("/"):
-            raise ValueError(f"Unsafe tar member path: {m.name}")
-        target = os.path.realpath(os.path.join(base, m.name))
+        name = m.name
+        if "\x00" in name or name.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", name):
+            raise ValueError(f"Unsafe tar member path: {name}")
+        if ".." in name.replace("\\", "/").split("/"):
+            raise ValueError(f"Unsafe tar member path: {name}")
+        target = os.path.realpath(os.path.join(base, name))
         if target != base and not target.startswith(base + os.sep):
-            raise ValueError(f"Tar slip blocked: {m.name}")
+            raise ValueError(f"Tar slip blocked: {name}")
+        total_size += max(0, int(m.size or 0))
+        if total_size > max_total_bytes:
+            raise ValueError("Update archive exceeds maximum extracted size limit.")
         safe_members.append(m)
     tf.extractall(dest_dir, members=safe_members)
 
@@ -601,22 +728,26 @@ def _schedule_process_restart(plat, on_before_exit=None):
     if getattr(sys, "frozen", False) and plat == "windows":
         exe_path = _current_exe_path()
         app_dir = os.path.dirname(exe_path)
-        pid = os.getpid()
+        pid = str(os.getpid())
         tmp_dir = tempfile.mkdtemp(prefix="kyoko_restart_")
         bat = os.path.join(tmp_dir, "restart_kyoko.bat")
         with open(bat, "w", encoding="utf-8") as fh:
             fh.write(
                 "@echo off\n"
-                f"set PID={pid}\n"
                 ":wait\n"
-                "tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\n"
+                'tasklist /FI "PID eq %KYOKO_PID%" 2>NUL | find "%KYOKO_PID%" >NUL\n'
                 "if %ERRORLEVEL%==0 (timeout /t 1 /nobreak >NUL & goto wait)\n"
-                f'cd /d "{app_dir}"\n'
-                f'start "" "{exe_path}"\n'
-                f'rmdir /S /Q "{tmp_dir}"\n'
+                'cd /d "%KYOKO_APP_DIR%"\n'
+                'start "" "%KYOKO_EXE_PATH%"\n'
+                'rmdir /S /Q "%KYOKO_TMP_DIR%"\n'
             )
+        env = dict(os.environ)
+        env["KYOKO_PID"] = pid
+        env["KYOKO_APP_DIR"] = app_dir
+        env["KYOKO_EXE_PATH"] = exe_path
+        env["KYOKO_TMP_DIR"] = tmp_dir
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-        subprocess.Popen(["cmd.exe", "/c", bat], creationflags=flags, close_fds=True)
+        subprocess.Popen(["cmd.exe", "/c", bat], env=env, creationflags=flags, close_fds=True)
 
         def _finish_win():
             _safe_before_exit(on_before_exit)
@@ -668,8 +799,7 @@ def _apply_git_update(on_before_exit=None):
         if stashed:
             pop = subprocess.run(["git", "-C", root, "stash", "pop"], capture_output=True, text=True, timeout=20)
             if pop.returncode != 0:
-                subprocess.run(["git", "-C", root, "reset", "--hard", "HEAD"], capture_output=True, text=True, timeout=20)
-                stash_note = " Your local edits were saved in git stash."
+                stash_note = " Local edits had conflicts during stash pop; please inspect `git status` and `git stash list`."
         _save_local_commit(_local_commit())
         if "already up to date" in (pull.stdout or "").lower():
             _set_prog("done", 1, 1, "Already up to date.")
@@ -742,6 +872,7 @@ def _try_source_delta_update(root, local_sha, remote_ref, slim_web, label, on_be
 
 def _apply_source_zip_update(on_before_exit=None):
     root = _repo_root()
+    root_real = os.path.realpath(root)
     skip = {".git", ".kyoko", "__pycache__", "venv", ".venv", "node_modules", ".env"}
     slim_web = detect_platform() == "web" and not getattr(sys, "frozen", False) and not _is_git_checkout()
     status = check_update(force=True)
@@ -750,7 +881,7 @@ def _apply_source_zip_update(on_before_exit=None):
     local_sha = _local_commit()
     label = status.get("latest_commit") or ref
 
-    if local_sha and remote_sha and (remote_sha.startswith(local_sha) or local_sha.startswith(remote_sha)):
+    if _SHA_RE.match(local_sha) and _SHA_RE.match(remote_sha) and (remote_sha.startswith(local_sha) or local_sha.startswith(remote_sha)):
         _set_prog("done", 1, 1, "Already up to date.")
         return {"ok": True, "restarting": False, "delta": True, "files_updated": 0, "msg": "Already up to date."}
 
@@ -766,41 +897,54 @@ def _apply_source_zip_update(on_before_exit=None):
         if delta_res is not None:
             return delta_res
 
-    zip_url = f"https://api.github.com/repos/{GITHUB_REPO}/zipball/{ref}"
+    zip_url = f"https://api.github.com/repos/{GITHUB_REPO}/zipball/{urllib.parse.quote(ref, safe='')}"
+    tmp_dir = None
     try:
         tmp_dir = tempfile.mkdtemp(prefix="kyoko_src_upd_")
         zip_path = os.path.join(tmp_dir, "source.zip")
         _download_file(zip_url, zip_path)
         extract_dir = os.path.join(tmp_dir, "extracted")
         os.makedirs(extract_dir, exist_ok=True)
-        with zipfile.ZipFile(zip_path, "r") as zf: _safe_extract_zip(zf, extract_dir)
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            _safe_extract_zip(zf, extract_dir)
         entries = [os.path.join(extract_dir, d) for d in os.listdir(extract_dir) if os.path.isdir(os.path.join(extract_dir, d))]
         src_root = entries[0] if len(entries) == 1 else extract_dir
-        for dirpath, dirnames, filenames in os.walk(src_root):
+        for dirpath, dirnames, filenames in os.walk(src_root, followlinks=False):
             rel = os.path.relpath(dirpath, src_root)
             if rel == ".":
                 if slim_web:
-                    dirnames[:] = [d for d in dirnames if d in SLIM_WEB_KEEP_TOP and d not in skip]
+                    dirnames[:] = [d for d in dirnames if d in SLIM_WEB_KEEP_TOP and d not in skip and not os.path.islink(os.path.join(dirpath, d))]
                 else:
-                    dirnames[:] = [d for d in dirnames if d not in skip]
+                    dirnames[:] = [d for d in dirnames if d not in skip and not os.path.islink(os.path.join(dirpath, d))]
             else:
-                dirnames[:] = [d for d in dirnames if d not in skip]
-            dest_dir = root if rel == "." else os.path.join(root, rel)
+                dirnames[:] = [d for d in dirnames if d not in skip and not os.path.islink(os.path.join(dirpath, d))]
+            dest_dir = root_real if rel == "." else os.path.realpath(os.path.join(root_real, rel))
+            if dest_dir != root_real and not dest_dir.startswith(root_real + os.sep):
+                raise ValueError(f"Update destination escape blocked: {rel}")
             os.makedirs(dest_dir, exist_ok=True)
             for fname in filenames:
                 if rel == "." and slim_web and fname not in SLIM_WEB_KEEP_TOP:
                     continue
                 if fname not in skip:
-                    shutil.copy2(os.path.join(dirpath, fname), os.path.join(dest_dir, fname))
+                    src_f = os.path.join(dirpath, fname)
+                    if os.path.islink(src_f):
+                        continue
+                    dst_f = os.path.realpath(os.path.join(dest_dir, fname))
+                    if dst_f != root_real and not dst_f.startswith(root_real + os.sep):
+                        raise ValueError(f"Update file escape blocked: {fname}")
+                    shutil.copy2(src_f, dst_f)
         if slim_web:
             prune_non_web_files(root=root, silent=True)
-        shutil.rmtree(tmp_dir, ignore_errors=True)
-        if status.get("latest_commit_full"): _save_local_commit(status["latest_commit_full"])
+        if status.get("latest_commit_full"):
+            _save_local_commit(status["latest_commit_full"])
         _schedule_process_restart("web", on_before_exit)
         return {"ok": True, "restarting": True, "delta": False, "msg": f"Updated to {label}. Restarting KYOKO…"}
     except Exception as exc:
         _set_prog("idle", 0, 0, "")
         return {"ok": False, "error": f"Source ZIP update failed: {exc}", "open_url": status.get("html_url") or RELEASES_URL}
+    finally:
+        if tmp_dir:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 def _try_overlay_delta_update(plat, status, on_before_exit=None):
     """Apply changed-files-only app/ overlay update for frozen Windows/Linux binaries.
@@ -855,7 +999,8 @@ def _try_overlay_delta_update(plat, status, on_before_exit=None):
         fp_path = os.path.join(ov_root, ".kyoko_base_bin")
         if not need_seed and fp:
             try:
-                old_fp = open(fp_path, "r", encoding="utf-8").read().strip()
+                with open(fp_path, "r", encoding="utf-8") as fh:
+                    old_fp = fh.read().strip()
                 if old_fp and old_fp != fp:
                     need_seed = True
             except OSError:
@@ -936,6 +1081,11 @@ def apply_update(asset_url="", asset_name="", on_before_exit=None):
         tmp_dir = tempfile.mkdtemp(prefix="kyoko_update_")
         archive_path = os.path.join(tmp_dir, os.path.basename(asset_name or "update.bin"))
         _download_file(asset_url, archive_path)
+        expected_sha256 = _fetch_expected_sha256(status)
+        if expected_sha256 and not _verify_sha256_file(archive_path, expected_sha256):
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            _set_prog("idle", 0, 0, "")
+            return {"ok": False, "error": "Update checksum (SHA-256) verification failed.", "open_url": asset_url}
         extract_dir = os.path.join(tmp_dir, "extracted")
         os.makedirs(extract_dir, exist_ok=True)
         low = archive_path.lower()
@@ -965,43 +1115,54 @@ def apply_update(asset_url="", asset_name="", on_before_exit=None):
         if plat == "windows":
             bat = os.path.join(tmp_dir, "apply_update.bat")
             win_copy = (
-                f'copy /Y "{archive_path}" "{exe_path}" >NUL\n'
+                'copy /Y "%KYOKO_ARCHIVE_PATH%" "%KYOKO_EXE_PATH%" >NUL\n'
                 if single_file_replace
-                else f'xcopy /E /Y /I "{src_dir}\\*" "{app_dir}\\" >NUL\n'
+                else 'xcopy /E /Y /I "%KYOKO_SRC_DIR%\\*" "%KYOKO_APP_DIR%\\" >NUL\n'
             )
             with open(bat, "w", encoding="utf-8") as fh:
                 fh.write(
                     "@echo off\n"
-                    f"set PID={pid}\n"
                     ":wait\n"
-                    "tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\n"
+                    'tasklist /FI "PID eq %KYOKO_PID%" 2>NUL | find "%KYOKO_PID%" >NUL\n'
                     "if %ERRORLEVEL%==0 (timeout /t 1 /nobreak >NUL & goto wait)\n"
                     "taskkill /F /IM aria2c.exe >NUL 2>&1\n"
                     + win_copy
-                    + f'cd /d "{app_dir}"\n'
-                    + f'start "" "{exe_path}"\n'
-                    + f'rmdir /S /Q "{tmp_dir}"\n'
+                    + 'cd /d "%KYOKO_APP_DIR%"\n'
+                    + 'start "" "%KYOKO_EXE_PATH%"\n'
+                    + 'rmdir /S /Q "%KYOKO_TMP_DIR%"\n'
                 )
+            env = dict(os.environ)
+            env["KYOKO_PID"] = str(pid)
+            env["KYOKO_APP_DIR"] = app_dir
+            env["KYOKO_EXE_PATH"] = exe_path
+            env["KYOKO_ARCHIVE_PATH"] = archive_path
+            env["KYOKO_SRC_DIR"] = src_dir
+            env["KYOKO_TMP_DIR"] = tmp_dir
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-            subprocess.Popen(["cmd.exe", "/c", bat], creationflags=flags, close_fds=True)
+            subprocess.Popen(["cmd.exe", "/c", bat], env=env, creationflags=flags, close_fds=True)
         else:
             sh = os.path.join(tmp_dir, "apply_update.sh")
+            q_exe = shlex.quote(exe_path)
+            q_app = shlex.quote(app_dir)
+            q_arc = shlex.quote(archive_path)
+            q_src = shlex.quote(src_dir)
+            q_tmp = shlex.quote(tmp_dir)
             lin_copy = (
-                f'cp -f "{archive_path}" "{exe_path}"\n'
+                f"cp -f {q_arc} {q_exe}\n"
                 if single_file_replace
-                else f'cp -rf --remove-destination "{src_dir}/." "{app_dir}/" 2>/dev/null || cp -rf "{src_dir}/." "{app_dir}/"\n'
+                else f"cp -rf --remove-destination {q_src}/. {q_app}/ 2>/dev/null || cp -rf {q_src}/. {q_app}/\n"
             )
             with open(sh, "w", encoding="utf-8") as fh:
                 fh.write(
                     "#!/bin/sh\n"
-                    f"while kill -0 {pid} 2>/dev/null; do sleep 0.5; done\n"
-                    f'rm -f "{exe_path}" 2>/dev/null || true\n'
+                    f"while kill -0 {int(pid)} 2>/dev/null; do sleep 0.5; done\n"
+                    f"rm -f {q_exe} 2>/dev/null || true\n"
                     + lin_copy
-                    + f'chmod +x "{exe_path}" 2>/dev/null || true\n'
-                    + f'cd "{app_dir}" && nohup "{exe_path}" >/dev/null 2>&1 &\n'
-                    + f'rm -rf "{tmp_dir}"\n'
+                    + f"chmod +x {q_exe} 2>/dev/null || true\n"
+                    + f"cd {q_app} && nohup {q_exe} >/dev/null 2>&1 &\n"
+                    + f"rm -rf {q_tmp}\n"
                 )
-            os.chmod(sh, 0o755)
+            os.chmod(sh, 0o700)
             subprocess.Popen(["/bin/sh", sh], start_new_session=True, close_fds=True)
 
         _set_prog("restarting", 1, 1, "Restarting KYOKO…")

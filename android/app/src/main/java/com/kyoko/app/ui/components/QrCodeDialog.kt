@@ -21,8 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -31,6 +30,7 @@ import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
+import com.kyoko.app.util.MediaExportHelper
 
 @Composable
 fun QrCodeDialog(
@@ -42,7 +42,7 @@ fun QrCodeDialog(
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -135,7 +135,7 @@ fun QrCodeDialog(
                     icon = KyokoIconName.Copy,
                     primary = true,
                     onClick = {
-                        clipboard.setText(AnnotatedString(magnet))
+                        MediaExportHelper.copySensitiveToClipboard(context, "Magnet URI", magnet)
                         onCopied()
                     },
                     modifier = Modifier.weight(1f),

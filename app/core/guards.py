@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import tempfile
 import time
 import urllib.parse
@@ -15,7 +16,8 @@ UPLOAD_CHUNK_BYTES = 256 * 1024
 DISK_HEADROOM_BYTES = 64 * 1024 * 1024
 STAGING_TTL_SECONDS = 6 * 3600
 MAX_JSON_DEPTH = 20
-MAX_JSON_NODES = 5000
+MAX_JSON_NODES = 50000
+MAX_JSON_CONTAINERS = 5000
 MAX_TRACKERS = 64
 MAX_WEB_SEEDS = 16
 MAX_MAGNET_LEN = 16384
@@ -29,6 +31,7 @@ MAX_BATCH_IDS = 500
 MAX_PAGE_NUM = 100000
 
 _CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_BIDI_RE = re.compile(r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _CRLF_RE = re.compile(r"[\r\n]+")
 _BATCH_RE = re.compile(r"^[a-zA-Z0-9_-]{6,64}$")
 _HEX40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
@@ -41,6 +44,41 @@ _WIN_RESERVED = frozenset({
 _TRACKER_SCHEMES = frozenset({"http", "https", "udp", "ws", "wss"})
 _WEB_SEED_SCHEMES = frozenset({"http", "https"})
 _VALID_PIECE_LENGTHS = frozenset(1 << n for n in range(14, 27))
+_NON_PUBLIC_NETS = (
+    ipaddress.ip_network("0.0.0.0/8"),
+    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("192.0.0.0/24"),
+    ipaddress.ip_network("192.0.2.0/24"),
+    ipaddress.ip_network("198.18.0.0/15"),
+    ipaddress.ip_network("198.51.100.0/24"),
+    ipaddress.ip_network("203.0.113.0/24"),
+    ipaddress.ip_network("240.0.0.0/4"),
+    ipaddress.ip_network("::/96"),
+    ipaddress.ip_network("64:ff9b::/96"),
+    ipaddress.ip_network("64:ff9b:1::/48"),
+    ipaddress.ip_network("2002::/16"),
+    ipaddress.ip_network("2001:0000::/32"),
+    ipaddress.ip_network("fec0::/10"),
+)
+
+def is_non_public_ip(ip):
+    """Return True if an IPv4/IPv6 address (incl. mapped/CGNAT/special ranges) is non-public."""
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        ip = mapped
+    if (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    ):
+        return True
+    for net in _NON_PUBLIC_NETS:
+        if ip.version == net.version and ip in net:
+            return True
+    return False
 
 def strip_control_chars(value, max_len=0):
     """Strip NUL and non-printable control chars and optionally cap length."""
@@ -75,10 +113,10 @@ def parse_content_length(raw_header, max_bytes):
     return True, clen, 200, ""
 
 def is_valid_host(host_header, lan_enabled=False, ip_checker=None):
-    """DNS-rebinding guard: reject unexpected Host headers."""
+    """DNS-rebinding guard: reject empty or unexpected Host headers."""
     raw = str(host_header or "").strip().lower()
     if not raw:
-        return True
+        return False
     if raw.startswith("["):
         end = raw.find("]")
         if end < 0:
@@ -101,10 +139,11 @@ def is_valid_host(host_header, lan_enabled=False, ip_checker=None):
     except ValueError:
         return False
 
-def check_json_depth(obj, max_depth=MAX_JSON_DEPTH, max_nodes=MAX_JSON_NODES):
-    """Guard against deeply nested or oversized JSON AST DoS attacks."""
+def check_json_depth(obj, max_depth=MAX_JSON_DEPTH, max_nodes=MAX_JSON_NODES, max_containers=MAX_JSON_CONTAINERS):
+    """Guard against deeply nested or oversized JSON AST DoS attacks (counts scalars and containers)."""
     stack = [(obj, 0)]
     nodes = 0
+    containers = 0
     while stack:
         cur, depth = stack.pop()
         if depth > max_depth:
@@ -113,13 +152,27 @@ def check_json_depth(obj, max_depth=MAX_JSON_DEPTH, max_nodes=MAX_JSON_NODES):
         if nodes > max_nodes:
             return False
         if isinstance(cur, dict):
+            containers += 1
+            if containers > max_containers:
+                return False
             for v in cur.values():
                 if isinstance(v, (dict, list)):
                     stack.append((v, depth + 1))
+                else:
+                    nodes += 1
+                    if nodes > max_nodes:
+                        return False
         elif isinstance(cur, list):
+            containers += 1
+            if containers > max_containers:
+                return False
             for v in cur:
                 if isinstance(v, (dict, list)):
                     stack.append((v, depth + 1))
+                else:
+                    nodes += 1
+                    if nodes > max_nodes:
+                        return False
     return True
 
 def sanitize_batch_id(raw):
@@ -128,8 +181,8 @@ def sanitize_batch_id(raw):
     return s if _BATCH_RE.match(s) else ""
 
 def sanitize_upload_name(raw, fallback="file.bin"):
-    """Sanitize a filename against traversal, NULs, hidden files, and Windows reserved names."""
-    s = strip_control_chars(urllib.parse.unquote(str(raw or ""))).replace("\\", "/")
+    """Sanitize a filename against traversal, NULs, BiDi spoof chars, hidden files, and Windows reserved names."""
+    s = _BIDI_RE.sub("", strip_control_chars(urllib.parse.unquote(str(raw or "")))).replace("\\", "/")
     s = os.path.basename(s).strip(" .")
     s = re.sub(r'[<>:"/\\|?*]+', "_", s)
     s = re.sub(r"\s+", " ", s).strip(" .")
@@ -165,12 +218,20 @@ def has_symlink_component(path, stop_at):
 
 def has_disk_headroom(target_dir, needed_bytes, reserve_bytes=DISK_HEADROOM_BYTES):
     """Verify sufficient free disk space before writing a large upload."""
+    probe = os.path.abspath(str(target_dir or "."))
     try:
-        os.makedirs(target_dir, exist_ok=True)
-        usage = shutil.disk_usage(target_dir)
+        os.makedirs(probe, exist_ok=True)
+    except OSError:
+        while probe and not os.path.exists(probe):
+            parent = os.path.dirname(probe)
+            if parent == probe:
+                break
+            probe = parent
+    try:
+        usage = shutil.disk_usage(probe or ".")
         return usage.free >= max(0, int(needed_bytes)) + int(reserve_bytes)
     except Exception:
-        return True
+        return False
 
 def cleanup_stale_staging(staging_root, ttl_seconds=STAGING_TTL_SECONDS):
     """Remove abandoned upload staging directories older than ttl_seconds."""
@@ -193,8 +254,8 @@ def cleanup_stale_staging(staging_root, ttl_seconds=STAGING_TTL_SECONDS):
         pass
     return removed
 
-def atomic_write_bytes(path, data):
-    """Crash-safe atomic write (write temp + flush/fsync + os.replace)."""
+def atomic_write_bytes(path, data, mode=0o600):
+    """Crash-safe atomic write (write temp + chmod + flush/fsync + os.replace)."""
     parent = os.path.dirname(os.path.abspath(path)) or "."
     os.makedirs(parent, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(prefix=".kyoko_tmp_", dir=parent)
@@ -206,7 +267,19 @@ def atomic_write_bytes(path, data):
                 os.fsync(f.fileno())
             except OSError:
                 pass
+        try:
+            os.chmod(tmp_path, mode)
+        except OSError:
+            pass
         os.replace(tmp_path, path)
+        try:
+            dir_fd = os.open(parent, os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass
     except Exception:
         try:
             os.unlink(tmp_path)
@@ -214,30 +287,28 @@ def atomic_write_bytes(path, data):
             pass
         raise
 
-def atomic_write_json(path, obj):
+def atomic_write_json(path, obj, mode=0o600):
     """Crash-safe atomic JSON persistence."""
     raw = json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8")
-    atomic_write_bytes(path, raw)
+    atomic_write_bytes(path, raw, mode=mode)
 
 def _is_blocked_ssrf_host(host):
-    h = (host or "").strip().lower().strip("[]")
+    h = (host or "").strip().lower().strip("[]").rstrip(".")
     if not h or h in ("localhost", "localhost.localdomain", "0.0.0.0", "::", "::1"):
         return True
     try:
         ip = ipaddress.ip_address(h)
-        mapped = getattr(ip, "ipv4_mapped", None)
-        if mapped is not None:
-            ip = mapped
-        return (
-            ip.is_private
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_multicast
-            or ip.is_reserved
-            or ip.is_unspecified
-        )
+        return is_non_public_ip(ip)
     except ValueError:
-        return h.endswith(".local") or h.endswith(".internal") or h.endswith(".localhost")
+        pass
+    # Catch legacy decimal/hex/octal/shorthand IPv4 literals (e.g. 2130706433, 0x7f000001, 0177.0.0.1, 127.1)
+    try:
+        packed = socket.inet_aton(h)
+        ip = ipaddress.IPv4Address(packed)
+        return is_non_public_ip(ip)
+    except OSError:
+        pass
+    return h.endswith(".local") or h.endswith(".internal") or h.endswith(".localhost")
 
 def is_safe_http_url(url, allow_schemes=_WEB_SEED_SCHEMES, block_private=True):
     """Validate URL scheme and block SSRF targets (file://, metadata IPs, loopback)."""
@@ -364,8 +435,20 @@ def clamp_page(page, page_size, total, min_ps=5, max_ps=100, default_ps=15):
     return pg, ps, total_pages, start
 
 def is_safe_xml(raw):
-    head = str(raw or "")[:4096].lower()
-    return ("<!doctype" not in head) and ("<!entity" not in head)
+    if isinstance(raw, (bytes, bytearray)):
+        b = bytes(raw)
+        if b.startswith((b"\xff\xfe", b"\xfe\xff")):
+            text = b.decode("utf-16", errors="ignore")
+        elif b.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+            text = b.decode("utf-32", errors="ignore")
+        else:
+            text = b.decode("utf-8", errors="ignore")
+    else:
+        text = str(raw or "")
+    # Strip NULs (defeats UTF-16 without BOM) and XML comments
+    cleaned = text.replace("\x00", "")
+    cleaned = re.sub(r"<!--.*?-->", "", cleaned, flags=re.DOTALL).lower()
+    return ("<!doctype" not in cleaned) and ("<!entity" not in cleaned)
 
 MAX_RENAME_LEN = 180
 

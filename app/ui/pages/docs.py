@@ -131,7 +131,7 @@ def render_help_page(settings=None, port=8080, token=""):
          '<li><strong>Unified search</strong> — enter keywords to search public indexes or paste an <code class="inline-code">https://</code> custom feed URL directly, then press <kbd>Enter</kbd>.</li>'
          '<li><strong>Magnet interception</strong> — optionally capture clicked <code class="inline-code">magnet:</code> links and send them straight to your queue.</li></ul>'),
         ("upload", "Creating & seeding",
-         '<p>Open <a href="/upload">Upload</a> to package local files or folders into a standard <code class="inline-code">.torrent</code> file and magnet URI. Browser batches support up to 24 MB; select a local path for arbitrarily large files.</p>'
+         '<p>Open <a href="/upload">Upload</a> to package local files or folders into a standard <code class="inline-code">.torrent</code> file and magnet URI. Browser batches support up to 2 GB; select a local path for arbitrarily large files.</p>'
          '<p>Expand <strong>Advanced options</strong> to set custom piece sizes, private torrent flags, tracker announce URLs, and comments.</p>'),
         ("privacy-sec", "Privacy & security",
          '<p>Kyoko binds strictly to <code class="inline-code">127.0.0.1</code> by default, verifies <code class="inline-code">X-Kyoko-Token</code> on every mutating request, and stores all state locally under <code class="inline-code">~/.kyoko</code>. Review full details in our <a href="/privacy">Privacy Policy</a> and <a href="/security">Security Architecture</a>.</p>'),
@@ -178,7 +178,7 @@ def render_help_page(settings=None, port=8080, token=""):
     <aside class="help-toc-col"><div class="toc-title">On this page</div><nav class="toc" aria-label="On this page">{toc_html}</nav></aside>
   </div>
 </div>{_doc_footer()}"""
-    return page_shell("Help", "help", body, DOCS_JS, settings=settings or {}, token=token, surface_app=False)
+    return page_shell("Help", "help", body, DOCS_JS, settings=settings or {}, token="", surface_app=False)
 
 def render_privacy_page(settings=None, port=8080, token=""):
     cookie_table = (
@@ -191,33 +191,36 @@ def render_privacy_page(settings=None, port=8080, token=""):
         '</tbody></table><p><button type="button" class="btn" data-open-cookies>Manage Cookie Preferences</button></p>'
     )
     sections = [
-        ("local-storage", "Local-first storage", '<p>Kyoko runs entirely on your own hardware or cloud notebook. Settings, transfer history, custom search sources, and created <code class="inline-code">.torrent</code> metadata remain on your disk under <code class="inline-code">~/.kyoko</code>. Kyoko operates no cloud accounts and collects no telemetry.</p>'),
-        ("network", "Network activity you initiate", '<p>Outbound requests occur strictly in response to actions you trigger:</p><ul><li><strong>Public index searches</strong> query the index or custom URL you select.</li><li><strong>BitTorrent &amp; WebRTC swarms</strong> connect directly to trackers and peers, who can observe your IP address unless routed through a VPN or SOCKS5 proxy.</li><li><strong>Google Drive</strong> is accessed only when you explicitly mount Drive inside Google Colab.</li></ul>'),
-        ("cookies", "Cookies & browser storage", '<p>Kyoko uses minimal local storage strictly to operate the workspace on your device. No third-party cookies are ever set.</p>' + cookie_table),
-        ("controls", "Your data controls", '<p>You retain complete control over every local file. Export or import JSON settings, remove individual search history chips, rotate your local auth token, or wipe all local state anytime in <a href="/settings">Settings → Privacy &amp; Security</a>.</p>'),
+        ("local-storage", "Local-first storage", '<p>Kyoko runs entirely on your own hardware or cloud notebook. Settings, queue state, transfer history, custom search sources, and created <code class="inline-code">.torrent</code> metadata remain in your private local state directory (<code class="inline-code">~/.kyoko</code>, owner-only permissions). Kyoko operates no cloud accounts, sets no third-party cookies, loads bundled fonts locally with zero Google Fonts requests, and collects zero telemetry.</p>'),
+        ("network", "Network activity you initiate", '<p>Outbound connections occur strictly in response to features you enable or actions you trigger:</p><ul><li><strong>Public index searches</strong> query only the index or custom URL you select (never leaking pasted feed URLs to public keyword indexes).</li><li><strong>BitTorrent &amp; WebRTC swarms</strong> connect directly to trackers and peers, who can observe your IP address unless routed through a VPN or SOCKS5/Tor proxy with kill-switch protection.</li><li><strong>Update checks</strong> contact GitHub Releases/Commits only when enabled or requested.</li><li><strong>Google Drive</strong> is accessed only when you explicitly mount Drive inside Google Colab.</li></ul>'),
+        ("cookies", "Cookies & browser storage", '<p>Kyoko uses minimal local storage strictly to operate the workspace on your device. No third-party cookies or tracking scripts are ever loaded.</p>' + cookie_table),
+        ("controls", "Your data controls & ephemeral mode", '<p>You retain complete control over every local file. Export passphrase-encrypted E2EE backups, remove search history chips, enable ephemeral mode to avoid persisting queue/history/search traces on disk, rotate your local API token, or run Panic Wipe to clear history, logs, queue state, fastresume data, temporary archives, and cached browser data anytime in <a href="/settings">Settings → Privacy &amp; Security</a>.</p>'),
     ]
-    body = _legal_page("Privacy Policy", "privacy", "December 2026", "Local Application Policy", "All Users", "Web UI & Extension", sections)
-    return page_shell("Privacy", "privacy", body, DOCS_JS, settings=settings or {}, token=token, surface_app=False)
+    body = _legal_page("Privacy Policy", "privacy", "December 2026", "Local Application Policy", "All Users", "Web UI, Desktop & Extension", sections)
+    return page_shell("Privacy", "privacy", body, DOCS_JS, settings=settings or {}, token="", surface_app=False)
 
 def render_terms_page(settings=None, port=8080, token=""):
     sections = [
-        ("scope", "Scope & acceptance", '<p>Kyoko is open-source, local-first software for managing BitTorrent and WebRTC transfers on your own machine or notebook. By running Kyoko or its companion browser extension, you agree to these terms.</p>'),
+        ("scope", "Scope & acceptance", '<p>Kyoko is open-source, local-first software for managing BitTorrent and WebRTC transfers on your own machine, mobile device, or notebook. By running Kyoko or its companion browser extension, you agree to these terms.</p>'),
         ("content", "User responsibility for content", '<p>Kyoko does not host, index, or curate third-party files. Search results are fetched directly from external public indexes or custom URLs you supply. You are solely responsible for ensuring you have the legal right to download, create, or share any content.</p>'),
-        ("third-party", "Third-party services & swarms", '<p>Public torrent indexes, BitTorrent trackers, WebRTC signaling relays, and Google Drive are independent external services outside Kyoko’s control and may change or become unavailable without notice.</p>'),
-        ("warranty", "Open-source license & disclaimer", '<p>Kyoko is provided “as is”, without warranty of any kind, express or implied. The maintainers are not liable for data loss, bandwidth consumption, or damages arising from use of the software. Source code is maintained at <a href="https://github.com/ixmuted/kyoko" target="_blank" rel="noopener noreferrer">github.com/ixmuted/kyoko</a>.</p><p>For storage details, review our <a href="/privacy#cookies">Cookie Policy</a> or <button type="button" class="legal-print-btn" data-open-cookies>Manage Cookie Preferences</button>.</p>'),
+        ("resources", "Data, storage & power management", '<p>Peer-to-peer transfers can consume significant bandwidth, disk space, and battery. Kyoko provides configurable download/upload speed caps, daily data caps, storage limits, power optimization, and low-battery auto-pause (up to 20%) to help you stay within device limits.</p>'),
+        ("third-party", "Third-party services & swarms", '<p>Public torrent indexes, BitTorrent trackers, WebRTC signaling relays, and Google Drive are independent external services outside Kyoko’s control and may change or become unavailable without notice. Always verify checksums before running downloaded software.</p>'),
+        ("warranty", "Open-source license & disclaimer", '<p>Kyoko is provided “as is” under the MIT License, without warranty of any kind, express or implied. The maintainers are not liable for data loss, bandwidth consumption, or damages arising from use of the software. Source code is maintained at <a href="https://github.com/ixmuted/kyoko" target="_blank" rel="noopener noreferrer">github.com/ixmuted/kyoko</a>.</p><p>For storage details, review our <a href="/privacy#cookies">Cookie Policy</a> or <button type="button" class="legal-print-btn" data-open-cookies>Manage Cookie Preferences</button>.</p>'),
     ]
-    body = _legal_page("Terms of Service", "terms", "December 2026", "Software Terms", "All Users", "Web UI, TUI & Extension", sections)
-    return page_shell("Terms", "terms", body, DOCS_JS, settings=settings or {}, token=token, surface_app=False)
+    body = _legal_page("Terms of Service", "terms", "December 2026", "Software Terms", "All Users", "Web UI, Desktop, TUI & Extension", sections)
+    return page_shell("Terms", "terms", body, DOCS_JS, settings=settings or {}, token="", surface_app=False)
 
 def render_security_page(settings=None, port=8080, token=""):
     sections = [
-        ("loopback", "Loopback & origin isolation", '<p>By default, Kyoko binds strictly to <code class="inline-code">127.0.0.1</code> and rejects external network traffic unless you explicitly enable LAN access. Every mutating API endpoint validates <code class="inline-code">X-Kyoko-Token</code> or the HttpOnly <code class="inline-code">kyoko_session</code> cookie and enforces same-origin checks to prevent CSRF.</p>'),
-        ("pairing", "Browser extension pairing", '<p>The browser extension reads the local session token exclusively from loopback origins (<code class="inline-code">127.0.0.1</code> / <code class="inline-code">localhost</code>) via <code class="inline-code">/api/ext_pair</code>. Rotating your token in <a href="/settings">Settings → Privacy &amp; Security</a> immediately revokes prior credentials.</p>'),
-        ("verification", "Integrity & safety scanning", '<p>Running a safety scan from the Inspect Drawer computes a <code class="inline-code">SHA-512</code> digest and inspects file headers for disguised executables alongside configurable blocked extensions.</p>'),
-        ("reporting", "Local storage & privacy controls", '<p>No credentials, hashes, or download lists are transmitted to Kyoko servers. Manage browser storage preferences anytime via <button type="button" class="legal-print-btn" data-open-cookies>Manage Cookie Preferences</button>.</p>'),
+        ("loopback", "Loopback, origin & CSP hardening", '<p>By default, Kyoko binds strictly to <code class="inline-code">127.0.0.1</code> and rejects external network traffic unless you explicitly enable LAN access. Every mutating API call validates the HttpOnly <code class="inline-code">SameSite=Strict</code> <code class="inline-code">kyoko_session</code> cookie or <code class="inline-code">X-Kyoko-Token</code> header with exact host, scheme, and port origin checks, rate limiting, auth lockout across GET and POST routes, and strict CSP with safely stamped nonces. Static documentation pages never embed API tokens.</p>'),
+        ("pairing", "Browser extension isolation", '<p>Extension pairing requires explicit loopback extension headers (<code class="inline-code">X-Kyoko-Ext</code>), verified same-origin messaging, strict port validation (1024–65535), and optional extension ID pinning. Magnet interception enforces trusted user clicks only (<code class="inline-code">isTrusted</code>). Rotating your token in <a href="/settings">Settings → Privacy &amp; Security</a> immediately revokes prior credentials and re-pairs cleanly.</p>'),
+        ("network-ssrf", "SSRF, proxy & anonymity protections", '<p>Outbound HTTP(S), RSS, and remote <code class="inline-code">.torrent</code> fetches validate every redirect hop, block private/loopback/CGNAT/link-local/metadata IP ranges, pin resolved public IPs to prevent DNS rebinding, and cap response and decompression sizes. Proxy routing isolates per-request SOCKS sockets, enforces <code class="inline-code">force_proxy</code> and PEX/DHT/LPD restrictions in anonymous mode, and trips the kill switch when a configured proxy becomes unreachable.</p>'),
+        ("storage", "Storage, crypto & backup hardening", '<p>State files, logs, and keys are written atomically with <code class="inline-code">fsync</code> and owner-only (<code class="inline-code">0600</code>) permissions. Sensitive settings (such as proxy URLs) are encrypted at rest with AES-256-GCM, and E2EE backup vaults use AES-256-GCM + PBKDF2-HMAC-SHA512 (200,000 iterations) with strict parameter validation. <code class="inline-code">zip_items</code>, <code class="inline-code">create_torrent</code>, and file operations strictly exclude <code class="inline-code">STATE_DIR</code> secrets, enforce canonical path containment, skip symlinks, and never delete shared parent directories.</p>'),
+        ("verification", "Integrity, malware & update safety", '<p>Safety scans inspect risky extensions, Unicode BiDi spoofing, executable magic bytes, and encrypted ZIP central directories alongside full-file <code class="inline-code">SHA-512</code> verification. Self-updates verify trusted GitHub hosts, guard archive extraction against traversal/symlinks/bombs, quote shell/batch arguments safely, and support SHA-256 digest verification when published.</p>'),
+        ("reporting", "Local controls & transparency", '<p>No credentials, hashes, or download lists are transmitted to Kyoko servers. Manage browser storage preferences anytime via <button type="button" class="legal-print-btn" data-open-cookies>Manage Cookie Preferences</button>.</p>'),
     ]
-    body = _legal_page("Security Architecture", "security", "December 2026", "Security Specification", "All Users", "Daemon, Web UI & Extension", sections)
-    return page_shell("Security", "security", body, DOCS_JS, settings=settings or {}, token=token, surface_app=False)
+    body = _legal_page("Security Architecture", "security", "December 2026", "Security Specification", "All Users", "Daemon, Web UI, Desktop & Extension", sections)
+    return page_shell("Security", "security", body, DOCS_JS, settings=settings or {}, token="", surface_app=False)
 
 import html as html_lib
 from app.ui.assets import icon
@@ -343,40 +346,44 @@ def render_info_page(settings=None, port=8080, token=""):
             "<p>Public search sources and peer swarms are independent third-party networks. Availability, accuracy, and legality of external content remain outside KYOKO&rsquo;s control.</p>",
         ),
         _info_card(
-            "alert-circle", "Warranty & liability", "Provided as-is without implied warranties.",
+            "zap", "Data, storage & power controls", "Configurable caps to protect bandwidth and battery.",
+            "<p>BitTorrent transfers use bandwidth, storage, and battery. Configure speed limits, daily data caps, storage limits, power optimization, and low-battery auto-pause (up to 20%) in Settings.</p>",
+        ),
+        _info_card(
+            "triangle-alert", "Warranty & liability", "Provided as-is without implied warranties.",
             "<p>KYOKO is provided &ldquo;as is&rdquo; without warranty of any kind. Always verify checksums for executables and keep backups of important files.</p>",
         ),
     ])
 
     privacy_cards = "".join([
         _info_card(
-            "shield", "Zero accounts, zero telemetry", "No sign-up, no analytics, no ad trackers.",
-            "<p>KYOKO does not collect personal information, usage telemetry, crash analytics, or device identifiers. Everything stays in your local app storage.</p>",
+            "shield", "Zero accounts, zero telemetry", "No sign-up, no analytics, no Google Fonts requests.",
+            "<p>KYOKO does not collect personal information, usage telemetry, crash analytics, or device identifiers. Fonts are bundled locally, and no third-party tracking scripts are loaded.</p>",
             open_default=True,
         ),
         _info_card(
-            "hard-drive", "Local state & downloads", "Stored only on your device.",
-            "<p>Settings, transfer history, and downloaded files live on your device. Use <strong>Danger zone</strong> inside Advanced settings to clear history or wipe local traces anytime.</p>",
+            "hard-drive", "Local state & ephemeral mode", "Stored privately on your device only.",
+            "<p>Settings, queue state, transfer history, and downloads stay on your device under owner-only permissions. Ephemeral mode avoids persisting queue/history/search traces on disk, and Panic wipe clears local traces and cached browser storage.</p>",
         ),
         _info_card(
-            "radio", "Peer-to-peer visibility", "How BitTorrent and WebRTC networking works.",
-            "<p>When downloading or seeding, your IP address is visible to peers in the swarm and trackers you connect to, as inherent to BitTorrent. Use a VPN or proxy in Network settings if you want IP privacy.</p>",
+            "radio", "Swarm visibility & proxies", "How BitTorrent, WebRTC, and proxy routing work.",
+            "<p>Your IP address is visible to peers and trackers unless routed through a VPN or SOCKS5/Tor proxy. Proxy routing enforces fail-closed checks, disables local DNS leaks where supported, and pauses transfers if your proxy drops.</p>",
         ),
     ])
 
     security_cards = "".join([
         _info_card(
-            "lock", "Loopback & token isolation", "Local API bound to 127.0.0.1 with per-session auth.",
-            "<p>The embedded server binds strictly to loopback by default and protects every write endpoint with a random per-session token, host-header DNS-rebinding guards, and rate limiting.</p>",
+            "lock", "Loopback, origin & CSP hardening", "127.0.0.1 binding with strict session auth and nonces.",
+            "<p>The embedded server binds strictly to loopback by default and protects API routes with HttpOnly SameSite=Strict cookies, exact host/scheme/port origin checks, auth lockout on GET and POST, rate limiting, and strict CSP nonces. Static docs pages never embed API tokens.</p>",
             open_default=True,
         ),
         _info_card(
-            "shield-check", "Path & input hardening", "Symlink containment, XXE guards, and SSRF filtering.",
-            "<p>File paths are strictly contained within your chosen download directory, XML/RSS feeds are parsed safely, and archive extraction rejects path-traversal entries.</p>",
+            "shield-check", "SSRF, symlink & path containment", "Hardened network fetches and file isolation.",
+            "<p>Outbound HTTP(S), RSS, and remote .torrent fetches validate redirects, block private/CGNAT/loopback/link-local IPs, pin resolved IPs against DNS rebinding, and cap response sizes. ZIP export, torrent creation, and deletions exclude state secrets and skip symlinks.</p>",
         ),
         _info_card(
-            "key", "Encrypted backups & panic wipe", "Export passphrase-protected backups or erase local traces.",
-            "<p>Settings supports passphrase-encrypted configuration backups and an instant Panic wipe in Advanced settings to clear history, logs, and local auth keys.</p>",
+            "key-round", "Encrypted backups & safety scans", "AES-256-GCM vaults, magic-byte inspection, and SHA-512.",
+            "<p>Settings backups use AES-256-GCM + PBKDF2-HMAC-SHA512 (200,000 iterations), and sensitive settings are encrypted at rest. Safety scans detect BiDi spoofing, disguised executables, encrypted archives, and verify full-file SHA-512 digests.</p>",
         ),
     ])
 
@@ -412,4 +419,4 @@ def render_info_page(settings=None, port=8080, token=""):
         '</section>'
         '</div></div></div>'
     )
-    return page_shell("Info", "info", body, INFO_JS, settings=settings or {}, token=token, surface_app=False)
+    return page_shell("Info", "info", body, INFO_JS, settings=settings or {}, token="", surface_app=False)

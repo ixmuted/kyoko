@@ -117,4 +117,4 @@ def render_home_page(manager, port, token):
     <div class="hero-cta"><a class="btn primary lg" href="/workstation">Open Workstation</a><a class="btn lg" href="/upload">Create a torrent</a></div>
   </section>
 </div>"""
-    return page_shell("", "home", body, HOME_JS, settings=s, token=token, surface_app=False)
+    return page_shell("", "home", body, HOME_JS, settings=s, token="", surface_app=False)

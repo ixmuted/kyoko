@@ -1,9 +1,14 @@
 import argparse
+import hashlib
+import html
+import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import threading
+import urllib.parse
 import webbrowser
 
 _ROOT = sys._MEIPASS if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS") else os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -20,25 +25,87 @@ class _OverlayAppFinder:
         from importlib.machinery import PathFinder
         return PathFinder.find_spec(fullname, list(path) if path is not None else [self.root], target)
 
+def _verify_overlay_manifest(ov_root):
+    """If overlay_manifest.json is present, verify SHA-256 digests of every listed file."""
+    manifest_path = os.path.join(ov_root, "overlay_manifest.json")
+    if os.path.islink(manifest_path):
+        return False
+    if not os.path.isfile(manifest_path):
+        return True
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        files = manifest.get("files") if isinstance(manifest, dict) else None
+        if not isinstance(files, dict) or not files:
+            return False
+        ov_real = os.path.realpath(ov_root)
+        for rel, expected in files.items():
+            if not isinstance(rel, str) or not isinstance(expected, str):
+                return False
+            rel_norm = rel.replace("\\", "/").lstrip("/")
+            if not rel_norm or ".." in rel_norm.split("/"):
+                return False
+            fp = os.path.join(ov_root, *rel_norm.split("/"))
+            if os.path.islink(fp) or not os.path.isfile(fp):
+                return False
+            if os.path.commonpath([ov_real, os.path.realpath(fp)]) != ov_real:
+                return False
+            h = hashlib.sha256()
+            with open(fp, "rb") as rf:
+                for chunk in iter(lambda: rf.read(65536), b""):
+                    h.update(chunk)
+            if h.hexdigest().lower() != expected.strip().lower():
+                return False
+        return True
+    except Exception:
+        return False
+
+def _safe_abs_env_dir(env_name, fallback):
+    val = (os.environ.get(env_name) or "").strip()
+    if val and os.path.isabs(val):
+        return val
+    return fallback
+
 def _bootstrap_app_overlay():
     if not getattr(sys, "frozen", False):
         return None, ""
     state_dir = (os.environ.get("KYOKO_STATE_DIR") or "").strip()
-    if state_dir:
+    if state_dir and os.path.isabs(state_dir):
         ov_root = os.path.join(os.path.abspath(state_dir), "app_overlay")
     else:
         home = os.path.expanduser("~")
-        xdg_state = os.environ.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state")
+        xdg_state = _safe_abs_env_dir("XDG_STATE_HOME", os.path.join(home, ".local", "state"))
         ov_root = os.path.join(xdg_state, "kyoko", "app_overlay")
-    if not os.path.isfile(os.path.join(ov_root, "app", "__init__.py")):
+    app_dir = os.path.join(ov_root, "app")
+    init_py = os.path.join(app_dir, "__init__.py")
+    if os.path.islink(ov_root) or os.path.islink(app_dir) or os.path.islink(init_py):
+        return None, ""
+    if not os.path.isfile(init_py):
         return None, ""
     try:
+        st_ov = os.lstat(ov_root)
+        st_app = os.lstat(app_dir)
+        if not stat.S_ISDIR(st_ov.st_mode) or not stat.S_ISDIR(st_app.st_mode):
+            return None, ""
+        if hasattr(os, "getuid"):
+            uid = os.getuid()
+            if st_ov.st_uid != uid or st_app.st_uid != uid:
+                return None, ""
+            if (st_ov.st_mode & 0o022) or (st_app.st_mode & 0o022):
+                return None, ""
         exe = os.path.abspath(os.environ.get("APPIMAGE") or sys.executable)
         st = os.stat(exe)
         cur_fp = f"{st.st_mtime_ns}:{st.st_size}"
         fp_file = os.path.join(ov_root, ".kyoko_base_bin")
-        saved_fp = open(fp_file, "r", encoding="utf-8").read().strip() if os.path.isfile(fp_file) else ""
-        if saved_fp and saved_fp != cur_fp:
+        if os.path.islink(fp_file) or not os.path.isfile(fp_file):
+            shutil.rmtree(ov_root, ignore_errors=True)
+            return None, ""
+        with open(fp_file, "r", encoding="utf-8") as fh:
+            saved_fp = fh.read().strip()
+        if not saved_fp or saved_fp != cur_fp:
+            shutil.rmtree(ov_root, ignore_errors=True)
+            return None, ""
+        if not _verify_overlay_manifest(ov_root):
             shutil.rmtree(ov_root, ignore_errors=True)
             return None, ""
     except OSError:
@@ -68,8 +135,8 @@ except Exception:
 
 def default_dirs():
     home = os.path.expanduser("~")
-    xdg_state = os.environ.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state")
-    xdg_dl = os.environ.get("XDG_DOWNLOAD_DIR") or os.path.join(home, "Downloads")
+    xdg_state = _safe_abs_env_dir("XDG_STATE_HOME", os.path.join(home, ".local", "state"))
+    xdg_dl = _safe_abs_env_dir("XDG_DOWNLOAD_DIR", os.path.join(home, "Downloads"))
     return os.path.join(xdg_dl, "Kyoko Downloads"), os.path.join(xdg_state, "kyoko")
 
 def find_chromium_browser():
@@ -88,13 +155,18 @@ def find_icon_path():
     if getattr(sys, "frozen", False):
         candidates.insert(0, os.path.join(os.path.dirname(sys.executable), "app.png"))
     for path in candidates:
-        if os.path.isfile(path):
+        if os.path.isfile(path) and not os.path.islink(path):
             return path
     return ""
 
+def _desktop_quote_arg(value):
+    s = str(value or "").replace("\r", "").replace("\n", "")
+    s = s.replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$").replace("%", "%%")
+    return f'"{s}"'
+
 def send_notify(title, body="", kind="success"):
-    t = str(title or APP_NAME).strip()[:120]
-    b = str(body or "").strip()[:260]
+    t = str(title or APP_NAME).replace("\x00", "").strip()[:120]
+    b = html.escape(str(body or "").replace("\x00", "").strip()[:260], quote=False)
     urgency = "critical" if str(kind).lower() == "error" else "normal"
     icon_path = find_icon_path()
 
@@ -105,7 +177,7 @@ def send_notify(title, body="", kind="success"):
                 cmd = [ns, f"--app-name={APP_NAME}", f"--urgency={urgency}"]
                 if icon_path:
                     cmd.append(f"--icon={icon_path}")
-                cmd.extend([t, b])
+                cmd.extend(["--", t, b])
                 subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
                 return
             gb = shutil.which("gdbus")
@@ -118,6 +190,7 @@ def send_notify(title, body="", kind="success"):
                         "--dest=org.freedesktop.Notifications",
                         "--object-path=/org/freedesktop/Notifications",
                         "--method=org.freedesktop.Notifications.Notify",
+                        "--",
                         APP_NAME,
                         "0",
                         icon_path or "",
@@ -138,41 +211,58 @@ def send_notify(title, body="", kind="success"):
 
 def create_shortcut():
     try:
-        exec_cmd = f'"{sys.executable}" %u' if getattr(sys, "frozen", False) else f'"{sys.executable}" "{os.path.abspath(__file__)}" %u'
-        icon_val = find_icon_path() or "kyoko"
+        if getattr(sys, "frozen", False):
+            exec_cmd = f"{_desktop_quote_arg(sys.executable)} -- %u"
+        else:
+            exec_cmd = f"{_desktop_quote_arg(sys.executable)} {_desktop_quote_arg(os.path.abspath(__file__))} -- %u"
+        icon_val = (find_icon_path() or "kyoko").replace("\r", "").replace("\n", "")
+        safe_name = str(APP_NAME).replace("\r", "").replace("\n", "")
+        safe_ver = str(APP_VERSION).replace("\r", "").replace("\n", "")
         entry = (
-            f"[Desktop Entry]\nType=Application\nName={APP_NAME}\n"
-            f"Comment=BitTorrent Workstation v{APP_VERSION}\n"
+            f"[Desktop Entry]\nType=Application\nName={safe_name}\n"
+            f"Comment=BitTorrent Workstation v{safe_ver}\n"
             f"Exec={exec_cmd}\nIcon={icon_val}\nTerminal=false\n"
             "Categories=Network;FileTransfer;P2P;\n"
             "MimeType=x-scheme-handler/magnet;application/x-bittorrent;\n"
         )
         apps_dir = os.path.expanduser("~/.local/share/applications")
         os.makedirs(apps_dir, exist_ok=True)
-        app_file = os.path.join(apps_dir, "app.desktop")
+        app_file = os.path.join(apps_dir, "kyoko.desktop")
+        if os.path.islink(app_file):
+            return {"ok": False, "error": "Refusing to overwrite symlink desktop file"}
         with open(app_file, "w", encoding="utf-8") as fh:
             fh.write(entry)
-        os.chmod(app_file, 0o755)
+        os.chmod(app_file, 0o644)
         desk_dir = os.path.expanduser("~/Desktop")
-        if os.path.isdir(desk_dir):
-            desk_file = os.path.join(desk_dir, "app.desktop")
-            with open(desk_file, "w", encoding="utf-8") as fh:
-                fh.write(entry)
-            os.chmod(desk_file, 0o755)
+        if os.path.isdir(desk_dir) and not os.path.islink(desk_dir):
+            desk_file = os.path.join(desk_dir, "kyoko.desktop")
+            if not os.path.islink(desk_file):
+                with open(desk_file, "w", encoding="utf-8") as fh:
+                    fh.write(entry)
+                os.chmod(desk_file, 0o644)
         if shutil.which("update-desktop-database"):
-            subprocess.run(["update-desktop-database", apps_dir], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            subprocess.run(["update-desktop-database", "--", apps_dir], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
         if shutil.which("xdg-mime"):
             for mt in ("x-scheme-handler/magnet", "application/x-bittorrent"):
-                subprocess.run(["xdg-mime", "default", "app.desktop", mt], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                subprocess.run(["xdg-mime", "default", "kyoko.desktop", mt], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
         return {"ok": True, "msg": "Desktop shortcut added"}
     except Exception as exc:
         return {"ok": False, "error": str(exc)[:120]}
 
 def open_url_fallback(url):
+    raw = str(url or "").strip()
+    if not raw or any(ord(ch) < 32 for ch in raw):
+        return
+    try:
+        parsed = urllib.parse.urlparse(raw)
+    except Exception:
+        return
+    if parsed.scheme.lower() not in ("http", "https"):
+        return
     if shutil.which("xdg-open"):
-        subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(["xdg-open", "--", raw], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
-        webbrowser.open(url)
+        webbrowser.open(raw)
 
 class DesktopBridge:
     def notify(self, title=APP_NAME, body="", kind="success"):

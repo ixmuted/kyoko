@@ -93,31 +93,63 @@ object PermissionHelper {
      * Falls back cleanly to a readable path under primary external storage when possible.
      */
     fun resolveTreeUriToPath(context: Context, treeUri: Uri): String {
-        runCatching {
-            val takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            context.contentResolver.takePersistableUriPermission(treeUri, takeFlags)
-        }
         val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
         if (!docId.isNullOrBlank()) {
             val parts = docId.split(":", limit = 2)
             val volume = parts[0]
             val rel = parts.getOrElse(1) { "" }.trimStart('/')
-            if (volume.equals("primary", ignoreCase = true)) {
-                val base = Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
-                return if (rel.isEmpty()) base else "$base/$rel"
-            }
-            if (volume.equals("home", ignoreCase = true)) {
-                val docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS).absolutePath.trimEnd('/')
-                return if (rel.isEmpty()) docs else "$docs/$rel"
-            }
-            val storageCandidate = File("/storage/$volume", rel)
-            if (storageCandidate.exists() || storageCandidate.parentFile?.exists() == true) {
-                return storageCandidate.absolutePath
+            val validVolume = volume.isNotBlank() &&
+                '/' !in volume &&
+                '\\' !in volume &&
+                '\u0000' !in volume &&
+                volume != "." &&
+                volume != ".."
+            val relSegments = if (rel.isEmpty()) emptyList() else rel.split('/')
+            val validRel = '\\' !in rel &&
+                '\u0000' !in rel &&
+                relSegments.none { it == ".." || it == "." }
+
+            if (validVolume && validRel) {
+                val baseDir: File? = when {
+                    volume.equals("primary", ignoreCase = true) -> Environment.getExternalStorageDirectory()
+                    volume.equals("home", ignoreCase = true) ->
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+                    else -> File("/storage", volume).takeIf { it.exists() || it.parentFile?.exists() == true }
+                }
+                if (baseDir != null) {
+                    val baseCanon = runCatching { baseDir.canonicalFile }.getOrDefault(baseDir.absoluteFile)
+                    val candidate = if (rel.isEmpty()) baseDir else File(baseDir, rel)
+                    val candCanon = runCatching { candidate.canonicalFile }.getOrNull()
+                    if (candCanon != null && (
+                            candCanon.path == baseCanon.path ||
+                                candCanon.path.startsWith(baseCanon.path + File.separator)
+                            )
+                    ) {
+                        if (volume.equals("primary", ignoreCase = true) ||
+                            volume.equals("home", ignoreCase = true) ||
+                            candCanon.exists() ||
+                            candCanon.parentFile?.exists() == true
+                        ) {
+                            return candCanon.path
+                        }
+                    }
+                }
             }
         }
         val docName = DocumentFile.fromTreeUri(context, treeUri)?.name
-        if (!docName.isNullOrBlank()) {
-            return File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), docName).absolutePath
+        if (!docName.isNullOrBlank() &&
+            docName != "." &&
+            docName != ".." &&
+            '/' !in docName &&
+            '\\' !in docName &&
+            '\u0000' !in docName
+        ) {
+            val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val baseCanon = runCatching { downloads.canonicalFile }.getOrDefault(downloads.absoluteFile)
+            val cand = runCatching { File(downloads, docName).canonicalFile }.getOrNull()
+            if (cand != null && cand.path.startsWith(baseCanon.path + File.separator)) {
+                return cand.path
+            }
         }
         return defaultPublicDownloadDir(context).absolutePath
     }

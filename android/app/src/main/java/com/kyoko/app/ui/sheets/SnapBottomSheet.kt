@@ -146,9 +146,11 @@ fun KyokoSnapBottomSheet(
                 scope.launch {
                     try {
                         sheetTopPx.animateTo(screenHeightPx, animationSpec = KyokoMotion.sheetSnapSpring())
-                    } finally {
                         isDismissing.value = false
                         onDismiss()
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        isDismissing.value = false
+                        throw ce
                     }
                 }
             }

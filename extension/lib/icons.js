@@ -62,16 +62,20 @@
     return document.importNode(node, true);
   }
 
+  function hasOwn(obj, key) {
+    return typeof key === "string" && Object.prototype.hasOwnProperty.call(obj, key);
+  }
+
   function iconEl(name, size, extraCls) {
     const sz = Number(size) || 16;
     const cls = extraCls ? `ico ${extraCls}` : "ico";
-    if (FILLED_PATHS[name]) {
+    if (hasOwn(FILLED_PATHS, name)) {
       const markup =
         `<svg xmlns="${SVG_NS}" class="${cls}" width="${sz}" height="${sz}" ` +
         `viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">${FILLED_PATHS[name]}</svg>`;
       return parseSvg(markup);
     }
-    const inner = PATHS[name] || PATHS["download"];
+    const inner = hasOwn(PATHS, name) ? PATHS[name] : PATHS["download"];
     const markup =
       `<svg xmlns="${SVG_NS}" class="${cls}" width="${sz}" height="${sz}" ` +
       `viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" ` +
@@ -88,7 +92,7 @@
   }
 
   function illustrationEl(name) {
-    const inner = ILLUSTRATIONS[name] || ILLUSTRATIONS.queue;
+    const inner = hasOwn(ILLUSTRATIONS, name) ? ILLUSTRATIONS[name] : ILLUSTRATIONS.queue;
     const markup =
       `<svg xmlns="${SVG_NS}" class="il" viewBox="0 0 160 112" width="136" height="95" ` +
       `fill="none" aria-hidden="true">${inner}</svg>`;

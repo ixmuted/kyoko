@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.kyoko_core.ActionResult
 import uniffi.kyoko_core.AppSettings
@@ -46,6 +49,7 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
 
     private val _snapshot = MutableStateFlow(core.snapshot().toUi())
     override val snapshot: StateFlow<EngineSnapshotUi> = _snapshot
+    private val settingsMutex = Mutex()
     private val settingsMutationDepth = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var pendingSettings: AppSettingsUi? = null
 
@@ -56,9 +60,16 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
     )
     override val events: Flow<EngineEvent> = _events
 
+    private fun applySnapshotOverlays(raw: EngineSnapshotUi): EngineSnapshotUi {
+        val exactFree = accurateAndroidFreeBytes(raw.settings.downloadDir.ifBlank { raw.workDir }, raw.vmFree)
+        val withFree = if (exactFree != raw.vmFree) raw.copy(vmFree = exactFree) else raw
+        val pinned = if (settingsMutationDepth.get() > 0) pendingSettings else null
+        return if (pinned != null) withFree.copy(settings = pinned) else withFree
+    }
+
     private val listener = object : KyokoEventListener {
         override fun onSnapshot(snapshot: EngineSnapshot) {
-            _snapshot.value = snapshot.toUi()
+            _snapshot.value = applySnapshotOverlays(snapshot.toUi())
         }
 
         override fun onTransferCompleted(jobId: String, name: String, outputDir: String) {
@@ -86,8 +97,14 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         if (current.downloadDir.trimEnd('/') != privateDir || defaultDownloadDir == privateDir) return
         thread(name = "kyoko-storage-migration") {
             runCatching {
-                core.updateSettings(current.copy(downloadDir = defaultDownloadDir).toNative(), true)
-                _snapshot.value = core.snapshot().toUi()
+                runBlocking {
+                    settingsMutex.withLock {
+                        val latest = core.snapshot().toUi().settings
+                        if (latest.downloadDir.trimEnd('/') != privateDir) return@withLock
+                        core.updateSettings(latest.copy(downloadDir = defaultDownloadDir).toNative(), true)
+                        _snapshot.value = applySnapshotOverlays(core.snapshot().toUi())
+                    }
+                }
             }
         }
     }
@@ -103,16 +120,10 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         }.getOrDefault(fallback).let { if (it > 0L) it else fallback }
     }
 
-    private fun readSnapshot(): EngineSnapshotUi {
-        val raw = core.snapshot().toUi()
-        val exactFree = accurateAndroidFreeBytes(raw.settings.downloadDir.ifBlank { raw.workDir }, raw.vmFree)
-        return if (exactFree != raw.vmFree) raw.copy(vmFree = exactFree) else raw
-    }
+    private fun readSnapshot(): EngineSnapshotUi = applySnapshotOverlays(core.snapshot().toUi())
 
     override suspend fun refreshSnapshot() = withContext(Dispatchers.IO) {
-        val fresh = readSnapshot()
-        val pinned = if (settingsMutationDepth.get() > 0) pendingSettings else null
-        _snapshot.value = if (pinned != null) fresh.copy(settings = pinned) else fresh
+        _snapshot.value = readSnapshot()
     }
 
     override suspend fun getEngineStats(): EngineStatsUi = withContext(Dispatchers.IO) {
@@ -121,7 +132,7 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
 
     override suspend fun setPowerNetworkState(batterySaver: Boolean, metered: Boolean) = withContext(Dispatchers.IO) {
         core.setPowerNetworkState(batterySaver, metered)
-        _snapshot.value = core.snapshot().toUi()
+        _snapshot.value = readSnapshot()
     }
 
     override fun setBatteryState(level: Int, charging: Boolean) {
@@ -129,31 +140,37 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
     }
 
     override suspend fun updateSettings(next: AppSettingsUi, restartEngine: Boolean): ActionOutcome = withContext(Dispatchers.IO) {
-        settingsMutationDepth.incrementAndGet()
-        pendingSettings = next
-        _snapshot.value = _snapshot.value.copy(settings = next)
-        try {
-            val res = core.updateSettings(next.toNative(), restartEngine)
-            val fresh = readSnapshot()
-            if (settingsMutationDepth.get() <= 1) {
+        settingsMutex.withLock {
+            settingsMutationDepth.incrementAndGet()
+            pendingSettings = next
+            _snapshot.value = _snapshot.value.copy(settings = next)
+            try {
+                val res = core.updateSettings(next.toNative(), restartEngine)
                 pendingSettings = null
+                val fresh = applySnapshotOverlays(core.snapshot().toUi())
                 _snapshot.value = fresh
-            } else {
-                _snapshot.value = fresh.copy(settings = pendingSettings ?: next)
-            }
-            runCatching { com.kyoko.app.widget.KyokoDownloadsWidgetProvider.updateAll(appContext, _snapshot.value, force = true) }
-            res.toUi()
-        } finally {
-            if (settingsMutationDepth.decrementAndGet() <= 0) {
-                pendingSettings = null
+                runCatching { com.kyoko.app.widget.KyokoDownloadsWidgetProvider.updateAll(appContext, _snapshot.value, force = true) }
+                res.toUi()
+            } finally {
+                if (settingsMutationDepth.decrementAndGet() <= 0) {
+                    pendingSettings = null
+                }
             }
         }
     }
 
     override suspend fun resetSettings(): AppSettingsUi = withContext(Dispatchers.IO) {
-        val next = core.resetSettings().toUi()
-        _snapshot.value = core.snapshot().toUi()
-        next
+        settingsMutex.withLock {
+            settingsMutationDepth.incrementAndGet()
+            pendingSettings = null
+            try {
+                val next = core.resetSettings().toUi()
+                _snapshot.value = applySnapshotOverlays(core.snapshot().toUi())
+                next
+            } finally {
+                settingsMutationDepth.decrementAndGet()
+            }
+        }
     }
 
     override suspend fun addBatch(
@@ -522,11 +539,13 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
     }
 
     override suspend fun importSettingsJson(raw: String): ActionOutcome = withContext(Dispatchers.IO) {
-        runCatching {
-            val res = core.importSettingsJson(raw).toUi()
-            _snapshot.value = core.snapshot().toUi()
-            res
-        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Invalid backup data.") }
+        settingsMutex.withLock {
+            runCatching {
+                val res = core.importSettingsJson(raw).toUi()
+                _snapshot.value = applySnapshotOverlays(core.snapshot().toUi())
+                res
+            }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Invalid backup data.") }
+        }
     }
 
     override suspend fun exportE2eeBackup(passphrase: String): TextOutcome = withContext(Dispatchers.IO) {
@@ -535,13 +554,16 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
     }
 
     override suspend fun importE2eeBackup(vaultJson: String, passphrase: String): ActionOutcome = withContext(Dispatchers.IO) {
-        runCatching {
-            val res = core.importE2eeBackup(vaultJson, passphrase).toUi()
-            _snapshot.value = core.snapshot().toUi()
-            res
-        }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Restore failed.") }
+        settingsMutex.withLock {
+            runCatching {
+                val res = core.importE2eeBackup(vaultJson, passphrase).toUi()
+                _snapshot.value = applySnapshotOverlays(core.snapshot().toUi())
+                res
+            }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Restore failed.") }
+        }
     }
 
+    @Suppress("DEPRECATION")
     override suspend fun clearDownloadedFiles(): ActionOutcome = withContext(Dispatchers.IO) {
         try {
             val stateCanonical = File(stateDir).canonicalFile
@@ -550,18 +572,40 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
             if (!dlDir.exists() || !dlDir.isDirectory) {
                 return@withContext ActionOutcome(ok = true, message = "Download folder is already empty")
             }
-            if (dlDir == stateCanonical || stateCanonical.path.startsWith(dlDir.path + File.separator)) {
+            if (dlDir == stateCanonical ||
+                stateCanonical.path.startsWith(dlDir.path + File.separator) ||
+                dlDir.path.startsWith(stateCanonical.path + File.separator)
+            ) {
                 return@withContext ActionOutcome(ok = false, error = "Refused to clear app state directory")
             }
+            val forbiddenTopLevel = listOfNotNull(
+                android.os.Environment.getExternalStorageDirectory(),
+                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
+                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS),
+                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DCIM),
+                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES),
+                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MUSIC),
+                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES),
+                appContext.filesDir,
+                appContext.cacheDir,
+                appContext.externalCacheDir,
+            ).map { runCatching { it.canonicalPath.trimEnd('/') }.getOrDefault(it.absolutePath.trimEnd('/')) }.toSet()
+            if (dlDir.path.trimEnd('/') in forbiddenTopLevel) {
+                return@withContext ActionOutcome(ok = false, error = "Refused to clear a top-level shared storage folder")
+            }
+            val stateRoots = StorageRoots.stateRoots(appContext)
             var removed = 0
             val children = dlDir.listFiles().orEmpty()
             for (child in children) {
-                val c = child.canonicalFile
-                if (c == stateCanonical || c.name.startsWith(".kyoko")) continue
-                val ok = if (child.isDirectory) child.deleteRecursively() else child.delete()
+                if (child.name.startsWith(".kyoko")) continue
+                val ok = com.kyoko.app.util.ContentFiles.safeDelete(
+                    target = child,
+                    protectedRoots = stateRoots,
+                    forbiddenParents = stateRoots,
+                )
                 if (ok) removed++
             }
-            _snapshot.value = core.snapshot().toUi()
+            _snapshot.value = readSnapshot()
             val msg = if (removed == 0) "No stored files to delete" else "Deleted $removed stored item${if (removed == 1) "" else "s"}"
             ActionOutcome(ok = true, message = msg, count = removed)
         } catch (e: Exception) {
@@ -572,7 +616,7 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
     override suspend fun deleteAllUserData(): ActionOutcome = withContext(Dispatchers.IO) {
         runCatching {
             val res = core.deleteAllUserData().toUi()
-            _snapshot.value = core.snapshot().toUi()
+            _snapshot.value = readSnapshot()
             res
         }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Delete failed.") }
     }
@@ -580,7 +624,8 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
     override suspend fun panicWipe(): ActionOutcome = withContext(Dispatchers.IO) {
         runCatching {
             val res = core.panicWipe().toUi()
-            _snapshot.value = core.snapshot().toUi()
+            com.kyoko.app.util.MediaExportHelper.wipeAllLocalCaches(appContext)
+            _snapshot.value = readSnapshot()
             res
         }.getOrElse { ActionOutcome(ok = false, error = it.message ?: "Wipe failed.") }
     }
@@ -954,7 +999,7 @@ private fun AppSettingsUi.toNative() = AppSettings(
     dlUlLimit = dlUlLimit,
     maxStorageLimit = maxStorageLimit,
     dailyDataLimit = dailyDataLimit,
-    minBatteryPercent = minBatteryPercent.coerceIn(0, 50).toUInt(),
+    minBatteryPercent = minBatteryPercent.coerceIn(0, 20).toUInt(),
     altSpeedEnabled = altSpeedEnabled,
     altDlLimit = altDlLimit,
     altUlLimit = altUlLimit,

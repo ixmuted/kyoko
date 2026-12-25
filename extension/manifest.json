@@ -33,8 +33,7 @@
     "https://torrents-csv.com/*",
     "https://archive.org/*",
     "https://yts.mx/*",
-    "https://bitsearch.eu/*",
-    "https://eztvx.to/*"
+    "https://bitsearch.eu/*"
   ],
   "background": {
     "service_worker": "background/service_worker.js"

@@ -30,8 +30,10 @@ HISTORY_JS = r"""
     return '<div class="sr-skel" style="padding:12px 0">' + out + '</div>';
   }
   function dl(url) {
+    var u = String(url || '');
+    if (!/^\/download(?:_file)?(?:\?|$|\/)/.test(u)) { toast('Invalid download URL', 'error'); return; }
     var a = document.createElement('a');
-    a.href = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(K.token);
+    a.href = u;
     a.download = '';
     document.body.appendChild(a); a.click(); a.remove();
   }
@@ -151,7 +153,7 @@ HISTORY_JS = r"""
   /* ---------- Rendering ---------- */
   function rowHtml(h) {
     var d = itemTs(h), src = source(h);
-    var st = LIB_ST[h.status] || [h.status || 'Unknown', 'plain', 'file'];
+    var st = Object.prototype.hasOwnProperty.call(LIB_ST, h.status) ? LIB_ST[h.status] : [h.status || 'Unknown', 'plain', 'file'];
     var meta = [];
     if (h.category && h.category !== 'Default') meta.push('<span class="m">' + esc(h.category) + '</span>');
     if (h.size) meta.push('<span class="m lib-mob-size"><b>' + esc(fmtBytes(h.size)) + '</b></span>');
@@ -182,7 +184,7 @@ HISTORY_JS = r"""
       return;
     }
     box.className = 'list-card' + (selecting ? ' selecting' : '');
-    var groups = [], byKey = {};
+    var groups = [], byKey = Object.create(null);
     items.forEach(function (h) {
       var d = itemTs(h), k = dayKey(d);
       if (!byKey[k]) { byKey[k] = { label: dayLabel(d), tip: fmtFullDate(d), rows: [] }; groups.push(byKey[k]); }
@@ -377,7 +379,7 @@ HISTORY_JS = r"""
           var b = btoa(unescape(encodeURIComponent(h.torrent_path))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
           dl('/download?p=' + encodeURIComponent(b));
         } },
-        { label: 'Select', icon: 'list-checks', onClick: function () { selecting = true; sel.add(h.id); syncToolbar(); renderList(false); } },
+        { label: 'Select', icon: 'list-checks', onClick: function () { selecting = true; sel.add(h.id); syncToolbar(); renderList(false); syncSelDom(); } },
         { sep: true },
         { label: 'Delete', icon: 'trash-2', danger: true, onClick: async function () {
           var ok = await dialog({ title: 'Delete history entry?', text: h.name, danger: true, confirm: 'Delete' });
@@ -451,13 +453,16 @@ HISTORY_JS = r"""
   ['hClearInline', 'hClear'].forEach(function (id) { if (el(id)) el(id).addEventListener('click', clearHistoryFlow); });
 
   var searchIn = el('hQ');
+  var barQ = el('hSearch'), barClr = el('hSearchClear'), barTimer = null;
   document.addEventListener('keydown', function (e) {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); searchIn.focus(); searchIn.select(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      var tgt = (searchIn && searchIn.offsetParent !== null) ? searchIn : ((barQ && barQ.offsetParent !== null) ? barQ : null);
+      if (tgt) { e.preventDefault(); tgt.focus(); tgt.select(); }
+    }
   });
   window.__escStack.push(function () { if (selecting) { setSelecting(false); return true; } return false; });
   bindSearch(el('hSearchDesk'), function (v) { q = v; sel.clear(); load(true); }, 220);
   /* phone top bar: search pill, sort/clear/select kebab (drives the same state as the desktop toolbar) */
-  var barQ = el('hSearch'), barClr = el('hSearchClear'), barTimer = null;
   if (barQ) {
     barQ.addEventListener('input', function () {
       if (barClr) barClr.hidden = !barQ.value;
@@ -510,7 +515,7 @@ HISTORY_JS = r"""
     if (barQ) { barQ.value = q; if (barClr) barClr.hidden = !q; }
     sel.clear();
     load(true).then(function () {
-      var target = findHistoryRow(hid, name) || document.querySelector('.job[data-hid]');
+      var target = findHistoryRow(hid, name);
       if (target && typeof window.scrollToRecentRow === 'function') window.scrollToRecentRow(target);
     });
   };
@@ -532,7 +537,7 @@ HISTORY_JS = r"""
 
   load(true).then(function () {
     if (initHid || q) {
-      var target = findHistoryRow(initHid, q) || document.querySelector('.job[data-hid]');
+      var target = findHistoryRow(initHid, q);
       if (target && typeof window.scrollToRecentRow === 'function') window.scrollToRecentRow(target);
     }
   });

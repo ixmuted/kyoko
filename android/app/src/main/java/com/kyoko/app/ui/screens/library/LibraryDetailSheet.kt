@@ -51,6 +51,7 @@ data class LibraryHandlers(
     val seed: (HistoryItemUi) -> Unit,
     val redownload: (HistoryItemUi) -> Unit,
     val copyMagnet: (HistoryItemUi) -> Unit,
+    val copyInfoHash: (HistoryItemUi) -> Unit = copyMagnet,
     val shareMagnet: (HistoryItemUi) -> Unit,
     val qr: (HistoryItemUi) -> Unit,
     val rename: (HistoryItemUi) -> Unit,
@@ -180,7 +181,7 @@ fun LibraryDetailSheet(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     M3ESectionLabel("Entry Details")
                     M3ECardGroup {
-                        M3ESegmentedItem(index = 0, count = 2, onClick = { handlers.copyMagnet(entry) }) {
+                        M3ESegmentedItem(index = 0, count = 2, onClick = { handlers.copyInfoHash(entry) }) {
                             Text("InfoHash", style = typo.caption, color = palette.inkMuted)
                             Text(entry.infoHash, style = typo.monoCode, color = palette.inkPrimary)
                         }

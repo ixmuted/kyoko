@@ -1,10 +1,11 @@
-import os
+import re
 import socket
-import time
 import urllib.error
-import urllib.parse
 
-from app.core.config import CONFIG, IN_COLAB, colab_drive, is_drive_mounted, list_network_interfaces
+from app.core.config import CONFIG, IN_COLAB, colab_drive, is_drive_mounted
+from app.core.guards import MAX_BATCH_IDS, sanitize_search_query
+
+_PROXY_CRED_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s:@]+):([^/\s@]+)@")
 
 
 def _friendly_error(exc):
@@ -16,11 +17,24 @@ def _friendly_error(exc):
         return "No internet connection — will work automatically once online."
     msg = str(exc or "").strip()
     low = msg.lower()
-    if any(k in low for k in ("temporary failure in name resolution", "nodename nor servname", "getaddrinfo failed", "network is unreachable", "no route to host", "connection refused")):
+    if any(k in low for k in (
+        "temporary failure in name resolution", "nodename nor servname",
+        "getaddrinfo failed", "network is unreachable", "no route to host",
+        "connection refused",
+    )):
         return "No internet connection — will work automatically once online."
     if "timed out" in low or "timeout" in low:
         return "Request timed out — please try again."
-    return msg or "Operation failed."
+    msg = _PROXY_CRED_RE.sub(r"\1\2:***@", msg)
+    msg = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+", " ", msg).strip()
+    return msg[:300] or "Operation failed."
+
+
+def _cap_ids(raw_list):
+    if not isinstance(raw_list, (list, tuple)):
+        return []
+    return list(raw_list[:MAX_BATCH_IDS])
+
 
 def dispatch_api(manager, endpoint, payload):
     payload = payload or {}
@@ -29,51 +43,60 @@ def dispatch_api(manager, endpoint, payload):
 
     if endpoint in ("settings", "api/settings"):
         if payload:
-            res = manager.update_settings(payload)
+            try:
+                res = manager.update_settings(payload)
+            except Exception as e:
+                res = {"ok": False, "error": _friendly_error(e)}
             res["state"] = manager.snapshot()
             return res
-        return {"ok": True, "settings": dict(manager.settings)}
+        snap_settings = manager.snapshot().get("settings", {})
+        return {"ok": True, "settings": snap_settings}
 
     if endpoint in ("add", "api/add"):
-        raw_text = payload.get("text", "")
-        uploads = payload.get("files", [])
-        auto_drive = payload.get("auto_drive")
-        category = payload.get("category", "Default")
-        tags = payload.get("tags") or []
-        start_paused = bool(payload.get("start_paused", False))
-        if IN_COLAB and auto_drive and not is_drive_mounted():
-            try:
-                colab_drive.mount(CONFIG["DRIVE_MOUNT"], force_remount=False)
-            except Exception as e:
-                return {"ok": False, "error": f"Drive connection failed: {_friendly_error(e)}", "state": manager.snapshot()}
-        res = manager.add_batch(
-            raw_text=raw_text,
-            uploaded_files=uploads,
-            auto_drive=bool(auto_drive) if (IN_COLAB and auto_drive is not None) else None,
-            category=category,
-            tags=tags,
-            start_paused=start_paused,
-        )
-        res["state"] = manager.snapshot()
-        return res
+        try:
+            raw_text = payload.get("text", "")
+            uploads = payload.get("files", [])
+            auto_drive = payload.get("auto_drive")
+            category = payload.get("category", "Default")
+            tags = payload.get("tags") or []
+            start_paused = bool(payload.get("start_paused", False))
+            if IN_COLAB and auto_drive and not is_drive_mounted():
+                try:
+                    colab_drive.mount(CONFIG["DRIVE_MOUNT"], force_remount=False)
+                except Exception as e:
+                    return {"ok": False, "error": f"Drive connection failed: {_friendly_error(e)}", "state": manager.snapshot()}
+            res = manager.add_batch(
+                raw_text=raw_text,
+                uploaded_files=uploads,
+                auto_drive=bool(auto_drive) if (IN_COLAB and auto_drive is not None) else None,
+                category=category,
+                tags=tags,
+                start_paused=start_paused,
+                allow_local_paths=False,
+            )
+            res["state"] = manager.snapshot()
+            return res
+        except Exception as e:
+            return {"ok": False, "error": _friendly_error(e), "state": manager.snapshot()}
 
     if endpoint in ("action", "api/action"):
         act = payload.get("action")
         jid = payload.get("job_id")
         res = {"ok": False, "error": "Unknown action"}
+        skip_snapshot = False
         try:
             if act == "pause":
                 res = manager.pause_job(jid)
             elif act == "resume":
                 res = manager.resume_job(jid)
             elif act == "remove":
-                res = manager.remove_job(jid, delete_files=payload.get("delete_files", True))
+                res = manager.remove_job(jid, delete_files=bool(payload.get("delete_files", False)))
             elif act == "pause_all":
                 res = manager.pause_all()
             elif act == "resume_all":
                 res = manager.resume_all()
             elif act == "clear_finished":
-                res = manager.clear_finished()
+                res = manager.clear_finished(delete_files=bool(payload.get("delete_files", False)))
             elif act == "set_parallel":
                 res = manager.set_max_parallel(payload.get("count", 4))
             elif act == "set_speed_limit":
@@ -116,13 +139,15 @@ def dispatch_api(manager, endpoint, payload):
             elif act == "poll_rss":
                 res = manager.poll_rss_feeds()
             elif act == "search":
+                skip_snapshot = True
                 res = manager.search_torrents_paged(
-                    payload.get("query", ""),
+                    sanitize_search_query(payload.get("query", "")),
                     source=payload.get("source", "all"),
                     page=payload.get("page", 1),
                     page_size=payload.get("page_size", 12),
                     min_seeders=payload.get("min_seeders", 0),
                     use_regex=bool(payload.get("regex", False)),
+                    sort_by=payload.get("sort_by", "seeders"),
                     no_cache=bool(payload.get("no_cache", False)),
                 )
             elif act == "get_history":
@@ -165,9 +190,9 @@ def dispatch_api(manager, endpoint, payload):
             elif act == "bulk_action":
                 res = manager.bulk_action(
                     payload.get("sub_action", ""),
-                    payload.get("job_ids") or [],
+                    _cap_ids(payload.get("job_ids")),
                     category=payload.get("category"),
-                    delete_files=payload.get("delete_files", True),
+                    delete_files=bool(payload.get("delete_files", False)),
                 )
             elif act == "reset_settings":
                 res = manager.reset_settings()
@@ -236,20 +261,20 @@ def dispatch_api(manager, endpoint, payload):
             elif act == "get_search_history":
                 res = manager.get_search_history(payload.get("scope", "all"))
             elif act == "add_search_history":
-                res = manager.add_search_history(payload.get("scope", "global"), payload.get("query", ""))
+                res = manager.add_search_history(payload.get("scope", "global"), sanitize_search_query(payload.get("query", "")))
             elif act == "delete_search_history":
                 res = manager.delete_search_history(payload.get("scope", "global"), payload.get("query", ""))
             elif act == "clear_search_history":
                 res = manager.clear_search_history(payload.get("scope", "all"))
             elif act == "bulk_delete_history":
-                res = manager.bulk_delete_history(payload.get("entry_ids") or [])
+                res = manager.bulk_delete_history(_cap_ids(payload.get("entry_ids")))
             elif act == "get_history_details":
                 res = manager.get_history_details(payload.get("entry_id", ""))
             elif act == "zip_items":
                 res = manager.zip_items(
                     paths=payload.get("paths"),
-                    job_ids=payload.get("job_ids"),
-                    history_ids=payload.get("history_ids"),
+                    job_ids=_cap_ids(payload.get("job_ids")),
+                    history_ids=_cap_ids(payload.get("history_ids")),
                     archive_name=payload.get("archive_name", "kyoko_bundle.zip"),
                     force_zip=bool(payload.get("force_zip", False)),
                 )
@@ -262,7 +287,10 @@ def dispatch_api(manager, endpoint, payload):
             elif act == "export_backup":
                 res = manager.export_signed_backup()
             elif act == "import_backup":
-                res = manager.import_signed_backup(payload.get("bundle") or {})
+                res = manager.import_signed_backup(
+                    payload.get("bundle") or {},
+                    allow_unsigned=bool(payload.get("allow_unsigned", False)),
+                )
             elif act == "get_uploads":
                 res = manager.get_uploads(
                     query=payload.get("query", ""),
@@ -283,19 +311,22 @@ def dispatch_api(manager, endpoint, payload):
             elif act == "delete_upload":
                 res = manager.delete_upload(payload.get("upload_id", ""), delete_file=bool(payload.get("delete_file", True)))
             elif act == "bulk_delete_uploads":
-                res = manager.bulk_delete_uploads(payload.get("upload_ids") or [], delete_files=bool(payload.get("delete_files", True)))
+                res = manager.bulk_delete_uploads(_cap_ids(payload.get("upload_ids")), delete_files=bool(payload.get("delete_files", True)))
             elif act == "search_custom_url":
+                skip_snapshot = True
                 res = manager.search_custom_url(
                     url=payload.get("url", ""),
-                    query=payload.get("query", ""),
+                    query=sanitize_search_query(payload.get("query", "")),
                     save_source=bool(payload.get("save_source", False)),
                     source_name=payload.get("source_name", ""),
                 )
             elif act == "panic_wipe":
+                skip_snapshot = True
                 res = manager.panic_wipe()
             elif act == "clear_downloaded_files":
                 res = manager.clear_downloaded_files()
             elif act == "delete_all_user_data":
+                skip_snapshot = True
                 res = manager.delete_all_user_data()
             elif act == "export_e2ee_backup":
                 res = manager.export_e2ee_backup(payload.get("passphrase", ""))
@@ -305,7 +336,9 @@ def dispatch_api(manager, endpoint, payload):
                 from app.core.updater import check_update
                 res = check_update(force=bool(payload.get("force", True)))
             elif act == "apply_update":
+                skip_snapshot = True
                 from app.core.updater import apply_update
+
                 def _stop_before_update():
                     try:
                         manager.shutdown()
@@ -316,13 +349,15 @@ def dispatch_api(manager, endpoint, payload):
                             manager.engine.stop()
                     except Exception:
                         pass
+
                 res = apply_update(payload.get("asset_url", ""), payload.get("asset_name", ""), on_before_exit=_stop_before_update)
             elif act == "update_progress":
                 from app.core.updater import get_update_progress
                 res = get_update_progress()
         except Exception as e:
             res = {"ok": False, "error": _friendly_error(e)}
-        res["state"] = manager.snapshot()
+        if not skip_snapshot:
+            res["state"] = manager.snapshot()
         return res
 
     return {"ok": False, "error": "Unknown endpoint"}

@@ -1,8 +1,11 @@
 package com.kyoko.app.engine
 
 import android.content.Context
+import android.util.Log
 
 object AndroidTlsInit {
+    private const val TAG = "AndroidTlsInit"
+
     @Volatile
     private var initialized = false
 
@@ -10,10 +13,12 @@ object AndroidTlsInit {
         if (initialized) return
         synchronized(this) {
             if (initialized) return
-            runCatching {
+            try {
                 System.loadLibrary("kyoko_core")
                 nativeInit(context.applicationContext)
                 initialized = true
+            } catch (t: Throwable) {
+                Log.e(TAG, "TLS init failed: ${t.javaClass.simpleName}: ${t.message}")
             }
         }
     }

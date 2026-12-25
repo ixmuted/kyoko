@@ -1,3 +1,45 @@
+import html as html_lib
+import http.client
+import ipaddress
+import json
+import os
+import re
+import ssl
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait as _cf_wait
+from html.parser import HTMLParser
+
+try:
+    from defusedxml import ElementTree as ET  # type: ignore
+except ImportError:
+    import xml.etree.ElementTree as ET
+
+from app.core.config import load_search_history, save_search_history, save_settings
+from app.core.guards import (
+    MAX_CUSTOM_SEARCH_URLS,
+    clamp_page,
+    is_safe_http_url,
+    is_safe_xml,
+    sanitize_search_query,
+)
+from app.core.security import open_safe_external_url, validate_safe_external_url
+from app.engine.helpers import (
+    _plain_query,
+    _regex_or_words,
+    bounded_gzip_decompress,
+    effective_proxy_url,
+)
+
+_MAX_HTTP_READ_BYTES = 4 * 1024 * 1024
+_MAX_DECOMPRESSED_BYTES = 8 * 1024 * 1024
+_HEX40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+_B32_RE = re.compile(r"^[A-Za-z2-7]{32}$")
+_HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 _ADULT_CAT_KEYWORDS = ("xxx", "adult", "porn", "hentai", "erotica", "nsfw", "18+", "jav", "onlyfans", "doujin")
 _NSFW_TOKENS = frozenset({
@@ -13,6 +55,15 @@ _UNSAFE_LURE_TOKENS = frozenset({
 })
 _LURE_EXTS = (".exe", ".scr", ".bat", ".cmd", ".vbs", ".ps1", ".lnk", ".hta", ".pif", ".com")
 _HD_VIDEO_TOKENS = frozenset({"1080p", "2160p", "720p", "bluray", "webrip", "hdrip", "mkv", "mp4"})
+
+EXTRA_INDEX_ALIASES = {
+    "bitsearch": "bitsearch",
+    "eztv": "eztv",
+    "subsplease": "subsplease",
+    "tokyotosho": "tokyotosho",
+    "distrowatch": "distrowatch",
+    "linuxtracker": "linuxtracker",
+}
 
 
 def is_unsafe_or_inappropriate_result(item):
@@ -33,27 +84,32 @@ def is_unsafe_or_inappropriate_result(item):
         return True
     return False
 
-import gzip
-import threading
-import time
-from concurrent.futures import FIRST_COMPLETED, wait as _cf_wait
-import html as html_lib
-import json
-import re
-import urllib.parse
-import urllib.request
-import xml.etree.ElementTree as ET
 
-from app.core.guards import is_safe_xml
+def _is_valid_infohash(raw):
+    s = str(raw or "").strip()
+    if not s or s == "0" * 40:
+        return False
+    return bool(_HEX40_RE.match(s) or _B32_RE.match(s) or _HEX64_RE.match(s))
 
-EXTRA_INDEX_ALIASES = {
-    "bitsearch": "bitsearch",
-    "eztv": "eztv",
-    "subsplease": "subsplease",
-    "tokyotosho": "tokyotosho",
-    "distrowatch": "distrowatch",
-    "linuxtracker": "linuxtracker",
-}
+
+def _is_safe_archive_ident(ident):
+    s = str(ident or "").strip()
+    if not s or len(s) > 200:
+        return False
+    if "/" in s or "\\" in s or ".." in s or any(ord(c) < 32 for c in s):
+        return False
+    return True
+
+
+def _is_safe_result_link(link):
+    s = str(link or "").strip()
+    if not s or any(ord(c) < 32 for c in s):
+        return False
+    low = s.lower()
+    if low.startswith("magnet:?"):
+        return bool(_extract_hash_from_uri(s))
+    return is_safe_http_url(s, allow_schemes=frozenset({"http", "https"}), block_private=True)
+
 
 def _tokens_match(text, query):
     q = str(query or "").strip().lower()
@@ -63,76 +119,177 @@ def _tokens_match(text, query):
     toks = [t for t in re.split(r"[\s._\-/]+", q) if t]
     return all(tok in hay for tok in toks)
 
-def _read_resp(r, limit=None):
-    raw = r.read(limit) if limit else r.read()
+
+def _read_resp(r, limit=_MAX_HTTP_READ_BYTES):
+    cap = min(int(limit or _MAX_HTTP_READ_BYTES), _MAX_HTTP_READ_BYTES)
+    raw = r.read(cap + 1)
+    if len(raw) > cap:
+        raise ValueError("Remote response exceeded size limit.")
     if r.headers.get("Content-Encoding", "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
         try:
-            raw = gzip.decompress(raw)
+            raw = bounded_gzip_decompress(raw, max_bytes=_MAX_DECOMPRESSED_BYTES)
         except Exception:
-            pass
+            raise ValueError("Invalid or oversized compressed response.")
     return raw.decode("utf-8", errors="ignore")
 
+
+def _parse_xml_safe(raw):
+    if not is_safe_xml(raw):
+        return None
+    return ET.fromstring(raw)
+
+
 _SEARCH_NET_CFG = {"proxy": "", "doh": False}
+_CACHE_FALLBACK_LOCK = threading.Lock()
 
 
 def configure_search_network(settings):
     """Apply active proxy/Tor and DoH settings to torrent search requests."""
-    from app.engine.helpers import effective_proxy_url
     _SEARCH_NET_CFG["proxy"] = effective_proxy_url(settings or {})
     _SEARCH_NET_CFG["doh"] = bool((settings or {}).get("doh_enabled", False))
 
 
-def _resolve_doh_ip(hostname, timeout=2.0):
-    """Best-effort DNS-over-HTTPS A-record lookup via Cloudflare 1.1.1.1."""
+def _is_non_public_ip_str(host):
+    h = str(host or "").strip().lower().strip("[]")
+    if not h or h in ("localhost", "localhost.localdomain", "0.0.0.0", "::", "::1"):
+        return True
+    if h.endswith((".local", ".internal", ".localhost")):
+        return True
     try:
-        q = urllib.parse.quote(hostname)
-        req = urllib.request.Request(
-            f"https://1.1.1.1/dns-query?name={q}&type=A",
-            headers={"Accept": "application/dns-json"},
+        ip = ipaddress.ip_address(h)
+        mapped = getattr(ip, "ipv4_mapped", None)
+        if mapped is not None:
+            ip = mapped
+        return (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
         )
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            data = json.loads(r.read(65536).decode("utf-8", errors="ignore"))
-        for ans in data.get("Answer") or []:
-            if ans.get("type") == 1 and ans.get("data"):
-                return str(ans["data"])
-    except Exception:
-        pass
-    return None
+    except ValueError:
+        return False
 
 
-_SOCKS_LOCK = threading.Lock()
+def _build_socks_opener(proxy_url, max_redirects=5):
+    """Build a per-request urllib opener routing via PySocks WITHOUT monkeypatching socket.socket."""
+    import socks  # type: ignore
+
+    p = urllib.parse.urlparse(proxy_url if "://" in proxy_url else f"socks5://{proxy_url}")
+    scheme = (p.scheme or "").lower()
+    if scheme.startswith("socks5"):
+        stype = socks.SOCKS5
+    elif scheme.startswith("socks4"):
+        stype = socks.SOCKS4
+    else:
+        raise urllib.error.URLError(f"Unsupported SOCKS scheme: {scheme or 'unknown'} (fail-closed).")
+    if not p.hostname:
+        raise urllib.error.URLError("Invalid SOCKS proxy hostname (fail-closed).")
+    proxy_host = p.hostname
+    proxy_port = p.port or 9050
+    proxy_user = urllib.parse.unquote(p.username) if p.username else None
+    proxy_pass = urllib.parse.unquote(p.password) if p.password else None
+
+    def _connect_socks(host, port, timeout):
+        s = socks.socksocket()
+        s.set_proxy(stype, proxy_host, proxy_port, rdns=True, username=proxy_user, password=proxy_pass)
+        if timeout is not None:
+            s.settimeout(timeout)
+        s.connect((host, port))
+        return s
+
+    class _SocksHTTPConnection(http.client.HTTPConnection):
+        def connect(self):
+            self.sock = _connect_socks(self.host, self.port, self.timeout)
+
+    class _SocksHTTPSConnection(http.client.HTTPSConnection):
+        def connect(self):
+            raw_sock = _connect_socks(self.host, self.port, self.timeout)
+            ctx = getattr(self, "_context", None) or ssl.create_default_context()
+            self.sock = ctx.wrap_socket(raw_sock, server_hostname=self.host)
+
+    class _SocksHTTPHandler(urllib.request.HTTPHandler):
+        def http_open(self, req):
+            return self.do_open(_SocksHTTPConnection, req)
+
+    class _SocksHTTPSHandler(urllib.request.HTTPSHandler):
+        def https_open(self, req):
+            return self.do_open(_SocksHTTPSConnection, req, context=ssl.create_default_context())
+
+    hops = {"count": 0}
+
+    class _SocksSafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, hdrs, newurl):
+            hops["count"] += 1
+            if hops["count"] > max_redirects:
+                raise urllib.error.URLError("Too many redirects (SSRF guard).")
+            resolved = urllib.parse.urljoin(req.full_url, newurl)
+            pr = urllib.parse.urlparse(resolved)
+            if pr.scheme.lower() not in ("http", "https") or _is_non_public_ip_str(pr.hostname):
+                raise urllib.error.URLError("Blocked redirect target (SSRF guard).")
+            return super().redirect_request(req, fp, code, msg, hdrs, resolved)
+
+    return urllib.request.build_opener(_SocksSafeRedirectHandler(), _SocksHTTPHandler(), _SocksHTTPSHandler())
 
 
 def _urlopen_proxied(req, timeout=3.8):
+    """Fetch an external URL with per-hop SSRF validation and per-request proxy isolation."""
+    url = req.full_url if isinstance(req, urllib.request.Request) else str(req)
+    hdrs = dict(req.header_items()) if isinstance(req, urllib.request.Request) else {}
+    data = req.data if isinstance(req, urllib.request.Request) else None
     proxy = (_SEARCH_NET_CFG.get("proxy") or "").strip()
+
     if proxy:
         p = urllib.parse.urlparse(proxy if "://" in proxy else f"socks5://{proxy}")
         scheme = (p.scheme or "").lower()
         if scheme in ("http", "https"):
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
-            return opener.open(req, timeout=timeout)
+            if data is not None:
+                # open_safe_external_url handles GET; handle POST safely with redirect guard.
+                ok_u, clean_u, err_u = validate_safe_external_url(url)
+                if not ok_u:
+                    raise urllib.error.URLError(err_u or "Blocked URL")
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+                post_req = urllib.request.Request(clean_u, data=data, headers=hdrs)
+                return opener.open(post_req, timeout=timeout)
+            return open_safe_external_url(url, headers=hdrs, timeout=timeout, proxy=proxy)
         if scheme.startswith("socks"):
+            pr = urllib.parse.urlparse(url)
+            if pr.scheme.lower() not in ("http", "https") or _is_non_public_ip_str(pr.hostname):
+                raise urllib.error.URLError("Blocked target URL (SSRF guard).")
             try:
-                import socks  # type: ignore
-                import socket as _sk
+                import socks  # noqa: F401
             except ImportError as exc:
                 raise urllib.error.URLError("SOCKS proxy configured but PySocks is not installed (fail-closed).") from exc
-            with _SOCKS_LOCK:
-                orig_socket = _sk.socket
-                stype = socks.SOCKS5 if "5" in scheme else socks.SOCKS4
-                socks.set_default_proxy(stype, p.hostname, p.port or 9050, True, p.username, p.password)
-                try:
-                    _sk.socket = socks.socksocket
-                    return urllib.request.urlopen(req, timeout=timeout)
-                finally:
-                    _sk.socket = orig_socket
+            opener = _build_socks_opener(proxy)
+            out_req = urllib.request.Request(url, data=data, headers=hdrs)
+            return opener.open(out_req, timeout=timeout)
         raise urllib.error.URLError(f"Unsupported proxy scheme: {scheme or 'unknown'} (fail-closed).")
-    if _SEARCH_NET_CFG.get("doh") and not proxy:
-        # Warm DoH lookup to verify domain over HTTPS DNS
-        parsed = urllib.parse.urlparse(req.full_url)
-        if parsed.hostname:
-            _resolve_doh_ip(parsed.hostname, timeout=min(timeout, 2.0))
-    return urllib.request.urlopen(req, timeout=timeout)
+
+    # Direct fetch: route through open_safe_external_url (validates DNS, redirects, and connected peer IP).
+    if data is not None:
+        ok_u, clean_u, err_u = validate_safe_external_url(url)
+        if not ok_u:
+            raise urllib.error.URLError(err_u or "Blocked URL")
+        hops = {"count": 0}
+
+        class _SafePostRedirectHandler(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, r, fp, code, msg, h, newurl):
+                hops["count"] += 1
+                if hops["count"] > 5:
+                    raise urllib.error.URLError("Too many redirects (SSRF guard).")
+                resolved = urllib.parse.urljoin(r.full_url, newurl)
+                ok_r, clean_r, err_r = validate_safe_external_url(resolved)
+                if not ok_r:
+                    raise urllib.error.URLError(err_r or "Blocked redirect target (SSRF guard).")
+                return super().redirect_request(r, fp, code, msg, h, clean_r)
+
+        opener = urllib.request.build_opener(_SafePostRedirectHandler())
+        return opener.open(urllib.request.Request(clean_u, data=data, headers=hdrs), timeout=timeout)
+
+    # Note: DoH pre-lookup is intentionally skipped on direct connections because urllib
+    # resolves DNS via the OS resolver; fake DoH warming added latency without privacy gain.
+    return open_safe_external_url(url, headers=hdrs, timeout=timeout, proxy=None)
 
 
 def _fetch_json(url, ua, timeout=3.8):
@@ -141,14 +298,14 @@ def _fetch_json(url, ua, timeout=3.8):
     with _urlopen_proxied(req, timeout=timeout) as r:
         return json.loads(_read_resp(r))
 
+
 def _fetch_xml(url, ua, timeout=3.8):
     hdrs = {**ua, "Accept-Encoding": "gzip"}
     req = urllib.request.Request(url, headers=hdrs)
     with _urlopen_proxied(req, timeout=timeout) as r:
         raw = _read_resp(r, 2 * 1024 * 1024)
-    if not is_safe_xml(raw):
-        return None
-    return ET.fromstring(raw)
+    return _parse_xml_safe(raw)
+
 
 def fetch_bitsearch(enc, ua):
     out = []
@@ -161,13 +318,13 @@ def fetch_bitsearch(enc, ua):
             name = str(row.get("title") or row.get("name") or "").strip()
             ih = str(row.get("infohash") or row.get("info_hash") or "").strip()
             mag = str(row.get("magnet") or "").strip()
-            if not mag and ih:
-                mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}"
-            if name and mag:
+            if not mag and _is_valid_infohash(ih):
+                mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}"
+            if name and mag and _is_safe_result_link(mag):
                 out.append({
                     "name": name,
                     "magnet": mag,
-                    "info_hash": ih.lower(),
+                    "info_hash": ih.lower() if _is_valid_infohash(ih) else _extract_hash_from_uri(mag),
                     "size": int(row.get("size") or 0),
                     "seeders": int(row.get("seeders") or 0),
                     "leechers": int(row.get("leechers") or 0),
@@ -176,6 +333,7 @@ def fetch_bitsearch(enc, ua):
     except Exception:
         pass
     return out
+
 
 def fetch_eztv(q, ua):
     out = []
@@ -189,13 +347,13 @@ def fetch_eztv(q, ua):
                     continue
                 ih = str(row.get("hash") or "").strip()
                 mag = str(row.get("magnet_url") or "").strip()
-                if not mag and ih:
-                    mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}"
-                if mag:
+                if not mag and _is_valid_infohash(ih):
+                    mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}"
+                if mag and _is_safe_result_link(mag):
                     out.append({
                         "name": name,
                         "magnet": mag,
-                        "info_hash": ih.lower(),
+                        "info_hash": ih.lower() if _is_valid_infohash(ih) else _extract_hash_from_uri(mag),
                         "size": int(row.get("size_bytes") or 0),
                         "seeders": int(row.get("seeds") or 0),
                         "leechers": int(row.get("peers") or 0),
@@ -206,6 +364,7 @@ def fetch_eztv(q, ua):
         except Exception:
             continue
     return out[:25]
+
 
 def fetch_subsplease(enc, ua):
     out = []
@@ -220,12 +379,13 @@ def fetch_subsplease(enc, ua):
                 for dl in (entry.get("downloads") or [])[:2]:
                     mag = str(dl.get("magnet") or "").strip()
                     res = str(dl.get("res") or "").strip()
-                    if not mag:
+                    if not mag or not _is_safe_result_link(mag):
                         continue
                     title = f"[SubsPlease] {show} - {ep} ({res}p)".strip() if ep else f"[SubsPlease] {show} ({res}p)".strip()
                     out.append({
                         "name": title,
                         "magnet": mag,
+                        "info_hash": _extract_hash_from_uri(mag),
                         "size": 0,
                         "seeders": 1,
                         "leechers": 0,
@@ -234,6 +394,7 @@ def fetch_subsplease(enc, ua):
     except Exception:
         pass
     return out[:25]
+
 
 def fetch_tokyotosho(enc, ua):
     out = []
@@ -247,10 +408,11 @@ def fetch_tokyotosho(enc, ua):
             desc = html_lib.unescape(it.findtext("description") or "")
             mag_m = re.search(r"magnet:\?xt=urn:btih:[a-zA-Z0-9]{32,40}[^\"'<>\s]*", desc, re.IGNORECASE)
             mag = mag_m.group(0) if mag_m else link
-            if name and mag:
+            if name and mag and _is_safe_result_link(mag):
                 out.append({
                     "name": name,
                     "magnet": mag,
+                    "info_hash": _extract_hash_from_uri(mag),
                     "size": 0,
                     "seeders": 0,
                     "leechers": 0,
@@ -259,6 +421,7 @@ def fetch_tokyotosho(enc, ua):
     except Exception:
         pass
     return out
+
 
 def fetch_rss_catalog(url, source_name, q, ua):
     out = []
@@ -273,10 +436,11 @@ def fetch_rss_catalog(url, source_name, q, ua):
             enc_el = it.find("enclosure")
             link = (enc_el.attrib.get("url") if enc_el is not None else "") or (it.findtext("link") or "").strip()
             sz = int((enc_el.attrib.get("length") if enc_el is not None else 0) or 0)
-            if link:
+            if link and _is_safe_result_link(link):
                 out.append({
                     "name": name,
                     "magnet": link,
+                    "info_hash": _extract_hash_from_uri(link),
                     "size": sz,
                     "seeders": 1,
                     "leechers": 0,
@@ -285,6 +449,7 @@ def fetch_rss_catalog(url, source_name, q, ua):
     except Exception:
         pass
     return out[:20]
+
 
 def fetch_nyaa_with_mirror(enc, ua):
     out = []
@@ -297,10 +462,10 @@ def fetch_nyaa_with_mirror(enc, ua):
             for it in root.findall(".//item")[:25]:
                 name = (it.findtext("title") or "").strip()
                 ih = (it.findtext("nyaa:infoHash", "", ns) or "").strip()
-                if ih and name:
+                if _is_valid_infohash(ih) and name:
                     out.append({
                         "name": name,
-                        "magnet": f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}",
+                        "magnet": f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}",
                         "info_hash": ih.lower(),
                         "size": 0,
                         "seeders": int(it.findtext("nyaa:seeders", "0", ns) or 0),
@@ -313,6 +478,7 @@ def fetch_nyaa_with_mirror(enc, ua):
             continue
     return out
 
+
 def submit_extra_indexes(io_pool, q, enc, ua):
     """Submit all additional public torrent search indexers to io_pool."""
     return [
@@ -324,9 +490,11 @@ def submit_extra_indexes(io_pool, q, enc, ua):
         io_pool.submit(fetch_rss_catalog, "https://linuxtracker.org/rss_torrents.php?feed=dl", "LinuxTracker", q, ua),
     ]
 
+
 def run_parallel_wave(pool, fns, sess, filter_fn, need, deadline_sec=3.5, grace_sec=0.55):
     """Run all index fetchers concurrently; return early once enough results arrive, merging stragglers in background."""
     slock = sess.setdefault("lock", threading.Lock())
+
     def _merge(new_items):
         if not new_items:
             return
@@ -337,6 +505,7 @@ def run_parallel_wave(pool, fns, sess, filter_fn, need, deadline_sec=3.5, grace_
                 if key and key not in sess["seen"]:
                     sess["seen"].add(key)
                     sess["items"].append(item)
+
     pending = {pool.submit(fn) for fn in fns}
     deadline = time.monotonic() + deadline_sec
     first_hit_at = None
@@ -369,6 +538,7 @@ def run_parallel_wave(pool, fns, sess, filter_fn, need, deadline_sec=3.5, grace_
     for straggler in pending:
         with slock:
             pfuts.add(straggler)
+
         def _on_straggler(f, _pf=pfuts):
             try:
                 if not f.cancelled() and not f.exception():
@@ -378,84 +548,92 @@ def run_parallel_wave(pool, fns, sess, filter_fn, need, deadline_sec=3.5, grace_
             finally:
                 with slock:
                     _pf.discard(f)
+
         straggler.add_done_callback(_on_straggler)
     return filtered
 
-import os
-import re
-import json
-import time
-import uuid
-import shutil
-import base64
-import hashlib
-import zipfile
-import threading
-import subprocess
-import urllib.parse
-import urllib.request
-import http.client
-import urllib.error
-import xml.etree.ElementTree as ET
-from collections import deque, OrderedDict
-import gzip
-from concurrent.futures import ThreadPoolExecutor, FIRST_COMPLETED, wait as _cf_wait
 
-from app.core.security import (
-    scan_path_security, create_safe_zip, get_crypto,
-    encrypt_e2ee_vault, decrypt_e2ee_vault,
-    validate_safe_external_url, panic_wipe_traces,
-)
-from app.core.config import (
-    DEFAULT_SETTINGS, DEFAULT_SHORTCUTS, load_shortcuts, save_shortcuts,
-    load_search_history, save_search_history, load_uploads, save_uploads,
-    IN_COLAB, CONFIG, colab_drive, fmt_bytes, sanitize_filename,
-    get_free_space, is_drive_mounted, find_free_port,
-    parse_batch_text_inputs, canonical_uri_key, list_job_files,
-    ensure_aria2_installed, load_settings, save_settings,
-    list_network_interfaces, load_history, save_history,
-    reset_settings_to_defaults,
-)
-from app.engine.helpers import (
-    ENGINE_RESTART_KEYS, SERVER_RESTART_KEYS, _regex_or_words, _plain_query,
-)
+class _TorrentLinkParser(HTMLParser):
+    """Safe linear-time HTML parser for extracting magnet and .torrent links without ReDoS."""
 
-from app.core.guards import MAX_CUSTOM_SEARCH_URLS, clamp_page, is_safe_xml
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.magnet_anchors = []
+        self.torrent_hrefs = []
+        self._cur_href = None
+        self._cur_text = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() != "a":
+            return
+        href = ""
+        for k, v in attrs:
+            if k and k.lower() == "href" and v:
+                href = v.strip()
+                break
+        if not href:
+            return
+        low = href.lower()
+        if low.startswith("magnet:?"):
+            self._cur_href = href
+            self._cur_text = []
+        elif ".torrent" in low:
+            self.torrent_hrefs.append(href)
+
+    def handle_data(self, data):
+        if self._cur_href is not None and data:
+            self._cur_text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag.lower() == "a" and self._cur_href is not None:
+            text = " ".join("".join(self._cur_text).split())
+            self.magnet_anchors.append((self._cur_href, text))
+            self._cur_href = None
+            self._cur_text = []
+
+
 class SearchCoreMixin:
+    def _get_cache_lock(self):
+        lk = getattr(self, "_search_cache_lock", None)
+        if lk is None:
+            lk = _CACHE_FALLBACK_LOCK
+        return lk
+
     def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, use_regex=False, sort_by="seeders", no_cache=False):
         """Multi-source parallel search across 13 public torrent indexes and Custom URLs."""
-        q = str(query or "").strip()
+        q = sanitize_search_query(query)
         if not q:
             return {"ok": True, "results": [], "sources": [], "total": 0, "page": 1, "page_size": page_size, "has_more": False}
         pg, ps, _, _ = clamp_page(page, page_size, 100000, min_ps=6, max_ps=40, default_ps=12)
         q_raw_search = q
         q = _plain_query(q)
         src_low = str(source or "all").lower()
-        src_aliases = {"apibay": "apibay", "archive": "internet archive", "yts": "yts", "torrentscsv": "torrents-csv", "nyaa": "nyaa", "solidtorrents": "solidtorrents", "knaben": "knaben", **EXTRA_INDEX_ALIASES}
+        src_aliases = {
+            "apibay": "apibay", "archive": "internet archive", "yts": "yts",
+            "torrentscsv": "torrents-csv", "nyaa": "nyaa", "solidtorrents": "solidtorrents",
+            "knaben": "knaben", **EXTRA_INDEX_ALIASES,
+        }
         want_src = src_aliases.get(src_low, src_low)
         min_s = max(0, int(min_seeders or 0))
-        match = _regex_or_words(q_raw_search)
+        match = _regex_or_words(q_raw_search, use_regex=bool(use_regex))
         cache_key = f"{q.lower()}|{want_src}"
-        sess = None if no_cache else self._search_cache.get(cache_key)
-        if not sess or (time.time() - sess.get("ts", 0)) >= 180:
-            sess = {"ts": time.time(), "items": [], "seen": set(), "next_wave": 0, "done": False, "pending_futs": set(), "lock": threading.Lock()}
-            if len(self._search_cache) >= 40:
-                oldest = min(self._search_cache, key=lambda k: self._search_cache[k].get("ts", 0))
-                self._search_cache.pop(oldest, None)
-            self._search_cache[cache_key] = sess
+
+        cache_lock = self._get_cache_lock()
+        with cache_lock:
+            sess = None if no_cache else self._search_cache.get(cache_key)
+            if not sess or (time.time() - sess.get("ts", 0)) >= 180:
+                sess = {"ts": time.time(), "items": [], "seen": set(), "next_wave": 0, "done": False, "pending_futs": set(), "lock": threading.Lock()}
+                if len(self._search_cache) >= 40:
+                    oldest = min(self._search_cache, key=lambda k: self._search_cache[k].get("ts", 0))
+                    self._search_cache.pop(oldest, None)
+                self._search_cache[cache_key] = sess
 
         if not sess["done"]:
-            enc = urllib.parse.quote(q)
+            enc = urllib.parse.quote(q, safe="")
             ua = {"User-Agent": "KYOKO/2.0", "Accept-Encoding": "gzip"}
 
             def _read_text(resp):
-                raw = resp.read()
-                if resp.headers.get("Content-Encoding", "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
-                    try:
-                        raw = gzip.decompress(raw)
-                    except Exception:
-                        pass
-                return raw.decode("utf-8", errors="ignore")
+                return _read_resp(resp, _MAX_HTTP_READ_BYTES)
 
             def _fetch_apibay():
                 out = []
@@ -467,9 +645,9 @@ class SearchCoreMixin:
                         for row in data[:40]:
                             ih = str(row.get("info_hash") or "").strip()
                             name = str(row.get("name") or "").strip()
-                            if not ih or ih == "0" * 40 or not name:
+                            if not _is_valid_infohash(ih) or not name:
                                 continue
-                            mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}"
+                            mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}"
                             out.append({
                                 "name": name,
                                 "magnet": mag,
@@ -497,9 +675,10 @@ class SearchCoreMixin:
                     for d in docs:
                         ident = str(d.get("identifier") or "").strip()
                         title = str(d.get("title") or ident).strip()
-                        if not ident:
+                        if not _is_safe_archive_ident(ident):
                             continue
-                        tor_url = f"https://archive.org/download/{urllib.parse.quote(ident)}/{urllib.parse.quote(ident)}_archive.torrent"
+                        enc_id = urllib.parse.quote(ident, safe="")
+                        tor_url = f"https://archive.org/download/{enc_id}/{enc_id}_archive.torrent"
                         out.append({
                             "name": title,
                             "magnet": tor_url,
@@ -523,10 +702,10 @@ class SearchCoreMixin:
                         title = f"{mv.get('title', '')} ({mv.get('year', '')})".strip()
                         for t in (mv.get("torrents") or [])[:2]:
                             h = str(t.get("hash") or "").strip()
-                            if not h:
+                            if not _is_valid_infohash(h):
                                 continue
                             qlabel = f"{title} [{t.get('quality', '')} {t.get('type', '')}]".strip()
-                            mag = f"magnet:?xt=urn:btih:{h}&dn={urllib.parse.quote(qlabel)}"
+                            mag = f"magnet:?xt=urn:btih:{h}&dn={urllib.parse.quote(qlabel, safe='')}"
                             out.append({
                                 "name": qlabel,
                                 "magnet": mag,
@@ -543,14 +722,10 @@ class SearchCoreMixin:
             def _fetch_custom(entry):
                 out = []
                 try:
-                    from app.core.security import validate_safe_external_url, open_safe_external_url
-                    from app.core.guards import is_safe_xml
                     u = str(entry.get("url") or "").replace("{query}", enc).replace("{q}", enc)
-                    ok_u, safe_u, _ = validate_safe_external_url(u)
-                    if not ok_u:
-                        return out
                     src_name = str(entry.get("name") or "Custom")
-                    with open_safe_external_url(safe_u, headers=ua, timeout=3.8, proxy=_SEARCH_NET_CFG.get("proxy")) as r:
+                    req = urllib.request.Request(u, headers=ua)
+                    with _urlopen_proxied(req, timeout=3.8) as r:
                         raw = _read_text(r)
                     if raw.lstrip().startswith(("{", "[")):
                         parsed = json.loads(raw)
@@ -559,32 +734,35 @@ class SearchCoreMixin:
                             if not isinstance(row, dict):
                                 continue
                             name = str(row.get("name") or row.get("title") or "").strip()
+                            ih = str(row.get("info_hash") or row.get("hash") or "").strip()
                             mag = str(row.get("magnet") or row.get("link") or row.get("url") or "").strip()
-                            if not mag and row.get("info_hash"):
-                                mag = f"magnet:?xt=urn:btih:{row['info_hash']}&dn={urllib.parse.quote(name)}"
-                            if name and mag:
+                            if not mag and _is_valid_infohash(ih):
+                                mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}"
+                            if name and mag and _is_safe_result_link(mag):
                                 out.append({
                                     "name": name,
                                     "magnet": mag,
+                                    "info_hash": ih.lower() if _is_valid_infohash(ih) else _extract_hash_from_uri(mag),
                                     "size": int(row.get("size") or 0),
                                     "seeders": int(row.get("seeders") or row.get("seeds") or 0),
                                     "leechers": int(row.get("leechers") or row.get("peers") or 0),
                                     "source": src_name,
                                 })
                     else:
-                        if not is_safe_xml(raw):
+                        root = _parse_xml_safe(raw)
+                        if root is None:
                             return out
-                        root = ET.fromstring(raw)
                         for item in root.findall(".//item")[:25]:
                             name = (item.findtext("title") or "").strip()
                             link = (item.findtext("link") or "").strip()
                             enc_el = item.find("enclosure")
                             if enc_el is not None and enc_el.attrib.get("url"):
                                 link = enc_el.attrib["url"]
-                            if name and link:
+                            if name and link and _is_safe_result_link(link):
                                 out.append({
                                     "name": name,
                                     "magnet": link,
+                                    "info_hash": _extract_hash_from_uri(link),
                                     "size": int((enc_el.attrib.get("length") if enc_el is not None else 0) or 0),
                                     "seeders": 0,
                                     "leechers": 0,
@@ -604,8 +782,16 @@ class SearchCoreMixin:
                     for row in (rows or [])[:25]:
                         ih = str(row.get("infohash") or "").strip()
                         name = str(row.get("name") or "").strip()
-                        if ih and name:
-                            out.append({"name": name, "magnet": f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}", "info_hash": ih.lower(), "size": int(row.get("size_bytes") or 0), "seeders": int(row.get("seeders") or 0), "leechers": int(row.get("leechers") or 0), "source": "Torrents-CSV"})
+                        if _is_valid_infohash(ih) and name:
+                            out.append({
+                                "name": name,
+                                "magnet": f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}",
+                                "info_hash": ih.lower(),
+                                "size": int(row.get("size_bytes") or 0),
+                                "seeders": int(row.get("seeders") or 0),
+                                "leechers": int(row.get("leechers") or 0),
+                                "source": "Torrents-CSV",
+                            })
                 except Exception:
                     pass
                 return out
@@ -620,11 +806,19 @@ class SearchCoreMixin:
                         name = str(row.get("title") or "").strip()
                         mag = str(row.get("magnet") or "").strip()
                         ih = str(row.get("infohash") or "").strip()
-                        if not mag and ih:
-                            mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}"
-                        if name and mag:
+                        if not mag and _is_valid_infohash(ih):
+                            mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}"
+                        if name and mag and _is_safe_result_link(mag):
                             sw = row.get("swarm") or {}
-                            out.append({"name": name, "magnet": mag, "info_hash": ih.lower(), "size": int(row.get("size") or 0), "seeders": int(sw.get("seeders") or 0), "leechers": int(sw.get("leechers") or 0), "source": "SolidTorrents"})
+                            out.append({
+                                "name": name,
+                                "magnet": mag,
+                                "info_hash": ih.lower() if _is_valid_infohash(ih) else _extract_hash_from_uri(mag),
+                                "size": int(row.get("size") or 0),
+                                "seeders": int(sw.get("seeders") or 0),
+                                "leechers": int(sw.get("leechers") or 0),
+                                "source": "SolidTorrents",
+                            })
                 except Exception:
                     pass
                 return out
@@ -640,10 +834,18 @@ class SearchCoreMixin:
                         name = str(row.get("title") or "").strip()
                         mag = str(row.get("magnetUrl") or "").strip()
                         ih = str(row.get("hash") or "").strip()
-                        if not mag and ih:
-                            mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}"
-                        if name and mag:
-                            out.append({"name": name, "magnet": mag, "info_hash": ih.lower(), "size": int(row.get("bytes") or 0), "seeders": int(row.get("seeders") or 0), "leechers": int(row.get("peers") or 0), "source": "Knaben"})
+                        if not mag and _is_valid_infohash(ih):
+                            mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}"
+                        if name and mag and _is_safe_result_link(mag):
+                            out.append({
+                                "name": name,
+                                "magnet": mag,
+                                "info_hash": ih.lower() if _is_valid_infohash(ih) else _extract_hash_from_uri(mag),
+                                "size": int(row.get("bytes") or 0),
+                                "seeders": int(row.get("seeders") or 0),
+                                "leechers": int(row.get("peers") or 0),
+                                "source": "Knaben",
+                            })
                 except Exception:
                     pass
                 return out
@@ -705,7 +907,6 @@ class SearchCoreMixin:
             filtered = _filter_sort(list(sess["items"]))
             in_flight = set(sess.get("pending_futs") or ())
         need = pg * ps
-        # If previous wave stragglers are still finishing and we need more items for this page, await them briefly.
         if in_flight and len(filtered) < need:
             dl = time.monotonic() + 1.8
             while in_flight and len(filtered) < need:
@@ -767,23 +968,24 @@ class SearchCoreMixin:
 
     def search_torrents(self, query):
         """Search public open-index torrent APIs (APIBay / Nyaa RSS) for real results."""
-        q = str(query or "").strip()
+        q = sanitize_search_query(query)
         if not q:
             return {"ok": False, "error": "Enter a search term.", "results": []}
 
         results = []
+        enc = urllib.parse.quote(q, safe="")
         try:
-            url = f"https://apibay.org/q.php?q={urllib.parse.quote(q)}"
+            url = f"https://apibay.org/q.php?q={enc}"
             req = urllib.request.Request(url, headers={"User-Agent": "KYOKO-Search/1.0"})
             with _urlopen_proxied(req, timeout=3.5) as resp:
-                data = json.loads(resp.read(2 * 1024 * 1024).decode("utf-8", errors="ignore"))
+                data = json.loads(_read_resp(resp, 2 * 1024 * 1024))
             if isinstance(data, list):
                 for row in data[:25]:
                     ih = str(row.get("info_hash") or "").strip()
                     name = str(row.get("name") or "").strip()
-                    if not ih or ih == "0" * 40 or not name:
+                    if not _is_valid_infohash(ih) or not name:
                         continue
-                    magnet = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}"
+                    magnet = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}"
                     results.append({
                         "name": name,
                         "size": int(row.get("size") or 0),
@@ -797,14 +999,13 @@ class SearchCoreMixin:
 
         if len(results) < 10:
             try:
-                from app.core.guards import is_safe_xml
-                url = f"https://nyaa.si/?page=rss&q={urllib.parse.quote(q)}"
+                url = f"https://nyaa.si/?page=rss&q={enc}"
                 req = urllib.request.Request(url, headers={"User-Agent": "KYOKO-Search/1.0"})
                 with _urlopen_proxied(req, timeout=3.5) as resp:
-                    xml_bytes = resp.read(2 * 1024 * 1024)
-                if not is_safe_xml(xml_bytes):
+                    xml_text = _read_resp(resp, 2 * 1024 * 1024)
+                root = _parse_xml_safe(xml_text)
+                if root is None:
                     raise ValueError("Unsafe XML response")
-                root = ET.fromstring(xml_bytes)
                 ns = {"nyaa": "https://nyaa.si/xmlns/nyaa"}
                 for it in root.findall(".//item")[:20]:
                     title = (it.findtext("title") or "").strip()
@@ -812,8 +1013,8 @@ class SearchCoreMixin:
                     seeders = int(it.findtext("nyaa:seeders", default="0", namespaces=ns) or 0)
                     leechers = int(it.findtext("nyaa:leechers", default="0", namespaces=ns) or 0)
                     link = (it.findtext("link") or "").strip()
-                    magnet = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(title)}" if ih else link
-                    if title and magnet:
+                    magnet = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(title, safe='')}" if _is_valid_infohash(ih) else link
+                    if title and magnet and _is_safe_result_link(magnet):
                         results.append({
                             "name": title,
                             "size": 0,
@@ -834,7 +1035,6 @@ class SearchCoreMixin:
         u = str(url or "").strip()
         if not nm or not u or ("{query}" not in u and "{q}" not in u) or not u.startswith(("http://", "https://")):
             return {"ok": False, "error": "Provide a name and an http(s) URL containing {query}."}
-        from app.core.security import validate_safe_external_url
         ok_u, _, err_u = validate_safe_external_url(u.replace("{query}", "test").replace("{q}", "test"))
         if not ok_u:
             return {"ok": False, "error": err_u or "Blocked custom search URL (SSRF protection)."}
@@ -862,7 +1062,7 @@ class SearchCoreMixin:
     def add_search_history(self, scope, query):
         if self.settings.get("ephemeral_mode", False):
             return {"ok": True, "ephemeral": True, "items": []}
-        q = str(query or "").strip()
+        q = sanitize_search_query(query)
         sc = re.sub(r"[^a-zA-Z0-9_-]", "", str(scope or "global")) or "global"
         if not q or len(q) > 200:
             return {"ok": False}
@@ -891,26 +1091,11 @@ class SearchCoreMixin:
         save_search_history(data)
         return {"ok": True}
 
+    @staticmethod
     def _keyword_match(text, query):
         """Fast tokenized multi-keyword AND matcher (order-independent)."""
-        q = str(query or "").strip().lower()
-        if not q:
-            return True
-        hay = str(text or "").lower()
-        tokens = [t for t in re.split(r"[\s._\-/]+", q) if t]
-        return all(tok in hay for tok in tokens)
+        return _tokens_match(text, query)
 
-import os
-import re
-import json
-import html as html_lib
-import urllib.parse
-import urllib.request
-import urllib.error
-import xml.etree.ElementTree as ET
-
-from app.core.guards import is_safe_xml
-from app.core.security import validate_safe_external_url, open_safe_external_url
 
 def _extract_hash_from_uri(uri):
     s = str(uri or "")
@@ -922,8 +1107,6 @@ def _extract_hash_from_uri(uri):
         return m2.group(1).lower()
     return ""
 
-def _strip_tags(raw_html):
-    return html_lib.unescape(re.sub(r"<[^>]+>", " ", str(raw_html or ""))).strip()
 
 class SearchCustomMixin:
     def search_custom_url(self, url, query="", save_source=False, source_name=""):
@@ -936,6 +1119,8 @@ class SearchCustomMixin:
             dn_m = re.search(r"[?&]dn=([^&]+)", raw_url, re.IGNORECASE)
             title = urllib.parse.unquote_plus(dn_m.group(1)) if dn_m else "Direct Magnet"
             ih = _extract_hash_from_uri(raw_url)
+            if not ih:
+                return {"ok": False, "error": "Invalid magnet URI (missing infohash).", "results": []}
             return {
                 "ok": True,
                 "detected_type": "direct_link",
@@ -956,8 +1141,8 @@ class SearchCustomMixin:
         if not ok_url:
             return {"ok": False, "error": err, "results": []}
 
-        q = str(query or "").strip()
-        enc = urllib.parse.quote(q)
+        q = sanitize_search_query(query)
+        enc = urllib.parse.quote(q, safe="")
 
         if clean_url.lower().endswith(".torrent"):
             title = urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(clean_url).path)) or "Direct Torrent"
@@ -990,16 +1175,16 @@ class SearchCustomMixin:
         target_urls = []
         if "{q}" in clean_url or "{query}" in clean_url:
             target_urls.append(clean_url.replace("{q}", enc).replace("{query}", enc))
-        elif "archive.org" in host and q:
+        elif (host == "archive.org" or host.endswith(".archive.org")) and q:
             target_urls.append(
                 f"https://archive.org/advancedsearch.php?q={enc}+AND+format%3A%22Archive+BitTorrent%22"
                 "&fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=downloads&rows=25&page=1&output=json"
             )
-        elif "nyaa.si" in host and q:
+        elif (host == "nyaa.si" or host.endswith(".nyaa.si")) and q:
             target_urls.append(f"https://nyaa.si/?page=rss&q={enc}")
-        elif "apibay.org" in host and q:
+        elif (host == "apibay.org" or host.endswith(".apibay.org")) and q:
             target_urls.append(f"https://apibay.org/q.php?q={enc}")
-        elif "yts." in host and q:
+        elif (host in ("yts.mx", "yts.lt", "yts.am") or host.endswith(".yts.mx")) and q:
             target_urls.append(f"https://{parsed.netloc}/api/v2/list_movies.json?query_term={enc}&limit=20")
         else:
             target_urls.append(clean_url)
@@ -1019,13 +1204,13 @@ class SearchCustomMixin:
         fetched_any = False
 
         def _add(name, mag, size=0, seeders=0, leechers=0, ih=""):
-            if not mag or mag in seen:
+            if not mag or mag in seen or not _is_safe_result_link(mag):
                 return
             seen.add(mag)
             results.append({
                 "name": str(name or "Torrent").strip()[:220],
                 "magnet": mag,
-                "info_hash": (str(ih or "").strip().lower() or _extract_hash_from_uri(mag)),
+                "info_hash": (str(ih or "").strip().lower() if _is_valid_infohash(ih) else _extract_hash_from_uri(mag)),
                 "size": int(size or 0),
                 "seeders": int(seeders or 0),
                 "leechers": int(leechers or 0),
@@ -1033,14 +1218,11 @@ class SearchCustomMixin:
             })
 
         for turl in target_urls[:3]:
-            ok_t, safe_t, verr = validate_safe_external_url(turl)
-            if not ok_t:
-                last_err = verr or "Blocked URL"
-                continue
             try:
-                with open_safe_external_url(safe_t, headers=headers, timeout=10, proxy=_SEARCH_NET_CFG.get("proxy")) as resp:
+                req = urllib.request.Request(turl, headers=headers)
+                with _urlopen_proxied(req, timeout=10) as resp:
                     ctype = (resp.headers.get("Content-Type") or "").lower()
-                    raw = resp.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
+                    raw = _read_resp(resp, 2 * 1024 * 1024)
                     fetched_any = True
             except urllib.error.HTTPError as he:
                 last_err = f"HTTP {he.code} {he.reason or ''}".strip()
@@ -1061,10 +1243,11 @@ class SearchCustomMixin:
                         detected = "internet_archive_json"
                         for d in data["response"]["docs"][:30]:
                             ident = str(d.get("identifier") or "").strip()
-                            if ident:
+                            if _is_safe_archive_ident(ident):
+                                enc_id = urllib.parse.quote(ident, safe="")
                                 _add(
                                     d.get("title") or ident,
-                                    f"https://archive.org/download/{urllib.parse.quote(ident)}/{urllib.parse.quote(ident)}_archive.torrent",
+                                    f"https://archive.org/download/{enc_id}/{enc_id}_archive.torrent",
                                     size=d.get("item_size") or 0,
                                     seeders=max(1, int(d.get("downloads") or 1) // 50),
                                 )
@@ -1074,9 +1257,9 @@ class SearchCustomMixin:
                             title = f"{mv.get('title', '')} ({mv.get('year', '')})".strip()
                             for t in (mv.get("torrents") or [])[:2]:
                                 h = str(t.get("hash") or "").strip()
-                                if h:
+                                if _is_valid_infohash(h):
                                     ql = f"{title} [{t.get('quality', '')} {t.get('type', '')}]".strip()
-                                    _add(ql, f"magnet:?xt=urn:btih:{h}&dn={urllib.parse.quote(ql)}", t.get("size_bytes") or 0, t.get("seeds") or 0, t.get("peers") or 0, ih=h)
+                                    _add(ql, f"magnet:?xt=urn:btih:{h}&dn={urllib.parse.quote(ql, safe='')}", t.get("size_bytes") or 0, t.get("seeds") or 0, t.get("peers") or 0, ih=h)
                     else:
                         rows = data if isinstance(data, list) else (data.get("results") or data.get("items") or data.get("data") or [])
                         if isinstance(rows, list):
@@ -1087,8 +1270,8 @@ class SearchCustomMixin:
                                 ih = str(row.get("info_hash") or row.get("hash") or "").strip()
                                 mag = str(row.get("magnet") or row.get("torrent") or row.get("link") or "").strip()
                                 name = str(row.get("name") or row.get("title") or ih or "Torrent").strip()
-                                if not mag and ih and ih != "0" * 40:
-                                    mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name)}"
+                                if not mag and _is_valid_infohash(ih):
+                                    mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}"
                                 if mag:
                                     _add(name, mag, row.get("size") or 0, row.get("seeders") or row.get("seeds") or 0, row.get("leechers") or row.get("peers") or 0, ih=ih)
                     if results:
@@ -1099,9 +1282,9 @@ class SearchCustomMixin:
             low_head = stripped[:350].lower()
             if "xml" in ctype or "rss" in ctype or "atom" in ctype or low_head.startswith("<?xml") or "<rss" in low_head or "<feed" in low_head:
                 try:
-                    if not is_safe_xml(raw):
-                        raise ValueError('Unsafe XML')
-                    root = ET.fromstring(raw)
+                    root = _parse_xml_safe(raw)
+                    if root is None:
+                        raise ValueError("Unsafe XML")
                     items = root.findall(".//item")
                     entries = root.findall(".//{http://www.w3.org/2005/Atom}entry") or root.findall(".//entry")
                     if items:
@@ -1134,23 +1317,22 @@ class SearchCustomMixin:
                 except Exception:
                     pass
 
-            anchors = re.findall(
-                r'<a\b[^>]*href=["\x27](magnet:\?xt=urn:(?:btih:[a-zA-Z0-9]{32,40}|btmh:1220[a-fA-F0-9]{64})[^"\x27<>]*)["\x27][^>]*>(.*?)</a>',
-                raw,
-                re.IGNORECASE | re.DOTALL,
-            )
+            parser = _TorrentLinkParser()
+            try:
+                parser.feed(raw)
+                parser.close()
+            except Exception:
+                pass
             mags = re.findall(
                 r'magnet:\?xt=urn:(?:btih:[a-zA-Z0-9]{32,40}|btmh:1220[a-fA-F0-9]{64})[^"\x27<>\s]*',
                 raw,
                 re.IGNORECASE,
             )
-            tors = re.findall(r'href=["\x27]([^"\x27]+\.torrent(?:\?[^"\x27]*)?)["\x27]', raw, re.IGNORECASE)
-            if anchors or mags or tors:
+            if parser.magnet_anchors or mags or parser.torrent_hrefs:
                 detected = "html_torrent_page"
-                for href, inner in anchors[:50]:
+                for href, anchor_txt in parser.magnet_anchors[:50]:
                     m_clean = html_lib.unescape(href)
                     dn_m = re.search(r"[?&]dn=([^&]+)", m_clean, re.IGNORECASE)
-                    anchor_txt = _strip_tags(inner)
                     title = anchor_txt if len(anchor_txt) >= 3 else (urllib.parse.unquote_plus(dn_m.group(1)) if dn_m else m_clean[:56])
                     if not q or self._keyword_match(title + " " + m_clean, q):
                         _add(title, m_clean)
@@ -1160,8 +1342,8 @@ class SearchCustomMixin:
                     title = urllib.parse.unquote_plus(dn_m.group(1)) if dn_m else m_clean[:56]
                     if not q or self._keyword_match(title, q):
                         _add(title, m_clean)
-                for th in tors[:30]:
-                    abs_t = urllib.parse.urljoin(safe_t, html_lib.unescape(th))
+                for th in parser.torrent_hrefs[:30]:
+                    abs_t = urllib.parse.urljoin(turl, html_lib.unescape(th))
                     title = urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(abs_t).path)) or "Torrent file"
                     if not q or self._keyword_match(title, q):
                         _add(title, abs_t)

@@ -9,7 +9,7 @@ def apply_recents_cache_patch(core_js):
     sbRecentJobs.concat(sbRecentHist).forEach(function (j) {
       if (!j || !j.name) return;
       var k = String(j.info_hash || j.name).toLowerCase();
-      if (!seen[k]) { seen[k] = true; out.push(j); }
+      if (!Object.prototype.hasOwnProperty.call(seen, k)) { seen[k] = true; out.push(j); }
     });
     return out;
   }
@@ -120,8 +120,8 @@ def apply_recents_cache_patch(core_js):
       if (!raw) return false;
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return false;
-      if (Array.isArray(parsed.jobs)) { sbRecentJobs = parsed.jobs; sbLastJobsSig = sbListSig(sbRecentJobs); }
-      if (Array.isArray(parsed.hist)) { sbRecentHist = parsed.hist; sbLastHistSig = sbListSig(sbRecentHist); sbHistFetched = true; }
+      if (Array.isArray(parsed.jobs)) { sbRecentJobs = trimSbList(parsed.jobs, false); sbLastJobsSig = sbListSig(sbRecentJobs); }
+      if (Array.isArray(parsed.hist)) { sbRecentHist = trimSbList(parsed.hist, true); sbLastHistSig = sbListSig(sbRecentHist); }
       return true;
     } catch (e) { return false; }
   }
@@ -135,11 +135,11 @@ def apply_recents_cache_patch(core_js):
     } catch (e) {}
   }
   function mergedRecents() {
-    var seen = {}, out = [];
+    var seen = Object.create(null), out = [];
     sbRecentJobs.concat(sbRecentHist).forEach(function (j) {
       if (!j || !j.name) return;
       var k = String(j.info_hash || j.name).toLowerCase();
-      if (!seen[k]) { seen[k] = true; out.push(j); }
+      if (!Object.prototype.hasOwnProperty.call(seen, k)) { seen[k] = true; out.push(j); }
     });
     return out;
   }

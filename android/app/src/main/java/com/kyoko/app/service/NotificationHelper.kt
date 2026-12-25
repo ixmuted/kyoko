@@ -18,6 +18,8 @@ object NotificationHelper {
     const val CHANNEL_ENGINE_BADGE = "kyoko_engine_badge"
     const val CHANNEL_EVENTS_NO_BADGE = "kyoko_events_quiet"
     const val CHANNEL_EVENTS_BADGE = "kyoko_events_badge"
+    const val CHANNEL_EVENTS_SOUND = "kyoko_events_sound"
+    const val CHANNEL_EVENTS_BADGE_SOUND = "kyoko_events_badge_sound"
 
     const val ENGINE_NOTIFICATION_ID = 1001
     private const val EVENT_BASE_ID = 2000
@@ -61,18 +63,41 @@ object NotificationHelper {
             description = "Completion and error alerts without sound"
             setShowBadge(false)
             setSound(null, null)
+            enableVibration(false)
         }
 
         val badgeEvents = NotificationChannel(
             CHANNEL_EVENTS_BADGE,
-            "Transfer alerts",
+            "Transfer alerts (badge, silent)",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "Silent completion and error alerts with badge"
+            setShowBadge(true)
+            setSound(null, null)
+            enableVibration(false)
+        }
+
+        val soundEvents = NotificationChannel(
+            CHANNEL_EVENTS_SOUND,
+            "Transfer alerts (sound)",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "Completion and error alerts"
+            description = "Completion and error alerts with sound"
+            setShowBadge(false)
+        }
+
+        val badgeSoundEvents = NotificationChannel(
+            CHANNEL_EVENTS_BADGE_SOUND,
+            "Transfer alerts (badge & sound)",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "Completion and error alerts with badge and sound"
             setShowBadge(true)
         }
 
-        nm.createNotificationChannels(listOf(quietEngine, badgeEngine, quietEvents, badgeEvents))
+        nm.createNotificationChannels(
+            listOf(quietEngine, badgeEngine, quietEvents, badgeEvents, soundEvents, badgeSoundEvents),
+        )
     }
 
     fun buildEngineNotification(
@@ -103,7 +128,9 @@ object NotificationHelper {
         val doneBytes = activeJobs.sumOf { it.doneBytes }
         val progressPct = if (totalBytes > 0L) ((doneBytes * 100L) / totalBytes).toInt().coerceIn(0, 100) else -1
 
+        val redactNames = snapshot.settings.ephemeralMode
         val title = when {
+            activeJobs.size == 1 && redactNames -> "Downloading 1 transfer"
             activeJobs.size == 1 -> truncateName(activeJobs.first().name)
             activeJobs.size > 1 -> "Downloading ${activeJobs.size} transfers"
             seedingJobs.isNotEmpty() -> "Seeding ${seedingJobs.size} ${if (seedingJobs.size == 1) "transfer" else "transfers"}"
@@ -127,11 +154,21 @@ object NotificationHelper {
         }
 
         val channelId = if (useBadgeChannel) CHANNEL_ENGINE_BADGE else CHANNEL_ENGINE_NO_BADGE
+        val publicNotif = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_stat_kyoko)
+            .setContentTitle("Kyoko")
+            .setContentText("Transfer activity in progress")
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
+
         return NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_kyoko)
             .setContentTitle(title)
             .setContentText(subtitle)
             .setContentIntent(openPi)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicNotif)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -155,6 +192,8 @@ object NotificationHelper {
         detail: String,
         useBadge: Boolean,
         playSound: Boolean,
+        notificationKey: String = name,
+        redactContent: Boolean = false,
     ) {
         if (!PermissionHelper.hasNotificationPermission(context)) return
         ensureChannels(context)
@@ -168,21 +207,40 @@ object NotificationHelper {
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val channelId = if (useBadge || playSound) CHANNEL_EVENTS_BADGE else CHANNEL_EVENTS_NO_BADGE
-        val shortName = truncateName(name)
+        val channelId = when {
+            useBadge && playSound -> CHANNEL_EVENTS_BADGE_SOUND
+            playSound -> CHANNEL_EVENTS_SOUND
+            useBadge -> CHANNEL_EVENTS_BADGE
+            else -> CHANNEL_EVENTS_NO_BADGE
+        }
+        val shortName = if (redactContent) "Transfer" else truncateName(name)
         val shortDetail = truncateName(detail, 72)
-        val notif = NotificationCompat.Builder(context, channelId)
+        val publicTitle = if (isError) "Transfer failed" else "Transfer complete"
+        val publicNotif = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_kyoko)
-            .setContentTitle(if (isError) "Download failed" else "Download complete")
-            .setContentText(if (isError) "$shortName — $shortDetail" else shortName)
-            .setContentIntent(openPi)
+            .setContentTitle(publicTitle)
+            .setContentText("Open Kyoko to view details")
             .setAutoCancel(true)
             .apply {
                 if (!playSound) setSilent(true)
             }
             .build()
 
-        val notifId = EVENT_BASE_ID + (name.hashCode() and 0x0FFF)
+        val notif = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_stat_kyoko)
+            .setContentTitle(if (isError) "Download failed" else "Download complete")
+            .setContentText(if (isError) "$shortName — $shortDetail" else shortName)
+            .setContentIntent(openPi)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicNotif)
+            .setAutoCancel(true)
+            .apply {
+                if (!playSound) setSilent(true)
+            }
+            .build()
+
+        val key = notificationKey.ifBlank { name }
+        val notifId = EVENT_BASE_ID + ((key.hashCode() and 0x7FFFFFFF) % 60_000)
         nm.notify(notifId, notif)
     }
 }

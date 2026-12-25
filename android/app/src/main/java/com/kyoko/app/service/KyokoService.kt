@@ -1,5 +1,6 @@
 package com.kyoko.app.service
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
@@ -9,6 +10,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.ServiceCompat
 import com.kyoko.app.KyokoApplication
 import com.kyoko.app.engine.EngineSnapshotUi
@@ -23,17 +25,34 @@ import kotlinx.coroutines.launch
 
 class KyokoService : Service() {
     companion object {
+        private const val TAG = "KyokoService"
+        private const val TIMEOUT_COOLDOWN_MS = 60_000L
+
         const val ACTION_START = "com.kyoko.app.action.START"
         const val ACTION_PAUSE_ALL = "com.kyoko.app.action.PAUSE_ALL"
         const val ACTION_RESUME_ALL = "com.kyoko.app.action.RESUME_ALL"
         const val ACTION_STOP_ENGINE = "com.kyoko.app.action.STOP_ENGINE"
 
+        @Volatile
+        private var isRunning: Boolean = false
+
+        @Volatile
+        private var timedOutUntilMs: Long = 0L
+
         fun start(context: Context) {
+            if (isRunning || System.currentTimeMillis() < timedOutUntilMs) return
             val intent = Intent(context, KyokoService::class.java).setAction(ACTION_START)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
+                    timedOutUntilMs = System.currentTimeMillis() + TIMEOUT_COOLDOWN_MS
+                }
+                Log.w(TAG, "Unable to start foreground service: ${e.javaClass.simpleName}: ${e.message}")
             }
         }
     }
@@ -43,7 +62,6 @@ class KyokoService : Service() {
     private var cleanupJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
-    private var powerObserver: PowerNetworkObserver? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -54,10 +72,14 @@ class KyokoService : Service() {
         val app = application as KyokoApplication
         val initialSnap = app.client.snapshot.value
         val hasInitialActive = initialSnap.activeCnt > 0 || initialSnap.queuedCnt > 0
-        promoteForeground(initialSnap)
-        if (!hasInitialActive) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
+        if (!promoteForeground(initialSnap)) {
+            isRunning = false
             stopSelf()
+            return
+        }
+        isRunning = true
+        if (!hasInitialActive) {
+            stopAndClear()
             return
         }
 
@@ -70,19 +92,11 @@ class KyokoService : Service() {
             setReferenceCounted(false)
         }
 
-        powerObserver = PowerNetworkObserver(
-            context = this,
-            onChange = { batterySaver, metered ->
-                serviceScope.launch {
-                    app.client.setPowerNetworkState(batterySaver, metered)
-                }
-            },
-        ).also { it.start() }
-
         cleanupJob = serviceScope.launch(Dispatchers.IO) {
             while (true) {
                 delay(30L * 60L * 1000L)
-                runCatching { MediaExportHelper.cleanupTempStorage(this@KyokoService) }
+                val protected = app.activeUploadPaths()
+                runCatching { MediaExportHelper.cleanupTempStorage(this@KyokoService, protected) }
             }
         }
 
@@ -98,17 +112,15 @@ class KyokoService : Service() {
                 if (!hasActive) {
                     if (idleSinceMs == 0L) idleSinceMs = now
                     if (now - idleSinceMs >= 1500L) {
-                        releaseLocks()
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf()
+                        stopAndClear()
+                        collectorJob?.cancel()
                         return@collect
                     }
                     delay(1600L)
                     val latest = app.client.snapshot.value
                     if (latest.activeCnt == 0 && latest.queuedCnt == 0) {
-                        releaseLocks()
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf()
+                        stopAndClear()
+                        collectorJob?.cancel()
                         return@collect
                     }
                 } else {
@@ -141,8 +153,7 @@ class KyokoService : Service() {
             ACTION_STOP_ENGINE -> {
                 serviceScope.launch {
                     app.client.pauseAll()
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    stopAndClear()
                 }
                 return START_NOT_STICKY
             }
@@ -155,8 +166,7 @@ class KyokoService : Service() {
         if (!keepRunning) {
             serviceScope.launch {
                 (application as KyokoApplication).client.pauseAll()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                stopAndClear()
             }
         }
         super.onTaskRemoved(rootIntent)
@@ -164,40 +174,55 @@ class KyokoService : Service() {
 
     /** Android 15+ ends dataSync services after their daily budget; not stopping here crashes the app. */
     override fun onTimeout(startId: Int, fgsType: Int) {
-        releaseLocks()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        timedOutUntilMs = System.currentTimeMillis() + TIMEOUT_COOLDOWN_MS
+        stopAndClear()
     }
 
     override fun onDestroy() {
-        powerObserver?.stop()
+        isRunning = false
         releaseLocks()
         cleanupJob?.cancel()
         collectorJob?.cancel()
         serviceScope.cancel()
-        val appCtx = applicationContext
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            runCatching { MediaExportHelper.cleanupTempStorage(appCtx) }
-        }
+        (application as? KyokoApplication)?.scheduleTempCleanup()
         super.onDestroy()
     }
 
-    private fun promoteForeground(snapshot: EngineSnapshotUi) {
+    private fun stopAndClear() {
+        isRunning = false
+        releaseLocks()
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopSelf()
+    }
+
+    private fun promoteForeground(snapshot: EngineSnapshotUi): Boolean {
         val notif = NotificationHelper.buildEngineNotification(
             context = this,
             snapshot = snapshot,
             useBadgeChannel = snapshot.settings.notifyBadge,
         )
-        ServiceCompat.startForeground(
-            this,
-            NotificationHelper.ENGINE_NOTIFICATION_ID,
-            notif,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            } else {
-                0
-            },
-        )
+        return try {
+            ServiceCompat.startForeground(
+                this,
+                NotificationHelper.ENGINE_NOTIFICATION_ID,
+                notif,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                } else {
+                    0
+                },
+            )
+            true
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Foreground promotion denied: ${e.message}")
+            false
+        } catch (e: Exception) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
+                timedOutUntilMs = System.currentTimeMillis() + TIMEOUT_COOLDOWN_MS
+            }
+            Log.w(TAG, "Foreground promotion failed: ${e.javaClass.simpleName}: ${e.message}")
+            false
+        }
     }
 
     private fun updateWakeLocks(active: Boolean) {

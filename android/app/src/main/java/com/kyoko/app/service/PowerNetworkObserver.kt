@@ -45,26 +45,30 @@ class PowerNetworkObserver(
     }
 
     fun start() {
-        if (registered) return
-        registered = true
-        runCatching {
-            val filter = IntentFilter().apply {
-                addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
-                addAction(Intent.ACTION_BATTERY_CHANGED)
+        synchronized(this) {
+            if (registered) return
+            registered = true
+            runCatching {
+                val filter = IntentFilter().apply {
+                    addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                    addAction(Intent.ACTION_BATTERY_CHANGED)
+                }
+                context.registerReceiver(powerReceiver, filter)
             }
-            context.registerReceiver(powerReceiver, filter)
-        }
-        runCatching {
-            connectivityManager.registerDefaultNetworkCallback(networkCallback)
+            runCatching {
+                connectivityManager.registerDefaultNetworkCallback(networkCallback)
+            }
         }
         emitCurrent()
     }
 
     fun stop() {
-        if (!registered) return
-        registered = false
-        runCatching { context.unregisterReceiver(powerReceiver) }
-        runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
+        synchronized(this) {
+            if (!registered) return
+            registered = false
+            runCatching { context.unregisterReceiver(powerReceiver) }
+            runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
+        }
     }
 
     private fun hasLiveTransport(caps: NetworkCapabilities): Boolean {
@@ -75,7 +79,9 @@ class PowerNetworkObserver(
     }
 
     private fun isOnlineCaps(caps: NetworkCapabilities): Boolean {
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && hasLiveTransport(caps)
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            hasLiveTransport(caps)
     }
 
     fun currentDetailedState(

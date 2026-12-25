@@ -9,19 +9,19 @@ from app.ui.pages.settings import render_settings_page
 from app.ui.tokens import page_shell
 
 def search_box(wid, inp, label, extra="", placeholder=""):
-    ph = html_lib.escape(placeholder or label)
+    ph = html_lib.escape(placeholder or label, quote=True)
     return (
-        f'<div class="search-field {extra}" id="{wid}"><span class="search-ico">{icon("search", 15)}</span>'
-        f'<input id="{inp}" type="text" placeholder="{ph}" aria-label="{html_lib.escape(label)}" autocomplete="off">'
+        f'<div class="search-field {html_lib.escape(extra, quote=True)}" id="{html_lib.escape(wid, quote=True)}"><span class="search-ico">{icon("search", 15)}</span>'
+        f'<input id="{html_lib.escape(inp, quote=True)}" type="text" placeholder="{ph}" aria-label="{html_lib.escape(label, quote=True)}" autocomplete="off">'
         f'<button type="button" class="clear" aria-label="Clear search">{icon("x-sm", 13)}</button></div>'
     )
 
 def pager(pid, prev, nxt, info):
     return (
-        f'<div class="pager hidden" id="{pid}">'
-        f'<button class="pager-btn" id="{prev}" type="button" aria-label="Previous page">{icon("chevron-left", 15)}</button>'
-        f'<span class="pager-info" id="{info}">Page 1 of 1</span>'
-        f'<button class="pager-btn" id="{nxt}" type="button" aria-label="Next page">{icon("chevron-right", 15)}</button>'
+        f'<div class="pager hidden" id="{html_lib.escape(pid, quote=True)}">'
+        f'<button class="pager-btn" id="{html_lib.escape(prev, quote=True)}" type="button" aria-label="Previous page">{icon("chevron-left", 15)}</button>'
+        f'<span class="pager-info" id="{html_lib.escape(info, quote=True)}">Page 1 of 1</span>'
+        f'<button class="pager-btn" id="{html_lib.escape(nxt, quote=True)}" type="button" aria-label="Next page">{icon("chevron-right", 15)}</button>'
         f'</div>'
     )
 

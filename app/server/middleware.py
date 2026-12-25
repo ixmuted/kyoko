@@ -4,11 +4,15 @@ import json
 import os
 import re
 import secrets
+import ssl
 import urllib.parse
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler
 
-from app.core.guards import safe_header_value
+from app.core.guards import is_valid_host, safe_header_value
+
+_SCRIPT_BLOCK_RE = re.compile(r"(<script\b[^>]*>)(.*?)(</script>)", re.DOTALL | re.IGNORECASE)
+_NONCE_ATTR_RE = re.compile(r"\bnonce\s*=", re.IGNORECASE)
 
 class KyokoHandlerBase(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -23,6 +27,13 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
 
     def _is_loopback_client(self):
         return self._client_ip() in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+    def _is_https(self):
+        return isinstance(getattr(self, "connection", None), ssl.SSLSocket)
+
+    def _session_cookie_header(self):
+        sec = "; Secure" if self._is_https() else ""
+        return f"kyoko_session={self.server_ref.token}; HttpOnly; SameSite=Strict; Path=/{sec}"
 
     def _send_security_headers(self):
         st = self.server_ref._get_settings()
@@ -79,10 +90,17 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
     def _is_extension_origin(self, origin, st):
         if not (origin.startswith("chrome-extension://") or origin.startswith("moz-extension://")):
             return False
+        parsed = urllib.parse.urlparse(origin)
+        ext_id = (parsed.hostname or "").strip().lower()
+        if not ext_id:
+            return False
+        if origin.startswith("chrome-extension://") and not re.fullmatch(r"[a-p]{32}", ext_id):
+            return False
+        if origin.startswith("moz-extension://") and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", ext_id):
+            return False
         allowed = self._allowed_extension_ids(st)
         if allowed:
-            ext_id = (urllib.parse.urlparse(origin).hostname or "").strip().lower()
-            return bool(ext_id) and ext_id in allowed
+            return ext_id in allowed
         return self._is_loopback_client()
 
     def _is_valid_origin(self):
@@ -98,11 +116,15 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
             parsed = urllib.parse.urlparse(origin)
             scheme = (parsed.scheme or "").lower()
             host = (parsed.hostname or "").strip().lower()
+            origin_port = parsed.port if parsed.port is not None else (443 if scheme == "https" else 80)
         except Exception:
             return False
         if scheme not in ("http", "https") or not host:
             return False
         if host in ("127.0.0.1", "localhost", "::1"):
+            srv_port = getattr(self.server_ref, "port", None)
+            if srv_port and int(srv_port) > 0:
+                return int(origin_port) == int(srv_port)
             return True
         if st.get("lan_enabled", False):
             return self.server_ref._is_ip_allowed(host)
@@ -128,6 +150,13 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         )
         return bool(tok) and hmac.compare_digest(str(tok), str(self.server_ref.token))
 
+    def _is_ext_authorized(self):
+        tok = (self.headers.get("X-Kyoko-Token", "") or "").strip()
+        if not tok or not tok.startswith("kye_"):
+            return False
+        checker = getattr(self.server_ref, "is_valid_ext_token", None)
+        return bool(checker and checker(tok))
+
     def _maybe_gzip(self, raw_bytes):
         cip = self._client_ip()
         if cip in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
@@ -143,10 +172,7 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         self.send_response(code)
         self._send_cors()
         if set_cookie:
-            self.send_header(
-                "Set-Cookie",
-                f"kyoko_session={self.server_ref.token}; HttpOnly; SameSite=Strict; Path=/",
-            )
+            self.send_header("Set-Cookie", self._session_cookie_header())
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         if self.server_ref._get_settings().get("rsa_sign_responses", True):
@@ -163,19 +189,27 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _stamp_script_nonces(self, html_text, nonce):
+        text = html_text.replace("__CSP_NONCE__", nonce) if "__CSP_NONCE__" in html_text else html_text
+
+        def _repl(match):
+            open_tag, body, close_tag = match.group(1), match.group(2), match.group(3)
+            if not _NONCE_ATTR_RE.search(open_tag):
+                open_tag = re.sub(r"^<script", f'<script nonce="{nonce}"', open_tag, count=1, flags=re.IGNORECASE)
+            return open_tag + body + close_tag
+
+        return _SCRIPT_BLOCK_RE.sub(_repl, text)
+
     def _send_html(self, html_text, code=200, head_only=False, set_cookie=False):
         nonce = secrets.token_urlsafe(16)
         self._csp_nonce = nonce
-        stamped = re.sub(r"<script(?=\s|>)", f'<script nonce="{nonce}"', html_text, flags=re.IGNORECASE)
+        stamped = self._stamp_script_nonces(html_text, nonce)
         raw = stamped.encode("utf-8")
         body, gz = self._maybe_gzip(raw)
         self.send_response(code)
         self._send_cors()
         if set_cookie:
-            self.send_header(
-                "Set-Cookie",
-                f"kyoko_session={self.server_ref.token}; HttpOnly; SameSite=Strict; Path=/",
-            )
+            self.send_header("Set-Cookie", self._session_cookie_header())
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         if gz:
@@ -196,6 +230,11 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self):
         if not self._enforce_ip():
+            return
+        st = self.server_ref._get_settings()
+        if not is_valid_host(self.headers.get("Host", ""), lan_enabled=bool(st.get("lan_enabled", False)), ip_checker=self.server_ref._is_ip_allowed):
+            self.server_ref.audit("BLOCKED_HOST", f"OPTIONS Host={self.headers.get('Host','')} from {self._client_ip()}")
+            self._send_json({"ok": False, "error": "Forbidden host header."}, code=403)
             return
         self.send_response(204)
         self._send_cors()

@@ -56,15 +56,30 @@ pub fn extract_info_hash(raw: &str) -> Option<String> {
     None
 }
 
+pub fn is_magnet_uri(raw: &str) -> bool {
+    raw.trim()
+        .as_bytes()
+        .get(..8)
+        .is_some_and(|b| b.eq_ignore_ascii_case(b"magnet:?"))
+}
+
 pub fn extract_magnet_name(uri: &str) -> Option<String> {
-    let idx = uri.find("dn=")?;
-    let tail = &uri[idx + 3..];
-    let end = tail.find('&').unwrap_or(tail.len());
-    let slice = &tail[..end];
-    urlencoding::decode(slice.replace('+', " ").as_str())
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+    let s = uri.trim();
+    if !is_magnet_uri(s) {
+        return None;
+    }
+    let query = s.split_once('?')?.1;
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if k.eq_ignore_ascii_case("dn") {
+                return urlencoding::decode(v.replace('+', " ").as_str())
+                    .ok()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+            }
+        }
+    }
+    None
 }
 
 pub fn build_canonical_magnet(hash: &str, name: &str, extra_trackers: &[String]) -> String {
@@ -82,10 +97,19 @@ pub fn build_canonical_magnet(hash: &str, name: &str, extra_trackers: &[String])
         parts.push(format!("dn={}", urlencoding::encode(name.trim())));
     }
     let mut seen = std::collections::HashSet::new();
-    for tr in extra_trackers.iter().map(|s| s.as_str()).chain(DEFAULT_TRACKERS.iter().copied()).take(16) {
+    let mut added = 0usize;
+    for tr in extra_trackers
+        .iter()
+        .map(|s| s.as_str())
+        .chain(DEFAULT_TRACKERS.iter().copied())
+    {
+        if added >= 16 {
+            break;
+        }
         let t = tr.trim();
         if !t.is_empty() && seen.insert(t.to_string()) {
             parts.push(format!("tr={}", urlencoding::encode(t)));
+            added += 1;
         }
     }
     format!("magnet:?{}", parts.join("&"))
@@ -96,7 +120,7 @@ pub fn parse_batch_inputs(raw_text: &str) -> Vec<String> {
         .split(|c| c == '\n' || c == '\r')
         .flat_map(|line| {
             let trimmed = line.trim();
-            if trimmed.starts_with("magnet:?") {
+            if is_magnet_uri(trimmed) {
                 vec![trimmed]
             } else {
                 trimmed.split(',').map(str::trim).collect::<Vec<_>>()

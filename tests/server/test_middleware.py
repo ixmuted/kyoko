@@ -45,8 +45,8 @@ class TestHttpMiddleware(unittest.TestCase):
         # Legitimate local and desktop extension origins must be allowed
         self.assertTrue(_FakeHandler("http://127.0.0.1:8787")._is_valid_origin())
         self.assertTrue(_FakeHandler("http://localhost:8787")._is_valid_origin())
-        self.assertTrue(_FakeHandler("chrome-extension://abcdefghijklmnop")._is_valid_origin())
-        self.assertTrue(_FakeHandler("moz-extension://1234-5678")._is_valid_origin())
+        self.assertTrue(_FakeHandler("chrome-extension://abcdefghijklmnopabcdefghijklmnop")._is_valid_origin())
+        self.assertTrue(_FakeHandler("moz-extension://12345678-1234-5678-1234-567812345678")._is_valid_origin())
         # Non-loopback client spoofing extension origin must be rejected when unpinned
         self.assertFalse(_FakeHandler("chrome-extension://abcdefghijklmnop", ip="192.168.1.50")._is_valid_origin())
 
@@ -70,7 +70,8 @@ class TestHttpMiddleware(unittest.TestCase):
         self.assertEqual(pack["outgoing_interfaces"], "wg0")
 
     def test_ext_pair_desktop_loopback_and_lan_cookie_guard(self):
-        import threading
+        import hashlib
+        import secrets
         import urllib.request
         import urllib.error
         import json
@@ -78,21 +79,106 @@ class TestHttpMiddleware(unittest.TestCase):
         srv = KyokoHttpServer(
             "/tmp",
             port=0,
+            api_handler=lambda ep, payload: {"ok": True, "settings": {"theme": "dark", "proxy_url": "socks5://user:pass@127.0.0.1:9050"}},
             settings_provider=lambda: dict(DEFAULT_SETTINGS),
             page_provider=lambda route: "<html>ok</html>",
         )
         srv.start()
         try:
             base = f"http://127.0.0.1:{srv.port}"
-            # Desktop extension auto-connect over loopback must succeed
-            req = urllib.request.Request(
+            ext_origin = "chrome-extension://" + ("a" * 32)
+            # Single-GET /api/ext_pair must NEVER leak the master token
+            req_plain = urllib.request.Request(
                 f"{base}/api/ext_pair",
-                headers={"Origin": "chrome-extension://desktoptestext", "X-Kyoko-Ext": "1"},
+                headers={"Origin": ext_origin, "X-Kyoko-Ext": "1"},
             )
-            with urllib.request.urlopen(req, timeout=3) as resp:
+            with self.assertRaises(urllib.error.HTTPError) as ctx_p:
+                urllib.request.urlopen(req_plain, timeout=3)
+            self.assertEqual(ctx_p.exception.code, 403)
+
+            # Step 1: Challenge
+            req_ch = urllib.request.Request(
+                f"{base}/api/ext_pair?step=challenge",
+                headers={"Origin": ext_origin, "X-Kyoko-Ext": "1"},
+            )
+            with urllib.request.urlopen(req_ch, timeout=3) as resp:
+                ch = json.loads(resp.read().decode("utf-8"))
+                self.assertTrue(ch["ok"])
+                self.assertEqual(ch["step"], "challenge")
+                self.assertNotIn("token", ch)
+
+            # Step 2: Verify with single-use challenge proof -> scoped kye_ token
+            client_nonce = secrets.token_hex(32)
+            proof = hashlib.sha256(
+                f"{ch['challenge_mac']}:{client_nonce}:{ext_origin}:{srv.port}".encode("utf-8")
+            ).hexdigest()
+            verify_body = json.dumps({
+                "step": "verify",
+                "nonce": ch["nonce"],
+                "ts": ch["ts"],
+                "challenge_mac": ch["challenge_mac"],
+                "client_nonce": client_nonce,
+                "proof": proof,
+            }).encode("utf-8")
+            req_ver = urllib.request.Request(
+                f"{base}/api/ext_pair",
+                data=verify_body,
+                headers={"Origin": ext_origin, "X-Kyoko-Ext": "1", "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req_ver, timeout=3) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(data["ok"])
-                self.assertEqual(data["token"], srv.token)
+                self.assertEqual(data["scope"], "extension")
+                ext_tok = data["token"]
+                self.assertTrue(ext_tok.startswith("kye_"))
+                self.assertNotEqual(ext_tok, srv.token)
+
+            # Replay of the same challenge nonce must be rejected (403)
+            req_replay = urllib.request.Request(
+                f"{base}/api/ext_pair",
+                data=verify_body,
+                headers={"Origin": ext_origin, "X-Kyoko-Ext": "1", "Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx_r:
+                urllib.request.urlopen(req_replay, timeout=3)
+            self.assertEqual(ctx_r.exception.code, 403)
+
+            # Scoped extension token cannot hit /api/security_info or non-theme settings
+            req_sec = urllib.request.Request(
+                f"{base}/api/security_info",
+                data=b"{}",
+                headers={"X-Kyoko-Token": ext_tok, "Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx_s:
+                urllib.request.urlopen(req_sec, timeout=3)
+            self.assertEqual(ctx_s.exception.code, 403)
+
+            req_set = urllib.request.Request(
+                f"{base}/api/settings",
+                data=json.dumps({"proxy_url": "http://evil.example"}).encode("utf-8"),
+                headers={"X-Kyoko-Token": ext_tok, "Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx_st:
+                urllib.request.urlopen(req_set, timeout=3)
+            self.assertEqual(ctx_st.exception.code, 403)
+
+            # Scoped extension token CAN poll and proxy_url is stripped
+            req_poll = urllib.request.Request(
+                f"{base}/api/poll",
+                data=b"{}",
+                headers={"X-Kyoko-Token": ext_tok, "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req_poll, timeout=3) as resp:
+                pdata = json.loads(resp.read().decode("utf-8"))
+                self.assertTrue(pdata["ok"])
+                self.assertEqual(pdata["settings"]["theme"], "dark")
+                self.assertNotIn("proxy_url", pdata["settings"])
+
             # Cross-site fetch to /api/ext_pair must be blocked
             req_xs = urllib.request.Request(
                 f"{base}/api/ext_pair",

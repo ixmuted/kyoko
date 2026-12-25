@@ -77,6 +77,7 @@ def build_tui_layout(st, *, selected_idx=0, active_tab="all", show_inspector=Fal
     from rich.layout import Layout
     from rich.text import Text
     from rich.align import Align
+    from rich.markup import escape as rich_escape
     from rich import box
 
     all_jobs = st["jobs"]
@@ -132,7 +133,7 @@ def build_tui_layout(st, *, selected_idx=0, active_tab="all", show_inspector=Fal
         _stat_card("Download", f"{fmt_bytes(st.get('agg_dl', 0))}/s", f"Peak {fmt_bytes(st.get('peak_dl', 0))}/s", f"bold {C_ACCENT}", extra=spark),
         _stat_card("Upload", f"{fmt_bytes(st.get('agg_ul', 0))}/s", "Alt-Speed" if alt_on else "No limit", "bold"),
         _stat_card("Queue", f"{st.get('active_cnt', 0)} active", f"{st.get('done_cnt', 0)} ready · {st.get('queued_cnt', 0)} queued", f"bold {C_OK}" if st.get("done_cnt", 0) else "bold"),
-        _stat_card("Session", fmt_bytes(st.get("session_bytes", 0)), f"Disk {fmt_bytes(st.get('storage_used', 0))}", "bold"),
+        _stat_card("Session", fmt_bytes(st.get('session_bytes', 0)), f"Disk {fmt_bytes(st.get('storage_used', 0))}", "bold"),
     )
     layout["telemetry"].update(t_grid)
 
@@ -140,7 +141,7 @@ def build_tui_layout(st, *, selected_idx=0, active_tab="all", show_inspector=Fal
         s_items = search_state.get("items") or []
         s_idx = max(0, min(int(search_state.get("idx", 0)), len(s_items) - 1)) if s_items else 0
         search_state["idx"] = s_idx
-        sq = search_state.get("query") or ""
+        sq = rich_escape(str(search_state.get("query") or ""))
         pg = int(search_state.get("page") or 1)
         tot_pg = max(1, int(search_state.get("total_pages") or 1))
         has_more = bool(search_state.get("has_more"))
@@ -185,12 +186,12 @@ def build_tui_layout(st, *, selected_idx=0, active_tab="all", show_inspector=Fal
                 row = [
                     pointer,
                     str(i + 1),
-                    str(it.get("name") or "Untitled"),
-                    _fmt_result_size(it),
+                    rich_escape(str(it.get("name") or "Untitled")),
+                    rich_escape(_fmt_result_size(it)),
                     f"[{seed_style}]{seeds}[/{seed_style}]",
                 ]
                 if not narrow:
-                    row.append(str(it.get("source") or "Web"))
+                    row.append(rich_escape(str(it.get("source") or "Web")))
                 s_table.add_row(*row, style="bold" if is_sel else "")
             layout["queue"].update(Panel(s_table, title=s_title, title_align="left", box=box.ROUNDED, border_style=C_BORDER))
 
@@ -254,12 +255,12 @@ def build_tui_layout(st, *, selected_idx=0, active_tab="all", show_inspector=Fal
             is_sel = idx == selected_idx
             pointer = f"[bold {C_ACCENT}]❯[/bold {C_ACCENT}]" if is_sel else " "
             row_style = "bold" if is_sel else ""
-            label, style = status_styles.get(j.get("status", "queued"), (j.get("status", "queued"), ""))
+            label, style = status_styles.get(j.get("status", "queued"), (rich_escape(str(j.get("status", "queued"))), ""))
             bar_color = C_OK if j.get("status", "queued") == "complete" else (C_ERR if j.get("status", "queued") == "error" else (C_WARN if j.get("status", "queued") == "paused" else C_ACCENT))
             bar = f"[{bar_color}]{progress_bar_str(j['pct'], 10 if narrow else 12)}[/{bar_color}] {j['pct']:5.1f}%"
-            row = [pointer, j.get("id", ""), j.get("name", "Untitled")]
+            row = [pointer, rich_escape(str(j.get("id", ""))), rich_escape(str(j.get("name", "Untitled")))]
             if not narrow:
-                row.append(j.get("category", "Default"))
+                row.append(rich_escape(str(j.get("category", "Default"))))
             row.extend([f"[{style}]{label}[/{style}]", bar, f"{fmt_bytes(j['dl_speed'])}/s"])
             if not narrow:
                 row.append(f"{j['peers']}({j['seeders']})")
@@ -270,7 +271,7 @@ def build_tui_layout(st, *, selected_idx=0, active_tab="all", show_inspector=Fal
     if show_inspector and jobs:
         sj = jobs[selected_idx]
         files = sj.get("files") or []
-        file_preview = ", ".join(f["rel"] for f in files[:3])
+        file_preview = ", ".join(str(f["rel"]) for f in files[:3])
         if len(files) > 3:
             file_preview += f" (+{len(files) - 3} more)"
         ih = sj.get("info_hash") or "--"
@@ -282,7 +283,7 @@ def build_tui_layout(st, *, selected_idx=0, active_tab="all", show_inspector=Fal
             ("Files    ", "dim"), (file_preview or "Press w to inspect/select individual files in Hub", "dim"),
         )
         layout["inspector"].update(
-            Panel(insp_text, title=f"[{C_ACCENT}]Inspector · {sj['id']}[/{C_ACCENT}]", title_align="left", box=box.ROUNDED, border_style=C_BORDER)
+            Panel(insp_text, title=f"[{C_ACCENT}]Inspector · {rich_escape(str(sj['id']))}[/{C_ACCENT}]", title_align="left", box=box.ROUNDED, border_style=C_BORDER)
         )
 
     keys_row = Text.assemble(
@@ -451,9 +452,16 @@ def open_web_url_safely(url):
 
     Returns (opened: bool, message: str).
     """
+    import urllib.parse
     target = str(url or "").strip()
     if not target:
         return False, "Web server URL is unavailable."
+    try:
+        parsed = urllib.parse.urlparse(target)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname or target.startswith("-"):
+            return False, "Refused to open non-HTTP(S) URL."
+    except Exception:
+        return False, "Invalid web server URL."
 
     sys_name = platform.system().lower()
     env_browser = (os.environ.get("BROWSER") or "").strip().split(":")[0]
@@ -583,7 +591,9 @@ def _run_plain_repl(manager, api_port, api_token, web_url=None):
         print(f"  Home:        {effective_url}", flush=True)
         print(f"  Workstation: {ws_url}", flush=True)
     if api_token:
-        print(f"  Token:       {api_token}", flush=True)
+        tok_s = str(api_token)
+        tok_preview = f"{tok_s[:6]}...{tok_s[-6:]}" if len(tok_s) > 12 else "(hidden)"
+        print(f"  Token:       {tok_preview}  (run /pair to show full token)", flush=True)
     print(
         "  Commands: /add <uri>, /search <q>, /more, /prev, /pick <#>, /copy <#>, /web (or w), "
         "/status, /pause <id|all>, /resume <id|all>, /remove <id>, /mode <auto|normal|webtorrent|both>, /alt, /clear, /pair, /quit",

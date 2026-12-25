@@ -7,10 +7,13 @@ use crate::search::SearchResponse;
 use crate::security::{create_safe_zip, decrypt_e2ee_vault, encrypt_e2ee_vault, scan_path_security, SecurityScanResult, ZipBundleResult};
 use crate::torrent::{build_torrent_from_path, TorrentBuildResult};
 use crate::util::{generate_qr_matrix, QrMatrix};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+const MAX_UPLOADS_ENTRIES: usize = 500;
+const MAX_HISTORY_ENTRIES: usize = 2000;
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct TextResult {
@@ -22,6 +25,54 @@ pub struct TextResult {
 #[derive(uniffi::Object)]
 pub struct KyokoCore {
     engine: Arc<KyokoEngine>,
+}
+
+fn is_path_within_roots(target: &Path, roots: &[PathBuf]) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(target) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() {
+        return false;
+    }
+    let Ok(real) = std::fs::canonicalize(target) else {
+        return false;
+    };
+    for r in roots {
+        if let Ok(canon_r) = std::fs::canonicalize(r) {
+            if canon_r != Path::new("/") && (real == canon_r || real.starts_with(&canon_r)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn safe_download_roots(cfg: &AppSettings, default_dl: &str, state_dir: &Path) -> Vec<PathBuf> {
+    let canon_state = std::fs::canonicalize(state_dir).unwrap_or_else(|_| state_dir.to_path_buf());
+    let mut roots = Vec::new();
+    for raw in [cfg.download_dir.as_str(), default_dl] {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let p = PathBuf::from(trimmed);
+        if p == Path::new("/") {
+            continue;
+        }
+        if let Ok(canon) = std::fs::canonicalize(&p) {
+            if canon == Path::new("/") {
+                continue;
+            }
+            // Never allow zip/scan roots that expose state_dir secrets.
+            if canon == canon_state || canon_state.starts_with(&canon) {
+                continue;
+            }
+            if !roots.contains(&canon) {
+                roots.push(canon);
+            }
+        }
+    }
+    roots
 }
 
 #[uniffi::export]
@@ -42,11 +93,10 @@ impl KyokoCore {
     }
 
     pub fn set_listener(&self, listener: Box<dyn KyokoEventListener>) {
-        *self.engine.listener.write() = Some(Arc::from(listener));
+        let cb: Arc<dyn KyokoEventListener> = Arc::from(listener);
+        *self.engine.listener.write() = Some(Arc::clone(&cb));
         let snap = self.engine.build_snapshot();
-        if let Some(cb) = self.engine.listener.read().as_ref() {
-            cb.on_snapshot(snap);
-        }
+        cb.on_snapshot(snap);
     }
 
     pub fn clear_listener(&self) {
@@ -85,19 +135,39 @@ impl KyokoCore {
         if let Err(e) = save_settings_file(&self.engine.state_dir, &next) {
             return ActionResult::fail(format!("Failed saving settings: {e}"));
         }
-        crate::search::indexers::set_search_proxy(&next.effective_proxy_url());
+
+        let prev = self.engine.settings.read().clone();
+        let session_changed = prev.anonymous_mode != next.anonymous_mode
+            || prev.privacy_mask_ip != next.privacy_mask_ip
+            || prev.privacy_kill_switch != next.privacy_kill_switch
+            || prev.proxy_url != next.proxy_url
+            || prev.tor_socks5_proxy != next.tor_socks5_proxy
+            || prev.bt_port != next.bt_port
+            || prev.enable_dht != next.enable_dht
+            || prev.enable_dht6 != next.enable_dht6
+            || prev.enable_lpd != next.enable_lpd
+            || prev.enable_upnp != next.enable_upnp
+            || prev.disable_dht_anon != next.disable_dht_anon
+            || prev.disable_lpd_pex_anon != next.disable_lpd_pex_anon
+            || prev.download_dir != next.download_dir;
+
+        let anon = next.anonymous_mode || next.privacy_mask_ip;
+        let eff_proxy = crate::security::coerce_proxy_for_privacy(&next.effective_proxy_url(), anon);
+        crate::search::indexers::set_search_proxy(&eff_proxy);
+        crate::search::indexers::set_search_remote_dns(anon);
         crate::search::indexers::set_search_doh(next.doh_enabled);
         *self.engine.settings.write() = next;
         self.engine.apply_runtime_limits();
 
-        if restart_engine {
-            let queue: Vec<crate::config::PersistedQueueEntry> = crate::config::load_json_vec(&self.engine.state_dir, "queue.json");
+        if restart_engine || session_changed {
+            let queue = self.engine.snapshot_queue_entries();
             // Release the listen port and files before the replacement session starts.
             let previous = self.engine.session.write().take();
             if let Some(sess) = previous {
                 self.engine.runtime.block_on(sess.stop());
             }
             if let Err(e) = self.engine.start_or_restart_session(queue) {
+                self.engine.log("error", &format!("Engine restart failed: {e}"));
                 return ActionResult::fail(e);
             }
         }
@@ -108,8 +178,21 @@ impl KyokoCore {
         let mut def = AppSettings::default();
         def.sanitize(&self.engine.default_download_dir);
         let _ = save_settings_file(&self.engine.state_dir, &def);
+        let anon = def.anonymous_mode || def.privacy_mask_ip;
+        crate::search::indexers::set_search_proxy(&def.effective_proxy_url());
+        crate::search::indexers::set_search_remote_dns(anon);
+        crate::search::indexers::set_search_doh(def.doh_enabled);
         *self.engine.settings.write() = def.clone();
         self.engine.apply_runtime_limits();
+
+        let queue = self.engine.snapshot_queue_entries();
+        let previous = self.engine.session.write().take();
+        if let Some(sess) = previous {
+            self.engine.runtime.block_on(sess.stop());
+        }
+        if let Err(e) = self.engine.start_or_restart_session(queue) {
+            self.engine.log("error", &format!("Engine restart after reset failed: {e}"));
+        }
         def
     }
 
@@ -120,7 +203,8 @@ impl KyokoCore {
         category: String,
         start_paused: bool,
     ) -> ActionResult {
-        self.engine.add_batch(raw_text, torrent_bytes_list, category, start_paused)
+        self.engine
+            .add_batch(raw_text, torrent_bytes_list, category, start_paused)
     }
 
     pub fn pause_job(&self, job_id: String) -> ActionResult {
@@ -190,21 +274,32 @@ impl KyokoCore {
     pub fn scan_job_security(&self, job_id: String) -> SecurityScanResult {
         let details = self.engine.get_job_details(&job_id);
         let cfg = self.engine.settings.read().clone();
-        let target = if details.files.len() == 1 {
+        let target = if details.files.len() == 1 && !details.files[0].full.is_empty() {
             PathBuf::from(&details.files[0].full)
         } else {
             PathBuf::from(&details.job_dir)
         };
+        let roots = safe_download_roots(&cfg, &self.engine.default_download_dir, &self.engine.state_dir);
+        if !is_path_within_roots(&target, &roots) {
+            return SecurityScanResult {
+                ok: false,
+                error: Some("Transfer path is outside the allowed download directory.".to_string()),
+                name: details.name,
+                path: target.to_string_lossy().to_string(),
+                files_scanned: 0,
+                risk: "clean".to_string(),
+                safe: false,
+                findings: Vec::new(),
+                sha512: String::new(),
+                signature_short: String::new(),
+            };
+        }
         scan_path_security(&target, "", cfg.malware_magic_scan, cfg.security_protection_level == "strict")
     }
 
     pub fn zip_paths(&self, paths: Vec<String>, archive_name: String) -> ZipBundleResult {
         let cfg = self.engine.settings.read().clone();
-        let roots = vec![
-            PathBuf::from(&cfg.download_dir),
-            PathBuf::from(&self.engine.default_download_dir),
-            self.engine.state_dir.clone(),
-        ];
+        let roots = safe_download_roots(&cfg, &self.engine.default_download_dir, &self.engine.state_dir);
         let tmp_dir = self.engine.state_dir.join("tmp_zips");
         create_safe_zip(&paths, &roots, &tmp_dir, &archive_name, &cfg.zip_compression_level)
     }
@@ -246,7 +341,9 @@ impl KyokoCore {
             Ok(items) => {
                 if save_source {
                     let mut cfg = self.engine.settings.write();
-                    if !cfg.custom_search_urls.iter().any(|c| c.url == url) {
+                    if cfg.custom_search_urls.len() < 100
+                        && !cfg.custom_search_urls.iter().any(|c| c.url == url)
+                    {
                         let label = if name.trim().is_empty() {
                             url::Url::parse(&url)
                                 .ok()
@@ -260,13 +357,15 @@ impl KyokoCore {
                             name: label,
                             url,
                         });
-                        let _ = save_settings_file(&self.engine.state_dir, &cfg);
+                        if !cfg.ephemeral_mode {
+                            let _ = save_settings_file(&self.engine.state_dir, &cfg);
+                        }
                     }
                 }
                 SearchResponse {
                     ok: true,
                     error: None,
-                    total: items.len() as u32,
+                    total: u32::try_from(items.len()).unwrap_or(u32::MAX),
                     page: 1,
                     total_pages: 1,
                     more_available: false,
@@ -310,7 +409,9 @@ impl KyokoCore {
     pub fn remove_search_history(&self, query: String) {
         let mut hist = self.engine.search_history.write();
         hist.retain(|h| !h.query.eq_ignore_ascii_case(query.trim()));
-        let _ = save_json_vec(&self.engine.state_dir, "search_history.json", &*hist);
+        if !self.engine.settings.read().ephemeral_mode {
+            let _ = save_json_vec(&self.engine.state_dir, "search_history.json", &*hist);
+        }
     }
 
     pub fn clear_search_history(&self) {
@@ -334,7 +435,7 @@ impl KyokoCore {
         let name_opt = if keep_file_name { None } else { Some(name.as_str()) };
         let listener = self.engine.listener.read().clone();
 
-        let res = build_torrent_from_path(
+        let mut res = build_torrent_from_path(
             &PathBuf::from(&target_path),
             &out_dir,
             name_opt,
@@ -351,22 +452,43 @@ impl KyokoCore {
         );
 
         if res.ok {
-            let mut job_id = String::new();
-            if let Ok(bytes) = std::fs::read(&res.torrent_path) {
-                if !res.info_hash.is_empty() {
-                    let hash_path = out_dir.join(format!("{}.torrent", res.info_hash.to_ascii_lowercase()));
-                    if hash_path != PathBuf::from(&res.torrent_path) {
-                        let _ = std::fs::write(&hash_path, &bytes);
-                    }
+            let bytes = match std::fs::read(&res.torrent_path) {
+                Ok(b) => b,
+                Err(e) => {
+                    res.ok = false;
+                    res.error = Some(format!("Failed reading generated .torrent: {e}"));
+                    return res;
                 }
-                let target_buf = PathBuf::from(&target_path);
-                let r = self.engine.add_seed_torrent(bytes, &target_buf, "Uploads".to_string());
-                if r.ok {
-                    if let Some(j) = self.engine.jobs.read().iter().find(|x| x.info_hash == res.info_hash) {
-                        job_id = j.id.clone();
+            };
+            if !res.info_hash.is_empty() {
+                let hash_path = out_dir.join(format!("{}.torrent", res.info_hash.to_ascii_lowercase()));
+                if hash_path != PathBuf::from(&res.torrent_path) {
+                    if let Err(e) = std::fs::write(&hash_path, &bytes) {
+                        res.ok = false;
+                        res.error = Some(format!("Failed saving .torrent manifest: {e}"));
+                        return res;
                     }
                 }
             }
+            let target_buf = PathBuf::from(&target_path);
+            let seed_res = self.engine.add_seed_torrent(bytes, &target_buf, "Uploads".to_string());
+            if !seed_res.ok {
+                res.ok = false;
+                res.error = Some(
+                    seed_res
+                        .error
+                        .unwrap_or_else(|| "Torrent created, but seeding failed to start.".to_string()),
+                );
+                return res;
+            }
+            let job_id = self
+                .engine
+                .jobs
+                .read()
+                .iter()
+                .find(|x| x.info_hash == res.info_hash)
+                .map(|j| j.id.clone())
+                .unwrap_or_default();
             let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
             let up_id = format!("up_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
             {
@@ -392,7 +514,10 @@ impl KyokoCore {
                         job_id,
                     },
                 );
-                let _ = save_json_vec(&self.engine.state_dir, "uploads.json", &*ups);
+                if ups.len() > MAX_UPLOADS_ENTRIES {
+                    ups.truncate(MAX_UPLOADS_ENTRIES);
+                }
+                self.engine.save_uploads_if_persistent(&ups);
             }
             {
                 let mut hist = self.engine.history.write();
@@ -416,10 +541,10 @@ impl KyokoCore {
                         note: "Published".to_string(),
                     },
                 );
-                if hist.len() > 2000 {
-                    hist.truncate(2000);
+                if hist.len() > MAX_HISTORY_ENTRIES {
+                    hist.truncate(MAX_HISTORY_ENTRIES);
                 }
-                let _ = save_json_vec(&self.engine.state_dir, "history.json", &*hist);
+                self.engine.save_history_if_persistent(&hist);
             }
         }
 
@@ -431,11 +556,54 @@ impl KyokoCore {
     }
 
     pub fn remove_uploads(&self, ids: Vec<String>) -> ActionResult {
+        let created_dir = self.engine.state_dir.join("created_torrents");
+        let canon_created = std::fs::canonicalize(&created_dir).ok();
+        let mut removed_paths = Vec::new();
         let mut ups = self.engine.uploads.write();
         let before = ups.len();
-        ups.retain(|u| !ids.contains(&u.id));
+        ups.retain(|u| {
+            if ids.contains(&u.id) {
+                if !u.torrent_path.is_empty() {
+                    removed_paths.push(PathBuf::from(&u.torrent_path));
+                }
+                if !u.info_hash.is_empty() {
+                    removed_paths.push(created_dir.join(format!("{}.torrent", u.info_hash.to_ascii_lowercase())));
+                }
+                false
+            } else {
+                true
+            }
+        });
         let removed = before.saturating_sub(ups.len()) as u32;
-        let _ = save_json_vec(&self.engine.state_dir, "uploads.json", &*ups);
+        self.engine.save_uploads_if_persistent(&ups);
+        let still_referenced: std::collections::HashSet<String> = ups
+            .iter()
+            .flat_map(|u| {
+                vec![
+                    u.torrent_path.clone(),
+                    created_dir
+                        .join(format!("{}.torrent", u.info_hash.to_ascii_lowercase()))
+                        .to_string_lossy()
+                        .to_string(),
+                ]
+            })
+            .collect();
+        drop(ups);
+
+        if let Some(ref cdir) = canon_created {
+            for p in removed_paths {
+                let p_str = p.to_string_lossy().to_string();
+                if still_referenced.contains(&p_str) {
+                    continue;
+                }
+                if let Ok(real) = std::fs::canonicalize(&p) {
+                    if real.starts_with(cdir) && real.is_file() {
+                        let _ = std::fs::remove_file(&real);
+                    }
+                }
+            }
+        }
+
         let mut res = ActionResult::success(format!("Removed {removed} published entry(s)"));
         res.count = removed;
         res
@@ -499,7 +667,7 @@ impl KyokoCore {
                 }
             }
             if updated {
-                let _ = save_json_vec(&self.engine.state_dir, "history.json", &*hist);
+                self.engine.save_history_if_persistent(&hist);
             }
         }
         let mut job_updated = false;
@@ -510,6 +678,7 @@ impl KyokoCore {
                     || (!matched_hash.is_empty() && j.info_hash.eq_ignore_ascii_case(&matched_hash))
                 {
                     j.name = cleaned.clone();
+                    j.manual_name = true;
                     job_updated = true;
                 }
             }
@@ -529,7 +698,7 @@ impl KyokoCore {
         let before = hist.len();
         hist.retain(|h| !ids.contains(&h.id));
         let removed = before.saturating_sub(hist.len()) as u32;
-        let _ = save_json_vec(&self.engine.state_dir, "history.json", &*hist);
+        self.engine.save_history_if_persistent(&hist);
         let mut res = ActionResult::success(format!("Deleted {removed} item(s)"));
         res.count = removed;
         res
@@ -540,12 +709,12 @@ impl KyokoCore {
             return self.clear_history();
         }
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-        let cutoff = now - hours * 3600;
+        let cutoff = now.saturating_sub(hours.saturating_mul(3600));
         let mut hist = self.engine.history.write();
         let before = hist.len();
         hist.retain(|h| h.finished_at < cutoff);
         let removed = before.saturating_sub(hist.len()) as u32;
-        let _ = save_json_vec(&self.engine.state_dir, "history.json", &*hist);
+        self.engine.save_history_if_persistent(&hist);
         let mut res = ActionResult::success(format!("Cleared {removed} recent item(s)"));
         res.count = removed;
         res
@@ -555,7 +724,7 @@ impl KyokoCore {
         let mut hist = self.engine.history.write();
         let n = hist.len() as u32;
         hist.clear();
-        let _ = save_json_vec::<HistoryItem>(&self.engine.state_dir, "history.json", &[]);
+        self.engine.save_history_if_persistent(&[]);
         let mut res = ActionResult::success("Library cleared");
         res.count = n;
         res
@@ -623,8 +792,24 @@ impl KyokoCore {
     }
 
     pub fn panic_wipe(&self) -> ActionResult {
+        let previous = self.engine.session.write().take();
+        if let Some(sess) = previous {
+            self.engine.runtime.block_on(sess.stop());
+        }
+        self.engine.jobs.write().clear();
         let _ = self.delete_all_user_data();
+        let _ = save_json_vec::<crate::config::PersistedQueueEntry>(
+            &self.engine.state_dir,
+            "queue.json",
+            &[],
+        );
+        let _ = std::fs::remove_dir_all(self.engine.state_dir.join("fastresume"));
         self.engine.logs.write().clear();
+        self.engine.dl_sparkline.write().clear();
+        self.engine.ul_sparkline.write().clear();
+        self.engine.peak_dl.store(0, Ordering::Relaxed);
+        self.engine.daily_data_used.store(0, Ordering::Relaxed);
+        self.engine.last_total_transferred.store(0, Ordering::Relaxed);
         let _ = std::fs::remove_file(self.engine.state_dir.join("engine.log"));
         ActionResult::success("Local traces wiped")
     }
@@ -639,7 +824,8 @@ impl KyokoCore {
     pub fn shutdown(&self) {
         self.engine.shutdown_flag.store(true, Ordering::Relaxed);
         self.engine.persist_queue();
-        if let Some(sess) = self.engine.session.read().as_ref() {
+        let previous = self.engine.session.write().take();
+        if let Some(sess) = previous {
             self.engine.runtime.block_on(sess.stop());
         }
     }

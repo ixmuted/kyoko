@@ -1,7 +1,29 @@
 CORE_JS_PART1 = r"""
   'use strict';
   var K = window.KYOKO = window.KYOKO || {};
-  var ICONS = window.ICONS || {};
+  window.KYOKO_UI = window.KYOKO_UI || {
+    isPhone: function () { return !!(window.matchMedia && window.matchMedia('(max-width: 899px)').matches); }
+  };
+  var ICONS = Object.assign(Object.create(null), window.ICONS || {});
+
+  window.clearKyokoClientStorage = function () {
+    try {
+      var lkeys = [];
+      for (var i = 0; i < localStorage.length; i++) {
+        var lk = localStorage.key(i);
+        if (lk && /^kyoko[_-]/i.test(lk)) lkeys.push(lk);
+      }
+      lkeys.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+    } catch (e1) {}
+    try {
+      var skeys = [];
+      for (var j = 0; j < sessionStorage.length; j++) {
+        var sk = sessionStorage.key(j);
+        if (sk && /^(kyoko[_-]|ky_)/i.test(sk)) skeys.push(sk);
+      }
+      skeys.forEach(function (k) { try { sessionStorage.removeItem(k); } catch (e) {} });
+    } catch (e2) {}
+  };
 
   window.$ = function (s, r) { return (r || document).querySelector(s); };
   window.$$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
@@ -11,7 +33,8 @@ CORE_JS_PART1 = r"""
     });
   };
   window.I = function (name, size) {
-    var s = ICONS[name] || ICONS.info || '';
+    var k = String(name || '');
+    var s = Object.prototype.hasOwnProperty.call(ICONS, k) ? ICONS[k] : (ICONS.info || '');
     if (size && size !== 16) s = s.replace(/width="\d+" height="\d+"/, 'width="' + size + '" height="' + size + '"');
     return s;
   };
@@ -58,7 +81,7 @@ CORE_JS_PART1 = r"""
     if (m) return m[1].toLowerCase();
     var m2 = s.match(/urn:btmh:1220([a-fA-F0-9]{64})/i);
     if (m2) return m2[1].toLowerCase();
-    if (/^[a-fA-F0-9]{40}$/.test(s)) return s.toLowerCase();
+    if (/^[a-fA-F0-9]{40}$/.test(s) || /^[a-fA-F0-9]{64}$/.test(s)) return s.toLowerCase();
     return '';
   };
   window.buildMagnet = function (hash, name) {
@@ -70,17 +93,29 @@ CORE_JS_PART1 = r"""
     return uri;
   };
 
-  /* ---------- Regex search is always on ---------- */
+  /* ---------- Safe search matcher (literal default, ReDoS-guarded regex) ---------- */
+  function _isSafeRegex(pat) {
+    if (!pat || pat.length > 100) return false;
+    // Reject obvious nested quantifiers and excessive grouping
+    if (/\([^)]*[+*][^)]*\)[+*{]/.test(pat)) return false;
+    if (/(\.\*){2,}/.test(pat) || /([+*?])\1+/.test(pat)) return false;
+    return true;
+  }
+  window._isSafeRegex = _isSafeRegex;
   window.makeMatcher = function (q) {
     q = String(q || '').trim();
     if (!q) return function () { return true; };
     var rx = null;
-    try { rx = new RegExp(q, 'i'); } catch (e) { rx = null; }
-    var toks = q.toLowerCase().split(/[\s._\-\/]+/).filter(Boolean);
+    if (/[.*+?^${}()|[\]\\]/.test(q) && _isSafeRegex(q)) {
+      try { rx = new RegExp(q, 'i'); } catch (e) { rx = null; }
+    }
+    var lowQ = q.toLowerCase();
+    var toks = lowQ.split(/[\s._\-\/]+/).filter(Boolean);
     return function (text) {
       var s = String(text == null ? '' : text);
-      if (rx && rx.test(s)) return true;
       var low = s.toLowerCase();
+      if (low.indexOf(lowQ) !== -1) return true;
+      if (rx && s.length <= 4096 && rx.test(s)) return true;
       for (var i = 0; i < toks.length; i++) if (low.indexOf(toks[i]) === -1) return false;
       return true;
     };
@@ -124,30 +159,41 @@ CORE_JS_PART1 = r"""
   };
 
   /* ---------- API ---------- */
-  window.api = async function (endpoint, payload) {
-    var ep = String(endpoint).replace(/^api\//, '');
+  window.api = async function (endpoint, payload, opts) {
+    var ep = String(endpoint || '').replace(/^\/?api\//, '').replace(/^\/+/, '');
+    var timeoutMs = (opts && opts.timeoutMs) || 20000;
+    var ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ac ? setTimeout(function () { try { ac.abort(); } catch (e) {} }, timeoutMs) : null;
     try {
       if (!K.standalone && window.google && google.colab && google.colab.kernel) {
+        if (timer) clearTimeout(timer);
         var r0 = await google.colab.kernel.invokeFunction('kyoko.' + ep, payload ? [payload] : [], {});
         return (r0 && r0.data && r0.data['application/json']) || {};
       }
       var res = await fetch('/api/' + ep, {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-Kyoko-Token': K.token || '' },
-        body: JSON.stringify(payload || {})
+        body: JSON.stringify(payload || {}),
+        signal: ac ? ac.signal : undefined
       });
+      if (timer) clearTimeout(timer);
       var data = await res.json().catch(function () { return { ok: false, error: 'HTTP ' + res.status }; });
       if (!res.ok && !data.error) data.error = 'HTTP ' + res.status;
       if (res.status === 429 || res.status === 401 || res.status === 403) { data.ok = false; }
       return data;
     } catch (e) {
+      if (timer) clearTimeout(timer);
+      if (e && e.name === 'AbortError') return { ok: false, timeout: true, error: 'Request timed out.' };
       return { ok: false, offline: true, error: 'Cannot reach the local Kyoko server.' };
     }
   };
-  var _HIST_MUT_ACTS = { delete_history: 1, bulk_delete_history: 1, delete_history_range: 1, clear_history: 1, panic_wipe: 1 };
-  window.act = function (action, extra) {
-    return api('action', Object.assign({ action: action }, extra || {})).then(function (r) {
-      if (_HIST_MUT_ACTS[action] && r && r.ok && typeof window.refreshSidebarRecents === 'function') window.refreshSidebarRecents();
+  var _HIST_MUT_ACTS = { delete_history: 1, bulk_delete_history: 1, delete_history_range: 1, clear_history: 1, panic_wipe: 1, delete_all_user_data: 1 };
+  window.act = function (action, extra, opts) {
+    return api('action', Object.assign({ action: action }, extra || {}), opts).then(function (r) {
+      if ((action === 'delete_all_user_data' || action === 'panic_wipe') && r && r.ok && window.clearKyokoClientStorage) {
+        window.clearKyokoClientStorage();
+      }
+      if (Object.prototype.hasOwnProperty.call(_HIST_MUT_ACTS, action) && r && r.ok && typeof window.refreshSidebarRecents === 'function') window.refreshSidebarRecents();
       return r;
     });
   };
@@ -159,25 +205,30 @@ CORE_JS_PART1 = r"""
       else toast((r && r.error) || 'Could not download file from Colab', 'error');
       return;
     }
-    window.open('/download_file?path=' + encodeURIComponent(path), '_blank', 'noopener');
+    window.open('/download_file?path=' + encodeURIComponent(path), '_blank', 'noopener,noreferrer');
   };
 
-  /* ---------- Extension auto-pair bridge (loopback only) ---------- */
+  /* ---------- Extension auto-pair bridge (loopback only, scoped token) ---------- */
+  var _extPairInFlight = false;
   function postExtToken() {
     if (location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') return;
-    if (!K.token) return;
-    window.postMessage({
-      type: 'KYOKO_EXT_TOKEN',
-      token: K.token,
-      port: Number(location.port || 6888),
-      origin: location.origin,
-      engineMode: (K.settings && K.settings.torrent_engine_mode) || 'auto',
-      customSearchUrls: (K.settings && K.settings.custom_search_urls) || []
-    }, location.origin);
+    if (_extPairInFlight) return;
+    _extPairInFlight = true;
+    api('ext_token', {}).then(function (r) {
+      if (!r || !r.ok || !r.token) return;
+      window.postMessage({
+        type: 'KYOKO_EXT_TOKEN',
+        token: r.token,
+        port: Number(r.port || location.port || 6888),
+        origin: location.origin,
+        engineMode: (K.settings && K.settings.torrent_engine_mode) || 'auto',
+        customSearchUrls: (K.settings && K.settings.custom_search_urls) || []
+      }, location.origin);
+    }).catch(function () {}).finally(function () { _extPairInFlight = false; });
   }
   window.postExtToken = postExtToken;
   window.addEventListener('message', function (ev) {
-    if (ev.source !== window || !ev.data) return;
+    if (ev.source !== window || ev.origin !== location.origin || location.origin === 'null' || !ev.data) return;
     if (ev.data.type === 'KYOKO_EXT_HELLO') postExtToken();
   });
 
@@ -457,15 +508,37 @@ CORE_JS_PART2 = r"""
         acts.appendChild(ok);
       }
       var done = false; window.__dlgStack = window.__dlgStack || []; window.__dlgStack.push(back);
+      function snapshotValues() {
+        var vals = Object.create(null);
+        try {
+          card.querySelectorAll('input,textarea,select').forEach(function (inp) {
+            var k = inp.id || inp.name;
+            if (!k) return;
+            vals[k] = (inp.type === 'checkbox' || inp.type === 'radio') ? !!inp.checked : inp.value;
+          });
+        } catch (e) {}
+        window.__lastDlgValues = vals;
+        return vals;
+      }
       function finish(v) {
         if (done) return; done = true; document.removeEventListener('keydown', onKey, true);
+        if (v) {
+          var vals = snapshotValues();
+          if (typeof o.onConfirm === 'function') { try { o.onConfirm(card, v, vals); } catch (e) {} }
+        }
         var ix = window.__dlgStack.indexOf(back); if (ix >= 0) window.__dlgStack.splice(ix, 1);
         back.remove(); if (prevFocus && prevFocus.focus) { try { prevFocus.focus(); } catch (e) {} } resolve(v);
       }
       function onKey(e) {
         if (window.__dlgStack[window.__dlgStack.length - 1] !== back) return;
         if (e.key === 'Escape') { e.stopPropagation(); finish(false); }
-        else if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && !e.target.closest('.kdd-pop')) { e.preventDefault(); finish(true); }
+        else if (e.key === 'Enter') {
+          var tgt = e.target;
+          if (!tgt) return;
+          if (tgt.tagName === 'TEXTAREA' || tgt.tagName === 'SELECT' || tgt.tagName === 'BUTTON' || (tgt.closest && tgt.closest('.kdd-pop,.kdd-trigger,[data-dlg-close]'))) return;
+          if (o.danger && tgt.tagName !== 'INPUT') return;
+          e.preventDefault(); finish(true);
+        }
       }
       cancel.addEventListener('click', function () { finish(false); });
       ok.addEventListener('click', function () { finish(true); });
@@ -480,7 +553,8 @@ CORE_JS_PART2 = r"""
   };
   window.confirmDialog = function (o) { return dialog(o); };
   window.promptDialog = async function (o) {
-    var id = 'pd' + Math.random().toString(36).slice(2, 7), val = null;
+    var rid = (window.crypto && typeof crypto.randomUUID === 'function') ? crypto.randomUUID().replace(/-/g, '').slice(0, 8) : String(Date.now().toString(36));
+    var id = 'pd' + rid, val = null;
     var ml = o.maxlength ? (' maxlength="' + Math.max(1, Number(o.maxlength) || 180) + '"') : '';
     var html = '<div class="field"><label for="' + id + '">' + esc(o.label || 'Value') + '</label><input id="' + id + '" class="input" type="text" value="' + esc(o.value || '') + '" placeholder="' + esc(o.placeholder || '') + '"' + ml + ' autocomplete="off"></div>';
     var ok = await dialog({ title: o.title, text: o.text, html: html, confirm: o.confirm || 'Save', onOpen: function (card) { var i = card.querySelector('input'); i.addEventListener('input', function () { val = i.value; }); val = i.value; i.select(); } });
@@ -523,12 +597,17 @@ CORE_JS_PART2 = r"""
     var mq = matchMedia('(prefers-color-scheme: dark)'), onMq = function () { if (K.theme === 'system') applyTheme('system'); };
     if (mq.addEventListener) mq.addEventListener('change', onMq); else if (mq.addListener) mq.addListener(onMq);
   }
+  var _AUDIO_DATA_URI_RE = /^data:audio\/(mpeg|mp3|wav|x-wav|ogg|mp4|aac|flac|opus|webm);base64,[A-Za-z0-9+/=\s]+$/i;
+  var _coreAudioCtx = null;
   window.playNotifySound = function (overrideB64) {
-    var s = K.settings || {}, b64 = overrideB64 !== undefined ? overrideB64 : (s.notify_custom_sound_b64 || '');
-    if (b64) { try { var audio = new Audio(b64); audio.volume = 0.85; var p = audio.play(); if (p && p.catch) p.catch(function () {}); return; } catch (e) {} }
+    var s = K.settings || {}, b64 = String(overrideB64 !== undefined ? overrideB64 : (s.notify_custom_sound_b64 || '')).trim();
+    if (b64 && _AUDIO_DATA_URI_RE.test(b64)) { try { var audio = new Audio(b64); audio.volume = 0.85; var p = audio.play(); if (p && p.catch) p.catch(function () {}); return; } catch (e) {} }
     try {
       var C = window.AudioContext || window.webkitAudioContext; if (!C) return;
-      var ctx = new C(), t = ctx.currentTime;
+      if (!_coreAudioCtx || _coreAudioCtx.state === 'closed') _coreAudioCtx = new C();
+      var ctx = _coreAudioCtx;
+      if (ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(function () {});
+      var t = ctx.currentTime;
       [587.33, 880].forEach(function (f, i) {
         var o = ctx.createOscillator(), g = ctx.createGain();
         o.type = 'sine'; o.frequency.setValueAtTime(f, t + i * 0.11);
@@ -587,13 +666,25 @@ CORE_JS_PART2 = r"""
     document.head.appendChild(st);
   }
   function getCookiePrefs() { try { var raw = localStorage.getItem(COOKIE_KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
+  window.kyokoConsentAllows = function (kind) {
+    if (kind === 'essential') return true;
+    var p = getCookiePrefs();
+    if (!p) return true;
+    return p[kind] !== false;
+  };
   function dismissCookieBanner() {
     var bar = $('#cookieBanner'); if (!bar) return;
     bar.classList.add('leaving'); setTimeout(function () { if (bar.parentNode) bar.parentNode.removeChild(bar); }, 180);
   }
   function saveCookiePrefs(prefs) {
     var next = Object.assign({ essential: true, preferences: true, searchHistory: true, savedAt: Date.now() }, prefs || {});
-    try { localStorage.setItem(COOKIE_KEY, JSON.stringify(next)); if (next.searchHistory === false) localStorage.removeItem('kyoko_search_hist_v1'); } catch (e) {}
+    try {
+      localStorage.setItem(COOKIE_KEY, JSON.stringify(next));
+      if (next.searchHistory === false) {
+        localStorage.removeItem('kyoko_search_hist_v1');
+        localStorage.removeItem('kyoko_search_cache_v1');
+      }
+    } catch (e) {}
     dismissCookieBanner();
   }
   function closeCookieModal() {
@@ -640,7 +731,6 @@ CORE_JS_PART2 = r"""
     m.setAttribute('data-open', 'true');
     setTimeout(function () { m.querySelector('#ckCloseBtn').focus(); }, 20);
   };
-  document.addEventListener('click', function (e) { if (e.target.closest('[data-open-cookies]')) { e.preventDefault(); window.openCookiePrefs(); } });
   function maybeShowCookieBanner() {
     var isNativeApp = !!(window.pywebview);
     var isMobileVp = !!(window.matchMedia && window.matchMedia('(max-width: 899px)').matches);
@@ -679,7 +769,7 @@ CORE_JS_PART2 = r"""
   }
   function triggerShortcut(action, e) {
     var routes = { go_home: '/', go_hub: '/workstation', go_dashboard: '/workstation', go_upload: '/upload', go_history: '/history', go_library_alt: '/history', go_settings: '/settings' };
-    if (routes[action]) { e.preventDefault(); location.href = routes[action]; return true; }
+    if (Object.prototype.hasOwnProperty.call(routes, action)) { e.preventDefault(); location.href = routes[action]; return true; }
     if (action === 'create_torrent') {
       e.preventDefault();
       if (document.dispatchEvent(new CustomEvent('kyoko:shortcut', { detail: { action: action }, cancelable: true }))) {
@@ -687,13 +777,33 @@ CORE_JS_PART2 = r"""
       }
       return true;
     }
-    if (action === 'open_search') { e.preventDefault(); if (document.dispatchEvent(new CustomEvent('kyoko:shortcut', { detail: { action: action }, cancelable: true }))) location.href = '/workstation?search=1'; return true; }
+    if (action === 'open_search') {
+      e.preventDefault();
+      if (window.openPalette) {
+        if (window.__kyokoPalOpen && window.__kyokoPalOpen()) window.closePalette();
+        else window.openPalette();
+      } else if (document.dispatchEvent(new CustomEvent('kyoko:shortcut', { detail: { action: action }, cancelable: true }))) {
+        location.href = '/workstation?search=1';
+      }
+      return true;
+    }
     if (action === 'focus_search') { var s = document.querySelector('.search-field input, .search input, #docQ'); if (s) { e.preventDefault(); s.focus(); s.select(); return true; } return false; }
     document.dispatchEvent(new CustomEvent('kyoko:shortcut', { detail: { action: action }, cancelable: true })); return true;
   }
   document.addEventListener('keydown', function (e) {
     if (window.__recordingShortcut || (window.__dlgStack && window.__dlgStack.length)) return;
-    var combo = normKeyEvent(e); if (!combo || (isEditable(e.target) && combo !== 'ctrl+k')) return;
+    var k = (e.key || '').toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && k === 'k') {
+      e.preventDefault();
+      if (window.__kyokoPalOpen && window.__kyokoPalOpen()) window.closePalette();
+      else if (window.openPalette) window.openPalette();
+      return;
+    }
+    var combo = normKeyEvent(e); if (!combo || isEditable(e.target)) return;
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (k === '[' && window.toggleSidebar) { e.preventDefault(); window.toggleSidebar(); return; }
+      if (e.key === '?' && window.openShortcutsModal) { e.preventDefault(); window.openShortcutsModal(); return; }
+    }
     var map = K.shortcuts || DEFAULT_SHORTCUTS, seq = chordKey ? (chordKey + ' ' + combo) : combo, matched = null, isPrefix = false;
     Object.keys(map).forEach(function (actName) {
       var binding = String(map[actName] || '').trim().toLowerCase();
@@ -792,7 +902,8 @@ CORE_JS_PART3 = r"""
   window.openQrModal = function (title, magnet, hash) {
     var h = hash || extractInfoHash(magnet), uri = magnet || buildMagnet(h, title);
     if (!uri && !h) { toast('No magnet URI or infohash available', 'info'); return; }
-    var payload = (uri && uri.length <= 420) ? uri : (h ? ('magnet:?xt=urn:btih:' + h) : uri);
+    var mPref = (h && h.length === 64) ? 'urn:btmh:1220' : 'urn:btih:';
+    var payload = (uri && uri.length <= 420) ? uri : (h ? ('magnet:?xt=' + mPref + h) : uri);
     var qrSvg = window.makeRealQrSvg ? window.makeRealQrSvg(payload) : '';
     var isMobQr = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
     var html =
@@ -829,12 +940,16 @@ CORE_JS_PART3 = r"""
   };
 
   async function setEngineMode(mode) {
-    K.settings = K.settings || {};
-    K.settings.torrent_engine_mode = mode;
-    var r = await act('save_settings', { settings: { torrent_engine_mode: mode } });
-    if (window.postExtToken) window.postExtToken();
-    document.dispatchEvent(new CustomEvent('kyoko:engine-mode', { detail: { mode: mode } }));
-    toast(r && r.ok ? ('Engine mode: ' + mode) : 'Updated local engine mode: ' + mode, 'success');
+    var r = await act('update_settings', { settings: { torrent_engine_mode: mode } });
+    if (r && r.ok) {
+      K.settings = K.settings || {};
+      K.settings.torrent_engine_mode = mode;
+      if (window.postExtToken) window.postExtToken();
+      document.dispatchEvent(new CustomEvent('kyoko:engine-mode', { detail: { mode: mode } }));
+      toast('Engine mode: ' + mode, 'success');
+    } else {
+      toast((r && r.error) || 'Failed to update engine mode', 'error');
+    }
   }
   window.setEngineMode = setEngineMode;
 
@@ -879,20 +994,27 @@ CORE_JS_PART3 = r"""
     document.head.appendChild(st);
   }
 
+  function _saveThemeCmd(mode) {
+    var prev = K.theme;
+    applyTheme(mode);
+    act('update_settings', { settings: { theme: mode } }).then(function (r) {
+      if (!r || !r.ok) { applyTheme(prev || 'system'); toast((r && r.error) || 'Failed to save theme', 'error'); }
+    });
+  }
   function getCommands(q) {
     var touch = !!(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches);
     var cmds = [
       { cat: 'Actions', grp: 'Actions', label: 'New transfer', meta: 'N', icon: 'plus', run: function () { focusComposer(); } },
       { cat: 'Actions', grp: 'Actions', label: 'Create torrent', meta: 'C', icon: 'sprout', run: function () { if (window.focusCreateTorrent) window.focusCreateTorrent(); else location.href = '/upload?create=1'; } },
-      { cat: 'Actions', grp: 'Actions', label: 'Search public torrents', meta: '7 indexes', icon: 'search', run: function () { location.href = '/workstation?search=1'; } },
+      { cat: 'Actions', grp: 'Actions', label: 'Search public torrents', meta: '13 indexes', icon: 'search', run: function () { location.href = '/workstation?search=1'; } },
       { cat: 'Pages', grp: 'Pages', label: 'Workstation', meta: 'Queue', icon: 'workstation', run: function () { location.href = '/workstation'; } },
       { cat: 'Pages', grp: 'Pages', label: 'Upload & create torrent', meta: 'Page', icon: 'upload', run: function () { location.href = '/upload'; } },
       { cat: 'Pages', grp: 'Pages', label: 'Library', meta: 'History', icon: 'library', run: function () { location.href = '/history'; } },
       { cat: 'Pages', grp: 'Pages', label: 'Settings', meta: 'Preferences', icon: 'sliders-horizontal', run: function () { location.href = '/settings'; } },
       { cat: 'Pages', grp: 'Pages', label: 'Help Center', meta: 'Docs', icon: 'circle-help', run: function () { location.href = '/help'; } },
-      { cat: 'Settings', grp: 'Settings', label: 'Theme: Dark', meta: 'Appearance', icon: 'settings', run: function () { applyTheme('dark'); act('save_settings', { settings: { theme: 'dark' } }); } },
-      { cat: 'Settings', grp: 'Settings', label: 'Theme: Light', meta: 'Appearance', icon: 'settings', run: function () { applyTheme('light'); act('save_settings', { settings: { theme: 'light' } }); } },
-      { cat: 'Settings', grp: 'Settings', label: 'Theme: System', meta: 'Appearance', icon: 'settings', run: function () { applyTheme('system'); act('save_settings', { settings: { theme: 'system' } }); } },
+      { cat: 'Settings', grp: 'Settings', label: 'Theme: Dark', meta: 'Appearance', icon: 'settings', run: function () { _saveThemeCmd('dark'); } },
+      { cat: 'Settings', grp: 'Settings', label: 'Theme: Light', meta: 'Appearance', icon: 'settings', run: function () { _saveThemeCmd('light'); } },
+      { cat: 'Settings', grp: 'Settings', label: 'Theme: System', meta: 'Appearance', icon: 'settings', run: function () { _saveThemeCmd('system'); } },
       { cat: 'Settings', grp: 'Settings', label: 'Engine Mode: Auto', meta: 'Engine', icon: 'zap', run: function () { setEngineMode('auto'); } },
       { cat: 'Settings', grp: 'Settings', label: 'Engine Mode: Normal', meta: 'Engine', icon: 'torrent', run: function () { setEngineMode('normal'); } },
       { cat: 'Settings', grp: 'Settings', label: 'Engine Mode: WebRTC', meta: 'Engine', icon: 'globe', run: function () { setEngineMode('webtorrent'); } },
@@ -902,7 +1024,7 @@ CORE_JS_PART3 = r"""
       cmds.push({ cat: 'Actions', grp: 'Actions', label: 'Toggle sidebar', meta: '[', icon: 'sidebar', run: function () { window.toggleSidebar && window.toggleSidebar(); } });
       cmds.push({ cat: 'Settings', grp: 'Settings', label: 'Keyboard shortcuts', meta: '?', icon: 'keyboard', run: function () { location.href = '/settings#sec-shortcuts'; } });
     }
-    var jobs = window.__kyokoJobs || K.jobs || [], seen = {};
+    var jobs = window.__kyokoJobs || K.jobs || [], seen = Object.create(null);
     if (Array.isArray(jobs)) {
       jobs.slice(0, 15).forEach(function (j) {
         if (!j || !j.name) return;
@@ -911,7 +1033,7 @@ CORE_JS_PART3 = r"""
       });
     }
     palHist.forEach(function (h) {
-      if (!h || !h.name || seen[h.name]) return;
+      if (!h || !h.name || Object.prototype.hasOwnProperty.call(seen, h.name)) return;
       cmds.push({ cat: 'Library', grp: 'Library', label: h.name, meta: h.status || 'Saved', icon: 'library', run: function () { location.href = '/history?q=' + encodeURIComponent(h.name); } });
     });
     if (q) {
@@ -1018,6 +1140,7 @@ CORE_JS_PART3 = r"""
       b.addEventListener('pointerenter', function () { palIdx = Number(b.getAttribute('data-pi')); paintPalActive(); });
     });
   }
+  window.__kyokoPalOpen = function () { return !!(palBg && palBg.getAttribute('data-open') === 'true'); };
   window.openPalette = function (cat) {
     palPrevFocus = document.activeElement;
     ensurePalette();
@@ -1028,7 +1151,7 @@ CORE_JS_PART3 = r"""
     palBg.setAttribute('data-open', 'true');
     if (!palHistLoaded) {
       palHistLoaded = true;
-      api('history', { page: 1, limit: 20 }).then(function (r) {
+      act('get_history', { query: '', category: 'all', status: 'all', sort: 'newest', page: 1, page_size: 20 }).then(function (r) {
         if (r && Array.isArray(r.items)) { palHist = r.items; if (palBg.getAttribute('data-open') === 'true') renderPalette(); }
       }).catch(function () {});
     }
@@ -1093,7 +1216,7 @@ CORE_JS_PART3 = r"""
     sbRecentJobs.concat(sbRecentHist).forEach(function (j) {
       if (!j || !j.name) return;
       var k = String(j.info_hash || j.name).toLowerCase();
-      if (!seen[k]) { seen[k] = true; out.push(j); }
+      if (!Object.prototype.hasOwnProperty.call(seen, k)) { seen[k] = true; out.push(j); }
     });
     return out;
   }
@@ -1290,23 +1413,6 @@ CORE_JS_PART3 = r"""
       var inp = $('#magnetInput') || $('#addInput');
       if (inp) setTimeout(function () { if (window.safeFocus) safeFocus(inp); }, 60);
     }
-  });
-  document.addEventListener('keydown', function (e) {
-    if (window.__recordingShortcut) return;
-    var k = (e.key || '').toLowerCase();
-    if ((e.ctrlKey || e.metaKey) && k === 'k') {
-      e.preventDefault();
-      if (palBg && palBg.getAttribute('data-open') === 'true') closePalette();
-      else openPalette();
-      return;
-    }
-    var t = e.target;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (k === '[') { e.preventDefault(); window.toggleSidebar(); }
-    else if (k === 'n') { e.preventDefault(); focusComposer(); }
-    else if (k === '/') { e.preventDefault(); triggerOpenSearch(); }
-    else if (e.key === '?') { e.preventDefault(); openShortcutsModal(); }
   });
 """
 

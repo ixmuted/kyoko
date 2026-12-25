@@ -237,7 +237,21 @@ impl Default for AppSettings {
 
 impl AppSettings {
     pub fn sanitize(&mut self, default_download_dir: &str) {
-        if self.download_dir.trim().is_empty() {
+        fn is_safe_download_dir(raw: &str) -> bool {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed.contains('\0') {
+                return false;
+            }
+            let p = Path::new(trimmed);
+            if p == Path::new("/") {
+                return false;
+            }
+            if p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+                return false;
+            }
+            true
+        }
+        if !is_safe_download_dir(&self.download_dir) {
             self.download_dir = default_download_dir.to_string();
         }
         if !matches!(self.theme.as_str(), "dark" | "light" | "system") {
@@ -274,11 +288,30 @@ impl AppSettings {
             if s == "0" {
                 return s;
             }
-            if s.len() >= 2 && (s.ends_with('K') || s.ends_with('M')) {
-                let num = &s[..s.len() - 1];
-                if !num.starts_with('0') && num.chars().all(|c| c.is_ascii_digit()) {
-                    return s;
-                }
+            let (num_part, suffix): (&str, &str) = if let Some(n) = s.strip_suffix("GB/S") {
+                (n.trim(), "GB/S")
+            } else if let Some(n) = s.strip_suffix("MB/S") {
+                (n.trim(), "MB/S")
+            } else if let Some(n) = s.strip_suffix("KB/S") {
+                (n.trim(), "KB/S")
+            } else if let Some(n) = s.strip_suffix('G') {
+                (n.trim(), "G")
+            } else if let Some(n) = s.strip_suffix('M') {
+                (n.trim(), "M")
+            } else if let Some(n) = s.strip_suffix('K') {
+                (n.trim(), "K")
+            } else if let Some(n) = s.strip_suffix('B') {
+                (n.trim(), "B")
+            } else {
+                ("", "")
+            };
+            if !suffix.is_empty()
+                && !num_part.is_empty()
+                && !num_part.starts_with('0')
+                && num_part.bytes().all(|b| b.is_ascii_digit())
+                && num_part.parse::<u64>().is_ok()
+            {
+                return format!("{num_part}{suffix}");
             }
             fallback.to_string()
         }
@@ -321,7 +354,7 @@ impl AppSettings {
             self.malware_guard = true;
             self.malware_magic_scan = true;
         }
-        self.min_battery_percent = self.min_battery_percent.min(50);
+        self.min_battery_percent = self.min_battery_percent.min(20);
         self.alt_dl_limit = sanitize_speed(&self.alt_dl_limit, "2M");
         self.alt_ul_limit = sanitize_speed(&self.alt_ul_limit, "512K");
         let mp = self.max_peers.trim().to_ascii_lowercase();
@@ -332,36 +365,55 @@ impl AppSettings {
         } else {
             "auto".to_string()
         };
-        let px = self.proxy_url.trim();
-        let px_ok = px.is_empty()
-            || (!px.chars().any(|c| c.is_whitespace())
-                && ["http://", "https://", "socks4://", "socks4a://", "socks5://", "socks5h://"]
-                    .iter()
-                    .any(|scheme| {
-                        px.len() > scheme.len()
-                            && px[..scheme.len()].eq_ignore_ascii_case(scheme)
-                            && !px[scheme.len()..].is_empty()
-                    }));
-        if !px_ok {
-            self.proxy_url.clear();
-        } else {
-            self.proxy_url = px.to_string();
+        fn normalize_proxy(raw: &str, allow_bare_socks5h: bool) -> String {
+            const SCHEMES: &[&str] = &[
+                "http://",
+                "https://",
+                "socks4://",
+                "socks4a://",
+                "socks5://",
+                "socks5h://",
+            ];
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace()) {
+                return String::new();
+            }
+            let has_allowed_scheme = SCHEMES.iter().any(|scheme| {
+                trimmed
+                    .as_bytes()
+                    .get(..scheme.len())
+                    .is_some_and(|b| b.eq_ignore_ascii_case(scheme.as_bytes()))
+                    && trimmed.len() > scheme.len()
+            });
+            let candidate = if has_allowed_scheme {
+                trimmed.to_string()
+            } else if allow_bare_socks5h
+                && !trimmed.contains("://")
+                && trimmed.contains(':')
+            {
+                format!("socks5h://{trimmed}")
+            } else {
+                return String::new();
+            };
+            let Ok(parsed) = url::Url::parse(&candidate) else {
+                return String::new();
+            };
+            if !matches!(
+                parsed.scheme(),
+                "http" | "https" | "socks4" | "socks4a" | "socks5" | "socks5h"
+            ) {
+                return String::new();
+            }
+            if parsed.host_str().is_none_or(|h| h.is_empty()) {
+                return String::new();
+            }
+            if allow_bare_socks5h && !has_allowed_scheme && parsed.port().is_none() {
+                return String::new();
+            }
+            parsed.as_str().to_string()
         }
-        let tpx = self.tor_socks5_proxy.trim();
-        let tpx_ok = tpx.is_empty()
-            || (!tpx.chars().any(|c| c.is_whitespace())
-                && ["http://", "https://", "socks4://", "socks4a://", "socks5://", "socks5h://"]
-                    .iter()
-                    .any(|scheme| {
-                        tpx.len() > scheme.len()
-                            && tpx[..scheme.len()].eq_ignore_ascii_case(scheme)
-                            && !tpx[scheme.len()..].is_empty()
-                    }));
-        if !tpx_ok {
-            self.tor_socks5_proxy.clear();
-        } else {
-            self.tor_socks5_proxy = tpx.to_string();
-        }
+        self.proxy_url = normalize_proxy(&self.proxy_url, false);
+        self.tor_socks5_proxy = normalize_proxy(&self.tor_socks5_proxy, true);
         let mut seen = std::collections::HashSet::new();
         self.categories.retain(|c| {
             let trimmed = c.trim();
@@ -370,6 +422,10 @@ impl AppSettings {
         for c in &mut self.categories {
             *c = c.trim().to_string();
         }
+        self.categories.truncate(50);
+        self.custom_search_urls.truncate(100);
+        self.rss_feeds.truncate(100);
+        self.auto_cat_rules.truncate(100);
     }
     pub fn effective_proxy_url(&self) -> String {
         let px = self.proxy_url.trim();
@@ -405,22 +461,76 @@ pub fn parse_size_limit_bytes(raw: &str) -> u64 {
 }
 
 pub fn atomic_write_json<T: Serialize>(path: &Path, val: &T) -> anyhow::Result<()> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("json.tmp");
     let raw = serde_json::to_vec_pretty(val)?;
-    fs::write(&tmp, raw)?;
-    fs::rename(&tmp, path)?;
+    let fname = path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "data.json".to_string());
+    let pid = std::process::id();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_file_name(format!(".{fname}.{pid}.{nanos}.{seq}.tmp"));
+
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&tmp)?;
+    if let Err(e) = file.write_all(&raw).and_then(|_| file.sync_all()) {
+        drop(file);
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    drop(file);
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into());
+    }
     Ok(())
 }
 
 pub fn load_settings_file(state_dir: &Path, default_download_dir: &str) -> AppSettings {
     let path = state_dir.join("settings.json");
-    let mut s = fs::read_to_string(&path)
-        .ok()
-        .and_then(|txt| serde_json::from_str::<AppSettings>(&txt).ok())
-        .unwrap_or_default();
+    let mut s = match fs::read_to_string(&path) {
+        Ok(txt) => match serde_json::from_str::<AppSettings>(&txt) {
+            Ok(parsed) => parsed,
+            Err(_) => {
+                let ts = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let backup = state_dir.join(format!("settings.json.corrupt.{ts}"));
+                let _ = fs::copy(&path, &backup);
+                AppSettings::default()
+            }
+        },
+        Err(_) => {
+            if path.exists() {
+                let ts = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let backup = state_dir.join(format!("settings.json.corrupt.{ts}"));
+                let _ = fs::copy(&path, &backup);
+            }
+            AppSettings::default()
+        }
+    };
     s.sanitize(default_download_dir);
     s
 }

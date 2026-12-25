@@ -117,6 +117,14 @@ pub struct PersistedQueueEntry {
     pub completed_at: i64,
     #[serde(default)]
     pub manual_seed_override: bool,
+    #[serde(default)]
+    pub malware_detected: bool,
+    #[serde(default)]
+    pub malware_reason: String,
+    #[serde(default)]
+    pub manual_name: bool,
+    #[serde(default)]
+    pub is_upload_owned: bool,
 }
 
 pub fn load_json_vec<T: for<'de> Deserialize<'de>>(state_dir: &Path, filename: &str) -> Vec<T> {
@@ -139,21 +147,52 @@ pub fn load_logs(state_dir: &Path) -> Vec<String> {
 }
 
 pub fn append_log_line(state_dir: &Path, filename: &str, line: &str) {
+    use std::io::Write;
+    use std::sync::OnceLock;
+
+    static LOG_LOCK: OnceLock<parking_lot::Mutex<()>> = OnceLock::new();
+    let _guard = LOG_LOCK.get_or_init(|| parking_lot::Mutex::new(())).lock();
+
     let p = state_dir.join(filename);
     if let Some(parent) = p.parent() {
         let _ = fs::create_dir_all(parent);
     }
     const MAX_LOG_BYTES: u64 = 512 * 1024;
+    const KEEP_LOG_BYTES: usize = 128 * 1024;
     if let Ok(meta) = fs::metadata(&p) {
         if meta.len() > MAX_LOG_BYTES {
             if let Ok(bytes) = fs::read(&p) {
-                let keep = bytes.len().saturating_sub(128 * 1024);
-                let _ = fs::write(&p, &bytes[keep..]);
+                let mut start = bytes.len().saturating_sub(KEEP_LOG_BYTES);
+                if start > 0 {
+                    if let Some(nl_off) = bytes[start..].iter().position(|&b| b == b'\n') {
+                        start = start.saturating_add(nl_off + 1);
+                    } else {
+                        while start < bytes.len() && (bytes[start] & 0b1100_0000) == 0b1000_0000 {
+                            start += 1;
+                        }
+                    }
+                }
+                let mut opts = fs::OpenOptions::new();
+                opts.write(true).create(true).truncate(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    opts.mode(0o600);
+                }
+                if let Ok(mut f) = opts.open(&p) {
+                    let _ = f.write_all(&bytes[start..]);
+                }
             }
         }
     }
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(p) {
-        use std::io::Write;
+    let mut opts = fs::OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    if let Ok(mut f) = opts.open(&p) {
         let _ = writeln!(f, "{line}");
     }
 }

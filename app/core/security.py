@@ -9,6 +9,7 @@ import secrets
 import zipfile
 import threading
 import subprocess
+import tempfile
 from pathlib import Path
 
 from app.core.config import CONFIG
@@ -17,7 +18,8 @@ DANGEROUS_EXTENSIONS = {
     ".exe", ".bat", ".cmd", ".com", ".scr", ".pif", ".vbs", ".vbe",
     ".js", ".jse", ".wsf", ".wsh", ".ps1", ".psm1", ".msi", ".msp",
     ".hta", ".cpl", ".msc", ".jar", ".reg", ".inf", ".lnk", ".dll",
-    ".sys", ".drv", ".sh", ".command", ".app", ".apk", ".deb", ".rpm",
+    ".sys", ".drv", ".sh", ".command", ".app", ".apk", ".apks",
+    ".xapk", ".apkm", ".dex", ".so", ".deb", ".rpm",
 }
 
 BENIGN_MASK_EXTENSIONS = {
@@ -39,23 +41,50 @@ MAGIC_SIGNATURES = [
     (b"#!", "Script with interpreter directive", "low"),
 ]
 
-def _chmod_private(path):
-    """Best-effort restrict file permissions to owner read/write (0600)."""
+def _chmod_private(path, mode=0o600):
+    """Best-effort restrict file/dir permissions."""
     try:
-        os.chmod(path, 0o600)
+        os.chmod(path, mode)
     except OSError:
         pass
+
+def _ensure_private_dir(path):
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    _chmod_private(path, 0o700)
+
+def _atomic_write_private(path, data_bytes):
+    parent = os.path.dirname(os.path.abspath(path)) or "."
+    _ensure_private_dir(parent)
+    fd, tmp = tempfile.mkstemp(prefix=".kyoko_sec_", dir=parent)
+    try:
+        _chmod_private(tmp, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data_bytes)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        os.replace(tmp, path)
+        _chmod_private(path, 0o600)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 def load_or_create_api_token(override=None):
     """Return an explicit override or a persisted 128-hex-character API token."""
     if override and len(str(override).strip()) >= 16:
         return str(override).strip()
-    os.makedirs(CONFIG["STATE_DIR"], exist_ok=True)
+    _ensure_private_dir(CONFIG["STATE_DIR"])
     tok_file = CONFIG["AUTH_TOKEN_FILE"]
     try:
         if os.path.isfile(tok_file):
             raw = Path(tok_file).read_text(encoding="utf-8").strip()
             if len(raw) == 128 and re.fullmatch(r"[0-9a-fA-F]{128}", raw):
+                _chmod_private(tok_file, 0o600)
                 return raw
     except OSError:
         pass
@@ -63,15 +92,10 @@ def load_or_create_api_token(override=None):
 
 def rotate_api_token():
     """Generate and atomically persist a new 128-hex-character (512-bit) token."""
-    os.makedirs(CONFIG["STATE_DIR"], exist_ok=True)
+    _ensure_private_dir(CONFIG["STATE_DIR"])
     token = secrets.token_hex(64)
     tok_file = CONFIG["AUTH_TOKEN_FILE"]
-    tmp = tok_file + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(token + "\n")
-    _chmod_private(tmp)
-    os.replace(tmp, tok_file)
-    _chmod_private(tok_file)
+    _atomic_write_private(tok_file, (token + "\n").encode("utf-8"))
     return token
 
 class KyokoCrypto:
@@ -88,7 +112,7 @@ class KyokoCrypto:
         self._ensure_keys()
 
     def _ensure_keys(self, force_regen=False):
-        os.makedirs(CONFIG["STATE_DIR"], exist_ok=True)
+        _ensure_private_dir(CONFIG["STATE_DIR"])
         priv_path = CONFIG["RSA_PRIVATE_FILE"]
         pub_path = CONFIG["RSA_PUBLIC_FILE"]
 
@@ -102,6 +126,7 @@ class KyokoCrypto:
                 self._pub_obj = self._priv_obj.public_key()
                 self._pub_pem = Path(pub_path).read_text(encoding="utf-8")
                 self._created_at = os.path.getmtime(priv_path)
+                _chmod_private(priv_path, 0o600)
             else:
                 self._priv_obj = rsa.generate_private_key(public_exponent=65537, key_size=2048)
                 self._pub_obj = self._priv_obj.public_key()
@@ -114,11 +139,7 @@ class KyokoCrypto:
                     encoding=serialization.Encoding.PEM,
                     format=serialization.PublicFormat.SubjectPublicKeyInfo,
                 )
-                tmp_priv = priv_path + ".tmp"
-                Path(tmp_priv).write_bytes(priv_pem)
-                _chmod_private(tmp_priv)
-                os.replace(tmp_priv, priv_path)
-                _chmod_private(priv_path)
+                _atomic_write_private(priv_path, priv_pem)
                 Path(pub_path).write_bytes(pub_pem_bytes)
                 self._pub_pem = pub_pem_bytes.decode("utf-8")
                 self._created_at = time.time()
@@ -132,11 +153,15 @@ class KyokoCrypto:
         if shutil.which("openssl"):
             try:
                 if force_regen or not (os.path.isfile(priv_path) and os.path.isfile(pub_path)):
+                    # Pre-create private key file with 0600 to prevent world-readable window
+                    fd = os.open(priv_path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+                    os.close(fd)
+                    _chmod_private(priv_path, 0o600)
                     subprocess.run(
                         ["openssl", "genrsa", "-out", priv_path, "2048"],
                         check=True, capture_output=True, timeout=20,
                     )
-                    _chmod_private(priv_path)
+                    _chmod_private(priv_path, 0o600)
                     subprocess.run(
                         ["openssl", "rsa", "-in", priv_path, "-pubout", "-out", pub_path],
                         check=True, capture_output=True, timeout=15,
@@ -290,7 +315,7 @@ from pathlib import Path
 from app.core.config import CONFIG, STATE_DIR
 
 def compute_sha512(path, max_bytes=None):
-    """Compute streaming SHA-512 hex digest of a file (or directory manifest)."""
+    """Compute streaming SHA-512 hex digest of a file (or full directory manifest)."""
     p = Path(path)
     h = hashlib.sha512()
     if p.is_file():
@@ -306,17 +331,31 @@ def compute_sha512(path, max_bytes=None):
                     break
         return h.hexdigest()
     if p.is_dir():
+        read_total = 0
         files = sorted(itertools.islice((f for f in p.rglob("*") if f.is_file() and not f.is_symlink()), 500))
         for f in files:
             rel = str(f.relative_to(p)).replace("\\", "/")
             h.update(rel.encode("utf-8"))
             h.update(str(f.stat().st_size).encode("ascii"))
             with open(f, "rb") as fh:
-                h.update(fh.read(65536))
+                while True:
+                    chunk = fh.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    h.update(chunk)
+                    read_total += len(chunk)
+                    if max_bytes and read_total >= max_bytes:
+                        break
+            if max_bytes and read_total >= max_bytes:
+                break
         return h.hexdigest()
     return ""
 
-BIDI_SPOOF_CHARS = {"\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067", "\u2068", "\u2069"}
+BIDI_SPOOF_CHARS = {
+    "\u061c", "\u200e", "\u200f",
+    "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
+    "\u2066", "\u2067", "\u2068", "\u2069",
+}
 LURE_NAME_RE = re.compile(
     r"(?:codec|player[_\- ]?setup|install[_\- ]?player|keygen|crack|patcher|activator|decryptor).*\.(?:exe|msi|scr|bat|cmd|vbs|ps1|lnk|hta|com|pif)$",
     re.IGNORECASE,
@@ -324,32 +363,53 @@ LURE_NAME_RE = re.compile(
 
 
 STRICT_BLOCKED_EXTENSIONS = frozenset({
-    ".exe", ".msi", ".msp", ".apk", ".apks", ".xapk", ".apkm", ".jar",
+    ".exe", ".msi", ".msp", ".apk", ".apks", ".xapk", ".apkm", ".dex", ".so", ".jar",
     ".iso", ".img", ".dmg", ".docm", ".xlsm", ".pptm", ".lnk", ".hta",
     ".chm", ".reg", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe",
     ".sh", ".scr", ".pif", ".com", ".js", ".jse", ".wsf", ".wsh",
 })
 
+_STATE_SECRET_NAMES = frozenset({
+    "auth_token",
+    "rsa_2048_private.pem",
+    ".kyoko_aes256.key",
+    "settings.json",
+    "security.log",
+    "aria2.log",
+    "queue.json",
+    "history.json",
+    "search_history.json",
+    "uploads.json",
+    "daily_usage.json",
+    "lt_session.state",
+})
+
 
 def _is_encrypted_zip(path):
     try:
-        with open(path, "rb") as fh:
-            head = fh.read(8)
-        return len(head) >= 8 and head[:4] == b"PK\x03\x04" and bool(head[6] & 0x01)
-    except OSError:
-        return False
+        with zipfile.ZipFile(path, "r") as zf:
+            return any(bool(info.flag_bits & 0x01) for info in zf.infolist())
+    except (zipfile.BadZipFile, OSError, ValueError):
+        try:
+            with open(path, "rb") as fh:
+                head = fh.read(8)
+            return len(head) >= 8 and head[:4] == b"PK\x03\x04" and bool(head[6] & 0x01)
+        except OSError:
+            return False
 
 
-def _check_filename_indicators(fname, custom_blocked, strict=False):
+def _check_filename_indicators(fname, custom_blocked, strict=False, raw_name=None):
     """Return list of (severity, reason) malware indicators for a single filename."""
     hits = []
-    if any(ch in fname for ch in BIDI_SPOOF_CHARS):
+    check_raw = raw_name if raw_name is not None else fname
+    if any(ch in check_raw for ch in BIDI_SPOOF_CHARS) or any(ch in fname for ch in BIDI_SPOOF_CHARS):
         hits.append(("high", "Unicode Right-to-Left / BiDi filename spoofing detected"))
-    if ".." in fname.replace("\\", "/").split("/"):
+    if ".." in str(check_raw).replace("\\", "/").split("/"):
         hits.append(("high", "Path traversal sequence in filename"))
-    if LURE_NAME_RE.search(fname):
+    norm_name = fname.rstrip(" .")
+    if LURE_NAME_RE.search(norm_name):
         hits.append(("high", "Suspicious executable lure filename"))
-    parts = [s.lower() for s in Path(fname).suffixes]
+    parts = [s.lower().rstrip(" .") for s in Path(norm_name).suffixes]
     last_ext = parts[-1] if parts else ""
     if len(parts) >= 2 and parts[-2] in BENIGN_MASK_EXTENSIONS and last_ext in custom_blocked:
         hits.append(("high", f"Suspicious double extension ({parts[-2]}{last_ext})"))
@@ -373,10 +433,11 @@ def scan_filenames_security(filenames, blocked_exts=None, strict=False):
     highest_risk = "clean"
     risk_rank = {"clean": 0, "low": 1, "medium": 2, "high": 3}
     for raw_name in (filenames or [])[:500]:
-        fname = Path(str(raw_name or "")).name
+        raw_str = str(raw_name or "")
+        fname = Path(raw_str).name or raw_str
         if not fname:
             continue
-        for sev, reason in _check_filename_indicators(fname, custom_blocked, strict=strict):
+        for sev, reason in _check_filename_indicators(fname, custom_blocked, strict=strict, raw_name=raw_str):
             findings.append({"file": fname, "severity": sev, "reason": reason})
             if risk_rank[sev] > risk_rank[highest_risk]:
                 highest_risk = sev
@@ -393,6 +454,8 @@ def scan_filenames_security(filenames, blocked_exts=None, strict=False):
 def scan_path_security(path, blocked_exts=None, magic_scan=True, strict=False):
     """Inspect a file or directory for malware indicators + compute SHA-512."""
     p = Path(path)
+    if p.is_symlink():
+        return {"ok": False, "error": "Symlinks are not allowed."}
     if not p.exists():
         return {"ok": False, "error": "Path does not exist on disk."}
 
@@ -409,8 +472,7 @@ def scan_path_security(path, blocked_exts=None, magic_scan=True, strict=False):
     risk_rank = {"clean": 0, "low": 1, "medium": 2, "high": 3}
 
     for f in targets:
-        name_low = f.name.lower()
-        suffixes = [s.lower() for s in f.suffixes]
+        suffixes = [s.lower().rstrip(" .") for s in Path(f.name.rstrip(" .")).suffixes]
         last_ext = suffixes[-1] if suffixes else ""
 
         for sev, reason in _check_filename_indicators(f.name, custom_blocked, strict=strict):
@@ -477,14 +539,32 @@ def _cleanup_old_zips(zip_dir, max_age_sec=1800):
         pass
 
 def create_safe_zip(paths, allowed_roots, archive_name="kyoko_bundle.zip", max_total_bytes=2 * 1024 ** 3, compression_level="store"):
-    """Safely zip one or more files/folders strictly within allowed_roots."""
-    os.makedirs(CONFIG["TMP_ZIPS_DIR"], exist_ok=True)
+    """Safely zip one or more files/folders strictly within allowed_roots (skipping symlinks and STATE_DIR secrets)."""
+    _ensure_private_dir(CONFIG["TMP_ZIPS_DIR"])
     _cleanup_old_zips(CONFIG["TMP_ZIPS_DIR"])
 
     norm_roots = [os.path.realpath(os.path.abspath(r)) for r in allowed_roots if r]
+    real_state_dir = os.path.realpath(os.path.abspath(str(CONFIG.get("STATE_DIR") or STATE_DIR)))
+    secret_files = {
+        os.path.realpath(os.path.join(real_state_dir, name))
+        for name in _STATE_SECRET_NAMES
+    }
+
+    def _is_secret_path(real_path):
+        if real_path in secret_files:
+            return True
+        if os.path.basename(real_path) in _STATE_SECRET_NAMES and (
+            real_path == real_state_dir or real_path.startswith(real_state_dir + os.sep)
+        ):
+            return True
+        return False
 
     def _in_jail(candidate):
+        if os.path.islink(candidate):
+            return False
         real = os.path.realpath(candidate)
+        if _is_secret_path(real):
+            return False
         for root in norm_roots:
             if real == root or real.startswith(root + os.sep):
                 return True
@@ -507,11 +587,11 @@ def create_safe_zip(paths, allowed_roots, archive_name="kyoko_bundle.zip", max_t
         zf_kwargs["compresslevel"] = comp_lvl
     with zipfile.ZipFile(out_path, "w", **zf_kwargs) as zf:
         for raw_p in paths:
-            if not raw_p or not os.path.exists(raw_p):
-                continue
-            if not _in_jail(raw_p):
+            if not raw_p or os.path.islink(raw_p) or not os.path.exists(raw_p):
                 continue
             p = Path(raw_p)
+            if p.is_symlink() or not _in_jail(str(p)):
+                continue
             if p.is_file():
                 sz = p.stat().st_size
                 if total_bytes + sz > max_total_bytes:
@@ -527,7 +607,7 @@ def create_safe_zip(paths, allowed_roots, archive_name="kyoko_bundle.zip", max_t
                 total_bytes += sz
             elif p.is_dir():
                 for child in sorted(p.rglob("*")):
-                    if not child.is_file() or not _in_jail(str(child)):
+                    if child.is_symlink() or not child.is_file() or not _in_jail(str(child)):
                         continue
                     sz = child.stat().st_size
                     if total_bytes + sz > max_total_bytes:
@@ -547,6 +627,7 @@ def create_safe_zip(paths, allowed_roots, archive_name="kyoko_bundle.zip", max_t
             pass
         return {"ok": False, "error": "No accessible files found to zip inside allowed download folders."}
 
+    _chmod_private(out_path, 0o600)
     zip_size = os.path.getsize(out_path)
     return {
         "ok": True,
@@ -591,12 +672,19 @@ def decrypt_e2ee_vault(vault_obj, passphrase):
     """Decrypt an AES-256-GCM + PBKDF2-SHA512 vault back into JSON."""
     if not isinstance(vault_obj, dict) or not vault_obj.get("ciphertext_b64"):
         return {"ok": False, "error": "Invalid E2EE vault object."}
+    if vault_obj.get("format") != "KYOKO-E2EE-VAULT-1":
+        return {"ok": False, "error": "Unsupported E2EE vault format."}
     try:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-        salt = base64.b64decode(vault_obj["salt_b64"])
-        nonce = base64.b64decode(vault_obj["nonce_b64"])
-        ct = base64.b64decode(vault_obj["ciphertext_b64"])
-        iters = max(10_000, min(1_000_000, int(vault_obj.get("kdf_iterations") or 200000)))
+        salt = base64.b64decode(vault_obj["salt_b64"], validate=True)
+        nonce = base64.b64decode(vault_obj["nonce_b64"], validate=True)
+        ct = base64.b64decode(vault_obj["ciphertext_b64"], validate=True)
+        if len(salt) != 16 or len(nonce) != 12:
+            return {"ok": False, "error": "Invalid E2EE vault parameters."}
+        raw_iters = vault_obj.get("kdf_iterations")
+        iters = int(200000 if raw_iters is None else raw_iters)
+        if iters < 100_000 or iters > 500_000:
+            return {"ok": False, "error": "E2EE vault KDF iterations out of allowed range (100000..500000)."}
         key = hashlib.pbkdf2_hmac("sha512", str(passphrase or "").encode("utf-8"), salt, iters, dklen=32)
         pt = AESGCM(key).decrypt(nonce, ct, b"KYOKO-E2EE-V1")
         return {"ok": True, "data": json.loads(pt.decode("utf-8"))}
@@ -604,22 +692,12 @@ def decrypt_e2ee_vault(vault_obj, passphrase):
         return {"ok": False, "error": "Decryption failed: wrong passphrase or tampered vault."}
 
 def _is_non_public_ip(ip):
-    """Return True if an IPv4/IPv6 address (including IPv4-mapped IPv6) is non-public."""
-    mapped = getattr(ip, "ipv4_mapped", None)
-    if mapped is not None:
-        ip = mapped
-    return (
-        ip.is_private
-        or ip.is_loopback
-        or ip.is_link_local
-        or ip.is_multicast
-        or ip.is_reserved
-        or ip.is_unspecified
-    )
+    """Return True if an IPv4/IPv6 address (incl. mapped/CGNAT/special ranges) is non-public."""
+    from app.core.guards import is_non_public_ip
+    return is_non_public_ip(ip)
 
 def validate_safe_external_url(url):
-    """Block file://, localhost, loopback, cloud metadata, and RFC1918 private IPs."""
-    import socket, ipaddress, urllib.parse
+    """Block file://, localhost, loopback, cloud metadata, and RFC1918/special IPs."""
     raw = str(url or "").strip()
     if raw.lower().startswith("magnet:?"):
         return True, raw, ""
@@ -628,7 +706,7 @@ def validate_safe_external_url(url):
     parsed = urllib.parse.urlparse(raw)
     if parsed.scheme.lower() not in ("http", "https"):
         return False, "", "Only http:// and https:// URLs are allowed."
-    host = (parsed.hostname or "").strip().lower()
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
     if (
         not host
         or host in ("localhost", "localhost.localdomain")
@@ -638,7 +716,14 @@ def validate_safe_external_url(url):
     ):
         return False, "", "Blocked local/internal hostname (SSRF protection)."
     try:
-        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+        packed = socket.inet_aton(host)
+        ip = ipaddress.IPv4Address(packed)
+        if _is_non_public_ip(ip):
+            return False, "", f"Blocked non-public IP address ({ip}) by SSRF guard."
+    except OSError:
+        pass
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme.lower() == "https" else 80), proto=socket.IPPROTO_TCP)
         if not infos:
             return False, "", "Could not resolve hostname (SSRF protection)."
         for info in infos:
@@ -656,58 +741,208 @@ def validate_safe_external_url(url):
         return False, "", f"Invalid URL: {e}"
     return True, raw, ""
 
+def _resolve_pinned_public_ip(host, port):
+    """Resolve host and return (ip_str, family) only if ALL returned addresses are public."""
+    infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    if not infos:
+        raise OSError("Could not resolve hostname.")
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if _is_non_public_ip(ip):
+            raise ValueError(f"Blocked non-public IP address ({ip}) by SSRF guard.")
+    return infos[0][4][0], infos[0][0]
+
 def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5, proxy=None):
-    """Fetch an external HTTP(S) URL while re-validating every redirect hop and verifying the connected peer IP."""
-    import ipaddress, urllib.parse, urllib.request, urllib.error
+    """Fetch an external HTTP(S) URL with DNS-rebinding IP pinning, per-hop redirect checks, and per-request SOCKS/HTTP proxy support."""
+    import http.client
+    import ssl
+    import urllib.error
 
-    ok, clean, err = validate_safe_external_url(url)
-    if not ok:
-        raise urllib.error.URLError(err or "Blocked URL")
-
-    hops = {"count": 0}
-
-    class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, req, fp, code, msg, hdrs, newurl):
-            hops["count"] += 1
-            if hops["count"] > max_redirects:
-                raise urllib.error.URLError("Too many redirects (SSRF guard).")
-            resolved = urllib.parse.urljoin(req.full_url, newurl)
-            ok_r, clean_r, err_r = validate_safe_external_url(resolved)
-            if not ok_r:
-                raise urllib.error.URLError(err_r or "Blocked redirect target (SSRF guard).")
-            return super().redirect_request(req, fp, code, msg, hdrs, clean_r)
-
-    handlers = [_SafeRedirectHandler()]
+    current_url = url
+    req_headers = dict(headers or {})
     proxy_str = str(proxy or "").strip()
+
+    proxy_parsed = None
     if proxy_str:
         p = urllib.parse.urlparse(proxy_str if "://" in proxy_str else f"http://{proxy_str}")
-        if (p.scheme or "").lower() in ("http", "https"):
-            handlers.append(urllib.request.ProxyHandler({"http": proxy_str, "https": proxy_str}))
-        elif (p.scheme or "").lower().startswith("socks"):
-            raise urllib.error.URLError("SOCKS proxy requires proxied fetcher (fail-closed).")
+        scheme_p = (p.scheme or "").lower()
+        if scheme_p not in ("http", "https", "socks4", "socks4a", "socks5", "socks5h"):
+            raise urllib.error.URLError("Unsupported proxy scheme (fail-closed).")
+        if scheme_p.startswith("socks"):
+            try:
+                import socks as _socks  # noqa: F401
+            except Exception:
+                raise urllib.error.URLError("SOCKS proxy requires PySocks (fail-closed).")
+        proxy_parsed = p
 
-    opener = urllib.request.build_opener(*handlers)
-    req = urllib.request.Request(clean, headers=headers or {})
-    resp = opener.open(req, timeout=timeout)
-    if not proxy_str:
+    for hop in range(max_redirects + 1):
+        ok, clean, err = validate_safe_external_url(current_url)
+        if not ok:
+            raise urllib.error.URLError(err or "Blocked URL")
+
+        parsed = urllib.parse.urlparse(clean)
+        scheme = parsed.scheme.lower()
+        host = (parsed.hostname or "").strip().lower().rstrip(".")
+        port = parsed.port or (443 if scheme == "https" else 80)
+        target = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+
+        hdrs = dict(req_headers)
+        if not any(k.lower() == "host" for k in hdrs):
+            default_port = 443 if scheme == "https" else 80
+            hdrs["Host"] = f"[{host}]" if ":" in host else host
+            if port != default_port:
+                hdrs["Host"] += f":{port}"
+
+        conn = None
         try:
-            sock = getattr(getattr(resp, "fp", None), "raw", None)
-            raw_sock = getattr(sock, "_sock", None)
-            if raw_sock is not None and hasattr(raw_sock, "getpeername"):
-                peer_ip = ipaddress.ip_address(raw_sock.getpeername()[0])
-                if _is_non_public_ip(peer_ip):
-                    resp.close()
-                    raise urllib.error.URLError(f"Blocked rebinding to non-public peer IP ({peer_ip}).")
+            if proxy_parsed is not None and (proxy_parsed.scheme or "").lower() in ("http", "https"):
+                phost = proxy_parsed.hostname or ""
+                pport = proxy_parsed.port or (443 if proxy_parsed.scheme.lower() == "https" else 8080)
+                if proxy_parsed.scheme.lower() == "https":
+                    conn = http.client.HTTPSConnection(phost, pport, timeout=timeout, context=ssl.create_default_context())
+                else:
+                    conn = http.client.HTTPConnection(phost, pport, timeout=timeout)
+                if scheme == "https":
+                    conn.set_tunnel(host, port)
+                else:
+                    target = clean
+                if proxy_parsed.username is not None:
+                    creds = f"{urllib.parse.unquote(proxy_parsed.username)}:{urllib.parse.unquote(proxy_parsed.password or '')}".encode("utf-8")
+                    hdrs["Proxy-Authorization"] = "Basic " + base64.b64encode(creds).decode("ascii")
+            elif proxy_parsed is not None and (proxy_parsed.scheme or "").lower().startswith("socks"):
+                import socks as _socks
+                pscheme = proxy_parsed.scheme.lower()
+                stype = _socks.SOCKS4 if pscheme in ("socks4", "socks4a") else _socks.SOCKS5
+                rdns = pscheme in ("socks5h", "socks4a", "socks5")
+                phost = proxy_parsed.hostname or ""
+                pport = proxy_parsed.port or 1080
+                puser = urllib.parse.unquote(proxy_parsed.username) if proxy_parsed.username else None
+                ppass = urllib.parse.unquote(proxy_parsed.password) if proxy_parsed.password else None
+
+                class _SocksMixin:
+                    def _make_socks_sock(self):
+                        s = _socks.socksocket()
+                        s.set_proxy(stype, phost, pport, rdns=rdns, username=puser, password=ppass)
+                        s.settimeout(self.timeout)
+                        s.connect((host, port))
+                        return s
+
+                if scheme == "https":
+                    ctx = ssl.create_default_context()
+
+                    class _SocksHTTPSConnection(_SocksMixin, http.client.HTTPSConnection):
+                        def connect(self):
+                            raw_s = self._make_socks_sock()
+                            self.sock = ctx.wrap_socket(raw_s, server_hostname=host)
+
+                    conn = _SocksHTTPSConnection(host, port, timeout=timeout, context=ctx)
+                else:
+                    class _SocksHTTPConnection(_SocksMixin, http.client.HTTPConnection):
+                        def connect(self):
+                            self.sock = self._make_socks_sock()
+
+                    conn = _SocksHTTPConnection(host, port, timeout=timeout)
+            else:
+                try:
+                    pinned_ip, _fam = _resolve_pinned_public_ip(host, port)
+                except ValueError as ve:
+                    raise urllib.error.URLError(str(ve))
+                except Exception as e:
+                    raise urllib.error.URLError(f"Could not resolve hostname: {e}")
+
+                if scheme == "https":
+                    ctx = ssl.create_default_context()
+
+                    class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+                        def connect(self):
+                            raw_s = socket.create_connection((pinned_ip, port), self.timeout, self.source_address)
+                            if self._tunnel_host:
+                                self.sock = raw_s
+                                self._tunnel()
+                            self.sock = ctx.wrap_socket(raw_s, server_hostname=host)
+
+                    conn = _PinnedHTTPSConnection(host, port, timeout=timeout, context=ctx)
+                else:
+                    class _PinnedHTTPConnection(http.client.HTTPConnection):
+                        def connect(self):
+                            self.sock = socket.create_connection((pinned_ip, port), self.timeout, self.source_address)
+
+                    conn = _PinnedHTTPConnection(host, port, timeout=timeout)
+
+            conn.request("GET", target, headers=hdrs)
+            resp = conn.getresponse()
+
+            if resp.status in (301, 302, 303, 307, 308):
+                loc = resp.getheader("Location")
+                resp.read()
+                resp.close()
+                conn.close()
+                if not loc:
+                    raise urllib.error.URLError("Redirect missing Location header.")
+                if hop >= max_redirects:
+                    raise urllib.error.URLError("Too many redirects (SSRF guard).")
+                current_url = urllib.parse.urljoin(clean, loc)
+                continue
+
+            # Wrap response so closing it also closes the underlying connection
+            class _ManagedResponse:
+                def __init__(self, r, c, final_url):
+                    self._r = r
+                    self._c = c
+                    self.url = final_url
+                    self.status = r.status
+                    self.code = r.status
+                    self.headers = r.headers
+                    self.msg = r.reason
+
+                def read(self, amt=None):
+                    return self._r.read(amt)
+
+                def readline(self, limit=-1):
+                    return self._r.readline(limit)
+
+                def geturl(self):
+                    return self.url
+
+                def close(self):
+                    try:
+                        self._r.close()
+                    finally:
+                        try:
+                            self._c.close()
+                        except Exception:
+                            pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    self.close()
+                    return False
+
+            return _ManagedResponse(resp, conn, clean)
         except urllib.error.URLError:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
             raise
-        except Exception:
-            pass
-    return resp
+        except Exception as e:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            raise urllib.error.URLError(str(e))
+
+    raise urllib.error.URLError("Too many redirects (SSRF guard).")
 
 def panic_wipe_traces():
-    """Atomically purge history, search history, temp zips, and security audit logs."""
+    """Atomically purge history, search history, session state, cached torrents, temp zips, and logs."""
     removed = []
-    for key in ("HISTORY_FILE", "SEARCH_HISTORY_FILE", "SECURITY_LOG_FILE"):
+    state_dir = CONFIG.get("STATE_DIR") or STATE_DIR
+    for key in ("HISTORY_FILE", "SEARCH_HISTORY_FILE", "SECURITY_LOG_FILE", "QUEUE_FILE", "UPLOADS_FILE"):
         fp = CONFIG.get(key)
         if fp and os.path.isfile(fp):
             try:
@@ -715,32 +950,42 @@ def panic_wipe_traces():
                 removed.append(os.path.basename(fp))
             except OSError:
                 pass
+    for rel_file in ("aria2.log", "dht.dat", "dht6.dat", "lt_session.state", "daily_usage.json", "queue.json", "uploads.json"):
+        fp = os.path.join(state_dir, rel_file)
+        if os.path.isfile(fp):
+            try:
+                os.remove(fp)
+                removed.append(rel_file)
+            except OSError:
+                pass
     zdir = CONFIG.get("TMP_ZIPS_DIR")
     if zdir and os.path.isdir(zdir):
         shutil.rmtree(zdir, ignore_errors=True)
-        os.makedirs(zdir, exist_ok=True)
+        _ensure_private_dir(zdir)
         removed.append("tmp_zips")
+    for rel_dir in ("torrents", "created", "fastresume"):
+        dpath = os.path.join(state_dir, rel_dir)
+        if os.path.isdir(dpath):
+            shutil.rmtree(dpath, ignore_errors=True)
+            _ensure_private_dir(dpath)
+            removed.append(rel_dir)
     return {"ok": True, "wiped": removed}
 
 
 def _get_or_create_at_rest_key():
-    """Load or generate a machine-local 256-bit AES-GCM key with 0600 permissions."""
+    """Load or generate a machine-local 256-bit AES-GCM key atomically with 0600 permissions."""
     key_path = Path(CONFIG["STATE_DIR"]) / ".kyoko_aes256.key"
     try:
         if key_path.is_file():
             raw = key_path.read_bytes()
             if len(raw) == 32:
+                _chmod_private(key_path, 0o600)
                 return raw
     except OSError:
         pass
     key = os.urandom(32)
     try:
-        key_path.parent.mkdir(parents=True, exist_ok=True)
-        key_path.write_bytes(key)
-        try:
-            os.chmod(key_path, 0o600)
-        except OSError:
-            pass
+        _atomic_write_private(str(key_path), key)
     except OSError:
         pass
     return key

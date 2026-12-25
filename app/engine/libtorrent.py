@@ -1,3 +1,140 @@
+import os
+import re
+import time
+import uuid
+import base64
+import tempfile
+import threading
+import urllib.parse
+
+from app.core.config import CONFIG
+
+try:
+    import libtorrent as _lt
+except Exception:
+    _lt = None
+
+DHT_BOOTSTRAP_NODES = (
+    "dht.libtorrent.org:25401,"
+    "router.bittorrent.com:6881,"
+    "router.utorrent.com:6881,"
+    "dht.transmissionbt.com:6881,"
+    "dht.aelitis.com:6881"
+)
+
+_SAFE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
+
+_BOGON_IPV4_RANGES = (
+    ("0.0.0.0", "0.255.255.255"),
+    ("10.0.0.0", "10.255.255.255"),
+    ("100.64.0.0", "100.127.255.255"),
+    ("127.0.0.0", "127.255.255.255"),
+    ("169.254.0.0", "169.254.255.255"),
+    ("172.16.0.0", "172.31.255.255"),
+    ("192.0.0.0", "192.0.0.255"),
+    ("192.0.2.0", "192.0.2.255"),
+    ("192.168.0.0", "192.168.255.255"),
+    ("198.18.0.0", "198.19.255.255"),
+    ("198.51.100.0", "198.51.100.255"),
+    ("203.0.113.0", "203.0.113.255"),
+    ("224.0.0.0", "255.255.255.255"),
+)
+
+_BOGON_IPV6_RANGES = (
+    ("::", "::1"),
+    ("fc00::", "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"),
+    ("fe80::", "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff"),
+    ("ff00::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"),
+)
+
+
+def _atomic_write_private(path, data):
+    parent = os.path.dirname(os.path.abspath(path)) or "."
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".kyoko_lt_", dir=parent)
+    try:
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        os.replace(tmp, path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _sanitize_resume_key(raw):
+    s = str(raw or "").strip().lower()
+    return s if _SAFE_KEY_RE.match(s) else ""
+
+
+def _parse_proxy_settings(proxy_url, lt_mod=None, anon=False):
+    """Parse proxy URL into libtorrent settings_pack patch. Rejects https:// proxies."""
+    proxy = str(proxy_url or "").strip()
+    patch = {}
+    if not proxy:
+        if lt_mod is not None and hasattr(lt_mod, "proxy_type_t"):
+            patch["proxy_type"] = lt_mod.proxy_type_t.none
+        patch["proxy_hostname"] = ""
+        patch["proxy_port"] = 0
+        patch["proxy_username"] = ""
+        patch["proxy_password"] = ""
+        if not anon:
+            patch["force_proxy"] = False
+            patch["proxy_peer_connections"] = False
+            patch["proxy_tracker_connections"] = False
+            patch["proxy_hostnames"] = False
+        return patch, False
+
+    p = urllib.parse.urlparse(proxy if "://" in proxy else f"socks5://{proxy}")
+    sch = (p.scheme or "").lower()
+    if sch == "https":
+        raise ValueError("https:// proxy URLs are not supported by libtorrent (use http:// or socks5://).")
+    if not p.hostname:
+        raise ValueError("Invalid proxy URL: missing hostname.")
+    if sch not in ("socks5", "socks5h", "socks4", "socks4a", "http"):
+        raise ValueError(f"Unsupported proxy scheme: {sch}")
+
+    patch["proxy_hostname"] = p.hostname
+    patch["proxy_port"] = p.port or (9050 if sch.startswith("socks") else 8080)
+    patch["proxy_username"] = urllib.parse.unquote(p.username) if p.username else ""
+    patch["proxy_password"] = urllib.parse.unquote(p.password) if p.password else ""
+    if lt_mod is not None and hasattr(lt_mod, "proxy_type_t"):
+        has_auth = bool(p.username)
+        if sch.startswith("socks5"):
+            patch["proxy_type"] = lt_mod.proxy_type_t.socks5_pw if has_auth else lt_mod.proxy_type_t.socks5
+        elif sch.startswith("socks4"):
+            patch["proxy_type"] = lt_mod.proxy_type_t.socks4
+        elif sch == "http":
+            patch["proxy_type"] = lt_mod.proxy_type_t.http_pw if has_auth else lt_mod.proxy_type_t.http
+    # Force all peer/tracker/DNS traffic through the proxy and disable leak vectors.
+    patch["force_proxy"] = True
+    patch["proxy_hostnames"] = True
+    patch["proxy_peer_connections"] = True
+    patch["proxy_tracker_connections"] = True
+    patch["enable_upnp"] = False
+    patch["enable_natpmp"] = False
+    patch["enable_lsd"] = False
+    patch["enable_dht"] = False
+    patch["enable_incoming_utp"] = False
+    patch["enable_incoming_tcp"] = False
+    return patch, True
+
+
 class LibtorrentFeaturesMixin:
     """Force recheck/reannounce, super-seeding, sequential, trackers, magnet export, and session stats."""
 
@@ -97,7 +234,8 @@ class LibtorrentFeaturesMixin:
     def get_session_stats(self):
         with self._lock:
             count = len(self._handles)
-        stats = {"engine": "libtorrent", "handles": count, "http_fallback_active": self._http_fallback is not None}
+            fb_active = self._http_fallback is not None
+        stats = {"engine": "libtorrent", "handles": count, "http_fallback_active": fb_active}
         if self.session is not None and hasattr(self.session, "status"):
             try:
                 ss = self.session.status()
@@ -111,31 +249,34 @@ class LibtorrentFeaturesMixin:
         return stats
 
     def _fastresume_key(self, gid, handle=None, info_hash=""):
-        ih = str(info_hash or "").strip().lower()
+        ih = _sanitize_resume_key(info_hash)
         if not ih and handle is not None:
-            try: ih = str(handle.info_hash()).lower()
-            except Exception: ih = ""
-        return ih or gid
+            try:
+                ih = _sanitize_resume_key(handle.info_hash())
+            except Exception:
+                ih = ""
+        return ih or _sanitize_resume_key(gid)
 
     def _load_resume_into_params(self, params, info_hash):
-        import os
-        ih = str(info_hash or "").strip().lower()
+        ih = _sanitize_resume_key(info_hash)
         if not ih or not self._resume_dir:
             return params
-        rp = os.path.join(self._resume_dir, f"{ih}.fastresume")
-        if not os.path.isfile(rp):
+        rp = self._resume_path(ih)
+        if not rp or not os.path.isfile(rp) or os.path.islink(rp):
             return params
         try:
             with open(rp, "rb") as fh:
-                raw = fh.read()
+                raw = fh.read(4 * 1024 * 1024)
             if not raw:
                 return params
             if hasattr(self._lt, "read_resume_data"):
                 rp_obj = self._lt.read_resume_data(raw)
                 sp = params["save_path"] if isinstance(params, dict) else getattr(params, "save_path", "")
                 if sp:
-                    if isinstance(rp_obj, dict): rp_obj["save_path"] = sp
-                    else: rp_obj.save_path = sp
+                    if isinstance(rp_obj, dict):
+                        rp_obj["save_path"] = sp
+                    else:
+                        rp_obj.save_path = sp
                 return rp_obj
             if isinstance(params, dict):
                 params["resume_data"] = raw
@@ -145,34 +286,17 @@ class LibtorrentFeaturesMixin:
             pass
         return params
 
-import os
-import re
-import time
-import uuid
-import base64
-import threading
-import urllib.parse
-
-from app.core.config import CONFIG
-
-try: import libtorrent as _lt
-except Exception: _lt = None
-
-DHT_BOOTSTRAP_NODES = (
-    "dht.libtorrent.org:25401,"
-    "router.bittorrent.com:6881,"
-    "router.utorrent.com:6881,"
-    "dht.transmissionbt.com:6881,"
-    "dht.aelitis.com:6881"
-)
 
 def is_libtorrent_available():
     global _lt
     if _lt is None:
         try:
-            import libtorrent as _loaded_lt; _lt = _loaded_lt
-        except Exception: pass
+            import libtorrent as _loaded_lt
+            _lt = _loaded_lt
+        except Exception:
+            pass
     return _lt is not None
+
 
 def _parse_speed_bytes(val):
     s = str(val or "0").strip().upper()
@@ -185,11 +309,14 @@ def _parse_speed_bytes(val):
     mult = {"K": 1024, "M": 1024 * 1024, "G": 1024 * 1024 * 1024}.get(m.group(2) or "", 1)
     return int(num * mult)
 
+
 def _btih_from_handle(h):
     try:
         ih = h.info_hash() if hasattr(h, "info_hash") else None
         return str(ih).lower() if ih else ""
-    except Exception: return ""
+    except Exception:
+        return ""
+
 
 def _state_to_aria2(st):
     states = getattr(st, "state", None)
@@ -209,6 +336,7 @@ def _state_to_aria2(st):
         return "complete"
     return "active"
 
+
 def build_speed_settings_pack(cfg):
     """Build a high-speed libtorrent settings dict modeled on arvidn/libtorrent defaults."""
     bt_port = max(1024, min(65535, int(cfg.get("bt_port", 6881) or 6881)))
@@ -221,6 +349,7 @@ def build_speed_settings_pack(cfg):
     ul_lim = _parse_speed_bytes(cfg.get("alt_ul_limit") if cfg.get("alt_speed_enabled") else cfg.get("ul_limit"))
     anon = bool(cfg.get("anonymous_mode", False)) or bool(cfg.get("privacy_mask_ip", False))
     enable_dht = bool(cfg.get("enable_dht", True)) and not (anon and bool(cfg.get("disable_dht_anon", True)))
+    enable_dht6 = bool(cfg.get("enable_dht6", True)) and not anon
     enable_lpd = bool(cfg.get("enable_lpd", True)) and not (anon and bool(cfg.get("disable_lpd_pex_anon", True)))
     enable_upnp = bool(cfg.get("enable_upnp", True)) and not anon
     enable_natpmp = bool(cfg.get("enable_natpmp", True)) and not anon
@@ -228,8 +357,15 @@ def build_speed_settings_pack(cfg):
     req_crypto = bool(cfg.get("require_crypto", False)) or anon
     net_iface = str(cfg.get("net_interface") or "").strip()
 
+    if net_iface:
+        listen_ifaces = f"{net_iface}:{bt_port}"
+    elif anon or not enable_dht6:
+        listen_ifaces = f"0.0.0.0:{bt_port}"
+    else:
+        listen_ifaces = f"0.0.0.0:{bt_port},[::]:{bt_port}"
+
     pack = {
-        "listen_interfaces": f"{net_iface}:{bt_port}" if net_iface else f"0.0.0.0:{bt_port},[::]:{bt_port}",
+        "listen_interfaces": listen_ifaces,
         "outgoing_interfaces": net_iface,
         "connections_limit": global_conns,
         "connection_speed": 50,
@@ -242,7 +378,7 @@ def build_speed_settings_pack(cfg):
         "smooth_connects": True,
         "strict_end_game_mode": True,
         "enable_dht": enable_dht,
-        "dht_bootstrap_nodes": DHT_BOOTSTRAP_NODES,
+        "dht_bootstrap_nodes": DHT_BOOTSTRAP_NODES if enable_dht else "",
         "enable_lsd": enable_lpd,
         "enable_upnp": enable_upnp,
         "enable_natpmp": enable_natpmp,
@@ -280,26 +416,17 @@ def build_speed_settings_pack(cfg):
         pack["enable_incoming_tcp"] = False
     if bool(cfg.get("strip_peer_agent", True)):
         pack["user_agent"] = "lt/2.0"
+
     from app.engine.helpers import effective_proxy_url
     proxy = effective_proxy_url(cfg)
     if proxy:
-        p = urllib.parse.urlparse(proxy if "://" in proxy else f"socks5://{proxy}")
-        if p.hostname:
-            pack["proxy_hostname"] = p.hostname
-            pack["proxy_port"] = p.port or (9050 if (p.scheme or "").startswith("socks") else 8080)
-            if p.username:
-                pack["proxy_username"] = p.username
-            if p.password:
-                pack["proxy_password"] = p.password
-            if _lt is not None and hasattr(_lt, "proxy_type_t"):
-                sch = (p.scheme or "").lower()
-                if sch.startswith("socks5"):
-                    pack["proxy_type"] = _lt.proxy_type_t.socks5_pw if p.username else _lt.proxy_type_t.socks5
-                elif sch.startswith("socks4"):
-                    pack["proxy_type"] = _lt.proxy_type_t.socks4
-                elif sch in ("http", "https"):
-                    pack["proxy_type"] = _lt.proxy_type_t.http_pw if p.username else _lt.proxy_type_t.http
+        proxy_patch, _ = _parse_proxy_settings(proxy, lt_mod=_lt, anon=anon)
+        pack.update(proxy_patch)
+        if net_iface == "" and not enable_dht6:
+            pack["listen_interfaces"] = f"0.0.0.0:{bt_port}"
+        pack["dht_bootstrap_nodes"] = ""
     return pack
+
 
 class LibtorrentEngine(LibtorrentFeaturesMixin):
     """Drop-in replacement for Aria2Engine backed by libtorrent with fastresume & speed tuning."""
@@ -317,14 +444,20 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         self._state_path = ""
         self._http_fallback = None
         self._http_gids = set()
+        self._pex_enabled = True
 
     def start(self, settings=None, max_parallel=None, speed_limit=None, log_fn=None):
         if self._lt is None:
             raise RuntimeError("python-libtorrent is not installed.")
         cfg = dict(settings or {})
-        if max_parallel is not None: cfg["max_parallel"] = int(max_parallel)
-        if speed_limit is not None: cfg["dl_limit"] = str(speed_limit)
+        if max_parallel is not None:
+            cfg["max_parallel"] = int(max_parallel)
+        if speed_limit is not None:
+            cfg["dl_limit"] = str(speed_limit)
         self._settings = cfg
+
+        anon = bool(cfg.get("anonymous_mode", False)) or bool(cfg.get("privacy_mask_ip", False))
+        self._pex_enabled = bool(cfg.get("enable_pex", True)) and not (anon and bool(cfg.get("disable_lpd_pex_anon", True)))
 
         state_dir = CONFIG["STATE_DIR"]
         os.makedirs(state_dir, exist_ok=True)
@@ -334,26 +467,42 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
 
         pack = build_speed_settings_pack(cfg)
         self.session = self._lt.session(pack)
+        if self._pex_enabled and hasattr(self.session, "add_extension"):
+            try:
+                self.session.add_extension("ut_pex")
+            except Exception:
+                pass
+        if hasattr(self.session, "add_extension"):
+            try:
+                self.session.add_extension("ut_metadata")
+            except Exception:
+                pass
         if bool(cfg.get("ip_blocklist_enabled", False)) and hasattr(self._lt, "ip_filter"):
             try:
                 ipf = self._lt.ip_filter()
-                # Block bogon/link-local/multicast ranges from peer swarms
-                for lo, hi in (("0.0.0.0", "0.255.255.255"), ("169.254.0.0", "169.254.255.255"), ("224.0.0.0", "255.255.255.255")):
+                for lo, hi in _BOGON_IPV4_RANGES:
                     ipf.add_rule(lo, hi, 1)
+                for lo, hi in _BOGON_IPV6_RANGES:
+                    try:
+                        ipf.add_rule(lo, hi, 1)
+                    except Exception:
+                        pass
                 self.session.set_ip_filter(ipf)
             except Exception:
                 pass
         self._load_session_state()
         if log_fn:
-            try: log_fn(f"libtorrent {getattr(self._lt, '__version__', '')} initialized (connections={pack['connections_limit']}, UPnP={pack['enable_upnp']})")
-            except Exception: pass
+            try:
+                log_fn(f"libtorrent {getattr(self._lt, '__version__', '')} initialized (connections={pack['connections_limit']}, UPnP={pack['enable_upnp']})")
+            except Exception:
+                pass
 
     def _load_session_state(self):
-        if not self.session or not self._state_path or not os.path.isfile(self._state_path):
+        if not self.session or not self._state_path or not os.path.isfile(self._state_path) or os.path.islink(self._state_path):
             return
         try:
             with open(self._state_path, "rb") as fh:
-                raw = fh.read()
+                raw = fh.read(4 * 1024 * 1024)
             if raw and hasattr(self._lt, "bdecode") and hasattr(self.session, "load_state"):
                 self.session.load_state(self._lt.bdecode(raw))
         except Exception:
@@ -365,22 +514,28 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         try:
             if hasattr(self.session, "save_state") and hasattr(self._lt, "bencode"):
                 raw = self._lt.bencode(self.session.save_state())
-                tmp = self._state_path + ".tmp"
-                with open(tmp, "wb") as fh:
-                    fh.write(raw)
-                os.replace(tmp, self._state_path)
+                _atomic_write_private(self._state_path, raw)
         except Exception:
             pass
 
-    def _resume_path(self, gid):
-        return os.path.join(self._resume_dir, f"{gid}.fastresume")
+    def _resume_path(self, key):
+        clean = _sanitize_resume_key(key)
+        if not clean or not self._resume_dir:
+            return ""
+        base_real = os.path.realpath(self._resume_dir)
+        cand = os.path.join(base_real, f"{clean}.fastresume")
+        if os.path.commonpath([base_real, os.path.realpath(cand)]) != base_real:
+            return ""
+        return cand
 
     def _save_resume(self, gid, handle):
         if not self._resume_dir or handle is None:
             return
         try:
-            if hasattr(handle, "is_valid") and not handle.is_valid(): return
-            if hasattr(handle, "need_save_resume_data") and not handle.need_save_resume_data(): return
+            if hasattr(handle, "is_valid") and not handle.is_valid():
+                return
+            if hasattr(handle, "need_save_resume_data") and not handle.need_save_resume_data():
+                return
             if hasattr(handle, "write_resume_data_buf"):
                 raw = handle.write_resume_data_buf()
             elif hasattr(self._lt, "write_resume_data_buf") and hasattr(handle, "status"):
@@ -390,9 +545,8 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
             if raw:
                 for key in {gid, self._fastresume_key(gid, handle)}:
                     rp = self._resume_path(key)
-                    tmp = rp + ".tmp"
-                    with open(tmp, "wb") as fh: fh.write(raw)
-                    os.replace(tmp, rp)
+                    if rp:
+                        _atomic_write_private(rp, raw)
         except Exception:
             pass
 
@@ -403,19 +557,24 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
             self._save_session_state()
             self._handles.clear()
             self._meta_opts.clear()
-        if self._http_fallback is not None:
-            try: self._http_fallback.stop()
-            except Exception: pass
+            fb = self._http_fallback
             self._http_fallback = None
-        self._http_gids.clear()
+            self._http_gids.clear()
+        if fb is not None:
+            try:
+                fb.stop()
+            except Exception:
+                pass
         self.session = None
 
     def _ensure_http_fallback(self):
-        if self._http_fallback is None:
-            from app.engine.aria2 import Aria2Engine
-            self._http_fallback = Aria2Engine()
-            self._http_fallback.start(settings=self._settings)
-        return self._http_fallback
+        with self._lock:
+            if self._http_fallback is None:
+                from app.engine.aria2 import Aria2Engine
+                fb = Aria2Engine()
+                fb.start(settings=self._settings)
+                self._http_fallback = fb
+            return self._http_fallback
 
     def _apply_opts_to_handle(self, handle, opts):
         if not opts or handle is None:
@@ -446,6 +605,14 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
                     handle.prioritize_files([4 if (i + 1) in sel else 0 for i in range(nf)])
             except Exception:
                 pass
+        if not getattr(self, "_pex_enabled", True):
+            try:
+                tf = getattr(self._lt, "torrent_flags", None)
+                dpex = getattr(tf, "disable_pex", None) if tf is not None else None
+                if dpex is not None and hasattr(handle, "set_flags"):
+                    handle.set_flags(dpex)
+            except Exception:
+                pass
         if str(opts.get("pause", "")).lower() == "true":
             self._pause_handle(handle)
 
@@ -468,17 +635,53 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
     def _new_gid(self):
         return f"lt_{uuid.uuid4().hex[:12]}"
 
+    def _apply_pex_flag_to_params(self, params):
+        if getattr(self, "_pex_enabled", True):
+            return
+        tf = getattr(self._lt, "torrent_flags", None)
+        dpex = getattr(tf, "disable_pex", None) if tf is not None else None
+        if dpex is None:
+            return
+        try:
+            if isinstance(params, dict):
+                params["flags"] = int(params.get("flags", 0)) | int(dpex)
+            elif hasattr(params, "flags"):
+                params.flags = params.flags | dpex
+        except Exception:
+            pass
+
     def _add_magnet(self, uri, opts):
         save_path = opts.get("dir") or CONFIG["WORK_DIR"]
         os.makedirs(save_path, exist_ok=True)
         params = self._lt.parse_magnet_uri(uri) if hasattr(self._lt, "parse_magnet_uri") else {"url": uri}
-        if isinstance(params, dict): params["save_path"] = save_path
-        else: params.save_path = save_path
+        if isinstance(params, dict):
+            params["save_path"] = save_path
+        else:
+            params.save_path = save_path
+        tr_csv = str((opts or {}).get("bt-tracker") or "")
+        extra_tr = [t.strip() for t in tr_csv.split(",") if t.strip()]
+        if extra_tr:
+            if isinstance(params, dict):
+                cur_tr = list(params.get("trackers") or [])
+                params["trackers"] = list(dict.fromkeys(cur_tr + extra_tr))
+            elif hasattr(params, "trackers"):
+                cur_tr = list(params.trackers or [])
+                params.trackers = list(dict.fromkeys(cur_tr + extra_tr))
+        self._apply_pex_flag_to_params(params)
         m_ih = re.search(r"btih:([a-fA-F0-9]{40})", uri)
-        if m_ih: params = self._load_resume_into_params(params, m_ih.group(1))
+        if m_ih:
+            params = self._load_resume_into_params(params, m_ih.group(1))
         handle = self.session.add_torrent(params)
         gid = self._new_gid()
         self._apply_opts_to_handle(handle, opts)
+        if str((opts or {}).get("pause", "")).lower() != "true":
+            try:
+                if hasattr(handle, "force_reannounce"):
+                    handle.force_reannounce()
+                if hasattr(handle, "force_dht_announce"):
+                    handle.force_dht_announce()
+            except Exception:
+                pass
         with self._lock:
             self._handles[gid] = handle
             self._meta_opts[gid] = dict(opts)
@@ -489,8 +692,10 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         os.makedirs(save_path, exist_ok=True)
         ti = self._lt.torrent_info(self._lt.bdecode(raw_bytes))
         params = {"ti": ti, "save_path": save_path}
+        self._apply_pex_flag_to_params(params)
         t_ih = str(ti.info_hash()).lower() if hasattr(ti, "info_hash") else ""
-        if t_ih: params = self._load_resume_into_params(params, t_ih)
+        if t_ih:
+            params = self._load_resume_into_params(params, t_ih)
         handle = self.session.add_torrent(params)
         gid = self._new_gid()
         self._apply_opts_to_handle(handle, opts)
@@ -507,17 +712,26 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
             raise RuntimeError(f"GID {gid} is not found")
         st = handle.status()
         status = _state_to_aria2(st)
+        has_meta = bool(getattr(st, "has_metadata", False))
+        if not has_meta and hasattr(handle, "torrent_file"):
+            try:
+                has_meta = handle.torrent_file() is not None
+            except Exception:
+                has_meta = False
         total = int(getattr(st, "total_wanted", 0) or getattr(st, "total", 0) or 0)
         done = int(getattr(st, "total_wanted_done", 0) or getattr(st, "total_done", 0) or 0)
         save_dir = getattr(st, "save_path", "") or opts.get("dir") or CONFIG["WORK_DIR"]
         name = getattr(st, "name", "") or ""
-        bt = {"info": {"name": name}} if name else {}
+        bt = {"info": {"name": name or _btih_from_handle(handle)}} if (name or has_meta) else {}
         if hasattr(handle, "trackers"):
-            try: bt["announceList"] = [[t["url"]] for t in (handle.trackers() or []) if isinstance(t, dict) and t.get("url")]
-            except Exception: pass
+            try:
+                bt["announceList"] = [[t["url"]] for t in (handle.trackers() or []) if isinstance(t, dict) and t.get("url")]
+            except Exception:
+                pass
         return {
             "gid": gid,
             "status": status,
+            "has_metadata": has_meta,
             "totalLength": str(total),
             "completedLength": str(done),
             "uploadLength": str(int(getattr(st, "all_time_upload", 0) or 0)),
@@ -597,17 +811,23 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
                 return self._add_magnet(uri, opts)
             fb = self._ensure_http_fallback()
             gid = fb.rpc(method, params)
-            self._http_gids.add(gid)
+            with self._lock:
+                self._http_gids.add(gid)
             return gid
         if method == "aria2.addTorrent":
             raw = base64.b64decode(params[0])
             opts = params[2] if len(params) > 2 else {}
             return self._add_torrent_bytes(raw, opts)
-        if params and isinstance(params[0], str) and params[0] in self._http_gids and self._http_fallback is not None:
-            res = self._http_fallback.rpc(method, params)
-            if method in ("aria2.forceRemove", "aria2.removeDownloadResult"):
-                self._http_gids.discard(params[0])
-            return res
+        if params and isinstance(params[0], str):
+            with self._lock:
+                is_http = params[0] in self._http_gids
+                fb = self._http_fallback
+            if is_http and fb is not None:
+                res = fb.rpc(method, params)
+                if method in ("aria2.forceRemove", "aria2.removeDownloadResult"):
+                    with self._lock:
+                        self._http_gids.discard(params[0])
+                return res
         if method == "aria2.tellStatus":
             return self._tell_status(params[0])
         if method == "aria2.getFiles":
@@ -630,14 +850,20 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
             if "max-overall-upload-limit" in opts:
                 patch["upload_rate_limit"] = _parse_speed_bytes(opts["max-overall-upload-limit"])
             if "max-concurrent-downloads" in opts:
-                patch["active_downloads"] = max(1, int(opts["max-concurrent-downloads"] or 4))
-            if "all-proxy" in opts and opts["all-proxy"]:
-                p = urllib.parse.urlparse(opts["all-proxy"] if "://" in opts["all-proxy"] else f"socks5://{opts['all-proxy']}")
-                if p.hostname:
-                    patch["proxy_hostname"] = p.hostname
-                    patch["proxy_port"] = p.port or 1080
+                patch["active_downloads"] = max(1, min(16, int(opts["max-concurrent-downloads"] or 4)))
+            if "all-proxy" in opts:
+                anon = bool(self._settings.get("anonymous_mode", False)) or bool(self._settings.get("privacy_mask_ip", False))
+                proxy_patch, _ = _parse_proxy_settings(opts.get("all-proxy"), lt_mod=self._lt, anon=anon)
+                patch.update(proxy_patch)
             if patch and self.session and hasattr(self.session, "apply_settings"):
                 self.session.apply_settings(patch)
+            with self._lock:
+                fb = self._http_fallback
+            if fb is not None:
+                try:
+                    fb.rpc("aria2.changeGlobalOption", [opts])
+                except Exception:
+                    pass
             return "OK"
         if method == "aria2.forcePause":
             with self._lock:
@@ -649,10 +875,16 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         if method == "aria2.forcePauseAll":
             with self._lock:
                 handles = list(self._handles.values())
+                fb = self._http_fallback
             for h in handles:
                 self._pause_handle(h)
             if self.session and hasattr(self.session, "pause"):
                 self.session.pause()
+            if fb is not None:
+                try:
+                    fb.rpc("aria2.forcePauseAll")
+                except Exception:
+                    pass
             return "OK"
         if method == "aria2.unpause":
             with self._lock:
@@ -661,21 +893,36 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
                 h.resume()
             return params[0]
         if method == "aria2.unpauseAll":
+            with self._lock:
+                fb = self._http_fallback
             if self.session and hasattr(self.session, "resume"):
                 self.session.resume()
+            if fb is not None:
+                try:
+                    fb.rpc("aria2.unpauseAll")
+                except Exception:
+                    pass
             return "OK"
         if method in ("aria2.forceRemove", "aria2.removeDownloadResult"):
             gid = params[0]
             with self._lock:
                 h = self._handles.pop(gid, None)
                 self._meta_opts.pop(gid, None)
+            ih = _btih_from_handle(h) if h is not None else ""
             if h and self.session and hasattr(self.session, "remove_torrent"):
-                try: self.session.remove_torrent(h)
-                except Exception: pass
-            rp = self._resume_path(gid)
-            if os.path.isfile(rp):
-                try: os.remove(rp)
-                except OSError: pass
+                try:
+                    self.session.remove_torrent(h)
+                except Exception:
+                    pass
+            for key in (gid, ih):
+                if not key:
+                    continue
+                rp = self._resume_path(key)
+                if rp and os.path.isfile(rp):
+                    try:
+                        os.remove(rp)
+                    except OSError:
+                        pass
             return gid
         if method == "aria2.changePosition":
             return 0

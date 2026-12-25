@@ -1,11 +1,13 @@
 import os
 import re
 import gzip
+import hashlib
 import hmac
 import json
 import time
 import base64
 import secrets
+import tempfile
 import threading
 import ipaddress
 import urllib.parse
@@ -16,6 +18,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from app.core.config import CONFIG, IN_COLAB
 from app.core.security import load_or_create_api_token, rotate_api_token, get_crypto
 from app.server.routes import build_handler_class
+
+_LOG_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]+")
+_MAX_TRACKED_IPS = 4096
+_EXT_CHALLENGE_TTL = 30.0
+_EXT_MAX_CHALLENGES = 64
+_EXT_TOKEN_TTL = 86400.0
+_EXT_MAX_TOKENS = 32
+_EXT_PAIR_RATE_LIMIT = 12
 
 class KyokoHttpServer:
     """
@@ -46,9 +56,14 @@ class KyokoHttpServer:
         self._lock = threading.Lock()
         self._rate_api = defaultdict(deque)
         self._rate_search = defaultdict(deque)
+        self._rate_pair = defaultdict(deque)
         self._sec_log = deque(maxlen=250)
         self._auth_fails = defaultdict(deque)
         self._auth_locked_until = {}
+        self._ext_handshake_key = secrets.token_bytes(32)
+        self._ext_challenges = {}
+        self._ext_tokens = {}
+        self._last_prune_ts = 0.0
 
     def _get_settings(self):
         if callable(self.settings_provider):
@@ -58,9 +73,37 @@ class KyokoHttpServer:
                 return {}
         return {}
 
+    def _prune_ip_maps_locked(self, now):
+        if now - self._last_prune_ts < 30.0 and (
+            len(self._rate_api) < _MAX_TRACKED_IPS
+            and len(self._rate_search) < _MAX_TRACKED_IPS
+            and len(self._auth_fails) < _MAX_TRACKED_IPS
+            and len(self._auth_locked_until) < _MAX_TRACKED_IPS
+        ):
+            return
+        self._last_prune_ts = now
+        window = 60.0
+        for mp in (self._rate_api, self._rate_search, self._auth_fails):
+            stale = [ip for ip, q in mp.items() if not q or (now - q[-1]) > window]
+            for ip in stale:
+                mp.pop(ip, None)
+            if len(mp) > _MAX_TRACKED_IPS:
+                overflow = len(mp) - _MAX_TRACKED_IPS
+                for ip in sorted(mp, key=lambda k: mp[k][-1] if mp[k] else 0.0)[:overflow]:
+                    mp.pop(ip, None)
+        expired_locks = [ip for ip, until in self._auth_locked_until.items() if until <= now]
+        for ip in expired_locks:
+            self._auth_locked_until.pop(ip, None)
+        if len(self._auth_locked_until) > _MAX_TRACKED_IPS:
+            overflow = len(self._auth_locked_until) - _MAX_TRACKED_IPS
+            for ip in sorted(self._auth_locked_until, key=lambda k: self._auth_locked_until[k])[:overflow]:
+                self._auth_locked_until.pop(ip, None)
+
     def audit(self, event, detail=""):
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
-        line = f"[{ts}] {event}: {detail}" if detail else f"[{ts}] {event}"
+        clean_ev = _LOG_CTRL_RE.sub(" ", str(event or "")).strip()[:64]
+        clean_dt = _LOG_CTRL_RE.sub(" ", str(detail or "")).strip()[:1024]
+        line = f"[{ts}] {clean_ev}: {clean_dt}" if clean_dt else f"[{ts}] {clean_ev}"
         with self._lock:
             self._sec_log.append(line)
         s = self._get_settings()
@@ -68,9 +111,19 @@ class KyokoHttpServer:
             try:
                 log_path = CONFIG.get("SECURITY_LOG_FILE")
                 if log_path:
-                    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+                    log_dir = os.path.dirname(os.path.abspath(log_path)) or "."
+                    os.makedirs(log_dir, mode=0o700, exist_ok=True)
+                    try:
+                        os.chmod(log_dir, 0o700)
+                    except OSError:
+                        pass
                     with self._lock:
-                        with open(log_path, "a", encoding="utf-8") as f:
+                        fd = os.open(log_path, os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600)
+                        try:
+                            os.chmod(log_path, 0o600)
+                        except OSError:
+                            pass
+                        with os.fdopen(fd, "a", encoding="utf-8") as f:
                             f.write(line + "\n")
                         if os.path.getsize(log_path) > 512 * 1024:
                             with open(log_path, "rb") as rf:
@@ -79,10 +132,24 @@ class KyokoHttpServer:
                             nl = tail.find(b"\n")
                             if nl != -1:
                                 tail = tail[nl + 1:]
-                            tmp_log = log_path + ".tmp"
-                            with open(tmp_log, "wb") as wf:
-                                wf.write(tail)
-                            os.replace(tmp_log, log_path)
+                            tfd, tmp_log = tempfile.mkstemp(prefix=".seclog_", dir=log_dir)
+                            try:
+                                try:
+                                    os.chmod(tmp_log, 0o600)
+                                except OSError:
+                                    pass
+                                with os.fdopen(tfd, "wb") as wf:
+                                    wf.write(tail)
+                                os.replace(tmp_log, log_path)
+                                try:
+                                    os.chmod(log_path, 0o600)
+                                except OSError:
+                                    pass
+                            except Exception:
+                                try:
+                                    os.unlink(tmp_log)
+                                except OSError:
+                                    pass
             except Exception:
                 pass
 
@@ -93,9 +160,107 @@ class KyokoHttpServer:
     def rotate_token(self):
         with self._lock:
             self.token = rotate_api_token()
+            self._ext_tokens.clear()
+            self._ext_challenges.clear()
             tok = self.token
         self.audit("TOKEN_ROTATED", "128-character API token & session cookie rotated")
         return tok
+
+    def _check_pair_rate(self, client_ip):
+        now = time.time()
+        window = 60.0
+        with self._lock:
+            self._prune_ip_maps_locked(now)
+            q = self._rate_pair[client_ip]
+            while q and (now - q[0]) > window:
+                q.popleft()
+            if len(q) >= _EXT_PAIR_RATE_LIMIT:
+                return False, max(1, int(window - (now - q[0])))
+            q.append(now)
+        return True, 0
+
+    def _prune_ext_state_locked(self, now):
+        exp_c = [n for n, info in self._ext_challenges.items() if (now - info[1]) > _EXT_CHALLENGE_TTL]
+        for n in exp_c:
+            self._ext_challenges.pop(n, None)
+        if len(self._ext_challenges) > _EXT_MAX_CHALLENGES:
+            oldest = sorted(self._ext_challenges.items(), key=lambda kv: kv[1][1])[: len(self._ext_challenges) - _EXT_MAX_CHALLENGES]
+            for n, _ in oldest:
+                self._ext_challenges.pop(n, None)
+        exp_t = [t for t, info in self._ext_tokens.items() if info["expires"] <= now]
+        for t in exp_t:
+            self._ext_tokens.pop(t, None)
+        if len(self._ext_tokens) > _EXT_MAX_TOKENS:
+            oldest_t = sorted(self._ext_tokens.items(), key=lambda kv: kv[1]["created"])[: len(self._ext_tokens) - _EXT_MAX_TOKENS]
+            for t, _ in oldest_t:
+                self._ext_tokens.pop(t, None)
+
+    def create_ext_challenge(self, origin, client_ip):
+        now = time.time()
+        ts = int(now)
+        nonce = secrets.token_hex(32)
+        msg = f"{origin}|{nonce}|{ts}|{self.port}".encode("utf-8")
+        mac = hmac.new(self._ext_handshake_key, msg, hashlib.sha256).hexdigest()
+        with self._lock:
+            self._prune_ext_state_locked(now)
+            self._ext_challenges[nonce] = (origin, now, mac, client_ip)
+        return {"nonce": nonce, "ts": ts, "challenge_mac": mac, "ttl": int(_EXT_CHALLENGE_TTL)}
+
+    def verify_ext_challenge(self, origin, nonce, ts, challenge_mac, client_nonce, proof, client_ip):
+        now = time.time()
+        if (
+            not isinstance(nonce, str) or len(nonce) != 64
+            or not isinstance(challenge_mac, str) or len(challenge_mac) != 64
+            or not isinstance(client_nonce, str) or not (32 <= len(client_nonce) <= 128)
+            or not isinstance(proof, str) or len(proof) != 64
+        ):
+            return False
+        with self._lock:
+            self._prune_ext_state_locked(now)
+            entry = self._ext_challenges.pop(nonce, None)
+        if not entry:
+            return False
+        stored_origin, created_at, stored_mac, stored_ip = entry
+        if (now - created_at) > _EXT_CHALLENGE_TTL:
+            return False
+        if not hmac.compare_digest(stored_origin, origin) or not hmac.compare_digest(stored_ip, client_ip):
+            return False
+        if not hmac.compare_digest(stored_mac, challenge_mac):
+            return False
+        try:
+            if abs(int(ts) - int(created_at)) > 5:
+                return False
+        except (TypeError, ValueError):
+            return False
+        expected_proof = hashlib.sha256(
+            f"{stored_mac}:{client_nonce}:{origin}:{self.port}".encode("utf-8")
+        ).hexdigest()
+        return hmac.compare_digest(expected_proof, proof.lower())
+
+    def issue_ext_token(self, origin="", ext_id=""):
+        now = time.time()
+        tok = "kye_" + secrets.token_urlsafe(32)
+        with self._lock:
+            self._prune_ext_state_locked(now)
+            self._ext_tokens[tok] = {
+                "origin": str(origin or ""),
+                "ext_id": str(ext_id or ""),
+                "created": now,
+                "expires": now + _EXT_TOKEN_TTL,
+            }
+        return tok
+
+    def is_valid_ext_token(self, tok):
+        if not isinstance(tok, str) or not tok.startswith("kye_"):
+            return False
+        now = time.time()
+        matched = False
+        with self._lock:
+            self._prune_ext_state_locked(now)
+            for candidate, info in self._ext_tokens.items():
+                if hmac.compare_digest(candidate, tok) and info["expires"] > now:
+                    matched = True
+        return matched
 
     def rotate_rsa(self):
         info = self.crypto.regenerate_keys()
@@ -139,8 +304,9 @@ class KyokoHttpServer:
             return True, 0
         now = time.time()
         window = 60.0
-        bucket = self._rate_search[client_ip] if is_search else self._rate_api[client_ip]
         with self._lock:
+            self._prune_ip_maps_locked(now)
+            bucket = self._rate_search[client_ip] if is_search else self._rate_api[client_ip]
             while bucket and (now - bucket[0]) > window:
                 bucket.popleft()
             if len(bucket) >= limit:
@@ -152,6 +318,7 @@ class KyokoHttpServer:
     def _check_auth_lockout(self, client_ip):
         now = time.time()
         with self._lock:
+            self._prune_ip_maps_locked(now)
             until = self._auth_locked_until.get(client_ip, 0.0)
             if until > now:
                 return False, max(1, int(until - now))
@@ -163,6 +330,7 @@ class KyokoHttpServer:
         now = time.time()
         locked = False
         with self._lock:
+            self._prune_ip_maps_locked(now)
             q = self._auth_fails[client_ip]
             while q and (now - q[0]) > 60.0:
                 q.popleft()
@@ -183,6 +351,7 @@ class KyokoHttpServer:
         lan_ok = bool(s.get("lan_enabled", False)) and not IN_COLAB
         self.bind_host = "0.0.0.0" if lan_ok else "127.0.0.1"
         Handler = build_handler_class(self)
+        Handler.timeout = 30
 
         class ReusableThreadingHTTPServer(ThreadingHTTPServer):
             allow_reuse_address = True

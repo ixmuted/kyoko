@@ -9,11 +9,58 @@ const mk = (tag, cls, text) => {
   return el;
 };
 
+const MAX_TORRENT_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_PAIR_BACKOFF_MS = 30000;
+
+function isValidPort(val) {
+  const n = Number(val);
+  return Number.isInteger(n) && n >= 1024 && n <= 65535;
+}
+
+function normalizePort(val) {
+  return isValidPort(val) ? Number(val) : 6888;
+}
+
+function isValidInfoHash(h) {
+  const s = String(h || "").trim();
+  return /^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64}|[A-Za-z2-7]{32})$/.test(s);
+}
+
+function buildMagnetFromHash(h, dn) {
+  const clean = String(h || "").trim().toLowerCase();
+  if (!isValidInfoHash(clean)) return "";
+  const xt = /^[0-9a-f]{64}$/.test(clean) ? `urn:btmh:1220${clean}` : `urn:btih:${clean}`;
+  return dn ? `magnet:?xt=${xt}&dn=${encodeURIComponent(dn)}` : `magnet:?xt=${xt}`;
+}
+
+function isSafeTorrentUrl(raw) {
+  const s = String(raw || "").trim();
+  if (!s || s.length > 16384) return false;
+  if (/^magnet:\?/i.test(s)) return true;
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const u = new URL(s);
+      return u.protocol === "http:" || u.protocol === "https:";
+    } catch (_e) {
+      return false;
+    }
+  }
+  return false;
+}
+
+function itemDedupeKey(item) {
+  if (!item) return "";
+  const h = String(item.info_hash || "").trim().toLowerCase();
+  if (isValidInfoHash(h)) return h;
+  return String(item.magnet || "").trim();
+}
+
 const state = {
   port: 6888, token: "", engineMode: "auto", theme: "system",
   autoIntercept: false, online: false, localItems: [], webrtcQueue: [],
-  pollTimer: null, confirmRmId: null, confirmRmTimer: null,
-  addedMagnets: new Set(), searchTimer: null, pairingInFlight: false,
+  pollTimer: null, pollInFlight: false, confirmRmId: null, confirmRmTimer: null,
+  addedMagnets: new Set(), searchTimer: null,
+  pairingInFlight: false, pairFailCount: 0, pairBackoffUntil: 0,
   searchSeq: 0, pendingOfflineSearch: false,
   searchQuery: "", searchPage: 1, searchItems: [], searchHasMore: false, searchUsingHub: false,
   activeTab: "queue", lastMainTab: "queue",
@@ -50,7 +97,10 @@ function fmtSpeed(bps) {
 }
 
 function fmtSize(sz) {
-  if (typeof sz === "string" && sz.trim()) return sz.trim();
+  if (typeof sz === "string") {
+    const trimmed = sz.trim();
+    if (trimmed && !/^\d+(?:\.\d+)?$/.test(trimmed)) return trimmed;
+  }
   const n = Number(sz) || 0;
   if (n <= 0) return "--";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -72,26 +122,33 @@ async function copyWithFeedback(text, btn, label) {
   } catch (_e) { showToast("Clipboard blocked", "err"); }
 }
 
-async function hubRequest(path, payload) {
-  const res = await fetch(`http://127.0.0.1:${state.port}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...(state.token ? { "X-Kyoko-Token": state.token } : {}) },
-    body: JSON.stringify(payload || {}),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.ok === false) throw new Error(data.error || `Hub error (${res.status})`);
-  return data;
+async function hubRequest(path, payload, timeoutMs = 5500) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`http://127.0.0.1:${normalizePort(state.port)}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(state.token ? { "X-Kyoko-Token": state.token } : {}) },
+      body: JSON.stringify(payload || {}),
+      signal: ctrl.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false) throw new Error(data.error || `Hub error (${res.status})`);
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const HubAPI = {
   poll: () => hubRequest("/api/poll", {}),
-  add: (payload) => hubRequest("/api/add", payload),
+  add: (payload) => hubRequest("/api/add", payload, 15000),
   controlJob: (jobId, action) => hubRequest("/api/action", { action, job_id: jobId }),
   search: (query, page = 1) => {
     const q = String(query || "").trim();
     return /^https?:\/\//i.test(q)
-      ? hubRequest("/api/action", { action: "search_custom_url", url: q })
-      : hubRequest("/api/action", { action: "search", query: q, source: "all", sort_by: "seeders", page, page_size: 12, min_seeders: 0 });
+      ? hubRequest("/api/action", { action: "search_custom_url", url: q }, 12000)
+      : hubRequest("/api/action", { action: "search", query: q, source: "all", sort_by: "seeders", page, page_size: 12, min_seeders: 0 }, 12000);
   },
   updateSettings: (patch) => hubRequest("/api/settings", patch),
 };
@@ -118,10 +175,10 @@ async function standaloneSearch(query) {
       return data.slice(0, 30).map((row) => {
         const ih = String(row.info_hash || "").trim();
         const name = String(row.name || "").trim();
-        if (!ih || ih === "0".repeat(40) || !name) return null;
+        if (!isValidInfoHash(ih) || ih === "0".repeat(40) || !name) return null;
         return {
           name,
-          magnet: `magnet:?xt=urn:btih:${ih}&dn=${encodeURIComponent(name)}`,
+          magnet: buildMagnetFromHash(ih, name),
           info_hash: ih.toLowerCase(),
           size: Number(row.size) || 0,
           seeders: Number(row.seeders) || 0,
@@ -135,10 +192,10 @@ async function standaloneSearch(query) {
       return rows.slice(0, 25).map((row) => {
         const ih = String(row.infohash || "").trim();
         const name = String(row.name || "").trim();
-        if (!ih || !name) return null;
+        if (!isValidInfoHash(ih) || !name) return null;
         return {
           name,
-          magnet: `magnet:?xt=urn:btih:${ih}&dn=${encodeURIComponent(name)}`,
+          magnet: buildMagnetFromHash(ih, name),
           info_hash: ih.toLowerCase(),
           size: Number(row.size_bytes) || 0,
           seeders: Number(row.seeders) || 0,
@@ -151,13 +208,15 @@ async function standaloneSearch(query) {
       const rows = Array.isArray(data && data.results) ? data.results : (Array.isArray(data) ? data : []);
       return rows.slice(0, 25).map((row) => {
         const name = String(row.title || row.name || "").trim();
-        const ih = String(row.infohash || row.info_hash || "").trim();
-        const mag = String(row.magnet || "").trim() || (ih ? `magnet:?xt=urn:btih:${ih}&dn=${encodeURIComponent(name)}` : "");
+        const rawIh = String(row.infohash || row.info_hash || "").trim();
+        const ih = isValidInfoHash(rawIh) ? rawIh.toLowerCase() : "";
+        const rawMag = String(row.magnet || "").trim();
+        const mag = isSafeTorrentUrl(rawMag) ? rawMag : buildMagnetFromHash(ih, name);
         if (!name || !mag) return null;
         return {
           name,
           magnet: mag,
-          info_hash: ih.toLowerCase(),
+          info_hash: ih,
           size: Number(row.size) || 0,
           seeders: Number(row.seeders) || 0,
           source: "BitSearch",
@@ -191,11 +250,11 @@ async function standaloneSearch(query) {
         const title = `${mv.title || ""} (${mv.year || ""})`.trim();
         for (const t of (Array.isArray(mv.torrents) ? mv.torrents : []).slice(0, 2)) {
           const h = String(t.hash || "").trim();
-          if (!h) continue;
+          if (!isValidInfoHash(h)) continue;
           const qlabel = `${title} [${t.quality || ""} ${t.type || ""}]`.trim();
           out.push({
             name: qlabel,
-            magnet: `magnet:?xt=urn:btih:${h}&dn=${encodeURIComponent(qlabel)}`,
+            magnet: buildMagnetFromHash(h, qlabel),
             info_hash: h.toLowerCase(),
             size: Number(t.size_bytes) || 0,
             seeders: Number(t.seeds) || 0,
@@ -215,7 +274,7 @@ async function standaloneSearch(query) {
     if (s.status === "fulfilled") {
       anySucceeded = true;
       for (const item of s.value || []) {
-        const key = item.info_hash || String(item.magnet || "").slice(0, 120);
+        const key = itemDedupeKey(item);
         if (!key || seen.has(key)) continue;
         seen.add(key);
         merged.push(item);
@@ -234,7 +293,11 @@ function applyTheme(mode) {
   const m = mode === "light" || mode === "system" ? mode : "dark";
   state.theme = m;
   document.documentElement.setAttribute("data-theme", m === "system" ? (sysLightMq.matches ? "light" : "dark") : m);
-  document.querySelectorAll("#themePicker .theme-btn").forEach((b) => b.classList.toggle("is-active", b.dataset.themeVal === m));
+  document.querySelectorAll("#themePicker .theme-btn").forEach((b) => {
+    const active = b.dataset.themeVal === m;
+    b.classList.toggle("is-active", active);
+    b.setAttribute("aria-checked", active ? "true" : "false");
+  });
 }
 
 function renderModeUI() {
@@ -322,7 +385,7 @@ function renderQueue() {
       const paused = st === "paused";
       acts.appendChild(makeIconAction(paused ? "play" : "pause", paused ? "Resume" : "Pause", () => controlTransfer(it, paused ? "resume" : "pause")));
     }
-    const mag = it.magnet || it.source_uri || (it.info_hash ? `magnet:?xt=urn:btih:${it.info_hash}` : "");
+    const mag = it.magnet || it.source_uri || buildMagnetFromHash(it.info_hash);
     if (mag) acts.appendChild(makeIconAction("copy", "Copy magnet", (btn) => copyWithFeedback(mag, btn, "magnet")));
 
     if (state.confirmRmId === rowId) {
@@ -358,6 +421,9 @@ async function removeTransfer(it) {
   if (it._src === "webrtc") {
     state.webrtcQueue = state.webrtcQueue.filter((x) => x.id !== it.id);
     await chrome.storage.local.set({ webrtcQueue: state.webrtcQueue });
+    if (it.info_hash) {
+      chrome.runtime.sendMessage({ type: "OFFSCREEN_STOP", hash: it.info_hash }).catch(() => {});
+    }
     chrome.runtime.sendMessage({ type: "REFRESH_BADGE" }).catch(() => {});
     renderQueue();
     showToast("Removed WebRTC item", "ok");
@@ -367,43 +433,60 @@ async function removeTransfer(it) {
   catch (e) { showToast(friendlyError(e, "Remove failed"), "err"); }
 }
 
-async function trySilentAutoPair() {
+async function trySilentAutoPair(force = false) {
   if (state.pairingInFlight) return false;
+  if (!force && Date.now() < state.pairBackoffUntil) return false;
   state.pairingInFlight = true;
   try {
     const res = await chrome.runtime.sendMessage({ type: "AUTO_PAIR", port: state.port });
     if (res && res.ok) {
+      state.pairFailCount = 0;
+      state.pairBackoffUntil = 0;
       const wasDirty = !$("connSaveRow").hidden;
-      state.port = res.port; state.token = res.token;
+      state.port = normalizePort(res.port); state.token = String(res.token || "").trim();
       if (!wasDirty) { $("cfgPort").value = String(state.port); $("cfgToken").value = state.token; syncConnSaveVisibility(); }
       return true;
     }
-  } catch (_e) {} finally { state.pairingInFlight = false; }
+  } catch (_e) {
+  } finally {
+    state.pairingInFlight = false;
+  }
+  state.pairFailCount = Math.min(state.pairFailCount + 1, 6);
+  const delay = Math.min(MAX_PAIR_BACKOFF_MS, 2000 * (2 ** (state.pairFailCount - 1)));
+  state.pairBackoffUntil = Date.now() + delay;
   return false;
 }
 
 async function pollHub() {
-  if (!state.token) await trySilentAutoPair();
+  if (state.pollInFlight) return;
+  state.pollInFlight = true;
   try {
-    const st = await HubAPI.poll();
-    state.online = true;
-    state.localItems = Array.isArray(st.jobs) ? st.jobs : [];
-    $("footDl").textContent = fmtSpeed(st.agg_dl ?? st.total_dl ?? 0);
-    $("footUl").textContent = fmtSpeed(st.agg_ul ?? st.total_ul ?? 0);
-  } catch (_e) {
-    state.online = false; state.localItems = [];
-    $("footDl").textContent = "0 B/s"; $("footUl").textContent = "0 B/s";
-    if (await trySilentAutoPair()) {
-      try {
-        const st = await HubAPI.poll();
-        state.online = true; state.localItems = Array.isArray(st.jobs) ? st.jobs : [];
-        $("footDl").textContent = fmtSpeed(st.agg_dl ?? st.total_dl ?? 0);
-        $("footUl").textContent = fmtSpeed(st.agg_ul ?? st.total_ul ?? 0);
-      } catch (_e2) {}
+    if (!state.token) await trySilentAutoPair();
+    try {
+      const st = await HubAPI.poll();
+      state.online = true;
+      state.pairFailCount = 0;
+      state.pairBackoffUntil = 0;
+      state.localItems = Array.isArray(st.jobs) ? st.jobs : [];
+      $("footDl").textContent = fmtSpeed(st.agg_dl ?? st.total_dl ?? 0);
+      $("footUl").textContent = fmtSpeed(st.agg_ul ?? st.total_ul ?? 0);
+    } catch (_e) {
+      state.online = false; state.localItems = [];
+      $("footDl").textContent = "0 B/s"; $("footUl").textContent = "0 B/s";
+      if (await trySilentAutoPair()) {
+        try {
+          const st = await HubAPI.poll();
+          state.online = true; state.localItems = Array.isArray(st.jobs) ? st.jobs : [];
+          $("footDl").textContent = fmtSpeed(st.agg_dl ?? st.total_dl ?? 0);
+          $("footUl").textContent = fmtSpeed(st.agg_ul ?? st.total_ul ?? 0);
+        } catch (_e2) {}
+      }
     }
+    renderModeUI();
+    renderQueue();
+  } finally {
+    state.pollInFlight = false;
   }
-  renderModeUI();
-  renderQueue();
 }
 
 async function addMagnetText(rawText) {
@@ -428,7 +511,9 @@ async function addMagnetText(rawText) {
 async function importTorrentFiles(fileList) {
   const files = [...(fileList || [])].filter((f) => /\.torrent$/i.test(f.name));
   if (!files.length) { showToast("Select a .torrent file", "err"); return; }
-  if (!state.online) { await trySilentAutoPair(); try { await HubAPI.poll(); state.online = true; renderModeUI(); } catch (_e) {} }
+  const tooLarge = files.find((f) => f.size > MAX_TORRENT_FILE_BYTES);
+  if (tooLarge) { showToast(`${tooLarge.name} exceeds 10 MB limit`, "err"); return; }
+  if (!state.online) { await trySilentAutoPair(true); try { await HubAPI.poll(); state.online = true; renderModeUI(); } catch (_e) {} }
   if (!state.online) { showToast("Start local Kyoko to import .torrent files", "err"); return; }
   const uploads = [];
   for (const f of files) {
@@ -493,7 +578,7 @@ function renderSearchResultsList() {
     const row = mk("div", "sr-item"), body = mk("div", "sr-body"), acts = mk("div", "sr-acts");
     body.append(mk("div", "sr-title", it.name || "Untitled"), mk("div", "sr-meta mono", `${fmtSize(it.size)} · ${it.seeders || 0} seeds · ${it.source || "Web"}`));
     if (it.magnet) acts.appendChild(makeIconAction("copy", "Copy magnet", (btn) => copyWithFeedback(it.magnet, btn, "magnet")));
-    const key = String(it.magnet || "").slice(0, 80), isAdded = key && state.addedMagnets.has(key);
+    const key = itemDedupeKey(it), isAdded = key && state.addedMagnets.has(key);
     const addBtn = mk("button", `btn sm${isAdded ? "" : " btn-primary"}`);
     addBtn.type = "button"; addBtn.disabled = Boolean(isAdded || !it.magnet);
     addBtn.append(Icons.iconEl(isAdded ? "check" : "plus", 13), mk("span", "", isAdded ? "Added" : "Add"));
@@ -526,6 +611,7 @@ async function runSearch(page = 1) {
   const q = $("searchQuery").value.trim();
   const seq = ++state.searchSeq;
   if (!q) { renderSearchIdle(); return; }
+  const isUrlOrMagnet = /^(?:https?:\/\/|magnet:\?)/i.test(q);
   const isAppend = page > 1 && q === state.searchQuery && state.searchUsingHub;
 
   if (!isAppend) {
@@ -548,7 +634,7 @@ async function runSearch(page = 1) {
 
   // Always verify local terminal/daemon connection first so connected mode uses the exact browser search engine.
   if (!state.online) {
-    await trySilentAutoPair();
+    await trySilentAutoPair(true);
     try {
       await HubAPI.poll();
       state.online = true;
@@ -586,6 +672,15 @@ async function runSearch(page = 1) {
   }
 
   if (!res) {
+    if (isUrlOrMagnet) {
+      if (seq !== state.searchSeq) return;
+      $("searchResults").textContent = "";
+      $("searchStatus").hidden = true;
+      $("searchResults").appendChild(
+        buildEmptyState("offline", "Connect local Kyoko", "Start the local Kyoko daemon to search custom RSS or page URLs.", "Retry", "refresh-cw", () => runSearch(1))
+      );
+      return;
+    }
     try {
       res = await standaloneSearch(q);
       usedHub = false;
@@ -610,9 +705,9 @@ async function runSearch(page = 1) {
   state.searchUsingHub = usedHub;
   state.searchPage = page;
   if (isAppend) {
-    const seen = new Set(state.searchItems.map((x) => x.info_hash || String(x.magnet || "").slice(0, 120)));
+    const seen = new Set(state.searchItems.map((x) => itemDedupeKey(x)));
     for (const item of fresh) {
-      const k = item.info_hash || String(item.magnet || "").slice(0, 120);
+      const k = itemDedupeKey(item);
       if (k && !seen.has(k)) {
         seen.add(k);
         state.searchItems.push(item);
@@ -646,7 +741,7 @@ function switchTab(name) {
 }
 
 function openWorkstation() {
-  const url = `http://127.0.0.1:${state.port || 6888}/workstation`;
+  const url = `http://127.0.0.1:${normalizePort(state.port)}/workstation`;
   if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.create) chrome.tabs.create({ url });
   else window.open(url, "_blank", "noopener");
 }
@@ -658,6 +753,7 @@ async function init() {
   window.addEventListener("online", () => {
     syncOnlineUi();
     chrome.runtime.sendMessage({ type: "REANNOUNCE_WEBRTC" }).catch(() => {});
+    chrome.runtime.sendMessage({ type: "REFRESH_BADGE" }).catch(() => {});
     pollHub();
     if (state.pendingOfflineSearch) {
       state.pendingOfflineSearch = false;
@@ -666,7 +762,7 @@ async function init() {
   });
 
   const stored = await chrome.storage.local.get(["port", "token", "autoIntercept", "theme", "webrtcQueue"]);
-  state.port = Number(stored.port) || 6888;
+  state.port = normalizePort(stored.port);
   state.token = String(stored.token || "").trim();
   state.autoIntercept = Boolean(stored.autoIntercept);
   state.engineMode = "auto";
@@ -676,6 +772,35 @@ async function init() {
   $("cfgPort").value = String(state.port); $("cfgToken").value = state.token; $("cfgIntercept").checked = state.autoIntercept;
   syncConnSaveVisibility(); applyTheme(state.theme); renderModeUI(); renderSearchIdle();
   sysLightMq.addEventListener("change", () => { if (state.theme === "system") applyTheme("system"); });
+
+  if (chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local") return;
+      let queueChanged = false;
+      const wasDirty = !$("connSaveRow").hidden;
+      if (changes.port) {
+        state.port = normalizePort(changes.port.newValue);
+        if (!wasDirty) $("cfgPort").value = String(state.port);
+      }
+      if (changes.token) {
+        state.token = String(changes.token.newValue || "").trim();
+        if (!wasDirty) $("cfgToken").value = state.token;
+      }
+      if (changes.autoIntercept) {
+        state.autoIntercept = Boolean(changes.autoIntercept.newValue);
+        $("cfgIntercept").checked = state.autoIntercept;
+      }
+      if (changes.theme && changes.theme.newValue) {
+        applyTheme(String(changes.theme.newValue));
+      }
+      if (changes.webrtcQueue) {
+        state.webrtcQueue = Array.isArray(changes.webrtcQueue.newValue) ? changes.webrtcQueue.newValue : [];
+        queueChanged = true;
+      }
+      syncConnSaveVisibility();
+      if (queueChanged) renderQueue();
+    });
+  }
 
   document.querySelectorAll(".utab").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
   $("btnOpenSettings").addEventListener("click", () => {
@@ -704,6 +829,7 @@ async function init() {
     clearTimeout(state.searchTimer);
     const q = $("searchQuery").value.trim();
     if (!q) { renderSearchIdle(); return; }
+    if (/^(?:https?:\/\/|magnet:\?)/i.test(q)) return;
     if (q.length >= 3) state.searchTimer = setTimeout(() => runSearch(1), 400);
   });
 
@@ -712,8 +838,15 @@ async function init() {
   $("cfgPort").addEventListener("input", syncConnSaveVisibility);
   $("cfgToken").addEventListener("input", syncConnSaveVisibility);
   $("btnSaveCfg").addEventListener("click", async () => {
-    state.port = Math.max(1024, Math.min(65535, Number($("cfgPort").value) || 6888));
+    const rawPort = Number($("cfgPort").value);
+    if (!Number.isInteger(rawPort) || rawPort < 1024 || rawPort > 65535) {
+      showToast("Port must be a whole number between 1024 and 65535", "err");
+      $("cfgPort").value = String(state.port);
+      return;
+    }
+    state.port = rawPort;
     state.token = $("cfgToken").value.trim(); $("cfgPort").value = String(state.port);
+    state.pairFailCount = 0; state.pairBackoffUntil = 0;
     await chrome.storage.local.set({ port: state.port, token: state.token });
     syncConnSaveVisibility();
     chrome.runtime.sendMessage({ type: "REFRESH_BADGE" }).catch(() => {});

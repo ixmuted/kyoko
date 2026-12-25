@@ -44,10 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,7 +71,12 @@ import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.ui.screens.workstation.StatusPill
 import com.kyoko.app.util.Formatters
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalContext
+import com.kyoko.app.util.MediaExportHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class InspectorPage {
     MENU,
@@ -111,7 +114,7 @@ fun InspectorSheet(
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }.coerceAtLeast(1f)
@@ -130,6 +133,10 @@ fun InspectorSheet(
     var menuContentPx by remember(job?.id, offline) { mutableIntStateOf(0) }
     var overviewContentPx by remember(job?.id) { mutableIntStateOf(0) }
     var actionsContentPx by remember(job?.id) { mutableIntStateOf(0) }
+
+    BackHandler(enabled = visible && currentPage != InspectorPage.MENU) {
+        currentPage = InspectorPage.MENU
+    }
 
     LaunchedEffect(visible, job?.id) {
         if (visible && job != null) {
@@ -330,7 +337,7 @@ fun InspectorSheet(
                                         text = "Copy magnet",
                                         icon = KyokoIconName.Copy,
                                         onClick = {
-                                            clipboard.setText(AnnotatedString(det?.magnet ?: j.magnet))
+                                            MediaExportHelper.copySensitiveToClipboard(context, "Magnet URI", det?.magnet ?: j.magnet)
                                             onNotifyToast("Magnet URI copied")
                                         },
                                         modifier = Modifier.weight(1f),
@@ -373,7 +380,7 @@ fun InspectorSheet(
                                 M3ESectionLabel("Metadata & Storage")
                                 M3ECardGroup {
                                     M3ESegmentedItem(index = 0, count = 2, onClick = {
-                                        clipboard.setText(AnnotatedString(j.infoHash))
+                                        MediaExportHelper.copySensitiveToClipboard(context, "InfoHash", j.infoHash)
                                         onNotifyToast("InfoHash copied")
                                     }) {
                                         Text("InfoHash", style = typo.caption, color = palette.inkMuted)
@@ -417,8 +424,11 @@ fun InspectorSheet(
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
-                                val readyFiles = remember(files) {
-                                    files.filter { it.full.isNotBlank() && it.pct >= 100.0 && java.io.File(it.full).exists() }
+                                var readyFiles by remember(files) { mutableStateOf<List<FileUi>>(emptyList()) }
+                                LaunchedEffect(files) {
+                                    readyFiles = withContext(Dispatchers.IO) {
+                                        files.filter { it.full.isNotBlank() && it.pct >= 100.0 && java.io.File(it.full).exists() }
+                                    }
                                 }
                                 M3EPillButton(
                                     text = "Zip & Save",

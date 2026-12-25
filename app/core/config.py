@@ -173,6 +173,9 @@ CONFIG = {
     "TMP_ZIPS_DIR": os.path.join(STATE_DIR, "tmp_zips"),
     "UPLOADS_FILE": os.path.join(STATE_DIR, "uploads.json"),
     "UPLOADS_DIR": os.path.join(STATE_DIR, "uploads"),
+    "TORRENTS_DIR": os.path.join(STATE_DIR, "torrents"),
+    "CREATED_DIR": os.path.join(STATE_DIR, "created"),
+    "FASTRESUME_DIR": os.path.join(STATE_DIR, "fastresume"),
     "SESSION_FILE": os.path.join(STATE_DIR, "aria2.session"),
     "DRIVE_MOUNT": "/content/drive",
     "DRIVE_SUBDIR": "MyDrive/KYOKO",
@@ -231,6 +234,14 @@ _SENSITIVE_SETTINGS_KEYS = (
     "rss_auth_header",
 )
 
+def _ensure_state_dir():
+    sdir = CONFIG["STATE_DIR"]
+    os.makedirs(sdir, mode=0o700, exist_ok=True)
+    try:
+        os.chmod(sdir, 0o700)
+    except OSError:
+        pass
+
 def load_settings():
     """Load persisted KYOKO settings merged over defaults."""
     merged = dict(DEFAULT_SETTINGS)
@@ -259,21 +270,27 @@ def load_settings():
     return merged
 
 def save_settings(settings):
-    """Persist KYOKO settings atomically to disk, encrypting sensitive fields at rest."""
-    os.makedirs(CONFIG["STATE_DIR"], exist_ok=True)
+    """Persist KYOKO settings atomically (0600) to disk, encrypting sensitive fields at rest."""
+    from app.core.guards import atomic_write_json
+    _ensure_state_dir()
     to_write = dict(settings)
+    has_crypto = False
     try:
-        from app.core.security import encrypt_secret_at_rest
-        for k in _SENSITIVE_SETTINGS_KEYS:
-            val = to_write.get(k)
-            if isinstance(val, str) and val.strip():
-                to_write[k] = encrypt_secret_at_rest(val)
-    except Exception:
-        pass
-    tmp = CONFIG["SETTINGS_FILE"] + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(to_write, fh, indent=2)
-    os.replace(tmp, CONFIG["SETTINGS_FILE"])
+        import cryptography  # noqa: F401
+        has_crypto = True
+    except ImportError:
+        has_crypto = False
+    has_sensitive = any(isinstance(to_write.get(k), str) and to_write.get(k).strip() for k in _SENSITIVE_SETTINGS_KEYS)
+    if has_sensitive:
+        if has_crypto:
+            from app.core.security import encrypt_secret_at_rest
+            for k in _SENSITIVE_SETTINGS_KEYS:
+                val = to_write.get(k)
+                if isinstance(val, str) and val.strip():
+                    to_write[k] = encrypt_secret_at_rest(val)
+        else:
+            print("[KYOKO][SECURITY] cryptography unavailable; sensitive settings stored without AES-256-GCM encryption.", file=sys.stderr)
+    atomic_write_json(CONFIG["SETTINGS_FILE"], to_write, mode=0o600)
 
 DEFAULT_SHORTCUTS = {
     "focus_search": "/",
@@ -309,16 +326,14 @@ def load_shortcuts():
 
 def save_shortcuts(shortcuts):
     """Persist custom keyboard shortcuts atomically to disk."""
-    os.makedirs(CONFIG["STATE_DIR"], exist_ok=True)
+    from app.core.guards import atomic_write_json
+    _ensure_state_dir()
     clean = dict(DEFAULT_SHORTCUTS)
     if isinstance(shortcuts, dict):
         for k, v in shortcuts.items():
             if k in clean and isinstance(v, str) and v.strip():
                 clean[k] = v.strip().lower()
-    tmp = CONFIG["SHORTCUTS_FILE"] + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(clean, fh, indent=2)
-    os.replace(tmp, CONFIG["SHORTCUTS_FILE"])
+    atomic_write_json(CONFIG["SHORTCUTS_FILE"], clean, mode=0o600)
     return clean
 
 def load_search_history():
@@ -335,11 +350,9 @@ def load_search_history():
 
 def save_search_history(data):
     """Persist search history buckets atomically to disk."""
-    os.makedirs(CONFIG["STATE_DIR"], exist_ok=True)
-    tmp = CONFIG["SEARCH_HISTORY_FILE"] + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data if isinstance(data, dict) else {}, fh, indent=2)
-    os.replace(tmp, CONFIG["SEARCH_HISTORY_FILE"])
+    from app.core.guards import atomic_write_json
+    _ensure_state_dir()
+    atomic_write_json(CONFIG["SEARCH_HISTORY_FILE"], data if isinstance(data, dict) else {}, mode=0o600)
 
 def load_uploads():
     """Load persisted created/uploaded torrent records from disk."""
@@ -355,11 +368,9 @@ def load_uploads():
 
 def save_uploads(items):
     """Persist created/uploaded torrent records atomically to disk."""
-    os.makedirs(CONFIG["STATE_DIR"], exist_ok=True)
-    tmp = CONFIG["UPLOADS_FILE"] + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(items if isinstance(items, list) else [], fh, indent=2)
-    os.replace(tmp, CONFIG["UPLOADS_FILE"])
+    from app.core.guards import atomic_write_json
+    _ensure_state_dir()
+    atomic_write_json(CONFIG["UPLOADS_FILE"], items if isinstance(items, list) else [], mode=0o600)
 
 COLAB_UNSUPPORTED_SETTINGS = frozenset({
     "lan_enabled", "lan_allowed_ips", "lan_port", "bt_port",
@@ -382,11 +393,9 @@ def load_history():
 def save_history(entries):
     """Persist transfer history atomically (capped at 500 entries)."""
     try:
-        os.makedirs(CONFIG["STATE_DIR"], exist_ok=True)
-        tmp = CONFIG["HISTORY_FILE"] + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(list(entries)[:500], fh, indent=2)
-        os.replace(tmp, CONFIG["HISTORY_FILE"])
+        from app.core.guards import atomic_write_json
+        _ensure_state_dir()
+        atomic_write_json(CONFIG["HISTORY_FILE"], list(entries)[:500], mode=0o600)
     except Exception:
         pass
 
@@ -418,6 +427,9 @@ def configure_paths(work_dir=None, state_dir=None):
         CONFIG["TMP_ZIPS_DIR"] = os.path.join(s, "tmp_zips")
         CONFIG["UPLOADS_FILE"] = os.path.join(s, "uploads.json")
         CONFIG["UPLOADS_DIR"] = os.path.join(s, "uploads")
+        CONFIG["TORRENTS_DIR"] = os.path.join(s, "torrents")
+        CONFIG["CREATED_DIR"] = os.path.join(s, "created")
+        CONFIG["FASTRESUME_DIR"] = os.path.join(s, "fastresume")
         CONFIG["SESSION_FILE"] = os.path.join(s, "aria2.session")
 
 import os
@@ -496,14 +508,26 @@ def find_free_port(preferred=None):
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
 
-def fetch_live_trackers(max_trackers=40):
-    """Fetch fresh public BitTorrent trackers with deduplicated built-in fallback (capped for speed & battery)."""
+def fetch_live_trackers(max_trackers=40, settings=None):
+    """Fetch fresh public BitTorrent trackers via SSRF-safe fetcher with deduplicated fallback."""
+    from app.core.guards import filter_tracker_urls
+    if isinstance(settings, dict):
+        if settings.get("privacy_kill_switch"):
+            return []
+        if settings.get("auto_refresh_trackers") is False:
+            return filter_tracker_urls(CONFIG["FALLBACK_TRACKERS"], limit=max_trackers)
+    proxy = ""
+    if isinstance(settings, dict):
+        proxy = str(settings.get("tor_socks5_proxy") or settings.get("proxy_url") or "").strip()
+
+    from app.core.security import open_safe_external_url
+    max_body = 512 * 1024
     trackers = []
     for url in CONFIG["TRACKER_SOURCES"]:
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "KYOKO-Engine"})
-            with urllib.request.urlopen(req, timeout=3) as resp:
-                for line in resp.read().decode("utf-8", errors="ignore").splitlines():
+            with open_safe_external_url(url, headers={"User-Agent": "KYOKO-Engine"}, timeout=3, proxy=proxy or None) as resp:
+                raw = resp.read(max_body)
+                for line in raw.decode("utf-8", errors="ignore").splitlines():
                     t = line.strip()
                     if t.startswith(("udp://", "http://", "https://", "wss://")):
                         trackers.append(t)
@@ -514,7 +538,6 @@ def fetch_live_trackers(max_trackers=40):
         except Exception:
             continue
 
-    from app.core.guards import filter_tracker_urls
     return filter_tracker_urls(trackers + CONFIG["FALLBACK_TRACKERS"], limit=max_trackers)
 
 def normalize_btih_hex(raw_hash):
@@ -570,13 +593,16 @@ def has_real_payload_files(path):
         return False
     return False
 
-def parse_batch_text_inputs(raw_text):
+def parse_batch_text_inputs(raw_text, allow_local_paths=True):
     """
     Parse one or multiple magnet URIs, raw info hashes (40-char hex,
-    32-char Base32, 64-char BTv2), local .torrent paths, or .torrent HTTP(S) URLs.
+    32-char Base32, 64-char BTv2), local .torrent paths (when allow_local_paths=True),
+    or .torrent HTTP(S) URLs.
     Returns (valid_entries, invalid_tokens) where each valid entry is
     (kind, payload, label, dedupe_key).
     """
+    from app.core.guards import MAX_TORRENT_FILE_BYTES, is_safe_http_url
+
     raw_chunks = re.split(r"[\r\n]+|,(?=\s*(?:magnet:|https?://|[A-Fa-f0-9]{40}\b|[A-Za-z2-7]{32}\b|[A-Fa-f0-9]{64}\b))", raw_text or "")
     tokens = []
     for chunk in raw_chunks:
@@ -602,6 +628,9 @@ def parse_batch_text_inputs(raw_text):
             label = urllib.parse.unquote(dn_match.group(1)).replace("+", " ") if dn_match else "Magnet Link"
             entry = ("uri", tok, label[:80], canonical_uri_key(tok))
         elif low.startswith(("http://", "https://")):
+            if not is_safe_http_url(tok, block_private=True):
+                invalid.append(tok[:48])
+                continue
             label = os.path.basename(tok.split("?")[0]) or "Remote Torrent"
             entry = ("uri", tok, label[:80], canonical_uri_key(tok))
         elif re.fullmatch(r"[A-Fa-f0-9]{40}", tok):
@@ -614,9 +643,16 @@ def parse_batch_text_inputs(raw_text):
         elif re.fullmatch(r"[A-Fa-f0-9]{64}", tok):
             uri = f"magnet:?xt=urn:btmh:1220{tok.lower()}"
             entry = ("uri", uri, f"BTv2 {tok[:10].lower()}...", f"btmh:{tok.lower()}")
-        elif low.endswith(".torrent") and os.path.isfile(tok):
+        elif allow_local_paths and low.endswith(".torrent") and os.path.isfile(tok) and not os.path.islink(tok):
             try:
-                raw_bytes = Path(tok).read_bytes()
+                if os.path.getsize(tok) > MAX_TORRENT_FILE_BYTES:
+                    invalid.append(tok[:48])
+                    continue
+                with open(tok, "rb") as tf:
+                    raw_bytes = tf.read(MAX_TORRENT_FILE_BYTES + 1)
+                if len(raw_bytes) > MAX_TORRENT_FILE_BYTES:
+                    invalid.append(tok[:48])
+                    continue
                 key = f"file:{hashlib.sha256(raw_bytes).hexdigest()}"
                 entry = ("torrent_bytes", raw_bytes, os.path.basename(tok)[:80], key)
             except OSError:

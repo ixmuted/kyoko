@@ -1,11 +1,66 @@
 use crate::config::HistoryItem;
-use crate::engine::KyokoEngine;
+use crate::engine::{safe_job_file_path, KyokoEngine};
 use crate::search::custom::fetch_custom_url;
 use crate::util::build_canonical_magnet;
-use regex::Regex;
+use regex::RegexBuilder;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const RSS_REGEX_SIZE_LIMIT: usize = 64 * 1024;
+
+async fn check_proxy_reachable(eff_px: &str) -> bool {
+    if eff_px.is_empty() {
+        return false;
+    }
+    let Ok(u) = url::Url::parse(eff_px) else {
+        return false;
+    };
+    let Some(host) = u.host_str() else {
+        return false;
+    };
+    let clean_host = host.trim_matches(|c| c == '[' || c == ']').to_string();
+    let port = u.port_or_known_default().unwrap_or(9050);
+    let lookup_res = tokio::time::timeout(
+        Duration::from_millis(1200),
+        tokio::net::lookup_host((clean_host.as_str(), port)),
+    )
+    .await;
+    let Ok(Ok(addrs)) = lookup_res else {
+        return false;
+    };
+    for addr in addrs.take(4) {
+        if let Ok(Ok(_stream)) = tokio::time::timeout(
+            Duration::from_millis(1200),
+            tokio::net::TcpStream::connect(addr),
+        )
+        .await
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn collect_job_actual_files(core: &KyokoEngine, rq_opt: Option<usize>) -> Vec<PathBuf> {
+    let sess_opt = core.session.read().clone();
+    let (Some(sess), Some(rq_id)) = (sess_opt, rq_opt) else {
+        return Vec::new();
+    };
+    let Some(h) = sess.get(rq_id.into()) else {
+        return Vec::new();
+    };
+    let out_dir = h.output_folder().to_path_buf();
+    h.with_metadata(|m| {
+        m.file_infos
+            .iter()
+            .filter_map(|fi| safe_job_file_path(&out_dir, &fi.relative_filename))
+            .filter(|p| p.exists())
+            .collect()
+    })
+    .unwrap_or_default()
+}
 
 pub fn spawn_monitor(core: Arc<KyokoEngine>) {
     let worker = Arc::clone(&core);
@@ -19,6 +74,21 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
             interval.tick().await;
             if core.shutdown_flag.load(Ordering::Relaxed) {
                 break;
+            }
+
+            let cfg = core.settings.read().clone();
+
+            // Refresh storage_used off the async runtime every 15s (and on the first tick).
+            if guard_elapsed == 0 || guard_elapsed % 15 == 0 {
+                let dl_dir = PathBuf::from(&cfg.download_dir);
+                let cache = Arc::clone(&core.storage_used_cache);
+                if let Ok(bytes) = tokio::task::spawn_blocking(move || {
+                    crate::engine::stats::scan_dir_bytes(&dl_dir, 10_000)
+                })
+                .await
+                {
+                    cache.store(bytes, Ordering::Relaxed);
+                }
             }
 
             let snap = core.build_snapshot();
@@ -47,29 +117,42 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
             let mut completed_events = Vec::new();
             let mut error_events = Vec::new();
             let mut auto_pause_ids = Vec::new();
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-            let cfg = core.settings.read().clone();
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
 
             {
                 let mut jobs_w = core.jobs.write();
                 for jsum in &snap.jobs {
                     if let Some(jm) = jobs_w.iter_mut().find(|m| m.id == jsum.id) {
-                        jm.name = jsum.name.clone();
+                        if !jm.manual_name {
+                            jm.name = jsum.name.clone();
+                        }
                         let is_finished = jsum.status == "complete" || jsum.status == "seeding";
                         if is_finished && jm.completed_at == 0 {
                             jm.completed_at = now;
                         }
                         if is_finished && !jm.notified_complete {
                             jm.notified_complete = true;
-                            completed_events.push((jm.id.clone(), jsum.name.clone(), jm.job_dir.clone(), jsum.clone()));
+                            completed_events.push((
+                                jm.id.clone(),
+                                jm.rqbit_id,
+                                jm.name.clone(),
+                                jm.job_dir.clone(),
+                                jsum.clone(),
+                            ));
                         }
                         if jsum.status == "error" && !jm.notified_error {
                             jm.notified_error = true;
-                            error_events.push((jm.id.clone(), jsum.name.clone(), jsum.note.clone()));
+                            error_events.push((
+                                jm.id.clone(),
+                                jm.name.clone(),
+                                jsum.note.clone(),
+                            ));
                         }
                         if is_finished {
-                            let is_published = jm.category.eq_ignore_ascii_case("Uploads");
-                            let allow_seed = is_published || jm.manual_seed_override;
+                            let allow_seed = jm.is_upload_owned || jm.manual_seed_override;
                             if !allow_seed {
                                 // Strictly block background seeding for completed downloads, retrying
                                 // even if user_paused is already set while the live handle still reports seeding.
@@ -77,11 +160,17 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                                     auto_pause_ids.push(jm.id.clone());
                                 }
                             } else if !jm.user_paused {
-                                let seed_start = if jm.completed_at > 0 { jm.completed_at } else { jm.created_at };
+                                let seed_start = if jm.completed_at > 0 {
+                                    jm.completed_at
+                                } else {
+                                    jm.created_at
+                                };
                                 if cfg.seed_ratio > 0.0 && jsum.ratio >= cfg.seed_ratio {
                                     jm.manual_seed_override = false;
                                     auto_pause_ids.push(jm.id.clone());
-                                } else if cfg.seed_time > 0 && (now - seed_start) >= (cfg.seed_time as i64 * 60) {
+                                } else if cfg.seed_time > 0
+                                    && (now - seed_start) >= (cfg.seed_time as i64 * 60)
+                                {
                                     jm.manual_seed_override = false;
                                     auto_pause_ids.push(jm.id.clone());
                                 }
@@ -92,16 +181,25 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
             }
 
             if !completed_events.is_empty() {
+                if cfg.security_protection_level != "off" {
+                    let mut files_to_harden = Vec::new();
+                    for (_, rq_opt, _, _, _) in &completed_events {
+                        files_to_harden.extend(collect_job_actual_files(&core, *rq_opt));
+                    }
+                    if !files_to_harden.is_empty() {
+                        let _ = tokio::task::spawn_blocking(move || {
+                            harden_downloaded_files(&files_to_harden);
+                        })
+                        .await;
+                    }
+                }
                 let mut hist = core.history.write();
-                for (jid, name, out_dir, jsum) in &completed_events {
+                for (jid, _, name, out_dir, jsum) in &completed_events {
                     hist.retain(|existing| {
                         !(existing.id == *jid
                             || (!jsum.info_hash.is_empty()
                                 && existing.info_hash.eq_ignore_ascii_case(&jsum.info_hash)))
                     });
-                    if cfg.security_protection_level != "off" {
-                        harden_downloaded_files(&out_dir);
-                    }
                     hist.insert(
                         0,
                         HistoryItem {
@@ -123,30 +221,43 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                 if hist.len() > 2000 {
                     hist.truncate(2000);
                 }
-                let _ = crate::config::save_json_vec(&core.state_dir, "history.json", &*hist);
+                core.save_history_if_persistent(&hist);
             }
 
             if !auto_pause_ids.is_empty() {
                 let sess_opt = core.session.read().clone();
                 let mut paused_any = false;
                 for id in auto_pause_ids {
-                    let tid = core.jobs.read().iter().find(|j| j.id == id).and_then(|j| j.rqbit_id);
+                    let tid = core
+                        .jobs
+                        .read()
+                        .iter()
+                        .find(|j| j.id == id)
+                        .and_then(|j| j.rqbit_id);
                     if let (Some(sess), Some(rq_id)) = (&sess_opt, tid) {
                         if let Some(handle) = sess.get(rq_id.into()) {
-                            let pause_res = if matches!(handle.stats().state, librqbit::TorrentStatsState::Paused) {
+                            let pause_res = if matches!(
+                                handle.stats().state,
+                                librqbit::TorrentStatsState::Paused
+                            ) {
                                 Ok(())
                             } else {
                                 sess.pause(&handle).await
                             };
                             match pause_res {
                                 Ok(()) => {
-                                    if let Some(jm) = core.jobs.write().iter_mut().find(|j| j.id == id) {
+                                    if let Some(jm) =
+                                        core.jobs.write().iter_mut().find(|j| j.id == id)
+                                    {
                                         jm.user_paused = true;
                                     }
                                     paused_any = true;
                                 }
                                 Err(e) => {
-                                    core.log("warn", &format!("Auto-stop seeding retry pending for {id}: {e}"));
+                                    core.log(
+                                        "warn",
+                                        &format!("Auto-stop seeding retry pending for {id}: {e}"),
+                                    );
                                 }
                             }
                         }
@@ -156,52 +267,81 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                     core.persist_queue();
                 }
             }
-            // Daily data tracking (resets every UTC day) + quotas + kill switch + live malware scan
+
+            // Daily data tracking via monotonic session counters (resets every UTC day)
             guard_elapsed += 1;
             let day_num = (now.max(0) as u64) / 86_400;
             if core.daily_data_day.load(Ordering::Relaxed) != day_num {
                 core.daily_data_day.store(day_num, Ordering::Relaxed);
                 core.daily_data_used.store(0, Ordering::Relaxed);
             }
-            let tick_bytes = snap.agg_dl.saturating_add(snap.agg_ul);
-            if tick_bytes > 0 {
-                core.daily_data_used.fetch_add(tick_bytes, Ordering::Relaxed);
+            if let Some(sess) = core.session.read().clone() {
+                let s = sess.stats_snapshot();
+                let cur_total = s
+                    .counters
+                    .fetched_bytes
+                    .saturating_add(s.counters.uploaded_bytes);
+                let prev_total = core
+                    .last_total_transferred
+                    .swap(cur_total, Ordering::Relaxed);
+                if cur_total > prev_total && prev_total > 0 {
+                    core.daily_data_used
+                        .fetch_add(cur_total - prev_total, Ordering::Relaxed);
+                } else if cur_total > 0 && prev_total == 0 {
+                    core.daily_data_used
+                        .fetch_add(cur_total, Ordering::Relaxed);
+                }
             }
 
             let mut guard_pause_reason: Option<String> = None;
             let daily_lim = crate::config::parse_size_limit_bytes(&cfg.daily_data_limit);
             if daily_lim > 0 && core.daily_data_used.load(Ordering::Relaxed) >= daily_lim {
-                guard_pause_reason = Some(format!("Daily data limit reached ({})", cfg.daily_data_limit));
+                guard_pause_reason =
+                    Some(format!("Daily data limit reached ({})", cfg.daily_data_limit));
             }
             if guard_pause_reason.is_none() && guard_elapsed % 10 == 0 {
                 let stor_lim = crate::config::parse_size_limit_bytes(&cfg.max_storage_limit);
                 if stor_lim > 0 && snap.storage_used >= stor_lim {
-                    guard_pause_reason = Some(format!("Maximum storage limit reached ({})", cfg.max_storage_limit));
+                    guard_pause_reason = Some(format!(
+                        "Maximum storage limit reached ({})",
+                        cfg.max_storage_limit
+                    ));
                 }
             }
-            if guard_pause_reason.is_none() && cfg.privacy_mask_ip && cfg.privacy_kill_switch && guard_elapsed % 5 == 0 {
+            let ks_armed = (cfg.privacy_mask_ip || cfg.anonymous_mode) && cfg.privacy_kill_switch;
+            let mut ks_tripped_now = false;
+            if guard_pause_reason.is_none() && ks_armed && guard_elapsed % 5 == 0 {
                 let eff_px = cfg.effective_proxy_url();
-                let reachable = if eff_px.is_empty() {
-                    false
-                } else if let Ok(u) = url::Url::parse(&eff_px) {
-                    if let Some(host) = u.host_str() {
-                        let port = u.port_or_known_default().unwrap_or(9050);
-                        std::net::TcpStream::connect_timeout(
-                            &format!("{host}:{port}").parse().unwrap_or_else(|_| std::net::SocketAddr::from(([127, 0, 0, 1], port))),
-                            Duration::from_millis(1200),
-                        ).is_ok()
-                    } else { false }
-                } else { false };
+                let reachable = check_proxy_reachable(&eff_px).await;
                 if !reachable {
-                    guard_pause_reason = Some("Proxy Kill-Switch: proxy unreachable — transfers paused".to_string());
+                    ks_tripped_now = true;
+                    core.kill_switch_tripped.store(true, Ordering::Relaxed);
+                    guard_pause_reason = Some(
+                        "Proxy Kill-Switch: proxy unreachable — transfers paused".to_string(),
+                    );
+                } else {
+                    core.kill_switch_tripped.store(false, Ordering::Relaxed);
                 }
+            } else if !ks_armed {
+                core.kill_switch_tripped.store(false, Ordering::Relaxed);
             }
+
             if let Some(reason) = guard_pause_reason {
                 let sess_opt = core.session.read().clone();
+                let mut paused_any = false;
                 if let Some(ref sess) = sess_opt {
-                    let active_ids: Vec<(String, usize)> = core.jobs.read().iter().filter_map(|j| {
-                        if !j.user_paused && !j.malware_detected { j.rqbit_id.map(|r| (j.id.clone(), r)) } else { None }
-                    }).collect();
+                    let active_ids: Vec<(String, usize)> = core
+                        .jobs
+                        .read()
+                        .iter()
+                        .filter_map(|j| {
+                            if !j.user_paused && !j.malware_detected {
+                                j.rqbit_id.map(|r| (j.id.clone(), r))
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
                     for (jid, rq_id) in active_ids {
                         if let Some(h) = sess.get(rq_id.into()) {
                             let _ = sess.pause(&h).await;
@@ -209,33 +349,65 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                         if let Some(jm) = core.jobs.write().iter_mut().find(|j| j.id == jid) {
                             jm.user_paused = true;
                             jm.last_note = reason.clone();
+                            paused_any = true;
                         }
                     }
                 }
+                if paused_any || ks_tripped_now {
+                    core.persist_queue();
+                }
             }
 
-            // Live malware protection: scan file names + disk magic bytes and auto-pause
+            // Live malware protection: scan torrent's own file names + disk magic bytes off the runtime
             let strict_shield = cfg.security_protection_level == "strict";
-            if cfg.malware_guard && cfg.security_protection_level != "off" && guard_elapsed % 3 == 0 {
+            if cfg.malware_guard && cfg.security_protection_level != "off" && guard_elapsed % 3 == 0
+            {
                 let sess_opt = core.session.read().clone();
-                let candidates: Vec<(String, Option<usize>, String, bool, i64)> = core.jobs.read().iter().filter_map(|j| {
-                    if !j.malware_detected && !j.user_paused {
-                        Some((j.id.clone(), j.rqbit_id, j.job_dir.clone(), j.mw_names_scanned, j.last_mw_scan))
-                    } else { None }
-                }).collect();
-                for (jid, rq_opt, jdir, names_scanned, last_scan) in candidates {
+                let candidates: Vec<(String, Option<usize>, String, bool, i64)> = core
+                    .jobs
+                    .read()
+                    .iter()
+                    .filter_map(|j| {
+                        if !j.malware_detected && !j.user_paused {
+                            Some((
+                                j.id.clone(),
+                                j.rqbit_id,
+                                j.name.clone(),
+                                j.mw_names_scanned,
+                                j.last_mw_scan,
+                            ))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                let mut flagged_any = false;
+                for (jid, rq_opt, jname, names_scanned, last_scan) in candidates {
                     let mut detected_reason: Option<String> = None;
                     if !names_scanned {
                         if let (Some(sess), Some(rq_id)) = (&sess_opt, rq_opt) {
                             if let Some(h) = sess.get(rq_id.into()) {
-                                let fnames: Vec<String> = h.with_metadata(|m| {
-                                    m.file_infos.iter().map(|fi| fi.relative_filename.to_string_lossy().to_string()).collect()
-                                }).unwrap_or_default();
+                                let fnames: Vec<String> = h
+                                    .with_metadata(|m| {
+                                        m.file_infos
+                                            .iter()
+                                            .map(|fi| {
+                                                fi.relative_filename.to_string_lossy().to_string()
+                                            })
+                                            .collect()
+                                    })
+                                    .unwrap_or_default();
                                 if !fnames.is_empty() {
-                                    if let Some(jm) = core.jobs.write().iter_mut().find(|j| j.id == jid) {
+                                    if let Some(jm) =
+                                        core.jobs.write().iter_mut().find(|j| j.id == jid)
+                                    {
                                         jm.mw_names_scanned = true;
                                     }
-                                    let (risk, reason) = crate::security::scan_filenames_security(&fnames, "", strict_shield);
+                                    let (risk, reason) = crate::security::scan_filenames_security(
+                                        &fnames,
+                                        "",
+                                        strict_shield,
+                                    );
                                     if risk == "high" {
                                         detected_reason = Some(reason);
                                     }
@@ -243,16 +415,37 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                             }
                         }
                     }
-                    if detected_reason.is_none() && !jdir.is_empty() && (now - last_scan >= 6) {
-                        let p = std::path::Path::new(&jdir);
-                        if p.exists() {
+                    if detected_reason.is_none() && (now - last_scan >= 6) {
+                        let actual_files = collect_job_actual_files(&core, rq_opt);
+                        if !actual_files.is_empty() {
                             if let Some(jm) = core.jobs.write().iter_mut().find(|j| j.id == jid) {
                                 jm.last_mw_scan = now;
                             }
-                            let res = crate::security::scan_path_security(p, "", cfg.malware_magic_scan, strict_shield);
-                            if res.ok && res.risk == "high" {
-                                let reason = res.findings.first().map(|f| f.reason.clone()).unwrap_or_else(|| "High-risk malware indicator".to_string());
-                                detected_reason = Some(reason);
+                            let magic_scan = cfg.malware_magic_scan;
+                            let jname_clone = jname.clone();
+                            if let Ok(res) = tokio::task::spawn_blocking(move || {
+                                crate::security::scan_files_security_opts(
+                                    &actual_files,
+                                    &jname_clone,
+                                    "",
+                                    "",
+                                    magic_scan,
+                                    strict_shield,
+                                    false,
+                                )
+                            })
+                            .await
+                            {
+                                if res.ok && res.risk == "high" {
+                                    let reason = res
+                                        .findings
+                                        .first()
+                                        .map(|f| f.reason.clone())
+                                        .unwrap_or_else(|| {
+                                            "High-risk malware indicator".to_string()
+                                        });
+                                    detected_reason = Some(reason);
+                                }
                             }
                         }
                     }
@@ -267,9 +460,16 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                             jm.malware_reason = reason.clone();
                             jm.user_paused = true;
                             jm.last_note = format!("Malware detected: {reason}");
+                            flagged_any = true;
                         }
-                        core.log("err", &format!("Malware detected — paused transfer: {reason}"));
+                        core.log(
+                            "err",
+                            &format!("Malware detected — paused transfer: {reason}"),
+                        );
                     }
+                }
+                if flagged_any {
+                    core.persist_queue();
                 }
             }
 
@@ -277,7 +477,7 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
 
             if let Some(cb) = core.listener.read().clone() {
                 cb.on_snapshot(snap.clone());
-                for (jid, name, out_dir, _) in completed_events {
+                for (jid, _, name, out_dir, _) in completed_events {
                     cb.on_transfer_completed(jid, name, out_dir);
                 }
                 for (jid, name, err) in error_events {
@@ -312,7 +512,11 @@ pub async fn poll_rss_list(core: &KyokoEngine, feeds: Vec<crate::config::RssFeed
         let rx = if feed.filter_regex.trim().is_empty() {
             None
         } else {
-            Regex::new(feed.filter_regex.trim()).ok()
+            RegexBuilder::new(feed.filter_regex.trim())
+                .size_limit(RSS_REGEX_SIZE_LIMIT)
+                .dfa_size_limit(RSS_REGEX_SIZE_LIMIT)
+                .build()
+                .ok()
         };
         for item in items.into_iter().take(15) {
             if let Some(ref re) = rx {
@@ -320,41 +524,36 @@ pub async fn poll_rss_list(core: &KyokoEngine, feeds: Vec<crate::config::RssFeed
                     continue;
                 }
             }
-            let r = core.add_batch(item.magnet, vec![], feed.category.clone(), false);
+            if item.magnet.trim().is_empty() {
+                continue;
+            }
+            let r = core
+                .add_batch_async(item.magnet, vec![], feed.category.clone(), false)
+                .await;
             queued += r.count;
         }
     }
     queued
 }
 
-
 #[cfg(unix)]
-fn harden_downloaded_files(dir: &str) {
+fn harden_downloaded_files(files: &[PathBuf]) {
     use std::os::unix::fs::PermissionsExt;
-    fn walk_strip(path: &std::path::Path, depth: usize) {
-        if depth > 24 {
-            return;
+    for path in files {
+        let Ok(meta) = std::fs::symlink_metadata(path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            continue;
         }
-        let Ok(meta) = std::fs::symlink_metadata(path) else { return };
-        if meta.file_type().is_symlink() {
-            return;
-        }
-        if meta.is_file() {
-            let mode = meta.permissions().mode();
-            let safe_mode = mode & !0o111;
-            if safe_mode != mode {
-                let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(safe_mode));
-            }
-        } else if meta.is_dir() {
-            if let Ok(entries) = std::fs::read_dir(path) {
-                for entry in entries.flatten() {
-                    walk_strip(&entry.path(), depth + 1);
-                }
-            }
+        let mode = meta.permissions().mode();
+        let safe_mode = mode & !0o111;
+        if safe_mode != mode {
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(safe_mode));
         }
     }
-    walk_strip(std::path::Path::new(dir), 0);
+    let _ = Path::new("");
 }
 
 #[cfg(not(unix))]
-fn harden_downloaded_files(_dir: &str) {}
+fn harden_downloaded_files(_files: &[PathBuf]) {}

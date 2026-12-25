@@ -3,7 +3,8 @@ use crate::config::{
     SearchHistoryEntry, UploadRecord,
 };
 use crate::engine::{EngineSnapshot, JobSummary};
-use crate::util::{parse_speed_bytes, DEFAULT_TRACKERS};
+use crate::security::{coerce_proxy_for_privacy, fetch_url_bytes_hardened};
+use crate::util::{is_magnet_uri, parse_speed_bytes, DEFAULT_TRACKERS};
 use librqbit::limits::LimitsConfig;
 use librqbit::{
     AddTorrent, AddTorrentOptions, ConnectionOptions, DhtSessionConfig, ListenerMode,
@@ -13,7 +14,7 @@ use parking_lot::RwLock;
 use std::collections::{HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -44,6 +45,8 @@ pub struct JobMeta {
     pub created_at: i64,
     pub completed_at: i64,
     pub manual_seed_override: bool,
+    pub manual_name: bool,
+    pub is_upload_owned: bool,
     pub notified_complete: bool,
     pub notified_error: bool,
     pub malware_detected: bool,
@@ -57,6 +60,60 @@ static STATE_DIR_CACHE: OnceLock<PathBuf> = OnceLock::new();
 
 pub fn kyoko_state_dir() -> &'static PathBuf {
     STATE_DIR_CACHE.get_or_init(|| PathBuf::from("/tmp/kyoko_state"))
+}
+
+pub(crate) fn filtered_default_trackers(proxied_or_anon: bool) -> Vec<String> {
+    DEFAULT_TRACKERS
+        .iter()
+        .copied()
+        .filter(|t| {
+            if proxied_or_anon {
+                !t.as_bytes()
+                    .get(..6)
+                    .is_some_and(|b| b.eq_ignore_ascii_case(b"udp://"))
+            } else {
+                true
+            }
+        })
+        .map(String::from)
+        .collect()
+}
+
+pub(crate) fn is_kill_switch_blocking_unproxied(cfg: &AppSettings) -> bool {
+    (cfg.privacy_mask_ip || cfg.anonymous_mode)
+        && cfg.privacy_kill_switch
+        && cfg.effective_proxy_url().is_empty()
+}
+
+/// Resolves a torrent-supplied relative filename strictly inside `out_dir`.
+/// Rejects absolute paths, parent-dir traversal (`..`), and symlink escapes.
+pub(crate) fn safe_job_file_path(out_dir: &Path, rel: &Path) -> Option<PathBuf> {
+    if rel.as_os_str().is_empty() {
+        return None;
+    }
+    let mut clean_rel = PathBuf::new();
+    for comp in rel.components() {
+        match comp {
+            Component::Normal(s) => clean_rel.push(s),
+            _ => return None,
+        }
+    }
+    let joined = out_dir.join(&clean_rel);
+    if let Ok(canon_out) = std::fs::canonicalize(out_dir) {
+        if let Ok(meta) = std::fs::symlink_metadata(&joined) {
+            if meta.file_type().is_symlink() {
+                return None;
+            }
+            if let Ok(canon_joined) = std::fs::canonicalize(&joined) {
+                if !canon_joined.starts_with(&canon_out) {
+                    return None;
+                }
+                return Some(canon_joined);
+            }
+            return None;
+        }
+    }
+    Some(joined)
 }
 
 pub struct KyokoEngine {
@@ -73,11 +130,14 @@ pub struct KyokoEngine {
     pub dl_sparkline: Arc<RwLock<VecDeque<u64>>>,
     pub ul_sparkline: Arc<RwLock<VecDeque<u64>>>,
     pub peak_dl: Arc<AtomicU64>,
+    pub storage_used_cache: Arc<AtomicU64>,
+    pub last_total_transferred: Arc<AtomicU64>,
     pub battery_saver: Arc<AtomicBool>,
     pub metered_net: Arc<AtomicBool>,
     pub battery_level: Arc<AtomicU32>,
     pub battery_charging: Arc<AtomicBool>,
     pub paused_by_battery: Arc<AtomicBool>,
+    pub kill_switch_tripped: Arc<AtomicBool>,
     pub daily_data_used: Arc<AtomicU64>,
     pub daily_data_day: Arc<AtomicU64>,
     pub shutdown_flag: Arc<AtomicBool>,
@@ -98,10 +158,21 @@ impl KyokoEngine {
         let uploads: Vec<UploadRecord> = load_json_vec(&sdir, "uploads.json");
         let search_history: Vec<SearchHistoryEntry> = load_json_vec(&sdir, "search_history.json");
         let persisted_queue: Vec<PersistedQueueEntry> = load_json_vec(&sdir, "queue.json");
-        let prev_logs = load_logs(&sdir);
+        let prev_logs = if settings.ephemeral_mode {
+            Vec::new()
+        } else {
+            load_logs(&sdir)
+        };
 
         let mut logs = VecDeque::with_capacity(100);
-        for l in prev_logs.into_iter().rev().take(100).collect::<Vec<_>>().into_iter().rev() {
+        for l in prev_logs
+            .into_iter()
+            .rev()
+            .take(100)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+        {
             logs.push_back(l);
         }
 
@@ -125,11 +196,14 @@ impl KyokoEngine {
             dl_sparkline: Arc::new(RwLock::new(VecDeque::from(vec![0u64; 40]))),
             ul_sparkline: Arc::new(RwLock::new(VecDeque::from(vec![0u64; 40]))),
             peak_dl: Arc::new(AtomicU64::new(0)),
+            storage_used_cache: Arc::new(AtomicU64::new(0)),
+            last_total_transferred: Arc::new(AtomicU64::new(0)),
             battery_saver: Arc::new(AtomicBool::new(false)),
             metered_net: Arc::new(AtomicBool::new(false)),
             battery_level: Arc::new(AtomicU32::new(100)),
             battery_charging: Arc::new(AtomicBool::new(true)),
             paused_by_battery: Arc::new(AtomicBool::new(false)),
+            kill_switch_tripped: Arc::new(AtomicBool::new(false)),
             daily_data_used: Arc::new(AtomicU64::new(0)),
             daily_data_day: Arc::new(AtomicU64::new(0)),
             shutdown_flag: Arc::new(AtomicBool::new(false)),
@@ -143,7 +217,10 @@ impl KyokoEngine {
     }
 
     pub fn log(&self, level: &str, msg: &str) {
-        let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
         let line = format!("[{secs}] [{level}] {msg}");
         {
             let mut l = self.logs.write();
@@ -152,12 +229,22 @@ impl KyokoEngine {
             }
             l.push_back(line.clone());
         }
-        crate::config::append_log_line(&self.state_dir, "engine.log", &line);
+        if !self.settings.read().ephemeral_mode {
+            crate::config::append_log_line(&self.state_dir, "engine.log", &line);
+        }
     }
 
     pub fn effective_limits(&self, cfg: &AppSettings) -> LimitsConfig {
-        let dl_str = if cfg.alt_speed_enabled { &cfg.alt_dl_limit } else { &cfg.dl_limit };
-        let ul_str = if cfg.alt_speed_enabled { &cfg.alt_ul_limit } else { &cfg.ul_limit };
+        let dl_str = if cfg.alt_speed_enabled {
+            &cfg.alt_dl_limit
+        } else {
+            &cfg.dl_limit
+        };
+        let ul_str = if cfg.alt_speed_enabled {
+            &cfg.alt_ul_limit
+        } else {
+            &cfg.ul_limit
+        };
 
         let mut dl_bps = parse_speed_bytes(dl_str).unwrap_or(0);
         let mut ul_bps = parse_speed_bytes(ul_str).unwrap_or(0);
@@ -170,7 +257,7 @@ impl KyokoEngine {
                 if jm.user_paused {
                     continue;
                 }
-                if jm.category.eq_ignore_ascii_case("Uploads") || jm.manual_seed_override {
+                if jm.is_upload_owned || jm.manual_seed_override {
                     pub_any = true;
                 } else if jm.completed_at == 0 {
                     dl_any = true;
@@ -181,7 +268,11 @@ impl KyokoEngine {
         if has_downloading && !has_publishing_or_seeding {
             let dl_ul_bps = parse_speed_bytes(&cfg.dl_ul_limit).unwrap_or(0);
             if dl_ul_bps > 0 {
-                ul_bps = if ul_bps == 0 { dl_ul_bps } else { ul_bps.min(dl_ul_bps) };
+                ul_bps = if ul_bps == 0 {
+                    dl_ul_bps
+                } else {
+                    ul_bps.min(dl_ul_bps)
+                };
             }
         }
 
@@ -191,7 +282,11 @@ impl KyokoEngine {
             let cap = 2 * 1024 * 1024u64;
             dl_bps = if dl_bps == 0 { cap } else { dl_bps.min(cap) };
             let ul_cap = 512 * 1024u64;
-            ul_bps = if ul_bps == 0 { ul_cap } else { ul_bps.min(ul_cap) };
+            ul_bps = if ul_bps == 0 {
+                ul_cap
+            } else {
+                ul_bps.min(ul_cap)
+            };
         }
 
         LimitsConfig {
@@ -209,7 +304,63 @@ impl KyokoEngine {
         }
     }
 
-    pub fn start_or_restart_session(&self, restore_queue: Vec<PersistedQueueEntry>) -> Result<(), String> {
+    pub fn snapshot_queue_entries(&self) -> Vec<PersistedQueueEntry> {
+        self.jobs
+            .read()
+            .iter()
+            .map(|j| PersistedQueueEntry {
+                id: j.id.clone(),
+                name: j.name.clone(),
+                category: j.category.clone(),
+                source_uri: j.source_uri.clone(),
+                torrent_path: j.torrent_path.clone(),
+                info_hash: j.info_hash.clone(),
+                job_dir: j.job_dir.clone(),
+                status: if j.user_paused {
+                    "paused".to_string()
+                } else {
+                    "active".to_string()
+                },
+                sequential: j.sequential,
+                dl_limit: j.dl_limit.clone(),
+                ul_limit: j.ul_limit.clone(),
+                created_at: j.created_at,
+                completed_at: j.completed_at,
+                manual_seed_override: j.manual_seed_override,
+                malware_detected: j.malware_detected,
+                malware_reason: j.malware_reason.clone(),
+                manual_name: j.manual_name,
+                is_upload_owned: j.is_upload_owned,
+            })
+            .collect()
+    }
+
+    pub fn persist_queue(&self) {
+        if self.settings.read().ephemeral_mode {
+            return;
+        }
+        let items = self.snapshot_queue_entries();
+        let _ = crate::config::save_json_vec(&self.state_dir, "queue.json", &items);
+    }
+
+    pub fn save_history_if_persistent(&self, hist: &[HistoryItem]) {
+        if self.settings.read().ephemeral_mode {
+            return;
+        }
+        let _ = crate::config::save_json_vec(&self.state_dir, "history.json", hist);
+    }
+
+    pub fn save_uploads_if_persistent(&self, ups: &[UploadRecord]) {
+        if self.settings.read().ephemeral_mode {
+            return;
+        }
+        let _ = crate::config::save_json_vec(&self.state_dir, "uploads.json", ups);
+    }
+
+    pub fn start_or_restart_session(
+        &self,
+        restore_queue: Vec<PersistedQueueEntry>,
+    ) -> Result<(), String> {
         let cfg = self.settings.read().clone();
         let dl_dir = PathBuf::from(&cfg.download_dir);
         let _ = std::fs::create_dir_all(&dl_dir);
@@ -217,9 +368,63 @@ impl KyokoEngine {
         let persist_dir = self.state_dir.join("fastresume");
         let _ = std::fs::create_dir_all(&persist_dir);
 
+        let anon = cfg.anonymous_mode || cfg.privacy_mask_ip;
+        let raw_eff_proxy = cfg.effective_proxy_url();
+        let eff_proxy = coerce_proxy_for_privacy(&raw_eff_proxy, anon);
+        let proxied_or_anon = !eff_proxy.is_empty() || anon;
+
+        crate::search::indexers::set_search_proxy(&eff_proxy);
+        crate::search::indexers::set_search_remote_dns(anon);
+        crate::search::indexers::set_search_doh(cfg.doh_enabled);
+
+        if is_kill_switch_blocking_unproxied(&cfg) {
+            self.kill_switch_tripped.store(true, Ordering::Relaxed);
+            self.log(
+                "warn",
+                "Proxy Kill-Switch: refusing to start unproxied session without a configured proxy.",
+            );
+            // Keep restored job metadata paused so nothing is lost.
+            let mut paused_jobs = Vec::new();
+            for prev in restore_queue {
+                paused_jobs.push(JobMeta {
+                    id: prev.id,
+                    rqbit_id: None,
+                    name: prev.name,
+                    category: prev.category,
+                    source_uri: prev.source_uri,
+                    torrent_path: prev.torrent_path,
+                    info_hash: prev.info_hash,
+                    job_dir: prev.job_dir,
+                    sequential: prev.sequential,
+                    super_seeding: false,
+                    dl_limit: prev.dl_limit,
+                    ul_limit: prev.ul_limit,
+                    user_paused: true,
+                    created_at: prev.created_at,
+                    completed_at: prev.completed_at,
+                    manual_seed_override: prev.manual_seed_override,
+                    manual_name: prev.manual_name,
+                    is_upload_owned: prev.is_upload_owned,
+                    notified_complete: prev.completed_at > 0,
+                    notified_error: false,
+                    malware_detected: prev.malware_detected,
+                    malware_reason: prev.malware_reason,
+                    mw_names_scanned: false,
+                    last_mw_scan: 0,
+                    last_note: "Proxy Kill-Switch: configure a proxy before starting transfers."
+                        .to_string(),
+                });
+            }
+            *self.jobs.write() = paused_jobs;
+            return Err(
+                "Proxy Kill-Switch: configure a proxy before starting transfers.".to_string(),
+            );
+        }
+        self.kill_switch_tripped.store(false, Ordering::Relaxed);
+
         let mut trackers = HashSet::new();
-        for t in DEFAULT_TRACKERS {
-            if let Ok(u) = url::Url::parse(t) {
+        for t in filtered_default_trackers(proxied_or_anon) {
+            if let Ok(u) = url::Url::parse(&t) {
                 trackers.insert(u);
             }
         }
@@ -235,10 +440,6 @@ impl KyokoEngine {
             other => other.parse::<usize>().ok().map(|n| n.clamp(10, 500)),
         };
 
-        let anon = cfg.anonymous_mode || cfg.privacy_mask_ip;
-        let eff_proxy = cfg.effective_proxy_url();
-        crate::search::indexers::set_search_proxy(&eff_proxy);
-        crate::search::indexers::set_search_doh(cfg.doh_enabled);
         let eff_dht = cfg.enable_dht && !(anon && cfg.disable_dht_anon);
         let eff_lpd = cfg.enable_lpd && !(anon && cfg.disable_lpd_pex_anon);
 
@@ -269,7 +470,11 @@ impl KyokoEngine {
             },
             connect: Some(ConnectionOptions {
                 enable_tcp: true,
-                proxy_url: if eff_proxy.is_empty() { None } else { Some(eff_proxy) },
+                proxy_url: if eff_proxy.is_empty() {
+                    None
+                } else {
+                    Some(eff_proxy.clone())
+                },
                 peer_opts: Some(PeerConnectionOptions {
                     connect_timeout: Some(Duration::from_secs(cfg.connect_timeout as u64)),
                     ..Default::default()
@@ -280,7 +485,11 @@ impl KyokoEngine {
             trackers,
             disable_local_service_discovery: !eff_lpd,
             ipv4_only: !cfg.enable_dht6,
-            client_name_and_version: if anon { None } else { Some("Kyoko/1.2.0".to_string()) },
+            client_name_and_version: if anon {
+                None
+            } else {
+                Some("Kyoko/1.2.0".to_string())
+            },
             ..Default::default()
         };
 
@@ -289,70 +498,160 @@ impl KyokoEngine {
             .block_on(Session::new_with_opts(dl_dir, opts))
             .map_err(|e| format!("Session startup error: {e}"))?;
 
+        self.last_total_transferred.store(0, Ordering::Relaxed);
         *self.session.write() = Some(Arc::clone(&sess));
 
         // Reconcile torrents already restored by librqbit JSON persistence + custom metadata queue
-        let existing_torrents: Vec<(usize, String, Option<String>, String)> = sess.with_torrents(|iter| {
-            iter.map(|(id, mgr)| {
-                (
-                    id,
-                    mgr.info_hash().as_string(),
-                    mgr.name(),
-                    mgr.output_folder().to_string_lossy().to_string(),
-                )
-            })
-            .collect()
-        });
+        let existing_torrents: Vec<(usize, String, Option<String>, String)> =
+            sess.with_torrents(|iter| {
+                iter.map(|(id, mgr)| {
+                    (
+                        id,
+                        mgr.info_hash().as_string(),
+                        mgr.name(),
+                        mgr.output_folder().to_string_lossy().to_string(),
+                    )
+                })
+                .collect()
+            });
 
         let mut new_jobs = Vec::new();
         for (tid, ih, opt_name, out_dir) in existing_torrents {
             let match_prev = restore_queue.iter().find(|q| q.info_hash == ih);
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            let mw_detected = match_prev.map(|p| p.malware_detected).unwrap_or(false);
+            let mw_reason = match_prev
+                .map(|p| p.malware_reason.clone())
+                .unwrap_or_default();
+            let user_paused = mw_detected
+                || match_prev.map(|p| p.status == "paused").unwrap_or(false);
+            if mw_detected {
+                if let Some(h) = sess.get(tid.into()) {
+                    let _ = self.runtime.block_on(sess.pause(&h));
+                }
+            }
+            let manual_name = match_prev.map(|p| p.manual_name).unwrap_or(false);
+            let name = if manual_name {
+                match_prev
+                    .map(|p| p.name.clone())
+                    .filter(|n| !n.is_empty())
+                    .or(opt_name)
+                    .unwrap_or_else(|| ih.clone())
+            } else {
+                opt_name
+                    .or_else(|| match_prev.map(|p| p.name.clone()))
+                    .unwrap_or_else(|| ih.clone())
+            };
+            let category = match_prev.map(|p| p.category.clone()).unwrap_or_default();
+            let is_upload_owned = match_prev
+                .map(|p| p.is_upload_owned || p.category.eq_ignore_ascii_case("Uploads"))
+                .unwrap_or(false);
             new_jobs.push(JobMeta {
-                id: match_prev.map(|p| p.id.clone()).unwrap_or_else(|| format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8])),
+                id: match_prev.map(|p| p.id.clone()).unwrap_or_else(|| {
+                    format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8])
+                }),
                 rqbit_id: Some(tid),
-                name: opt_name.unwrap_or_else(|| match_prev.map(|p| p.name.clone()).unwrap_or_else(|| ih.clone())),
-                category: match_prev.map(|p| p.category.clone()).unwrap_or_default(),
+                name,
+                category,
                 source_uri: match_prev.map(|p| p.source_uri.clone()).unwrap_or_default(),
-                torrent_path: match_prev.map(|p| p.torrent_path.clone()).unwrap_or_default(),
+                torrent_path: match_prev
+                    .map(|p| p.torrent_path.clone())
+                    .unwrap_or_default(),
                 info_hash: ih,
                 job_dir: out_dir,
                 sequential: match_prev.map(|p| p.sequential).unwrap_or(cfg.sequential),
                 super_seeding: false,
-                dl_limit: match_prev.map(|p| p.dl_limit.clone()).unwrap_or_else(|| "0".to_string()),
-                ul_limit: match_prev.map(|p| p.ul_limit.clone()).unwrap_or_else(|| "0".to_string()),
-                user_paused: match_prev.map(|p| p.status == "paused").unwrap_or(false),
+                dl_limit: match_prev
+                    .map(|p| p.dl_limit.clone())
+                    .unwrap_or_else(|| "0".to_string()),
+                ul_limit: match_prev
+                    .map(|p| p.ul_limit.clone())
+                    .unwrap_or_else(|| "0".to_string()),
+                user_paused,
                 created_at: match_prev.map(|p| p.created_at).unwrap_or(now),
                 completed_at: match_prev.map(|p| p.completed_at).unwrap_or(0),
-                manual_seed_override: match_prev.map(|p| p.manual_seed_override).unwrap_or(false),
+                manual_seed_override: match_prev
+                    .map(|p| p.manual_seed_override)
+                    .unwrap_or(false),
+                manual_name,
+                is_upload_owned,
                 notified_complete: match_prev.map(|p| p.completed_at > 0).unwrap_or(false),
                 notified_error: false,
-                malware_detected: false,
-                malware_reason: String::new(),
+                malware_detected: mw_detected,
+                malware_reason: mw_reason.clone(),
                 mw_names_scanned: false,
                 last_mw_scan: 0,
-                last_note: String::new(),
+                last_note: if mw_detected {
+                    format!("Malware detected: {mw_reason}")
+                } else {
+                    String::new()
+                },
             });
         }
 
         // Also re-queue persisted queue items that weren't in librqbit persistence yet
         for prev in restore_queue {
-            if !new_jobs.iter().any(|j| !prev.info_hash.is_empty() && j.info_hash == prev.info_hash) && !prev.source_uri.is_empty() {
-                let paused = prev.status == "paused";
-                let add_res = self.runtime.block_on(sess.add_torrent(
-                    AddTorrent::from_url(&prev.source_uri),
-                    Some(AddTorrentOptions {
-                        paused,
-                        overwrite: cfg.allow_overwrite,
-                        ..Default::default()
-                    }),
-                ));
+            if !new_jobs
+                .iter()
+                .any(|j| !prev.info_hash.is_empty() && j.info_hash == prev.info_hash)
+                && !prev.source_uri.is_empty()
+            {
+                let src_uri = prev.source_uri.trim();
+                let is_http = src_uri
+                    .as_bytes()
+                    .get(..7)
+                    .is_some_and(|b| b.eq_ignore_ascii_case(b"http://"))
+                    || src_uri
+                        .as_bytes()
+                        .get(..8)
+                        .is_some_and(|b| b.eq_ignore_ascii_case(b"https://"));
+                let paused = prev.malware_detected || prev.status == "paused";
+                let add_opts = AddTorrentOptions {
+                    paused,
+                    overwrite: cfg.allow_overwrite,
+                    trackers: if cfg.announce_to_all_trackers {
+                        Some(filtered_default_trackers(proxied_or_anon))
+                    } else {
+                        None
+                    },
+                    ..Default::default()
+                };
+                let add_res = if is_magnet_uri(src_uri) {
+                    self.runtime
+                        .block_on(sess.add_torrent(AddTorrent::from_url(src_uri), Some(add_opts)))
+                } else if is_http {
+                    match self.runtime.block_on(fetch_url_bytes_hardened(
+                        src_uri,
+                        &eff_proxy,
+                        anon,
+                        Duration::from_secs(12),
+                        "Kyoko/1.2",
+                        20 * 1024 * 1024,
+                    )) {
+                        Ok(bytes) if bytes.len() > 2 => self.runtime.block_on(
+                            sess.add_torrent(AddTorrent::from_bytes(bytes), Some(add_opts)),
+                        ),
+                        _ => continue,
+                    }
+                } else {
+                    continue;
+                };
                 if let Ok(resp) = add_res {
                     if let Some(handle) = resp.into_handle() {
+                        let name = if prev.manual_name && !prev.name.is_empty() {
+                            prev.name.clone()
+                        } else {
+                            handle.name().unwrap_or_else(|| prev.name.clone())
+                        };
+                        let is_upload_owned =
+                            prev.is_upload_owned || prev.category.eq_ignore_ascii_case("Uploads");
                         new_jobs.push(JobMeta {
                             id: prev.id,
                             rqbit_id: Some(handle.id()),
-                            name: handle.name().unwrap_or(prev.name),
+                            name,
                             category: prev.category,
                             source_uri: prev.source_uri,
                             torrent_path: prev.torrent_path,
@@ -366,11 +665,17 @@ impl KyokoEngine {
                             created_at: prev.created_at,
                             completed_at: prev.completed_at,
                             manual_seed_override: prev.manual_seed_override,
+                            manual_name: prev.manual_name,
+                            is_upload_owned,
                             notified_complete: prev.completed_at > 0,
                             notified_error: false,
-                            last_note: String::new(),
-                            malware_detected: false,
-                            malware_reason: String::new(),
+                            last_note: if prev.malware_detected {
+                                format!("Malware detected: {}", prev.malware_reason)
+                            } else {
+                                String::new()
+                            },
+                            malware_detected: prev.malware_detected,
+                            malware_reason: prev.malware_reason,
                             mw_names_scanned: false,
                             last_mw_scan: 0,
                         });
@@ -382,31 +687,6 @@ impl KyokoEngine {
         *self.jobs.write() = new_jobs;
         self.persist_queue();
         Ok(())
-    }
-
-    pub fn persist_queue(&self) {
-        let items: Vec<PersistedQueueEntry> = self
-            .jobs
-            .read()
-            .iter()
-            .map(|j| PersistedQueueEntry {
-                id: j.id.clone(),
-                name: j.name.clone(),
-                category: j.category.clone(),
-                source_uri: j.source_uri.clone(),
-                torrent_path: j.torrent_path.clone(),
-                info_hash: j.info_hash.clone(),
-                job_dir: j.job_dir.clone(),
-                status: if j.user_paused { "paused".to_string() } else { "active".to_string() },
-                sequential: j.sequential,
-                dl_limit: j.dl_limit.clone(),
-                ul_limit: j.ul_limit.clone(),
-                created_at: j.created_at,
-                completed_at: j.completed_at,
-                manual_seed_override: j.manual_seed_override,
-            })
-            .collect();
-        let _ = crate::config::save_json_vec(&self.state_dir, "queue.json", &items);
     }
 
     pub fn build_snapshot(&self) -> EngineSnapshot {
@@ -441,9 +721,13 @@ impl KyokoEngine {
 
             if let (Some(sess), Some(tid)) = (sess_opt, jm.rqbit_id) {
                 if let Some(mgr) = sess.get(tid.into()) {
-                    if let Some(real_name) = mgr.name() {
-                        if !real_name.is_empty() && (name.is_empty() || name.eq_ignore_ascii_case(&jm.info_hash)) {
-                            name = real_name;
+                    if !jm.manual_name {
+                        if let Some(real_name) = mgr.name() {
+                            if !real_name.is_empty()
+                                && (name.is_empty() || name.eq_ignore_ascii_case(&jm.info_hash))
+                            {
+                                name = real_name;
+                            }
                         }
                     }
                     let st = mgr.stats();
@@ -459,8 +743,12 @@ impl KyokoEngine {
                         note = err;
                     } else if st.finished {
                         if matches!(st.state, librqbit::TorrentStatsState::Paused) {
-                            let is_seed_job = jm.category.eq_ignore_ascii_case("Uploads") || jm.manual_seed_override;
-                            status = if is_seed_job { "paused".to_string() } else { "complete".to_string() };
+                            let is_seed_job = jm.is_upload_owned || jm.manual_seed_override;
+                            status = if is_seed_job {
+                                "paused".to_string()
+                            } else {
+                                "complete".to_string()
+                            };
                         } else {
                             status = "seeding".to_string();
                             if let Some(live) = st.live {
@@ -472,7 +760,12 @@ impl KyokoEngine {
                     } else {
                         match st.state {
                             librqbit::TorrentStatsState::Initializing { paused } => {
-                                status = if paused || jm.user_paused { "paused" } else { "resolving" }.to_string();
+                                status = if paused || jm.user_paused {
+                                    "paused"
+                                } else {
+                                    "resolving"
+                                }
+                                .to_string();
                             }
                             librqbit::TorrentStatsState::Paused => {
                                 status = "paused".to_string();
@@ -558,18 +851,28 @@ impl KyokoEngine {
 
         let dl_path = Path::new(&cfg.download_dir);
         let vm_free = crate::engine::stats::free_disk_bytes(dl_path);
-        let storage_used = crate::engine::stats::scan_dir_bytes(dl_path, 10_000);
+        let storage_used = self.storage_used_cache.load(Ordering::Relaxed);
+        let anon = cfg.anonymous_mode || cfg.privacy_mask_ip;
+        let proxied_or_anon = anon || !cfg.effective_proxy_url().is_empty();
 
         EngineSnapshot {
             work_dir: cfg.download_dir.clone(),
             max_parallel: cfg.max_parallel,
-            speed_limit: if cfg.alt_speed_enabled { cfg.alt_dl_limit.clone() } else { cfg.dl_limit.clone() },
-            ul_limit: if cfg.alt_speed_enabled { cfg.alt_ul_limit.clone() } else { cfg.ul_limit.clone() },
+            speed_limit: if cfg.alt_speed_enabled {
+                cfg.alt_dl_limit.clone()
+            } else {
+                cfg.dl_limit.clone()
+            },
+            ul_limit: if cfg.alt_speed_enabled {
+                cfg.alt_ul_limit.clone()
+            } else {
+                cfg.ul_limit.clone()
+            },
             alt_speed_enabled: cfg.alt_speed_enabled,
             battery_saver_active: self.battery_saver.load(Ordering::Relaxed),
             metered_active: self.metered_net.load(Ordering::Relaxed),
             sequential: cfg.sequential,
-            tracker_count: DEFAULT_TRACKERS.len() as u32,
+            tracker_count: filtered_default_trackers(proxied_or_anon).len() as u32,
             vm_free,
             storage_used,
             storage_limit_bytes: crate::config::parse_size_limit_bytes(&cfg.max_storage_limit),
@@ -592,19 +895,29 @@ impl KyokoEngine {
             settings: cfg,
         }
     }
+
     pub fn set_battery_state(&self, level: u32, charging: bool) {
         let clamped = level.min(100);
         self.battery_level.store(clamped, Ordering::Relaxed);
         self.battery_charging.store(charging, Ordering::Relaxed);
-        let threshold = self.settings.read().min_battery_percent;
+        let cfg = self.settings.read().clone();
+        let threshold = cfg.min_battery_percent;
         let should_pause = threshold > 0 && !charging && clamped <= threshold;
         let was_paused = self.paused_by_battery.load(Ordering::Relaxed);
         if should_pause && !was_paused {
             self.paused_by_battery.store(true, Ordering::Relaxed);
-            self.log("warn", &format!("Battery at {clamped}% (<= {threshold}%) — pausing all active transfers."));
+            self.log(
+                "warn",
+                &format!("Battery at {clamped}% (<= {threshold}%) — pausing all active transfers."),
+            );
             let sess_opt = self.session.read().clone();
             if let Some(sess) = sess_opt {
-                let ids: Vec<usize> = self.jobs.read().iter().filter_map(|j| if !j.user_paused { j.rqbit_id } else { None }).collect();
+                let ids: Vec<usize> = self
+                    .jobs
+                    .read()
+                    .iter()
+                    .filter_map(|j| if !j.user_paused { j.rqbit_id } else { None })
+                    .collect();
                 for rq_id in ids {
                     if let Some(h) = sess.get(rq_id.into()) {
                         let _ = self.runtime.block_on(sess.pause(&h));
@@ -613,10 +926,33 @@ impl KyokoEngine {
             }
         } else if !should_pause && was_paused {
             self.paused_by_battery.store(false, Ordering::Relaxed);
-            self.log("info", &format!("Battery recovered ({clamped}%) — resuming transfers."));
+            if self.kill_switch_tripped.load(Ordering::Relaxed)
+                || is_kill_switch_blocking_unproxied(&cfg)
+            {
+                self.log(
+                    "warn",
+                    "Battery recovered, but Proxy Kill-Switch keeps transfers paused.",
+                );
+                return;
+            }
+            self.log(
+                "info",
+                &format!("Battery recovered ({clamped}%) — resuming transfers."),
+            );
             let sess_opt = self.session.read().clone();
             if let Some(sess) = sess_opt {
-                let ids: Vec<usize> = self.jobs.read().iter().filter_map(|j| if !j.user_paused && !j.malware_detected { j.rqbit_id } else { None }).collect();
+                let ids: Vec<usize> = self
+                    .jobs
+                    .read()
+                    .iter()
+                    .filter_map(|j| {
+                        if !j.user_paused && !j.malware_detected {
+                            j.rqbit_id
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
                 for rq_id in ids {
                     if let Some(h) = sess.get(rq_id.into()) {
                         let _ = self.runtime.block_on(sess.unpause(&h));
@@ -625,5 +961,4 @@ impl KyokoEngine {
             }
         }
     }
-
 }

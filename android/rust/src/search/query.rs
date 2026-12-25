@@ -56,8 +56,13 @@ pub fn is_unsafe_or_inappropriate(item: &SearchResultItem) -> bool {
     if tokens.iter().any(|t| UNSAFE_LURE_TOKENS.contains(t)) {
         return true;
     }
-    const LURE_EXTS: &[&str] = &[".exe", ".scr", ".bat", ".cmd", ".vbs", ".ps1", ".lnk", ".hta", ".pif", ".com"];
-    if LURE_EXTS.iter().any(|e| name.ends_with(e)) {
+    const LURE_EXTS: &[&str] = &[
+        ".exe", ".scr", ".bat", ".cmd", ".vbs", ".vbe", ".ps1", ".psm1", ".lnk", ".hta", ".pif",
+        ".com", ".msi", ".msp", ".jse", ".wsf", ".wsh", ".apk", ".apks", ".xapk", ".apkm", ".dex",
+        ".jar",
+    ];
+    let clean_name = name.trim_end_matches([' ', '.']);
+    if LURE_EXTS.iter().any(|e| clean_name.ends_with(e)) {
         return true;
     }
     let claims_hd_video = tokens.iter().any(|t| matches!(*t, "1080p" | "2160p" | "720p" | "bluray" | "webrip" | "hdrip" | "mkv" | "mp4"));
@@ -108,6 +113,15 @@ pub async fn execute_search(
                 },
             };
         }
+        return SearchResponse {
+            ok: false,
+            error: Some("Unknown custom search source.".to_string()),
+            results: vec![],
+            total: 0,
+            page: 1,
+            total_pages: 1,
+            more_available: false,
+        };
     }
 
     let sources: Vec<String> = if source == "all" || source.is_empty() {
@@ -179,7 +193,7 @@ fn sort_and_filter(items: &mut Vec<SearchResultItem>, sort_by: &str, min_seeders
         items.retain(|i| !is_unsafe_or_inappropriate(i));
     }
     if min_seeders > 0 {
-        items.retain(|i| (i.seeders as i32) >= min_seeders);
+        items.retain(|i| i64::from(i.seeders) >= i64::from(min_seeders));
     }
     match sort_by {
         "size" => items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(b.seeders.cmp(&a.seeders))),
@@ -191,7 +205,7 @@ fn sort_and_filter(items: &mut Vec<SearchResultItem>, sort_by: &str, min_seeders
 fn paginate(items: Vec<SearchResultItem>, page: u32, page_size: u32) -> SearchResponse {
     let ps = page_size.clamp(5, 50) as usize;
     let total = items.len();
-    let total_pages = ((total + ps - 1) / ps).max(1);
+    let total_pages = total.div_ceil(ps).max(1);
     let cur = (page.max(1) as usize).min(total_pages);
     let start = (cur - 1) * ps;
     let end = (start + ps).min(total);
@@ -200,9 +214,9 @@ fn paginate(items: Vec<SearchResultItem>, page: u32, page_size: u32) -> SearchRe
         ok: true,
         error: None,
         results: slice,
-        total: total as u32,
-        page: cur as u32,
-        total_pages: total_pages as u32,
+        total: u32::try_from(total).unwrap_or(u32::MAX),
+        page: u32::try_from(cur).unwrap_or(u32::MAX),
+        total_pages: u32::try_from(total_pages).unwrap_or(u32::MAX),
         more_available: cur < total_pages,
     }
 }

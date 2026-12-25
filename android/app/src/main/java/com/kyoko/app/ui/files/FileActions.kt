@@ -65,6 +65,10 @@ class FileActionsState(private val scope: CoroutineScope) {
         private set
 
     fun requestSaveZip(tempZip: File, suggestedName: String) {
+        val prev = pendingZipSave?.first
+        if (prev != null && prev != tempZip) {
+            runCatching { prev.delete() }
+        }
         pendingZipSave = tempZip to suggestedName
     }
 
@@ -122,7 +126,13 @@ fun FileActionsHost(
                 if (move) {
                     if (request.root.isFile) {
                         withContext(Dispatchers.IO) {
-                            FileTransfer.copyToDocument(context, request.root, target, report)
+                            FileTransfer.copyToDocument(
+                                context = context,
+                                source = request.root,
+                                target = target,
+                                requireVerifiedIdentity = true,
+                                onProgress = report,
+                            )
                         }
                         request.releaseSource()
                         val removed = withContext(Dispatchers.IO) {
@@ -136,6 +146,11 @@ fun FileActionsHost(
                             !removed,
                         )
                     } else {
+                        withContext(Dispatchers.IO) {
+                            val dest = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, target)
+                                ?: error("Cannot open that folder.")
+                            check(dest.isDirectory && dest.canWrite()) { "Cannot write to that folder." }
+                        }
                         request.releaseSource()
                         val removed = withContext(Dispatchers.IO) {
                             FileTransfer.moveToTree(context, request.root, target, protectedRoots(), report)
@@ -149,7 +164,13 @@ fun FileActionsHost(
                 } else {
                     withContext(Dispatchers.IO) {
                         if (request.root.isFile) {
-                            FileTransfer.copyToDocument(context, request.root, target, report)
+                            FileTransfer.copyToDocument(
+                                context = context,
+                                source = request.root,
+                                target = target,
+                                requireVerifiedIdentity = false,
+                                onProgress = report,
+                            )
                         } else {
                             FileTransfer.copyToTree(context, request.root, target, report)
                         }

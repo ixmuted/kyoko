@@ -46,6 +46,7 @@ import com.kyoko.app.util.Formatters
 import com.kyoko.app.util.MediaExportHelper
 import com.kyoko.app.util.MediaKind
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -92,9 +93,21 @@ fun FilesSheet(
     onToast: (String, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var files by remember(target) { mutableStateOf<List<File>?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var pendingDelete by remember { mutableStateOf<File?>(null) }
+
+    fun openSafely(file: File) {
+        scope.launch {
+            val blocked = withContext(Dispatchers.IO) { MediaExportHelper.isBlockedExecutable(file) }
+            if (blocked) {
+                onToast("Blocked opening potentially unsafe executable file", true)
+            } else if (!openFile(context, file)) {
+                onToast("No app can open this file", true)
+            }
+        }
+    }
 
     LaunchedEffect(target, reload, actions.busy.size) {
         val root = target?.root ?: return@LaunchedEffect
@@ -133,9 +146,7 @@ fun FilesSheet(
                                 index = idx,
                                 count = list.size,
                                 contentPadding = 12.dp,
-                                onClick = {
-                                    if (MediaExportHelper.isBlockedExecutable(file)) onToast("Blocked opening potentially unsafe executable file", true) else if (!openFile(context, file)) onToast("No app can open this file", true)
-                                },
+                                onClick = { openSafely(file) },
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -155,7 +166,7 @@ fun FilesSheet(
                                     KebabButton(items = {
                                         listOf(
                                             KyokoMenuItem("open", "Open", KyokoIconName.FolderOpen) {
-                                                if (MediaExportHelper.isBlockedExecutable(file)) onToast("Blocked opening potentially unsafe executable file", true) else if (!openFile(context, file)) onToast("No app can open this file", true)
+                                                openSafely(file)
                                             },
                                             KyokoMenuItem("save", "Save to…", KyokoIconName.Save) {
                                                 actions.requestSave(SaveRequest(key, file.name, file))

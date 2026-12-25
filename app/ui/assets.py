@@ -314,19 +314,39 @@ QR_JS = r"""
     var FMT_L = [0x77c4, 0x72f3, 0x7daa, 0x789d, 0x662f, 0x6318, 0x6c41, 0x6976];
 
     function utf8Bytes(str) {
-      var out = [], s = String(str || '');
+      var s = String(str || '');
+      if (typeof TextEncoder !== 'undefined') {
+        return Array.from(new TextEncoder().encode(s));
+      }
+      var out = [];
       for (var i = 0; i < s.length; i++) {
         var c = s.charCodeAt(i);
+        if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+          var next = s.charCodeAt(i + 1);
+          if (next >= 0xdc00 && next <= 0xdfff) {
+            c = 0x10000 + ((c - 0xd800) << 10) + (next - 0xdc00);
+            i++;
+          } else {
+            c = 0xfffd;
+          }
+        } else if (c >= 0xdc00 && c <= 0xdfff) {
+          c = 0xfffd;
+        }
         if (c < 0x80) out.push(c);
         else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
-        else out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+        else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+        else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
       }
       return out;
     }
 
     function encodeQr(text) {
       var bytes = utf8Bytes(text);
-      if (bytes.length > 455) bytes = bytes.slice(0, 455);
+      if (bytes.length > 455) {
+        var cut = 455;
+        while (cut > 0 && (bytes[cut] & 0xc0) === 0x80) cut--;
+        bytes = bytes.slice(0, cut);
+      }
       var ver = 1;
       for (; ver < VER_INFO.length; ver++) {
         var cap = VER_INFO[ver][0] - (ver < 10 ? 2 : 3);

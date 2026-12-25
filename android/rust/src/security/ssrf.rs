@@ -1,40 +1,148 @@
-use std::net::{IpAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
+use std::time::Duration;
 use url::Url;
 
 pub fn is_non_public_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             let oct = v4.octets();
-            let cgnat = oct[0] == 100 && (64..=127).contains(&oct[1]);
+            let this_net = oct[0] == 0; // 0.0.0.0/8
+            let cgnat = oct[0] == 100 && (64..=127).contains(&oct[1]); // 100.64.0.0/10
+            let ietf_proto = oct[0] == 192 && oct[1] == 0 && oct[2] == 0; // 192.0.0.0/24
+            let test_net_1 = oct[0] == 192 && oct[1] == 0 && oct[2] == 2; // 192.0.2.0/24
+            let benchmark = oct[0] == 198 && (18..=19).contains(&oct[1]); // 198.18.0.0/15
+            let test_net_2 = oct[0] == 198 && oct[1] == 51 && oct[2] == 100; // 198.51.100.0/24
+            let test_net_3 = oct[0] == 203 && oct[1] == 0 && oct[2] == 113; // 203.0.113.0/24
+            let reserved = oct[0] >= 240; // 240.0.0.0/4 (includes 255.255.255.255)
             v4.is_private()
                 || v4.is_loopback()
                 || v4.is_link_local()
                 || v4.is_multicast()
                 || v4.is_broadcast()
                 || v4.is_unspecified()
+                || this_net
                 || cgnat
+                || ietf_proto
+                || test_net_1
+                || benchmark
+                || test_net_2
+                || test_net_3
+                || reserved
         }
         IpAddr::V6(v6) => {
             if let Some(v4) = v6.to_ipv4_mapped() {
                 return is_non_public_ip(IpAddr::V4(v4));
             }
             let seg = v6.segments();
+            // ::/96 (deprecated IPv4-compatible embedded IPv4, includes :: and ::1)
+            if seg[0] == 0 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0 && seg[4] == 0 && seg[5] == 0
+            {
+                let embedded = Ipv4Addr::new(
+                    (seg[6] >> 8) as u8,
+                    (seg[6] & 0xff) as u8,
+                    (seg[7] >> 8) as u8,
+                    (seg[7] & 0xff) as u8,
+                );
+                let _ = embedded;
+                return true;
+            }
+            // 64:ff9b::/96 (NAT64 well-known prefix)
+            let nat64_wk = seg[0] == 0x0064
+                && seg[1] == 0xff9b
+                && seg[2] == 0
+                && seg[3] == 0
+                && seg[4] == 0
+                && seg[5] == 0;
+            // 64:ff9b:1::/48 (NAT64 local-use)
+            let nat64_local = seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2] == 0x0001;
+            // 100::/64 (discard-only)
+            let discard = seg[0] == 0x0100 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0;
+            // 2001:0000::/32 (Teredo)
+            let teredo = seg[0] == 0x2001 && seg[1] == 0x0000;
+            // 2001:2::/48 (benchmarking)
+            let bench6 = seg[0] == 0x2001 && seg[1] == 0x0002 && seg[2] == 0x0000;
+            // 2001:10::/28 (ORCHID)
+            let orchid = seg[0] == 0x2001 && (seg[1] & 0xfff0) == 0x0010;
+            // 2001:20::/28 (ORCHIDv2)
+            let orchid2 = seg[0] == 0x2001 && (seg[1] & 0xfff0) == 0x0020;
+            // 2001:db8::/32 (documentation)
+            let doc6 = seg[0] == 0x2001 && seg[1] == 0x0db8;
+            // 2002::/16 (6to4)
+            let six_to_four = seg[0] == 0x2002;
+            // fc00::/7 (ULA)
             let ula = (seg[0] & 0xfe00) == 0xfc00;
+            // fe80::/10 (link-local)
             let link_local = (seg[0] & 0xffc0) == 0xfe80;
-            v6.is_loopback() || v6.is_multicast() || v6.is_unspecified() || ula || link_local
+            // fec0::/10 (deprecated site-local)
+            let site_local = (seg[0] & 0xffc0) == 0xfec0;
+
+            v6.is_loopback()
+                || v6.is_multicast()
+                || v6.is_unspecified()
+                || nat64_wk
+                || nat64_local
+                || discard
+                || teredo
+                || bench6
+                || orchid
+                || orchid2
+                || doc6
+                || six_to_four
+                || ula
+                || link_local
+                || site_local
         }
     }
 }
 
-pub fn validate_and_resolve_external_url(
-    raw_url: &str,
-) -> Result<(String, String, Vec<std::net::SocketAddr>), String> {
+pub fn has_disallowed_scheme_prefix(s: &str) -> bool {
+    if s.contains("://") {
+        return false;
+    }
+    let Some((prefix, rest)) = s.split_once(':') else {
+        return false;
+    };
+    let mut chars = prefix.chars();
+    let valid_scheme = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+    if !valid_scheme {
+        return false;
+    }
+    if prefix.eq_ignore_ascii_case("http") || prefix.eq_ignore_ascii_case("https") {
+        return false;
+    }
+    // Allow bare host:port (e.g. example.com:8080/path) while rejecting file:, javascript:, data:, ftp:, etc.
+    let authority_tail = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let looks_like_port = !authority_tail.is_empty()
+        && authority_tail.chars().all(|c| c.is_ascii_digit())
+        && authority_tail.parse::<u16>().is_ok();
+    !looks_like_port
+}
+
+fn is_blocked_hostname(host: &str) -> bool {
+    host.is_empty()
+        || host == "localhost"
+        || host == "localhost.localdomain"
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+        || host.ends_with(".localhost")
+}
+
+pub fn normalize_host_for_check(raw_host: &str) -> String {
+    raw_host
+        .trim()
+        .trim_matches(|c| c == '[' || c == ']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+}
+
+pub fn validate_external_url_no_dns(raw_url: &str) -> Result<Url, String> {
     let mut s = raw_url.trim().to_string();
     if s.is_empty() {
         return Err("Empty URL.".to_string());
     }
-    if s.to_ascii_lowercase().starts_with("magnet:?") {
-        return Ok((s, String::new(), Vec::new()));
+    if has_disallowed_scheme_prefix(&s) {
+        return Err("Only http:// and https:// URLs are allowed.".to_string());
     }
     if !s.contains("://") {
         s = format!("https://{s}");
@@ -44,27 +152,39 @@ pub fn validate_and_resolve_external_url(
     if scheme != "http" && scheme != "https" {
         return Err("Only http:// and https:// URLs are allowed.".to_string());
     }
-    let host = parsed
-        .host_str()
-        .unwrap_or("")
-        .trim()
-        .trim_matches(|c| c == '[' || c == ']')
-        .to_ascii_lowercase();
-    if host.is_empty()
-        || host == "localhost"
-        || host == "localhost.localdomain"
-        || host.ends_with(".local")
-        || host.ends_with(".internal")
-        || host.ends_with(".localhost")
-    {
+    let host = normalize_host_for_check(parsed.host_str().unwrap_or(""));
+    if is_blocked_hostname(&host) {
         return Err("Blocked local/internal hostname (SSRF protection).".to_string());
     }
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        if is_non_public_ip(ip) {
+            return Err(format!("Blocked non-public IP ({ip}) by SSRF guard."));
+        }
+    }
+    Ok(parsed)
+}
+
+pub fn validate_and_resolve_external_url(
+    raw_url: &str,
+) -> Result<(String, String, Vec<SocketAddr>), String> {
+    let s = raw_url.trim();
+    if s.is_empty() {
+        return Err("Empty URL.".to_string());
+    }
+    if s.as_bytes()
+        .get(..8)
+        .is_some_and(|b| b.eq_ignore_ascii_case(b"magnet:?"))
+    {
+        return Ok((s.to_string(), String::new(), Vec::new()));
+    }
+    let parsed = validate_external_url_no_dns(s)?;
+    let host = normalize_host_for_check(parsed.host_str().unwrap_or(""));
     let port = parsed.port_or_known_default().unwrap_or(443);
     let resolved = if let Ok(ip) = host.parse::<IpAddr>() {
         if is_non_public_ip(ip) {
             return Err(format!("Blocked non-public IP ({ip}) by SSRF guard."));
         }
-        vec![std::net::SocketAddr::new(ip, port)]
+        vec![SocketAddr::new(ip, port)]
     } else {
         let addrs: Vec<_> = (host.as_str(), port)
             .to_socket_addrs()
@@ -80,9 +200,181 @@ pub fn validate_and_resolve_external_url(
         }
         addrs
     };
-    Ok((s, host, resolved))
+    Ok((parsed.as_str().to_string(), host, resolved))
 }
 
 pub fn validate_safe_external_url(raw_url: &str) -> Result<String, String> {
     validate_and_resolve_external_url(raw_url).map(|(s, _, _)| s)
+}
+
+/// Validates a tracker or web-seed URL without issuing DNS queries.
+pub fn is_safe_endpoint_url(raw_url: &str, allowed_schemes: &[&str]) -> bool {
+    let Ok(parsed) = Url::parse(raw_url.trim()) else {
+        return false;
+    };
+    let scheme = parsed.scheme().to_ascii_lowercase();
+    if !allowed_schemes.iter().any(|s| *s == scheme) {
+        return false;
+    }
+    let host = normalize_host_for_check(parsed.host_str().unwrap_or(""));
+    if is_blocked_hostname(&host) {
+        return false;
+    }
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        if is_non_public_ip(ip) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Rewrites `socks5://` / `socks4://` to remote-DNS variants when privacy/anon mode is enabled.
+pub fn coerce_proxy_for_privacy(proxy: &str, force_remote_dns: bool) -> String {
+    let trimmed = proxy.trim();
+    if trimmed.is_empty() || !force_remote_dns {
+        return trimmed.to_string();
+    }
+    if trimmed
+        .as_bytes()
+        .get(..9)
+        .is_some_and(|b| b.eq_ignore_ascii_case(b"socks5://"))
+    {
+        return format!("socks5h://{}", &trimmed[9..]);
+    }
+    if trimmed
+        .as_bytes()
+        .get(..9)
+        .is_some_and(|b| b.eq_ignore_ascii_case(b"socks4://"))
+    {
+        return format!("socks4a://{}", &trimmed[9..]);
+    }
+    trimmed.to_string()
+}
+
+pub async fn read_body_limited(resp: &mut reqwest::Response, max_bytes: usize) -> Result<Vec<u8>, String> {
+    if let Some(cl) = resp.content_length() {
+        if cl > max_bytes as u64 {
+            return Err(format!("Response exceeds maximum allowed size ({max_bytes} bytes)."));
+        }
+    }
+    let mut out = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| format!("Read failed: {e}"))? {
+        if out.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(format!("Response exceeds maximum allowed size ({max_bytes} bytes)."));
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+/// Hardened HTTP(S) fetch helper:
+/// - When `active_proxy` is set, skips local DNS resolution, coerces SOCKS schemes to remote-DNS
+///   variants if `force_remote_dns` is set, and fails closed if the proxy URL is invalid.
+/// - Disables automatic redirects and validates every redirect hop manually (max 5 hops),
+///   pinning resolved `SocketAddr`s on each direct hop to prevent DNS rebinding.
+/// - Enforces an upfront Content-Length check and streaming cumulative byte limit.
+pub async fn fetch_url_bytes_hardened(
+    raw_url: &str,
+    active_proxy: &str,
+    force_remote_dns: bool,
+    timeout: Duration,
+    user_agent: &str,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    const MAX_HOPS: usize = 5;
+    let eff_proxy = coerce_proxy_for_privacy(active_proxy, force_remote_dns);
+    let mut current_url = raw_url.trim().to_string();
+
+    for hop in 0..=MAX_HOPS {
+        let mut builder = reqwest::Client::builder()
+            .connect_timeout(timeout.min(Duration::from_secs(10)))
+            .timeout(timeout)
+            .user_agent(user_agent)
+            .redirect(reqwest::redirect::Policy::none());
+
+        let parsed_for_join: Url;
+        let send_url: String;
+
+        if !eff_proxy.is_empty() {
+            let parsed = validate_external_url_no_dns(&current_url)?;
+            let px = reqwest::Proxy::all(&eff_proxy)
+                .map_err(|e| format!("Invalid proxy configuration (fail-closed): {e}"))?;
+            builder = builder.proxy(px);
+            send_url = parsed.as_str().to_string();
+            parsed_for_join = parsed;
+        } else {
+            let candidate = current_url.clone();
+            let (safe, host, addrs) = tokio::task::spawn_blocking(move || {
+                validate_and_resolve_external_url(&candidate)
+            })
+            .await
+            .map_err(|e| format!("Resolver task failed: {e}"))??;
+            if safe
+                .as_bytes()
+                .get(..8)
+                .is_some_and(|b| b.eq_ignore_ascii_case(b"magnet:?"))
+            {
+                return Err("Only http:// and https:// URLs can be fetched.".to_string());
+            }
+            parsed_for_join = Url::parse(&safe).map_err(|e| format!("Invalid URL: {e}"))?;
+            if !host.is_empty() && !addrs.is_empty() {
+                builder = builder.resolve_to_addrs(&host, &addrs);
+            }
+            send_url = safe;
+        }
+
+        let client = builder
+            .build()
+            .map_err(|e| format!("Network client error: {e}"))?;
+        let mut resp = client
+            .get(&send_url)
+            .send()
+            .await
+            .map_err(|e| format!("Fetch failed: {e}"))?;
+
+        if resp.status().is_redirection() {
+            if hop >= MAX_HOPS {
+                return Err("Too many redirects (SSRF guard).".to_string());
+            }
+            let loc = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .ok_or_else(|| "Redirect missing Location header.".to_string())?;
+            let next = parsed_for_join
+                .join(loc.trim())
+                .map_err(|e| format!("Invalid redirect URL: {e}"))?;
+            current_url = next.as_str().to_string();
+            continue;
+        }
+
+        if !resp.status().is_success() {
+            return Err(format!("Source returned HTTP {}", resp.status().as_u16()));
+        }
+
+        return read_body_limited(&mut resp, max_bytes).await;
+    }
+
+    Err("Too many redirects (SSRF guard).".to_string())
+}
+
+pub async fn fetch_url_text_hardened(
+    raw_url: &str,
+    active_proxy: &str,
+    force_remote_dns: bool,
+    timeout: Duration,
+    user_agent: &str,
+    max_bytes: usize,
+) -> Result<String, String> {
+    let bytes = fetch_url_bytes_hardened(
+        raw_url,
+        active_proxy,
+        force_remote_dns,
+        timeout,
+        user_agent,
+        max_bytes,
+    )
+    .await?;
+    Ok(String::from_utf8(bytes)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }

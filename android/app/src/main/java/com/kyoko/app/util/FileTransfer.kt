@@ -15,8 +15,19 @@ import java.io.OutputStream
 object FileTransfer {
 
     /** Call on Dispatchers.IO. Throws on failure; the source is never modified. */
-    suspend fun copyToDocument(context: Context, source: File, target: Uri, onProgress: (Float) -> Unit) {
-        check(!isSameFile(context, source, target)) { "That is the original file. Pick another folder." }
+    suspend fun copyToDocument(
+        context: Context,
+        source: File,
+        target: Uri,
+        requireVerifiedIdentity: Boolean = false,
+        onProgress: (Float) -> Unit,
+    ) {
+        val same = checkSameFile(context, source, target)
+        if (same == true) error("That is the original file. Pick another folder.")
+        if (requireVerifiedIdentity && same == null) {
+            error("Cannot verify destination is separate from the original file. Pick another folder.")
+        }
+        val preExistingSize = existingSize(context, target)
         try {
             val out = runCatching { context.contentResolver.openOutputStream(target, "wt") }.getOrNull()
                 ?: context.contentResolver.openOutputStream(target)
@@ -24,7 +35,9 @@ object FileTransfer {
             val copied = out.use { sink -> source.inputStream().use { pump(it, sink, source.length(), onProgress) } }
             check(copied == source.length()) { "The copy is incomplete." }
         } catch (t: Throwable) {
-            runCatching { DocumentsContract.deleteDocument(context.contentResolver, target) }
+            if (preExistingSize == 0L) {
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, target) }
+            }
             throw t
         }
     }
@@ -44,6 +57,7 @@ object FileTransfer {
         val files = ContentFiles.listFiles(root)
         check(files.isNotEmpty()) { "There are no files to move." }
         val destination = DocumentFile.fromTreeUri(context, tree) ?: error("Cannot open that folder.")
+        check(destination.isDirectory && destination.canWrite()) { "Cannot write to that folder." }
         val total = files.sumOf { it.length() }.coerceAtLeast(1L)
         var done = 0L
         var allDeleted = true
@@ -66,7 +80,7 @@ object FileTransfer {
             } else {
                 ""
             }
-            val (doc, createdNew) = resolveTarget(context, folderFor(relative), file)
+            val (doc, createdNew) = resolveTarget(context, folderFor(relative), file, requireVerifiedIdentity = true)
             try {
                 val out = openTruncatedOutput(context, doc) ?: error("Cannot write ${file.name}.")
                 val expected = file.length()
@@ -125,7 +139,7 @@ object FileTransfer {
                 } else {
                     ""
                 }
-                val (doc, createdNew) = resolveTarget(context, folderFor(relative), file)
+                val (doc, createdNew) = resolveTarget(context, folderFor(relative), file, requireVerifiedIdentity = false)
                 if (createdNew) created.add(doc)
                 val out = openTruncatedOutput(context, doc) ?: error("Cannot write ${file.name}.")
                 val copied = out.use { sink ->
@@ -168,11 +182,20 @@ object FileTransfer {
      * Finds an existing file with [source.name] in [parent] to overwrite in place (avoiding
      * `name (1).ext` duplicates) and blocks writing onto the exact same inode.
      */
-    private fun resolveTarget(context: Context, parent: DocumentFile, source: File): Pair<DocumentFile, Boolean> {
+    private fun resolveTarget(
+        context: Context,
+        parent: DocumentFile,
+        source: File,
+        requireVerifiedIdentity: Boolean,
+    ): Pair<DocumentFile, Boolean> {
         val existing = parent.findFile(source.name)
         if (existing != null) {
-            check(!isSameFile(context, source, existing.uri)) {
-                "Those files are already in that folder. Pick another folder."
+            val same = checkSameFile(context, source, existing.uri)
+            if (same == true) {
+                error("Those files are already in that folder. Pick another folder.")
+            }
+            if (requireVerifiedIdentity && same == null) {
+                error("Cannot verify destination ${source.name} is separate from the original. Pick another folder.")
             }
             if (existing.isFile) {
                 return existing to false
@@ -187,12 +210,18 @@ object FileTransfer {
         runCatching { context.contentResolver.openOutputStream(doc.uri, "wt") }.getOrNull()
             ?: context.contentResolver.openOutputStream(doc.uri)
 
-    /** Writing onto the source would truncate it, so compare the underlying inodes first. */
-    private fun isSameFile(context: Context, source: File, target: Uri): Boolean = runCatching {
+    private fun existingSize(context: Context, target: Uri): Long? = runCatching {
+        context.contentResolver.openFileDescriptor(target, "r")?.use {
+            Os.fstat(it.fileDescriptor).st_size
+        } ?: DocumentFile.fromSingleUri(context, target)?.length()
+    }.getOrNull()
+
+    /** Writing onto the source would truncate it, so compare the underlying inodes first. Null if unverifiable. */
+    private fun checkSameFile(context: Context, source: File, target: Uri): Boolean? = runCatching {
         context.contentResolver.openFileDescriptor(target, "r")?.use {
             val a = Os.fstat(it.fileDescriptor)
             val b = Os.stat(source.absolutePath)
             a.st_ino == b.st_ino && a.st_dev == b.st_dev
-        } ?: false
-    }.getOrDefault(false)
+        }
+    }.getOrNull()
 }

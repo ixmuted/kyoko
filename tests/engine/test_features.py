@@ -148,7 +148,9 @@ class TestKyokoV2Features(unittest.TestCase):
                     data = json.loads(r.read().decode("utf-8"))
                     self.assertTrue(data.get("ok"))
                     self.assertEqual(str(data.get("app", "")).lower(), "kyoko")
-                    self.assertEqual(data.get("token"), srv.token)
+                    self.assertEqual(data.get("scope"), "extension")
+                    self.assertTrue(str(data.get("token", "")).startswith("kye_"))
+                    self.assertNotEqual(data.get("token"), srv.token)
                     self.assertEqual(data.get("torrent_engine_mode"), "auto")
             finally:
                 srv.stop()

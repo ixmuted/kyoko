@@ -1,10 +1,22 @@
 use crate::config::HistoryItem;
-use crate::engine::{ActionResult, FileEntry, JobDetails, JobMeta, KyokoEngine, PeerEntry};
-use crate::util::{build_canonical_magnet, extract_info_hash, extract_magnet_name, parse_batch_inputs, DEFAULT_TRACKERS};
+use crate::engine::{
+    filtered_default_trackers, is_kill_switch_blocking_unproxied, safe_job_file_path, ActionResult,
+    FileEntry, JobDetails, JobMeta, KyokoEngine, PeerEntry,
+};
+use crate::security::{
+    coerce_proxy_for_privacy, fetch_url_bytes_hardened, is_safe_endpoint_url,
+};
+use crate::util::{
+    build_canonical_magnet, extract_info_hash, extract_magnet_name, is_magnet_uri,
+    parse_batch_inputs,
+};
 use librqbit::{AddTorrent, AddTorrentOptions};
 use std::collections::HashSet;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const MAX_TORRENT_FILE_BYTES: usize = 20 * 1024 * 1024;
+const MAX_HISTORY_ENTRIES: usize = 2000;
 
 impl KyokoEngine {
     fn infer_category(&self, name: &str, requested: &str) -> String {
@@ -29,7 +41,7 @@ impl KyokoEngine {
         String::new()
     }
 
-    pub fn add_batch(
+    pub async fn add_batch_async(
         &self,
         raw_text: String,
         torrent_bytes_list: Vec<Vec<u8>>,
@@ -39,27 +51,62 @@ impl KyokoEngine {
         let cfg = self.settings.read().clone();
         let sess_opt = self.session.read().clone();
         let Some(sess) = sess_opt else {
+            if is_kill_switch_blocking_unproxied(&cfg) {
+                return ActionResult::fail(
+                    "Proxy Kill-Switch: configure a proxy before starting transfers.",
+                );
+            }
             return ActionResult::fail("BitTorrent session is initializing.");
         };
+
+        let anon = cfg.anonymous_mode || cfg.privacy_mask_ip;
+        let eff_proxy = coerce_proxy_for_privacy(&cfg.effective_proxy_url(), anon);
+        let proxied_or_anon = anon || !eff_proxy.is_empty();
+        let paused = start_paused || cfg.start_paused;
+
+        if !paused
+            && (is_kill_switch_blocking_unproxied(&cfg)
+                || self
+                    .kill_switch_tripped
+                    .load(std::sync::atomic::Ordering::Relaxed))
+        {
+            return ActionResult::fail(
+                "Proxy Kill-Switch: configure/restore proxy before starting transfers.",
+            );
+        }
 
         let inputs = parse_batch_inputs(&raw_text);
         let mut added = 0u32;
         let mut skipped = 0u32;
         let mut last_err: Option<String> = None;
 
+        let make_opts = || AddTorrentOptions {
+            paused,
+            overwrite: cfg.allow_overwrite,
+            trackers: if cfg.announce_to_all_trackers {
+                Some(filtered_default_trackers(proxied_or_anon))
+            } else {
+                None
+            },
+            ..Default::default()
+        };
+
         for raw in inputs {
             let uri = if raw.len() == 40 && raw.bytes().all(|b| b.is_ascii_hexdigit()) {
-                build_canonical_magnet(&raw, "", &[])
+                build_canonical_magnet(&raw, "", &filtered_default_trackers(proxied_or_anon))
             } else {
                 raw
             };
-            let is_http = uri.starts_with("http://") || uri.starts_with("https://");
-            if is_http {
-                if let Err(e) = crate::security::validate_safe_external_url(&uri) {
-                    last_err = Some(e);
-                    continue;
-                }
-            } else if !uri.starts_with("magnet:?") {
+            let is_http = uri
+                .as_bytes()
+                .get(..7)
+                .is_some_and(|b| b.eq_ignore_ascii_case(b"http://"))
+                || uri
+                    .as_bytes()
+                    .get(..8)
+                    .is_some_and(|b| b.eq_ignore_ascii_case(b"https://"));
+            let is_mag = is_magnet_uri(&uri);
+            if !is_http && !is_mag {
                 last_err = Some("Enter a valid magnet link, info-hash, or .torrent URL.".to_string());
                 continue;
             }
@@ -72,103 +119,82 @@ impl KyokoEngine {
                     }
                 }
             }
-            let paused = start_paused || cfg.start_paused;
-            let make_opts = || AddTorrentOptions {
-                paused,
-                overwrite: cfg.allow_overwrite,
-                trackers: if cfg.announce_to_all_trackers {
-                    Some(DEFAULT_TRACKERS.iter().map(|s| (*s).to_string()).collect())
-                } else {
-                    None
-                },
-                ..Default::default()
-            };
-            let mut res = self.runtime.block_on(sess.add_torrent(
-                AddTorrent::from_url(&uri),
-                Some(make_opts()),
-            ));
-            if res.is_err() && is_http {
-                if let Ok((safe_uri, host, addrs)) = crate::security::validate_and_resolve_external_url(&uri) {
-                    let mut builder = reqwest::Client::builder();
-                    let active_px = crate::search::indexers::current_search_proxy();
-                    if !active_px.is_empty() {
-                        if let Ok(px) = reqwest::Proxy::all(&active_px) {
-                            builder = builder.proxy(px);
-                        }
+
+            // NEVER pass HTTP(S) URLs to AddTorrent::from_url; fetch through our hardened SSRF/proxy helper.
+            let res = if is_http {
+                match fetch_url_bytes_hardened(
+                    &uri,
+                    &eff_proxy,
+                    anon,
+                    Duration::from_secs(12),
+                    "Kyoko/1.2",
+                    MAX_TORRENT_FILE_BYTES,
+                )
+                .await
+                {
+                    Ok(bytes) if bytes.len() > 2 => {
+                        sess.add_torrent(AddTorrent::from_bytes(bytes), Some(make_opts()))
+                            .await
                     }
-                    builder = builder
-                        .timeout(std::time::Duration::from_secs(12))
-                        .user_agent("Kyoko/1.2")
-                        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                            if attempt.previous().len() >= 5 {
-                                attempt.error("Too many redirects (SSRF guard).")
-                            } else if let Err(msg) = crate::security::validate_safe_external_url(attempt.url().as_str()) {
-                                attempt.error(msg)
-                            } else {
-                                attempt.follow()
-                            }
-                        }));
-                    if !host.is_empty() && !addrs.is_empty() && active_px.is_empty() {
-                        builder = builder.resolve_to_addrs(&host, &addrs);
+                    Ok(_) => {
+                        last_err = Some("Downloaded .torrent file was empty or invalid.".to_string());
+                        continue;
                     }
-                    if let Ok(c) = builder.build() {
-                        if let Ok(resp) = self.runtime.block_on(c.get(&safe_uri).send()) {
-                            if resp.status().is_success() {
-                                if let Ok(bytes) = self.runtime.block_on(resp.bytes()) {
-                                    if bytes.len() > 2 && bytes.len() <= 20 * 1024 * 1024 {
-                                        res = self.runtime.block_on(sess.add_torrent(
-                                            AddTorrent::from_bytes(bytes.to_vec()),
-                                            Some(make_opts()),
-                                        ));
-                                    }
-                                }
-                            }
-                        }
+                    Err(e) => {
+                        last_err = Some(e);
+                        continue;
                     }
                 }
-            }
+            } else {
+                sess.add_torrent(AddTorrent::from_url(&uri), Some(make_opts()))
+                    .await
+            };
+
             match res {
                 Ok(resp) => {
                     if let Some(handle) = resp.into_handle() {
                         let ih = handle.info_hash().as_string();
-                        if !self.jobs.read().iter().any(|j| j.info_hash == ih) {
-                            let nm = handle
-                                .name()
-                                .or_else(|| extract_magnet_name(&uri))
-                                .unwrap_or_else(|| ih.clone());
-                            let cat = self.infer_category(&nm, &category);
-                            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-                            self.jobs.write().push(JobMeta {
-                                id: format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
-                                rqbit_id: Some(handle.id()),
-                                name: nm.clone(),
-                                category: cat,
-                                source_uri: uri,
-                                torrent_path: String::new(),
-                                info_hash: ih,
-                                job_dir: handle.output_folder().to_string_lossy().to_string(),
-                                sequential: cfg.sequential,
-                                super_seeding: false,
-                                dl_limit: "0".to_string(),
-                                ul_limit: "0".to_string(),
-                                user_paused: paused,
-                                created_at: now,
-                                completed_at: 0,
-                                manual_seed_override: false,
-                                notified_complete: false,
-                                notified_error: false,
-
-                                malware_detected: false,
-
-                                malware_reason: String::new(),
-
-                                mw_names_scanned: false,
-
-                                last_mw_scan: 0,
-                                last_note: String::new(),
-                            });
-                            self.log("info", &format!("Added transfer: {nm}"));
+                        if self.jobs.read().iter().any(|j| j.info_hash == ih) {
+                            skipped += 1;
+                            continue;
                         }
+                        let nm = handle
+                            .name()
+                            .or_else(|| extract_magnet_name(&uri))
+                            .unwrap_or_else(|| ih.clone());
+                        let cat = self.infer_category(&nm, &category);
+                        let now = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .map(|d| d.as_secs() as i64)
+                            .unwrap_or(0);
+                        self.jobs.write().push(JobMeta {
+                            id: format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
+                            rqbit_id: Some(handle.id()),
+                            name: nm.clone(),
+                            category: cat,
+                            source_uri: uri,
+                            torrent_path: String::new(),
+                            info_hash: ih,
+                            job_dir: handle.output_folder().to_string_lossy().to_string(),
+                            sequential: cfg.sequential,
+                            super_seeding: false,
+                            dl_limit: "0".to_string(),
+                            ul_limit: "0".to_string(),
+                            user_paused: paused,
+                            created_at: now,
+                            completed_at: 0,
+                            manual_seed_override: false,
+                            manual_name: false,
+                            is_upload_owned: false,
+                            notified_complete: false,
+                            notified_error: false,
+                            malware_detected: false,
+                            malware_reason: String::new(),
+                            mw_names_scanned: false,
+                            last_mw_scan: 0,
+                            last_note: String::new(),
+                        });
+                        self.log("info", &format!("Added transfer: {nm}"));
                         added += 1;
                     }
                 }
@@ -180,54 +206,55 @@ impl KyokoEngine {
         }
 
         for bytes in torrent_bytes_list {
-            let paused = start_paused || cfg.start_paused;
-            let res = self.runtime.block_on(sess.add_torrent(
-                AddTorrent::from_bytes(bytes),
-                Some(AddTorrentOptions {
-                    paused,
-                    overwrite: cfg.allow_overwrite,
-                    ..Default::default()
-                }),
-            ));
+            if bytes.len() <= 2 || bytes.len() > MAX_TORRENT_FILE_BYTES {
+                last_err = Some("Invalid .torrent file size.".to_string());
+                continue;
+            }
+            let res = sess
+                .add_torrent(AddTorrent::from_bytes(bytes), Some(make_opts()))
+                .await;
             match res {
                 Ok(resp) => {
                     if let Some(handle) = resp.into_handle() {
                         let ih = handle.info_hash().as_string();
-                        if !self.jobs.read().iter().any(|j| j.info_hash == ih) {
-                            let nm = handle.name().unwrap_or_else(|| ih.clone());
-                            let cat = self.infer_category(&nm, &category);
-                            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-                            self.jobs.write().push(JobMeta {
-                                id: format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
-                                rqbit_id: Some(handle.id()),
-                                name: nm.clone(),
-                                category: cat,
-                                source_uri: String::new(),
-                                torrent_path: String::new(),
-                                info_hash: ih,
-                                job_dir: handle.output_folder().to_string_lossy().to_string(),
-                                sequential: cfg.sequential,
-                                super_seeding: false,
-                                dl_limit: "0".to_string(),
-                                ul_limit: "0".to_string(),
-                                user_paused: paused,
-                                created_at: now,
-                                completed_at: 0,
-                                manual_seed_override: false,
-                                notified_complete: false,
-                                notified_error: false,
-
-                                malware_detected: false,
-
-                                malware_reason: String::new(),
-
-                                mw_names_scanned: false,
-
-                                last_mw_scan: 0,
-                                last_note: String::new(),
-                            });
-                            self.log("info", &format!("Imported .torrent: {nm}"));
+                        if self.jobs.read().iter().any(|j| j.info_hash == ih) {
+                            skipped += 1;
+                            continue;
                         }
+                        let nm = handle.name().unwrap_or_else(|| ih.clone());
+                        let cat = self.infer_category(&nm, &category);
+                        let now = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .map(|d| d.as_secs() as i64)
+                            .unwrap_or(0);
+                        self.jobs.write().push(JobMeta {
+                            id: format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
+                            rqbit_id: Some(handle.id()),
+                            name: nm.clone(),
+                            category: cat,
+                            source_uri: String::new(),
+                            torrent_path: String::new(),
+                            info_hash: ih,
+                            job_dir: handle.output_folder().to_string_lossy().to_string(),
+                            sequential: cfg.sequential,
+                            super_seeding: false,
+                            dl_limit: "0".to_string(),
+                            ul_limit: "0".to_string(),
+                            user_paused: paused,
+                            created_at: now,
+                            completed_at: 0,
+                            manual_seed_override: false,
+                            manual_name: false,
+                            is_upload_owned: false,
+                            notified_complete: false,
+                            notified_error: false,
+                            malware_detected: false,
+                            malware_reason: String::new(),
+                            mw_names_scanned: false,
+                            last_mw_scan: 0,
+                            last_note: String::new(),
+                        });
+                        self.log("info", &format!("Imported .torrent: {nm}"));
                         added += 1;
                     }
                 }
@@ -250,8 +277,28 @@ impl KyokoEngine {
         out
     }
 
+    pub fn add_batch(
+        &self,
+        raw_text: String,
+        torrent_bytes_list: Vec<Vec<u8>>,
+        category: String,
+        start_paused: bool,
+    ) -> ActionResult {
+        self.runtime.block_on(self.add_batch_async(
+            raw_text,
+            torrent_bytes_list,
+            category,
+            start_paused,
+        ))
+    }
+
     pub fn pause_job(&self, job_id: &str) -> ActionResult {
-        let tid = self.jobs.read().iter().find(|j| j.id == job_id).and_then(|j| j.rqbit_id);
+        let tid = self
+            .jobs
+            .read()
+            .iter()
+            .find(|j| j.id == job_id)
+            .and_then(|j| j.rqbit_id);
         let (Some(sess), Some(id)) = (self.session.read().clone(), tid) else {
             return ActionResult::fail("Transfer handle not found.");
         };
@@ -271,7 +318,22 @@ impl KyokoEngine {
     }
 
     pub fn resume_job(&self, job_id: &str) -> ActionResult {
-        let tid = self.jobs.read().iter().find(|j| j.id == job_id).and_then(|j| j.rqbit_id);
+        let cfg = self.settings.read().clone();
+        if is_kill_switch_blocking_unproxied(&cfg)
+            || self
+                .kill_switch_tripped
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return ActionResult::fail(
+                "Proxy Kill-Switch: configure/restore proxy before resuming transfers.",
+            );
+        }
+        let tid = self
+            .jobs
+            .read()
+            .iter()
+            .find(|j| j.id == job_id)
+            .and_then(|j| j.rqbit_id);
         let (Some(sess), Some(id)) = (self.session.read().clone(), tid) else {
             return ActionResult::fail("Transfer handle not found.");
         };
@@ -302,13 +364,26 @@ impl KyokoEngine {
     }
 
     pub fn resume_all(&self) -> ActionResult {
+        let cfg = self.settings.read().clone();
+        if is_kill_switch_blocking_unproxied(&cfg)
+            || self
+                .kill_switch_tripped
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return ActionResult::fail(
+                "Proxy Kill-Switch: configure/restore proxy before resuming transfers.",
+            );
+        }
         let sess_opt = self.session.read().clone();
         let ids: Vec<String> = self
             .jobs
             .read()
             .iter()
             .filter(|j| {
-                let allow_seed = j.category.eq_ignore_ascii_case("Uploads") || j.manual_seed_override;
+                if j.malware_detected {
+                    return false;
+                }
+                let allow_seed = j.is_upload_owned || j.manual_seed_override;
                 if allow_seed {
                     return true;
                 }
@@ -335,24 +410,24 @@ impl KyokoEngine {
     }
 
     pub fn remove_job(&self, job_id: &str, delete_files: bool) -> ActionResult {
-        let removed_meta = {
-            let mut guard = self.jobs.write();
-            if let Some(pos) = guard.iter().position(|j| j.id == job_id) {
-                Some(guard.remove(pos))
-            } else {
-                None
-            }
-        };
-        let Some(jm) = removed_meta else {
+        let jm_opt = self.jobs.read().iter().find(|j| j.id == job_id).cloned();
+        let Some(jm) = jm_opt else {
             return ActionResult::fail("Transfer not found.");
         };
 
         if let (Some(sess), Some(tid)) = (self.session.read().clone(), jm.rqbit_id) {
-            let _ = self.runtime.block_on(sess.delete(tid.into(), delete_files));
+            if let Err(e) = self.runtime.block_on(sess.delete(tid.into(), delete_files)) {
+                return ActionResult::fail(format!("Failed removing transfer: {e}"));
+            }
         }
 
+        self.jobs.write().retain(|j| j.id != job_id);
+
         if !jm.notified_complete {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
             let mut hist = self.history.write();
             hist.retain(|existing| {
                 !(existing.id == jm.id
@@ -373,10 +448,18 @@ impl KyokoEngine {
                     job_dir: jm.job_dir.clone(),
                     added_at: jm.created_at,
                     finished_at: now,
-                    note: if delete_files { "Removed (files deleted)" } else { "Removed from queue" }.to_string(),
+                    note: if delete_files {
+                        "Removed (files deleted)"
+                    } else {
+                        "Removed from queue"
+                    }
+                    .to_string(),
                 },
             );
-            let _ = crate::config::save_json_vec(&self.state_dir, "history.json", &*hist);
+            if hist.len() > MAX_HISTORY_ENTRIES {
+                hist.truncate(MAX_HISTORY_ENTRIES);
+            }
+            self.save_history_if_persistent(&hist);
         }
 
         self.persist_queue();
@@ -402,7 +485,12 @@ impl KyokoEngine {
         res
     }
 
-    pub fn bulk_action(&self, sub_action: &str, job_ids: Vec<String>, delete_files: bool) -> ActionResult {
+    pub fn bulk_action(
+        &self,
+        sub_action: &str,
+        job_ids: Vec<String>,
+        delete_files: bool,
+    ) -> ActionResult {
         let mut count = 0u32;
         for id in job_ids {
             let ok = match sub_action {
@@ -443,10 +531,24 @@ impl KyokoEngine {
             });
         }
         self.persist_queue();
-        ActionResult::success(if direction == "up" { "Moved up in queue" } else { "Moved down in queue" })
+        ActionResult::success(if direction == "up" {
+            "Moved up in queue"
+        } else {
+            "Moved down in queue"
+        })
     }
 
     pub fn force_start(&self, job_id: &str) -> ActionResult {
+        let cfg = self.settings.read().clone();
+        if is_kill_switch_blocking_unproxied(&cfg)
+            || self
+                .kill_switch_tripped
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return ActionResult::fail(
+                "Proxy Kill-Switch: configure/restore proxy before starting transfers.",
+            );
+        }
         let tid = {
             let mut guard = self.jobs.write();
             let Some(jm) = guard.iter_mut().find(|j| j.id == job_id) else {
@@ -478,11 +580,14 @@ impl KyokoEngine {
                 if let Some(mgr) = sess.get(tid.into()) {
                     let was_paused = meta.user_paused;
                     let _ = self.runtime.block_on(sess.pause(&mgr));
-                    std::thread::sleep(std::time::Duration::from_millis(120));
+                    std::thread::sleep(Duration::from_millis(120));
                     if !was_paused {
                         let _ = self.runtime.block_on(sess.unpause(&mgr));
                     }
-                    self.log("info", &format!("Piece verification requested for {}", meta.name));
+                    self.log(
+                        "info",
+                        &format!("Piece verification requested for {}", meta.name),
+                    );
                     return ActionResult::success("Piece recheck triggered");
                 }
             }
@@ -499,11 +604,14 @@ impl KyokoEngine {
             if let Some(tid) = meta.rqbit_id {
                 if let Some(mgr) = sess.get(tid.into()) {
                     let _ = self.runtime.block_on(sess.pause(&mgr));
-                    std::thread::sleep(std::time::Duration::from_millis(120));
+                    std::thread::sleep(Duration::from_millis(120));
                     if !meta.user_paused {
                         let _ = self.runtime.block_on(sess.unpause(&mgr));
                     }
-                    self.log("info", &format!("Tracker reannounce triggered for {}", meta.name));
+                    self.log(
+                        "info",
+                        &format!("Tracker reannounce triggered for {}", meta.name),
+                    );
                     return ActionResult::success("Reannounce sent to trackers");
                 }
             }
@@ -521,19 +629,45 @@ impl KyokoEngine {
         let name = jm.name.clone();
         drop(guard);
         self.persist_queue();
-        self.log("info", &format!("Super-seeding {} for {}", if state { "ON" } else { "OFF" }, name));
-        let mut res = ActionResult::success(if state { "Super-seeding ON" } else { "Super-seeding OFF" });
+        self.log(
+            "info",
+            &format!("Super-seeding {} for {}", if state { "ON" } else { "OFF" }, name),
+        );
+        let mut res = ActionResult::success(if state {
+            "Super-seeding ON"
+        } else {
+            "Super-seeding OFF"
+        });
         res.value_flag = state;
         res
     }
 
-    pub fn add_seed_torrent(&self, torrent_bytes: Vec<u8>, target_path: &std::path::Path, category: String) -> ActionResult {
+    pub fn add_seed_torrent(
+        &self,
+        torrent_bytes: Vec<u8>,
+        target_path: &Path,
+        category: String,
+    ) -> ActionResult {
+        let cfg = self.settings.read().clone();
+        if is_kill_switch_blocking_unproxied(&cfg)
+            || self
+                .kill_switch_tripped
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return ActionResult::fail(
+                "Proxy Kill-Switch: configure/restore proxy before seeding.",
+            );
+        }
         let Some(sess) = self.session.read().clone() else {
             return ActionResult::fail("Engine session not initialized.");
         };
         // With an explicit folder librqbit adds no sub-folder: a shared folder is its own
         // output folder, a shared file lives in its parent.
-        let base = if target_path.is_dir() { Some(target_path) } else { target_path.parent() };
+        let base = if target_path.is_dir() {
+            Some(target_path)
+        } else {
+            target_path.parent()
+        };
         let output_dir = base
             .map(|p| p.to_string_lossy().to_string())
             .filter(|s| !s.is_empty());
@@ -552,7 +686,11 @@ impl KyokoEngine {
                 if let Some(handle) = resp.into_handle() {
                     let ih = handle.info_hash().as_string();
                     let nm = handle.name().unwrap_or_else(|| ih.clone());
-                    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|d| d.as_secs() as i64)
+                        .unwrap_or(0);
+                    let is_upload_owned = category.eq_ignore_ascii_case("Uploads");
                     if !self.jobs.read().iter().any(|j| j.info_hash == ih) {
                         self.jobs.write().push(JobMeta {
                             id: format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
@@ -571,15 +709,13 @@ impl KyokoEngine {
                             created_at: now,
                             completed_at: now,
                             manual_seed_override: false,
+                            manual_name: false,
+                            is_upload_owned,
                             notified_complete: true,
                             notified_error: false,
-
                             malware_detected: false,
-
                             malware_reason: String::new(),
-
                             mw_names_scanned: false,
-
                             last_mw_scan: 0,
                             last_note: "Seeding".to_string(),
                         });
@@ -596,6 +732,18 @@ impl KyokoEngine {
     }
 
     pub fn set_seeding_for_hash(&self, info_hash: &str, enable: bool) -> ActionResult {
+        if enable {
+            let cfg = self.settings.read().clone();
+            if is_kill_switch_blocking_unproxied(&cfg)
+                || self
+                    .kill_switch_tripped
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                return ActionResult::fail(
+                    "Proxy Kill-Switch: configure/restore proxy before seeding.",
+                );
+            }
+        }
         let target_hash = info_hash.trim().to_ascii_lowercase();
         let entry = self
             .jobs
@@ -612,18 +760,29 @@ impl KyokoEngine {
                 .uploads
                 .read()
                 .iter()
-                .find(|u| !target_hash.is_empty() && u.info_hash.to_ascii_lowercase() == target_hash)
+                .find(|u| {
+                    !target_hash.is_empty() && u.info_hash.to_ascii_lowercase() == target_hash
+                })
                 .cloned();
             if let Some(up) = upload_match {
-                let tpath = std::path::Path::new(&up.torrent_path);
-                let target = std::path::Path::new(&up.target_path);
+                let tpath = Path::new(&up.torrent_path);
+                let target = Path::new(&up.target_path);
                 if tpath.is_file() && target.exists() {
                     if let Ok(bytes) = std::fs::read(tpath) {
                         let res = self.add_seed_torrent(bytes, target, "Uploads".to_string());
                         if res.ok {
-                            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-                            if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.info_hash.to_ascii_lowercase() == target_hash) {
+                            let now = SystemTime::now()
+                                .duration_since(UNIX_EPOCH)
+                                .map(|d| d.as_secs() as i64)
+                                .unwrap_or(0);
+                            if let Some(jm) = self
+                                .jobs
+                                .write()
+                                .iter_mut()
+                                .find(|j| j.info_hash.to_ascii_lowercase() == target_hash)
+                            {
                                 jm.manual_seed_override = true;
+                                jm.is_upload_owned = true;
                                 jm.completed_at = now;
                             }
                             self.persist_queue();
@@ -637,22 +796,35 @@ impl KyokoEngine {
                 .history
                 .read()
                 .iter()
-                .find(|h| !target_hash.is_empty() && h.info_hash.to_ascii_lowercase() == target_hash)
+                .find(|h| {
+                    !target_hash.is_empty() && h.info_hash.to_ascii_lowercase() == target_hash
+                })
                 .cloned();
             if let Some(hist) = hist_match {
-                let jdir = std::path::Path::new(&hist.job_dir);
+                let jdir = Path::new(&hist.job_dir);
                 if !jdir.exists() {
-                    return ActionResult::fail("Files were moved or deleted — use Add again to re-download.");
+                    return ActionResult::fail(
+                        "Files were moved or deleted — use Add again to re-download.",
+                    );
                 }
                 // Prefer the local .torrent manifest so published torrents can re-seed immediately even with 0 peers.
                 let created_dir = self.state_dir.join("created_torrents");
-                let safe_fn: String = hist
+                let mut safe_fn: String = hist
                     .name
                     .chars()
-                    .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ' ') { c } else { '_' })
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ' ') {
+                            c
+                        } else {
+                            '_'
+                        }
+                    })
                     .collect::<String>()
                     .trim()
                     .to_string();
+                if safe_fn.len() > 120 {
+                    safe_fn.truncate(120);
+                }
                 let manifest_candidates = [
                     created_dir.join(format!("{target_hash}.torrent")),
                     created_dir.join(format!("{safe_fn}.torrent")),
@@ -660,12 +832,29 @@ impl KyokoEngine {
                 for mpath in &manifest_candidates {
                     if mpath.is_file() {
                         if let Ok(bytes) = std::fs::read(mpath) {
-                            let cat = if hist.category.is_empty() { "Uploads".to_string() } else { hist.category.clone() };
+                            let cat = if hist.category.is_empty() {
+                                "Uploads".to_string()
+                            } else {
+                                hist.category.clone()
+                            };
+                            let is_up = hist.status.eq_ignore_ascii_case("uploaded")
+                                || cat.eq_ignore_ascii_case("Uploads");
                             let res = self.add_seed_torrent(bytes, jdir, cat);
                             if res.ok {
-                                let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-                                if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.info_hash.to_ascii_lowercase() == target_hash) {
+                                let now = SystemTime::now()
+                                    .duration_since(UNIX_EPOCH)
+                                    .map(|d| d.as_secs() as i64)
+                                    .unwrap_or(0);
+                                if let Some(jm) = self
+                                    .jobs
+                                    .write()
+                                    .iter_mut()
+                                    .find(|j| j.info_hash.to_ascii_lowercase() == target_hash)
+                                {
                                     jm.manual_seed_override = true;
+                                    if is_up {
+                                        jm.is_upload_owned = true;
+                                    }
                                     jm.completed_at = now;
                                 }
                                 self.persist_queue();
@@ -674,13 +863,18 @@ impl KyokoEngine {
                         }
                     }
                 }
-                if hist.status.eq_ignore_ascii_case("uploaded") || hist.category.eq_ignore_ascii_case("uploads") {
-                    return ActionResult::fail("Original .torrent manifest was deleted — re-publish the file from Upload to seed again.");
+                if hist.status.eq_ignore_ascii_case("uploaded")
+                    || hist.category.eq_ignore_ascii_case("uploads")
+                {
+                    return ActionResult::fail(
+                        "Original .torrent manifest was deleted — re-publish the file from Upload to seed again.",
+                    );
                 }
-                if !hist.magnet.trim().is_empty() && jdir.is_dir() {
+                let mag_trim = hist.magnet.trim();
+                if is_magnet_uri(mag_trim) && jdir.is_dir() {
                     if let Some(sess) = self.session.read().clone() {
                         let add_res = self.runtime.block_on(sess.add_torrent(
-                            AddTorrent::from_url(hist.magnet.trim()),
+                            AddTorrent::from_url(mag_trim),
                             Some(AddTorrentOptions {
                                 paused: false,
                                 overwrite: true,
@@ -693,17 +887,31 @@ impl KyokoEngine {
                                 if let Some(handle) = resp.into_handle() {
                                     let ih = handle.info_hash().as_string();
                                     let nm = handle.name().unwrap_or_else(|| hist.name.clone());
-                                    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-                                    if !self.jobs.read().iter().any(|j| j.info_hash.eq_ignore_ascii_case(&ih)) {
+                                    let now = SystemTime::now()
+                                        .duration_since(UNIX_EPOCH)
+                                        .map(|d| d.as_secs() as i64)
+                                        .unwrap_or(0);
+                                    if !self
+                                        .jobs
+                                        .read()
+                                        .iter()
+                                        .any(|j| j.info_hash.eq_ignore_ascii_case(&ih))
+                                    {
                                         self.jobs.write().push(JobMeta {
-                                            id: format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
+                                            id: format!(
+                                                "ky_{}",
+                                                &uuid::Uuid::new_v4().simple().to_string()[..8]
+                                            ),
                                             rqbit_id: Some(handle.id()),
                                             name: nm,
                                             category: hist.category.clone(),
                                             source_uri: hist.magnet.clone(),
                                             torrent_path: String::new(),
                                             info_hash: ih,
-                                            job_dir: handle.output_folder().to_string_lossy().to_string(),
+                                            job_dir: handle
+                                                .output_folder()
+                                                .to_string_lossy()
+                                                .to_string(),
                                             sequential: false,
                                             super_seeding: false,
                                             dl_limit: "0".to_string(),
@@ -712,15 +920,13 @@ impl KyokoEngine {
                                             created_at: now,
                                             completed_at: now,
                                             manual_seed_override: true,
+                                            manual_name: false,
+                                            is_upload_owned: false,
                                             notified_complete: true,
                                             notified_error: false,
-
                                             malware_detected: false,
-
                                             malware_reason: String::new(),
-
                                             mw_names_scanned: false,
-
                                             last_mw_scan: 0,
                                             last_note: "Seeding".to_string(),
                                         });
@@ -736,7 +942,10 @@ impl KyokoEngine {
             }
             return ActionResult::fail("Files not found on disk — re-add to seed.");
         };
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
         if !enable {
             if let (Some(sess), Some(id)) = (self.session.read().clone(), tid) {
                 if let Some(handle) = sess.get(id.into()) {
@@ -777,7 +986,12 @@ impl KyokoEngine {
     }
 
     pub fn select_files(&self, job_id: &str, indices: Vec<u32>) -> ActionResult {
-        let tid = self.jobs.read().iter().find(|j| j.id == job_id).and_then(|j| j.rqbit_id);
+        let tid = self
+            .jobs
+            .read()
+            .iter()
+            .find(|j| j.id == job_id)
+            .and_then(|j| j.rqbit_id);
         let (Some(sess), Some(id)) = (self.session.read().clone(), tid) else {
             return ActionResult::fail("Transfer handle unavailable.");
         };
@@ -798,14 +1012,26 @@ impl KyokoEngine {
         let Some(meta) = jm else {
             return ActionResult::fail("Transfer not found.");
         };
+        let cfg = self.settings.read().clone();
+        let proxied_or_anon =
+            cfg.anonymous_mode || cfg.privacy_mask_ip || !cfg.effective_proxy_url().is_empty();
+        let allowed_schemes: &[&str] = if proxied_or_anon {
+            &["http", "https"]
+        } else {
+            &["http", "https", "udp"]
+        };
         let wanted: HashSet<String> = trackers_raw
             .split_whitespace()
+            .filter(|t| is_safe_endpoint_url(t, allowed_schemes))
             .filter_map(|t| url::Url::parse(t).ok())
-            .filter(|u| matches!(u.scheme(), "http" | "https" | "udp") && u.host_str().is_some())
             .map(|u| u.to_string())
             .collect();
         if wanted.is_empty() {
-            return ActionResult::fail("No valid tracker URLs provided");
+            return ActionResult::fail(if proxied_or_anon {
+                "No valid HTTP/HTTPS tracker URLs provided (UDP disabled in privacy/proxy mode)"
+            } else {
+                "No valid tracker URLs provided"
+            });
         }
         let (Some(sess), Some(tid)) = (self.session.read().clone(), meta.rqbit_id) else {
             return ActionResult::fail("Transfer handle unavailable.");
@@ -813,14 +1039,21 @@ impl KyokoEngine {
         let Some(handle) = sess.get(tid.into()) else {
             return ActionResult::fail("Transfer handle unavailable.");
         };
-        let Ok((private, bytes)) = handle.with_metadata(|m| (m.info.info().private, m.torrent_bytes.clone())) else {
+        let Ok((private, bytes)) =
+            handle.with_metadata(|m| (m.info.info().private, m.torrent_bytes.clone()))
+        else {
             return ActionResult::fail("Wait until the torrent details have loaded.");
         };
         if private {
             return ActionResult::fail("Private torrents only use their own tracker.");
         }
 
-        let existing: HashSet<String> = handle.shared().trackers.iter().map(|u| u.to_string()).collect();
+        let existing: HashSet<String> = handle
+            .shared()
+            .trackers
+            .iter()
+            .map(|u| u.to_string())
+            .collect();
         let added = wanted.difference(&existing).count() as u32;
         if added == 0 {
             return ActionResult::fail("Those trackers are already added.");
@@ -852,10 +1085,18 @@ impl KyokoEngine {
         let mut failure = None;
         let response = match attach(&all) {
             Ok(response) => Some(response),
-            Err(e) => {
-                failure = Some(e.to_string());
-                attach(&existing).ok()
-            }
+            Err(e) => match attach(&existing) {
+                Ok(rb) => {
+                    failure = Some(format!("Could not update trackers: {e}"));
+                    Some(rb)
+                }
+                Err(rb_err) => {
+                    failure = Some(format!(
+                        "Could not update trackers: {e} (rollback also failed: {rb_err})"
+                    ));
+                    None
+                }
+            },
         };
         let new_id = response.and_then(|r| r.into_handle()).map(|h| h.id());
         if let Some(job) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
@@ -863,8 +1104,8 @@ impl KyokoEngine {
         }
         self.persist_queue();
 
-        if let Some(e) = failure {
-            return ActionResult::fail(format!("Could not update trackers: {e}"));
+        if let Some(msg) = failure {
+            return ActionResult::fail(msg);
         }
         self.log("info", &format!("Added {added} tracker(s) to {}", meta.name));
         let mut res = ActionResult::success(format!("Added {added} tracker(s)"));
@@ -905,11 +1146,16 @@ impl KyokoEngine {
         let mut have_pieces = 0u32;
         let mut status = if jm.user_paused { "paused" } else { "queued" }.to_string();
         let mut name = jm.name.clone();
+        let cfg = self.settings.read().clone();
+        let proxied_or_anon =
+            cfg.anonymous_mode || cfg.privacy_mask_ip || !cfg.effective_proxy_url().is_empty();
 
         if let (Some(sess), Some(tid)) = (self.session.read().as_ref(), jm.rqbit_id) {
             if let Some(mgr) = sess.get(tid.into()) {
-                if let Some(rn) = mgr.name() {
-                    name = rn;
+                if !jm.manual_name {
+                    if let Some(rn) = mgr.name() {
+                        name = rn;
+                    }
                 }
                 let st = mgr.stats();
                 status = if st.error.is_some() {
@@ -938,14 +1184,20 @@ impl KyokoEngine {
                         let sz = fi.len;
                         let selected = only.as_ref().map(|v| v.contains(&idx)).unwrap_or(true);
                         let rel = fi.relative_filename.to_string_lossy().to_string();
-                        let full = Path::new(&out_dir).join(&fi.relative_filename).to_string_lossy().to_string();
+                        let full = safe_job_file_path(&out_dir, &fi.relative_filename)
+                            .map(|p| p.to_string_lossy().to_string())
+                            .unwrap_or_default();
                         files.push(FileEntry {
                             index: idx as u32,
                             rel,
                             full,
                             size: sz,
                             done,
-                            pct: if sz > 0 { ((done as f64 / sz as f64) * 100.0).min(100.0) } else { 100.0 },
+                            pct: if sz > 0 {
+                                ((done as f64 / sz as f64) * 100.0).min(100.0)
+                            } else {
+                                100.0
+                            },
                             selected,
                         });
                     }
@@ -953,7 +1205,7 @@ impl KyokoEngine {
 
                 trackers = mgr.shared().trackers.iter().map(|u| u.to_string()).collect();
                 if trackers.is_empty() {
-                    trackers = DEFAULT_TRACKERS.iter().map(|s| (*s).to_string()).collect();
+                    trackers = filtered_default_trackers(proxied_or_anon);
                 }
 
                 if let Some(live) = mgr.live() {
@@ -961,9 +1213,14 @@ impl KyokoEngine {
                     for (ip, p) in ps.peers.into_iter().take(60) {
                         peers.push(PeerEntry {
                             ip,
-                            client: p.client_name.unwrap_or_else(|| "BitTorrent peer".to_string()),
+                            client: p
+                                .client_name
+                                .unwrap_or_else(|| "BitTorrent peer".to_string()),
                             state: p.state.to_string(),
-                            conn_kind: p.conn_kind.map(|k| k.to_string()).unwrap_or_else(|| "tcp".to_string()),
+                            conn_kind: p
+                                .conn_kind
+                                .map(|k| k.to_string())
+                                .unwrap_or_else(|| "tcp".to_string()),
                             fetched_bytes: p.counters.fetched_bytes,
                             uploaded_bytes: p.counters.uploaded_bytes,
                             pieces: p.counters.downloaded_and_checked_pieces,

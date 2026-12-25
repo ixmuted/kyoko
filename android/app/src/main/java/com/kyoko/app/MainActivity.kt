@@ -29,9 +29,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     private var incomingText by mutableStateOf("")
+    private var incomingTextNonce by mutableIntStateOf(0)
+    private var pendingTorrentImport by mutableStateOf<Pair<String, ByteArray>?>(null)
     private var pickedUploadPath by mutableStateOf("")
     private var hasAllFilesAccess by mutableStateOf(false)
     private var notificationsGranted by mutableStateOf(true)
@@ -42,6 +45,21 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_ADD_TORRENT = "com.kyoko.app.ACTION_ADD_TORRENT"
         const val ACTION_SEARCH_TORRENTS = "com.kyoko.app.ACTION_SEARCH_TORRENTS"
+        private val BIDI_CHARS = setOf('\u200E', '\u200F', '\u061C')
+
+        private fun sanitizeUploadFileName(raw: String): String {
+            val cleaned = buildString(raw.length) {
+                for (ch in raw) {
+                    when {
+                        ch == '/' || ch == '\\' || ch == '\u0000' -> append('_')
+                        ch in '\u202A'..'\u202E' || ch in '\u2066'..'\u2069' || ch in BIDI_CHARS -> Unit
+                        ch.code < 32 -> Unit
+                        else -> append(ch)
+                    }
+                }
+            }.replace("..", "_").trim().trimStart('.')
+            return cleaned.take(180).ifBlank { "shared_file.bin" }
+        }
     }
 
     private val pickTorrentLauncher = registerForActivityResult(
@@ -49,10 +67,14 @@ class MainActivity : ComponentActivity() {
     ) { uris: List<Uri> ->
         if (uris.isEmpty()) return@registerForActivityResult
         lifecycleScope.launch {
-            val bytesList = uris.mapNotNull { MediaExportHelper.readTorrentBytes(this@MainActivity, it) }
-            if (bytesList.isNotEmpty()) {
-                val app = application as KyokoApplication
-                app.client.addBatch(rawText = "", torrentBytesList = bytesList)
+            val app = application as KyokoApplication
+            // Process one .torrent at a time so we never hold N × 32 MB arrays in memory simultaneously.
+            for (uri in uris) {
+                val bytes = withContext(Dispatchers.IO) {
+                    MediaExportHelper.readTorrentBytes(this@MainActivity, uri)
+                        ?.takeIf { MediaExportHelper.isLikelyTorrentBytes(it) }
+                } ?: continue
+                app.client.addBatch(rawText = "", torrentBytesList = listOf(bytes))
             }
         }
     }
@@ -61,8 +83,13 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri: Uri? ->
         if (uri != null) {
-            pickedUploadPath = PermissionHelper.resolveTreeUriToPath(this, uri)
-            initialTab = KyokoTab.Upload
+            lifecycleScope.launch {
+                val resolved = withContext(Dispatchers.IO) {
+                    PermissionHelper.resolveTreeUriToPath(this@MainActivity, uri)
+                }
+                pickedUploadPath = resolved
+                initialTab = KyokoTab.Upload
+            }
         }
     }
 
@@ -70,22 +97,40 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri != null) {
-            val app = application as KyokoApplication
-            val tmpDir = File(filesDir, "upload_staging").apply { mkdirs() }
-            val name = MediaExportHelper.displayName(this, uri)
-                ?: uri.lastPathSegment?.substringAfterLast('/')
-                ?: "shared_file.bin"
-            val dest = File(tmpDir, name.replace('/', '_').trimStart('.').ifBlank { "shared_file.bin" })
-            // Stream the copy: reading a multi-gigabyte pick into memory crashes the app.
+            // Stream the copy off main thread into a unique UUID subdir with canonical containment.
             lifecycleScope.launch {
-                val copied = withContext(Dispatchers.IO) {
-                    runCatching {
-                        contentResolver.openInputStream(uri)?.use { input ->
-                            dest.outputStream().use { input.copyTo(it, 256 * 1024) }
+                val dest = withContext(Dispatchers.IO) {
+                    val stagingRoot = File(filesDir, "upload_staging").apply { mkdirs() }
+                    val subDir = File(stagingRoot, UUID.randomUUID().toString()).apply { mkdirs() }
+                    val rawName = MediaExportHelper.displayName(this@MainActivity, uri)
+                        ?: uri.lastPathSegment?.substringAfterLast('/')
+                        ?: "shared_file.bin"
+                    val safeName = sanitizeUploadFileName(rawName)
+                    val target = File(subDir, safeName)
+                    val subCanon = runCatching { subDir.canonicalPath }.getOrDefault(subDir.absolutePath)
+                    val targetCanon = runCatching { target.canonicalPath }.getOrNull()
+                    if (targetCanon == null || !targetCanon.startsWith(subCanon + File.separator)) {
+                        runCatching { subDir.deleteRecursively() }
+                        return@withContext null
+                    }
+                    try {
+                        val copied = contentResolver.openInputStream(uri)?.use { input ->
+                            target.outputStream().use { input.copyTo(it, 256 * 1024) }
                         } != null
-                    }.getOrDefault(false)
+                        if (copied) {
+                            target
+                        } else {
+                            runCatching { target.delete() }
+                            runCatching { subDir.deleteRecursively() }
+                            null
+                        }
+                    } catch (_: Throwable) {
+                        runCatching { target.delete() }
+                        runCatching { subDir.deleteRecursively() }
+                        null
+                    }
                 }
-                if (copied) {
+                if (dest != null) {
                     pickedUploadPath = dest.absolutePath
                     initialTab = KyokoTab.Upload
                 }
@@ -97,8 +142,10 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri: Uri? ->
         if (uri != null) {
-            val resolved = PermissionHelper.resolveTreeUriToPath(this, uri)
             lifecycleScope.launch {
+                val resolved = withContext(Dispatchers.IO) {
+                    PermissionHelper.resolveTreeUriToPath(this@MainActivity, uri)
+                }
                 val app = application as KyokoApplication
                 val cur = app.client.snapshot.value.settings
                 app.client.updateSettings(cur.copy(downloadDir = resolved), restartEngine = true)
@@ -123,7 +170,9 @@ class MainActivity : ComponentActivity() {
         val app = application as KyokoApplication
         refreshPermissionFlags()
         app.ensureTransferMonitoring()
-        handleIncomingIntent(intent)
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !PermissionHelper.hasNotificationPermission(this)) {
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -162,6 +211,16 @@ class MainActivity : ComponentActivity() {
                 pickedUploadPath = pickedUploadPath,
                 initialTab = initialTab,
                 initialAddText = incomingText,
+                initialAddNonce = incomingTextNonce,
+                pendingTorrentImport = pendingTorrentImport,
+                onConfirmPendingTorrent = { bytes ->
+                    pendingTorrentImport = null
+                    lifecycleScope.launch {
+                        app.client.addBatch(rawText = "", torrentBytesList = listOf(bytes))
+                        initialTab = KyokoTab.Workstation
+                    }
+                },
+                onDismissPendingTorrent = { pendingTorrentImport = null },
                 isOffline = isOffline,
                 shortcutAction = shortcutAction,
                 shortcutNonce = shortcutNonce,
@@ -201,7 +260,7 @@ class MainActivity : ComponentActivity() {
         refreshPermissionFlags()
         // If user just granted All Files Access, switch off hidden Android/data/ folder to public Download/Kyoko
         if (hasAllFilesAccess && !prevAllFiles) {
-            lifecycleScope.launch {
+            lifecycleScope.launch(Dispatchers.IO) {
                 val app = application as KyokoApplication
                 val cur = app.client.snapshot.value.settings
                 val dir = cur.downloadDir
@@ -235,30 +294,50 @@ class MainActivity : ComponentActivity() {
                 initialTab = KyokoTab.Workstation
                 shortcutAction = ACTION_ADD_TORRENT
                 shortcutNonce++
+                intent.action = null
                 return
             }
             ACTION_SEARCH_TORRENTS -> {
                 initialTab = KyokoTab.Workstation
                 shortcutAction = ACTION_SEARCH_TORRENTS
                 shortcutNonce++
+                intent.action = null
                 return
             }
         }
         val data = intent.data ?: return
-        when (data.scheme?.lowercase()) {
+        val scheme = data.scheme?.lowercase()
+        // Consume intent data immediately so rotation or lifecycle replay cannot re-trigger import.
+        intent.data = null
+        when (scheme) {
             "magnet" -> {
                 incomingText = data.toString()
+                incomingTextNonce++
                 initialTab = KyokoTab.Workstation
             }
-            "content", "file" -> {
+            "content" -> {
                 lifecycleScope.launch {
-                    val bytes = MediaExportHelper.readTorrentBytes(this@MainActivity, data)
-                    if (bytes != null && bytes.isNotEmpty()) {
-                        (application as KyokoApplication).client.addBatch(rawText = "", torrentBytesList = listOf(bytes))
+                    val pending = withContext(Dispatchers.IO) {
+                        val mime = runCatching { contentResolver.getType(data) }.getOrNull()?.lowercase()
+                        val bytes = MediaExportHelper.readTorrentBytes(this@MainActivity, data) ?: return@withContext null
+                        if (!MediaExportHelper.isLikelyTorrentBytes(bytes)) return@withContext null
+                        val mimeOk = mime == null ||
+                            mime == "application/x-bittorrent" ||
+                            mime == "application/octet-stream" ||
+                            mime == "application/force-download"
+                        if (!mimeOk) return@withContext null
+                        val label = sanitizeUploadFileName(
+                            MediaExportHelper.displayName(this@MainActivity, data) ?: "transfer.torrent",
+                        )
+                        label to bytes
+                    }
+                    if (pending != null) {
+                        pendingTorrentImport = pending
                         initialTab = KyokoTab.Workstation
                     }
                 }
             }
+            "file" -> Unit // Reject file:// URIs outright.
         }
     }
 }

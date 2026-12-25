@@ -149,7 +149,14 @@ UPLOAD_JS = r"""
   ].join('\n');
 
   function dl(url) {
-    var a = document.createElement('a'); a.href = url; a.download = ''; document.body.appendChild(a); a.click(); a.remove();
+    var u = String(url || '');
+    if (!/^\/download(?:_file)?(?:\?|$|\/)/.test(u)) { toast('Invalid download URL', 'error'); return; }
+    var a = document.createElement('a'); a.href = u; a.download = ''; document.body.appendChild(a); a.click(); a.remove();
+  }
+  function sanitizeRelPath(p) {
+    return String(p || 'file.bin').replace(/\\/g, '/').split('/').filter(function (seg) {
+      return seg && seg !== '.' && seg !== '..';
+    }).map(function (seg) { return seg.replace(/[\x00-\x1f]/g, '').trim(); }).filter(Boolean).join('/') || 'file.bin';
   }
 
   function totalPickedBytes() {
@@ -187,7 +194,8 @@ UPLOAD_JS = r"""
         toast('Batch exceeds 2 GB limit', 'error');
         return;
       }
-      if (!picked.some(function (p) { return p.name === f.name && p.size === f.size; })) {
+      var fKey = sanitizeRelPath(f.webkitRelativePath || f.name || '');
+      if (!picked.some(function (p) { return sanitizeRelPath(p.webkitRelativePath || p.name || '') === fKey && p.size === f.size; })) {
         picked.push(f);
         curTotal += f.size;
       }
@@ -320,24 +328,38 @@ UPLOAD_JS = r"""
   });
 
   function newBatchId() {
-    return 'b_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+    var rid = (window.crypto && typeof crypto.randomUUID === 'function')
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+      : (Math.floor(Date.now()).toString(36) + 'x');
+    return 'b_' + Date.now().toString(36) + '_' + rid;
   }
 
   async function uploadStreamedFile(batchId, f) {
-    var resp = await fetch('/api/upload_file', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/octet-stream',
-        'X-Kyoko-Token': (window.KYOKO && window.KYOKO.token) || '',
-        'X-Kyoko-Batch': batchId,
-        'X-Kyoko-Filename': encodeURIComponent(f.name || 'file.bin')
-      },
-      body: f
-    });
-    var data = await resp.json().catch(function () { return { ok: false, error: 'Upload failed (' + resp.status + ')' }; });
-    if (!resp.ok || !data.ok) throw new Error(data.error || ('Upload failed (' + resp.status + ')'));
-    return data;
+    var ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ac ? setTimeout(function () { try { ac.abort(); } catch (e) {} }, 120000) : null;
+    try {
+      var relName = sanitizeRelPath(f.webkitRelativePath || f.name || 'file.bin');
+      var resp = await fetch('/api/upload_file', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-Kyoko-Token': (window.KYOKO && window.KYOKO.token) || '',
+          'X-Kyoko-Batch': batchId,
+          'X-Kyoko-Filename': encodeURIComponent(relName)
+        },
+        body: f,
+        signal: ac ? ac.signal : undefined
+      });
+      if (timer) clearTimeout(timer);
+      var data = await resp.json().catch(function () { return { ok: false, error: 'Upload failed (' + resp.status + ')' }; });
+      if (!resp.ok || !data.ok) throw new Error(data.error || ('Upload failed (' + resp.status + ')'));
+      return data;
+    } catch (e) {
+      if (timer) clearTimeout(timer);
+      if (e && e.name === 'AbortError') throw new Error('Upload timed out');
+      throw e;
+    }
   }
 
   el('create').addEventListener('click', async function () {
@@ -385,21 +407,22 @@ UPLOAD_JS = r"""
     if (el('path')) el('path').value = '';
     if (el('tname')) el('tname').value = '';
     if (el('comment')) el('comment').value = '';
-    toast(pubName + ' created (seeding off)', 'success');
+    toast(pubName + (r.seeding_queued ? ' created and queued for seeding' : ' created (seeding off)'), 'success');
     loadUploads(1);
   });
 
   async function stopSeeding(u) {
+    var delFile = false;
     var ok = await dialog({
       title: 'Delete?',
       text: u.name,
       danger: true,
       confirm: 'Delete',
-      html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="delFile"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Also delete local .torrent file</span></label>'
+      html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="delFile"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Also delete local .torrent file</span></label>',
+      onConfirm: function (card) { var cb = card.querySelector('#delFile'); delFile = !!(cb && cb.checked); }
     });
     if (!ok) return;
-    var delBox = document.getElementById('delFile');
-    var r = await act('delete_upload', { upload_id: u.id, delete_file: !!(delBox && delBox.checked) });
+    var r = await act('delete_upload', { upload_id: u.id, delete_file: delFile });
     toast(r.ok ? 'Removed from published torrents' : (r.error || 'Could not remove'), r.ok ? 'success' : 'error');
     loadUploads(upPage);
   }
@@ -456,11 +479,13 @@ UPLOAD_JS = r"""
     }).join('');
   }
 
+  var upLoadSeq = 0;
   async function loadUploads(p) {
-    if (loading) return;
+    var seq = ++upLoadSeq;
     loading = true;
     upPage = Math.max(1, p || 1);
     var r = await act('get_uploads', { query: upQuery, page: upPage, page_size: 10 });
+    if (seq !== upLoadSeq) return;
     loading = false;
     var box = el('list'), pager = el('upPager');
     if (!r.ok) {
@@ -500,15 +525,16 @@ UPLOAD_JS = r"""
   el('upBulkStop').addEventListener('click', async function () {
     var ids = Array.from(upSel), n = ids.length;
     if (!n) return;
+    var del = false;
     var ok = await dialog({
       title: 'Delete ' + n + ' torrent' + (n === 1 ? '' : 's') + '?', danger: true, confirm: 'Delete',
       text: 'They are removed from your published list.',
-      html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="delFiles"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Also delete local .torrent files</span></label>'
+      html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="delFiles"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Also delete local .torrent files</span></label>',
+      onConfirm: function (card) { var cb = card.querySelector('#delFiles'); del = !!(cb && cb.checked); }
     });
     if (!ok) return;
-    var del = !!(document.getElementById('delFiles') || {}).checked;
     var r = await act('bulk_delete_uploads', { upload_ids: ids, delete_files: del });
-    toast(r.ok ? 'Stopped seeding ' + (r.removed != null ? r.removed : n) : (r.error || 'Could not remove'), r.ok ? 'success' : 'error');
+    toast(r.ok ? 'Deleted ' + (r.removed != null ? r.removed : n) : (r.error || 'Could not remove'), r.ok ? 'success' : 'error');
     upSel.clear(); upSelecting = false; loadUploads(upPage);
   });
   window.__escStack.push(function () { if (upSelecting) { setUpSelecting(false); return true; } return false; });

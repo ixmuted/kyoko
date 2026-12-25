@@ -13,6 +13,13 @@ object StorageRoots {
     fun publicDownloadDir(): File =
         File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Kyoko")
 
+    fun stateRoots(context: Context): List<String> = listOfNotNull(
+        File(context.filesDir, "kyoko_state").absolutePath,
+        File(context.filesDir, "state").absolutePath,
+        context.cacheDir.absolutePath,
+        context.externalCacheDir?.absolutePath,
+    )
+
     @Suppress("DEPRECATION")
     fun all(context: Context, configuredDir: String): List<String> = listOfNotNull(
         configuredDir,
@@ -21,7 +28,10 @@ object StorageRoots {
         publicDownloadDir().parent,
         Environment.getExternalStorageDirectory().absolutePath,
         context.filesDir.absolutePath,
+        File(context.filesDir, "kyoko_state").absolutePath,
         File(context.filesDir, "upload_staging").absolutePath,
+        context.cacheDir.absolutePath,
+        context.externalCacheDir?.absolutePath,
     ) + listOf(
         Environment.DIRECTORY_DOCUMENTS,
         Environment.DIRECTORY_DCIM,

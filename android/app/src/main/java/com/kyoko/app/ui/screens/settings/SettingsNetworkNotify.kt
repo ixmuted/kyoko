@@ -131,7 +131,7 @@ fun SettingsNetworkPage(
                         M3ETextField(
                             value = dlUlDraft,
                             onValueChange = { dlUlDraft = it },
-                            label = "Upload limit while downloading (0 = unlimited, 1K = min)",
+                            label = "Upload limit while downloading (0 = Off, 1K min)",
                             modifier = Modifier.weight(1f),
                         )
                         val dlUlDirty = dlUlDraft.trim() != settings.dlUlLimit.trim()
@@ -360,7 +360,7 @@ fun SettingsNetworkPage(
                         M3ETextField(
                             value = dailyDataDraft,
                             onValueChange = { dailyDataDraft = it },
-                            label = "Daily data limit (0 = Unlimited, e.g. 2G, 10G)",
+                            label = "Daily data limit (0 = Off, e.g. 2G, 10G)",
                             modifier = Modifier.weight(1f),
                         )
                         val ddDirty = dailyDataDraft.trim().uppercase() != settings.dailyDataLimit.trim().uppercase()
@@ -422,7 +422,7 @@ fun SettingsNetworkPage(
                         M3ETextField(
                             value = minBatDraft,
                             onValueChange = { minBatDraft = it },
-                            label = "Pause downloads at battery level (%, 0 = Off, 1-50)",
+                            label = "Low-battery pause (%, 0 = Off, max 20%)",
                             modifier = Modifier.weight(1f),
                         )
                         val batDirty = minBatDraft.trim() != settings.minBatteryPercent.toString()
@@ -460,9 +460,14 @@ fun SettingsNetworkPage(
         M3ESectionLabel("Network Privacy & Anonymity")
         M3ECardGroup {
             val privCount = 7
+            val hasProxy = settings.proxyUrl.isNotBlank() || settings.torSocks5Proxy.isNotBlank()
             M3EToggleRow(
                 title = "Anonymous mode (strict)",
-                subtitle = "Hides client identity, disables incoming ports, and routes strictly through proxy (off by default)",
+                subtitle = if (settings.anonymousMode && !hasProxy) {
+                    "Warning: no proxy configured — configure a SOCKS5/Tor proxy below to hide your IP"
+                } else {
+                    "Hides client identity, disables incoming ports, and routes strictly through proxy (off by default)"
+                },
                 checked = settings.anonymousMode,
                 onCheckedChange = { onUpdate(settings.copy(anonymousMode = it), true) },
                 icon = KyokoIconName.Shield,

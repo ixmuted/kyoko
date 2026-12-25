@@ -56,7 +56,6 @@ SECTIONS = [
         "sub": "Download folder, time format, and default search index.",
         "rows": [
             ("download_dir", "path", "Download folder", "Finished and active transfers are saved here.", {}),
-            ("max_storage_limit", "mono", "Maximum storage limit", "Maximum disk space Kyoko can use for downloads (0 = No limit). Examples: 10G, 50G, 1T.", {"ph": "0", "presets": [("10G", "10G"), ("25G", "25G"), ("50G", "50G"), ("100G", "100G"), ("0", "No limit")]}),
             ("time_format", "select", "Time format", "Used for timestamps across the workspace.", {"options": [("12h", "12-hour"), ("24h", "24-hour")]}),
             ("search_source_default", "select", "Default search index", "Pre-selected in Search Torrents and the extension.", {
                 "options": [("all", "All Indexes"), ("apibay", "APIBay"), ("archive", "Internet Archive"), ("yts", "YTS Movies"), ("torrentscsv", "Torrents-CSV"), ("nyaa", "Nyaa"), ("solidtorrents", "SolidTorrents"), ("knaben", "Knaben"), ("bitsearch", "BitSearch"), ("eztv", "EZTV"), ("subsplease", "SubsPlease"), ("tokyotosho", "TokyoTosho"), ("distrowatch", "DistroWatch"), ("linuxtracker", "LinuxTracker")]
@@ -69,7 +68,7 @@ SECTIONS = [
             ("keep_running_in_background", "switch", "Run in background", "Keep downloads and seeding running when app is closed.", {}),
             ("auto_drive", "switch", "Copy finished files to Google Drive", "Automatically sync completed transfers in Colab.", {}),
         ],
-        "widgets": ["storage_usage", "drive", "desktop_shortcut", "sources"],
+        "widgets": ["drive", "desktop_shortcut", "sources"],
     },
     {
         "id": "appearance", "icon": "palette", "title": "Appearance",
@@ -89,8 +88,10 @@ SECTIONS = [
     },
     {
         "id": "downloads", "icon": "download", "title": "Downloads",
-        "sub": "Default transfer behavior, concurrency, and organization.",
+        "sub": "Storage limits, default transfer behavior, concurrency, and organization.",
+        "top_widgets": ["storage_usage"],
         "rows": [
+            ("max_storage_limit", "mono", "Maximum storage limit", "Cap disk space for downloads (0 = Off). e.g. 10G, 50G, 1T.", {"ph": "0", "presets": [("10G", "10G"), ("25G", "25G"), ("50G", "50G"), ("100G", "100G"), ("0", "Off")]}),
             ("sequential", "switch", "Sequential download by default", "Fetch pieces in order so media can play early.", {}),
             ("start_paused", "switch", "Start new transfers paused", "Queue new transfers without starting them immediately.", {}),
             ("max_parallel", "num", "Parallel downloads", "Maximum concurrent active transfers (1–16).", {"min": 1, "max": 16, "placeholder": "3"}),
@@ -155,10 +156,10 @@ SECTIONS = [
         "rows": [
             ("dl_limit", "mono", "Download speed limit", "0 means unlimited. Examples: 512K, 2M, 10M.", {"ph": "0"}),
             ("ul_limit", "mono", "Upload speed limit", "0 means unlimited. Examples: 512K, 2M.", {"ph": "0"}),
-            ("dl_ul_limit", "mono", "Upload limit while downloading", "Caps upload while downloading to save data (does not throttle publishing or seeding). 0 = unlimited; use 1K for minimum.", {"ph": "64K", "presets": [("32K", "32K"), ("64K", "64K"), ("128K", "128K"), ("256K", "256K"), ("0", "Off")]}),
-            ("daily_data_limit", "mono", "Daily data limit", "Pauses transfers once daily data usage reaches this cap (resets at midnight). 0 = Unlimited.", {"ph": "0", "presets": [("2G", "2G"), ("5G", "5G"), ("10G", "10G"), ("25G", "25G"), ("0", "Unlimited")]}),
-            ("min_battery_percent", "mono", "Low-battery auto-pause (%)", "Pauses all active transfers and idles the engine when laptop battery drops to or below this level while unplugged. 0 = Off.", {"ph": "0", "presets": [("0", "Off"), ("5", "5%"), ("10", "10%"), ("15", "15%"), ("20", "20%")]}),
-            ("battery_saver_on_battery", "switch", "Power optimization on battery", "Automatically throttle transfer speeds (using alternative speed limits) when running on laptop battery power.", {}),
+            ("dl_ul_limit", "mono", "Upload limit while downloading", "Caps upload during downloads (0 = Off, min 1K).", {"ph": "64K", "presets": [("32K", "32K"), ("64K", "64K"), ("128K", "128K"), ("256K", "256K"), ("0", "Off")]}),
+            ("daily_data_limit", "mono", "Daily data limit", "Pauses at daily cap; resets at midnight (0 = Off).", {"ph": "0", "presets": [("2G", "2G"), ("5G", "5G"), ("10G", "10G"), ("25G", "25G"), ("0", "Off")]}),
+            ("min_battery_percent", "mono", "Low-battery auto-pause (%)", "Pause when unplugged battery is low (0 = Off, max 20%).", {"ph": "0", "presets": [("0", "Off"), ("5", "5%"), ("10", "10%"), ("15", "15%"), ("20", "20%")]}),
+            ("battery_saver_on_battery", "switch", "Power optimization", "Throttle transfer speeds to save power and battery.", {}),
             ("alt_speed_enabled", "switch", "Use alternative speed limits", "Apply secondary bandwidth caps immediately.", {"adv": True}),
             ("alt_dl_limit", "mono", "Alternative download limit", "Examples: 512K, 2M.", {"ph": "2M", "adv": True}),
             ("alt_ul_limit", "mono", "Alternative upload limit", "Examples: 128K, 512K.", {"ph": "512K", "adv": True}),
@@ -296,6 +297,10 @@ ROW_ICONS = {
     "dl_limit": "arrow-down",
     "ul_limit": "arrow-up",
     "dl_ul_limit": "arrow-up",
+    "max_storage_limit": "hard-drive",
+    "daily_data_limit": "activity",
+    "min_battery_percent": "battery-low",
+    "battery_saver_on_battery": "zap",
     "alt_speed_enabled": "gauge",
     "alt_dl_limit": "arrow-down",
     "alt_ul_limit": "arrow-up",
@@ -362,7 +367,7 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
         return ""
     if key == "keep_running_in_background" and (IN_COLAB or _plat not in ("windows", "linux")):
         return ""
-    if key in ("min_battery_percent", "battery_saver_on_battery"):
+    if key == "min_battery_percent":
         if IN_COLAB:
             return ""
         try:
@@ -371,6 +376,8 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
                 return ""
         except Exception:
             return ""
+    if key == "battery_saver_on_battery" and IN_COLAB:
+        return ""
     plat_off_badge = ""
     plat_off_tip = ""
     row_disabled = False
@@ -505,7 +512,7 @@ def render_widget(kind, s, port=6888):
         )
     if kind == "storage_usage":
         return (
-            '<div class="row" id="storageUsageRow" data-cat="general" data-label="Storage usage" data-hay="storage disk space used free quota limit">'
+            '<div class="row" id="storageUsageRow" data-cat="downloads" data-label="Storage usage" data-hay="storage disk space used free quota limit">'
             '<div class="row-main" style="width:100%">'
             '<div class="row-title">Storage usage</div>'
             '<div class="row-desc" id="storageUsageDesc">Calculating Kyoko storage usage...</div>'
@@ -669,13 +676,14 @@ def render_settings_page(manager, port, token):
             for k, kind, t, d, ex in sec["rows"]
             if IN_COLAB or k not in COLAB_ONLY
         )
+        top_widgets = "".join(render_widget(w, s, port=port) for w in sec.get("top_widgets", ()))
         widgets = "".join(render_widget(w, s, port=port) for w in sec.get("widgets", ()) if IN_COLAB or w != "drive")
         hidden = "" if idx == 0 else " hidden"
         panes.append(
             f'<section class="set-section" id="sec-{E(sec["id"])}" data-cat-pane="{E(sec["id"])}"{hidden}>'
             f'<div class="set-section-head"><div><h2 class="set-section-title">{E(sec["title"])}</h2>'
             f'<p class="row-desc">{E(sec["sub"])}</p></div></div>'
-            f'<div class="set-rows">{rows}{widgets}</div></section>'
+            f'<div class="set-rows">{top_widgets}{rows}{widgets}</div></section>'
         )
 
     colab_banner = (

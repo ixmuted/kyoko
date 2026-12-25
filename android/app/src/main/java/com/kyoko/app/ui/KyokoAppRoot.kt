@@ -110,6 +110,10 @@ fun KyokoAppRoot(
     pickedUploadPath: String = "",
     initialTab: KyokoTab = KyokoTab.Workstation,
     initialAddText: String = "",
+    initialAddNonce: Int = 0,
+    pendingTorrentImport: Pair<String, ByteArray>? = null,
+    onConfirmPendingTorrent: (ByteArray) -> Unit = {},
+    onDismissPendingTorrent: () -> Unit = {},
     isOffline: Boolean = false,
     shortcutAction: String? = null,
     shortcutNonce: Int = 0,
@@ -135,7 +139,6 @@ fun KyokoAppRoot(
     val snapshot by client.snapshot.collectAsState()
     val settings = snapshot.settings
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
 
     var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
     var settingsSubPage by remember(initialSettingsSubPage) { mutableStateOf(initialSettingsSubPage) }
@@ -143,7 +146,7 @@ fun KyokoAppRoot(
     var librarySearchOpen by remember { mutableStateOf(false) }
 
     var showSearchSheet by remember(initialShowSearchSheet) { mutableStateOf(initialShowSearchSheet) }
-    var showAddDialog by remember(initialShowAddDialog, initialAddText) {
+    var showAddDialog by remember(initialShowAddDialog, initialAddText, initialAddNonce) {
         mutableStateOf(initialShowAddDialog || initialAddText.isNotBlank())
     }
 
@@ -161,7 +164,8 @@ fun KyokoAppRoot(
             }
         }
     }
-    var addDialogText by remember(initialAddText) { mutableStateOf(initialAddText) }
+    var addDialogText by remember(initialAddText, initialAddNonce) { mutableStateOf(initialAddText) }
+    var zipBusy by remember { mutableStateOf(false) }
     var inspectJobId by remember(initialInspectJobId) { mutableStateOf(initialInspectJobId) }
     var workstationMenuOpen by remember { mutableStateOf(false) }
     var showEngineStatsDialog by remember { mutableStateOf(false) }
@@ -221,7 +225,7 @@ fun KyokoAppRoot(
         }
     }
 
-    LaunchedEffect(initialAddText) {
+    LaunchedEffect(initialAddText, initialAddNonce) {
         if (initialAddText.isNotBlank()) {
             addDialogText = initialAddText
             showAddDialog = true
@@ -276,13 +280,22 @@ fun KyokoAppRoot(
 
     fun protectedRoots(): List<String> = StorageRoots.all(context, client.snapshot.value.settings.downloadDir)
 
+    fun canonicalStr(file: File): String =
+        runCatching { file.canonicalPath }.getOrDefault(file.absolutePath).trimEnd('/')
+
     fun contentOf(jobDir: String, name: String): File? {
         val roots = protectedRoots()
+        val rootCanons = roots.filter { it.isNotBlank() }.map { canonicalStr(File(it)) }.toSet()
         return ContentFiles.contentRoot(jobDir, name, roots)
-            // A shared folder can carry a custom torrent name; its upload record knows the real path.
-            ?: uploads.firstOrNull { it.name == name && it.targetPath.trimEnd('/') == jobDir.trimEnd('/') }
+            // A shared folder or file can carry a custom torrent name; its upload record knows the real path.
+            ?: uploads.firstOrNull { up ->
+                if (up.name != name || up.targetPath.isBlank()) return@firstOrNull false
+                val targetCanon = canonicalStr(File(up.targetPath))
+                val jobCanon = if (jobDir.isBlank()) "" else canonicalStr(File(jobDir))
+                targetCanon == jobCanon || (File(up.targetPath).isFile && canonicalStr(File(up.targetPath).parentFile ?: File(jobDir)) == jobCanon)
+            }
                 ?.let { File(it.targetPath) }
-                ?.takeIf { it.exists() && it.absolutePath.trimEnd('/') !in roots }
+                ?.takeIf { it.exists() && canonicalStr(it) !in rootCanons }
     }
 
     fun liveJobFor(infoHash: String): JobUi? =
@@ -298,7 +311,12 @@ fun KyokoAppRoot(
             if (first == null) {
                 filesTarget = FilesTarget(item.name, root)
             } else {
-                if (!openFile(context, first)) showToast("No app can open this file", true)
+                val blocked = withContext(Dispatchers.IO) { MediaExportHelper.isBlockedExecutable(first) }
+                if (blocked) {
+                    showToast("Blocked opening potentially unsafe executable file", true)
+                } else if (!openFile(context, first)) {
+                    showToast("No app can open this file", true)
+                }
             }
         }
     }
@@ -417,8 +435,12 @@ fun KyokoAppRoot(
             }
         },
         copyMagnet = { item ->
-            clipboard.setText(AnnotatedString(item.magnet))
+            MediaExportHelper.copySensitiveToClipboard(context, "Magnet URI", item.magnet)
             showToast("Magnet URI copied")
+        },
+        copyInfoHash = { item ->
+            MediaExportHelper.copySensitiveToClipboard(context, "InfoHash", item.infoHash)
+            showToast("InfoHash copied")
         },
         shareMagnet = { item -> MediaExportHelper.shareText(context, item.magnet) },
         qr = { item -> openQr(item.name, item.magnet) },
@@ -572,7 +594,7 @@ fun KyokoAppRoot(
                         }
                         val hasDone = snapshot.jobs.any {
                             val st = it.status.lowercase()
-                            st == "seeding" || st == "completed" || it.pct >= 99.9
+                            st == "complete" || st == "error"
                         }
                         WorkstationTopActions(
                             menuOpen = workstationMenuOpen,
@@ -819,7 +841,8 @@ fun KyokoAppRoot(
                             onPanicWipe = {
                                 scope.launch {
                                     val res = client.panicWipe()
-                                    MediaExportHelper.forgetPublished(context)
+                                    withContext(Dispatchers.IO) { MediaExportHelper.wipeAllLocalCaches(context) }
+                                    lastSeenLibraryAtSec = 0L
                                     historyItems = emptyList()
                                     uploads = emptyList()
                                     showToast(res.message ?: "Local traces wiped", !res.ok)
@@ -845,10 +868,14 @@ fun KyokoAppRoot(
                     initialQuery = initialSearchQuery,
                     onDismiss = { showSearchSheet = false },
                     onExecuteSearch = { q, src, sort, seeds, page ->
-                        client.addSearchHistory(q)
                         val resp = client.searchTorrents(q, src, sort, seeds, page)
                         if (resp.ok) Result.success(Triple(resp.results, resp.total, resp.totalPages))
                         else Result.failure(IllegalStateException(resp.error ?: "Search error"))
+                    },
+                    onRecordSearchHistory = { q ->
+                        if (!settings.ephemeralMode) {
+                            scope.launch { client.addSearchHistory(q) }
+                        }
                     },
                     onSearchCustomUrl = { url, q, name, save ->
                         val resp = client.searchCustomUrl(url, q, name, save)
@@ -873,7 +900,7 @@ fun KyokoAppRoot(
                         }
                     },
                     onCopyMagnet = { mag ->
-                        clipboard.setText(AnnotatedString(mag))
+                        MediaExportHelper.copySensitiveToClipboard(context, "Magnet URI", mag)
                         showToast("Magnet URI copied")
                     },
                 )
@@ -940,15 +967,25 @@ fun KyokoAppRoot(
                     fileMenu = { file, _ ->
                         val target = File(file.full)
                         val ready = file.pct >= 99.9 && target.isFile
+                        val jobInfoHash = shownJob?.infoHash.orEmpty()
+                        val jobIdAtOpen = inspectedJob?.id
                         listOf(
                             KyokoMenuItem("open", if (ready) "Open" else "Finish download first", KyokoIconName.FolderOpen, enabled = ready) {
-                                if (!openFile(context, target)) showToast("No app can open this file", true)
+                                scope.launch {
+                                    val blocked = withContext(Dispatchers.IO) { MediaExportHelper.isBlockedExecutable(target) }
+                                    if (blocked) {
+                                        showToast("Blocked opening potentially unsafe executable file", true)
+                                    } else if (!openFile(context, target)) {
+                                        showToast("No app can open this file", true)
+                                    }
+                                }
                             },
                             KyokoMenuItem("save", "Save to…", KyokoIconName.Save, enabled = ready) {
                                 // Pause (not remove) before a move takes one file away; the other files stay queued.
                                 actions.requestSave(
                                     SaveRequest(target.absolutePath, target.name, target) {
-                                        inspectedJob?.let { client.pauseJob(it.id) }
+                                        val liveId = liveJobFor(jobInfoHash)?.id ?: jobIdAtOpen
+                                        liveId?.let { client.pauseJob(it) }
                                     },
                                 )
                             },
@@ -1009,12 +1046,21 @@ fun KyokoAppRoot(
                         }
                     },
                     onZipAndExport = { paths, archive ->
-                        scope.launch {
-                            val z = client.zipPaths(paths, archive)
-                            if (z.ok && z.zipPath.isNotBlank()) {
-                                actions.requestSaveZip(File(z.zipPath), z.filename)
-                            } else {
-                                showToast(z.error ?: "ZIP creation failed", true)
+                        if (zipBusy) {
+                            showToast("Already creating a ZIP archive…")
+                        } else {
+                            zipBusy = true
+                            scope.launch {
+                                try {
+                                    val z = client.zipPaths(paths, archive)
+                                    if (z.ok && z.zipPath.isNotBlank()) {
+                                        actions.requestSaveZip(File(z.zipPath), z.filename)
+                                    } else {
+                                        showToast(z.error ?: "ZIP creation failed", true)
+                                    }
+                                } finally {
+                                    zipBusy = false
+                                }
                             }
                         }
                     },
@@ -1171,9 +1217,30 @@ fun KyokoAppRoot(
                                     .map { it.id }
                                 delay(350)
                                 client.deleteHistoryItems(matching)
+                                if (deleteFiles && hashes.isNotEmpty()) {
+                                    val danglingUploadIds = client.listUploads()
+                                        .filter { it.infoHash.lowercase() in hashes }
+                                        .map { it.id }
+                                    if (danglingUploadIds.isNotEmpty()) {
+                                        client.removeUploads(danglingUploadIds)
+                                        uploads = client.listUploads()
+                                    }
+                                }
                                 historyItems = client.listHistory()
                                 showToast(if (failed == 0) "Deleted" else "Some files could not be deleted", failed > 0)
                             }
+                        },
+                    )
+                }
+
+                pendingTorrentImport?.let { (torrentName, torrentBytes) ->
+                    KyokoConfirmDialog(
+                        title = "Add torrent file?",
+                        body = "Import \"${Formatters.truncateName(torrentName)}\" (${Formatters.formatBytes(torrentBytes.size.toLong())}) to your queue?",
+                        confirmLabel = "Add",
+                        onDismiss = onDismissPendingTorrent,
+                        onConfirm = {
+                            onConfirmPendingTorrent(torrentBytes)
                         },
                     )
                 }

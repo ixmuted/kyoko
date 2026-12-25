@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 import webbrowser
 
@@ -20,6 +21,7 @@ from app.core.config import (
     load_settings,
     save_settings,
 )
+from app.core.guards import MAX_TORRENT_FILE_BYTES
 from app.engine.factory import ParallelTorrentManager, create_engine, dispatch_api
 from app.server.http import KyokoHttpServer
 
@@ -64,9 +66,19 @@ def pick_free_port(preferred):
                 continue
     return preferred
 
+def _chmod_safe(path, mode):
+    try:
+        os.chmod(path, mode)
+    except OSError:
+        pass
+
 def acquire_instance_lock(state_dir):
-    os.makedirs(state_dir, exist_ok=True)
-    fh = open(os.path.join(state_dir, "app.lock"), "a+")
+    os.makedirs(state_dir, mode=0o700, exist_ok=True)
+    _chmod_safe(state_dir, 0o700)
+    lock_path = os.path.join(state_dir, "app.lock")
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    _chmod_safe(lock_path, 0o600)
+    fh = os.fdopen(fd, "a+")
     try:
         if os.name == "nt":
             import msvcrt
@@ -91,7 +103,11 @@ def read_active_url(state_dir):
 
 def write_active_url(state_dir, url):
     try:
-        with open(os.path.join(state_dir, "active_url.txt"), "w", encoding="utf-8") as fh:
+        os.makedirs(state_dir, mode=0o700, exist_ok=True)
+        path = os.path.join(state_dir, "active_url.txt")
+        fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        _chmod_safe(path, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(url)
     except OSError:
         pass
@@ -102,13 +118,30 @@ def clear_active_url(state_dir):
     except OSError:
         pass
 
+def _is_valid_loopback_url(url):
+    try:
+        parsed = urllib.parse.urlparse(str(url or "").strip())
+        return (
+            parsed.scheme.lower() == "http"
+            and (parsed.hostname or "").lower() == "127.0.0.1"
+            and parsed.port is not None
+            and 1 <= int(parsed.port) <= 65535
+            and not parsed.username
+            and not parsed.password
+        )
+    except Exception:
+        return False
+
 def forward_uris(state_dir, existing_url, uris, token=""):
     if not existing_url or not uris:
+        return False
+    if not _is_valid_loopback_url(existing_url):
+        print(f"[{APP_NAME}] Refused forwarding token to non-loopback URL.", file=sys.stderr)
         return False
     tok = (token or "").strip()
     if not tok:
         try:
-            with open(os.path.join(state_dir, "api_token"), "r", encoding="utf-8") as fh:
+            with open(os.path.join(state_dir, "auth_token"), "r", encoding="utf-8") as fh:
                 tok = fh.read().strip()
         except OSError:
             tok = ""
@@ -120,15 +153,21 @@ def forward_uris(state_dir, existing_url, uris, token=""):
             continue
         if item.lower().startswith("magnet:"):
             texts.append(item)
-        elif os.path.isfile(item) and item.lower().endswith(".torrent"):
+        elif os.path.isfile(item) and not os.path.islink(item) and item.lower().endswith(".torrent"):
             try:
+                if os.path.getsize(item) > MAX_TORRENT_FILE_BYTES:
+                    print(f"[{APP_NAME}] Skipped oversized .torrent file: {os.path.basename(item)}", file=sys.stderr)
+                    continue
                 with open(item, "rb") as tf:
-                    files.append(
-                        {
-                            "name": os.path.basename(item),
-                            "data": base64.b64encode(tf.read()).decode("ascii"),
-                        }
-                    )
+                    raw_bytes = tf.read(MAX_TORRENT_FILE_BYTES + 1)
+                if len(raw_bytes) > MAX_TORRENT_FILE_BYTES:
+                    continue
+                files.append(
+                    {
+                        "name": os.path.basename(item),
+                        "b64": base64.b64encode(raw_bytes).decode("ascii"),
+                    }
+                )
             except OSError:
                 continue
         else:
@@ -151,7 +190,8 @@ def forward_uris(state_dir, existing_url, uris, token=""):
 
 def start_desktop_backend(work_dir, state_dir, aria2_bin="", port=DEFAULT_PORT, exe_name="aria2c"):
     os.makedirs(work_dir, exist_ok=True)
-    os.makedirs(state_dir, exist_ok=True)
+    os.makedirs(state_dir, mode=0o700, exist_ok=True)
+    _chmod_safe(state_dir, 0o700)
     os.environ["KYOKO_WORK_DIR"] = work_dir
     os.environ["KYOKO_STATE_DIR"] = state_dir
     resolved_aria2 = find_aria2_bin(aria2_bin, exe_name=exe_name)
@@ -174,7 +214,7 @@ def start_desktop_backend(work_dir, state_dir, aria2_bin="", port=DEFAULT_PORT, 
 
     def _load_trackers():
         try:
-            live = fetch_live_trackers()
+            live = fetch_live_trackers(settings=settings)
             if live:
                 manager.trackers = live
         except Exception:

@@ -18,10 +18,11 @@ import xml.etree.ElementTree as ET
 from collections import deque, OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
+from pathlib import Path
 from app.core.security import (
     scan_path_security, create_safe_zip, get_crypto,
     encrypt_e2ee_vault, decrypt_e2ee_vault,
-    validate_safe_external_url, panic_wipe_traces,
+    validate_safe_external_url, open_safe_external_url, panic_wipe_traces,
 )
 from app.core.config import (
     DEFAULT_SETTINGS, DEFAULT_SHORTCUTS, load_shortcuts, save_shortcuts,
@@ -33,16 +34,226 @@ from app.core.config import (
     list_network_interfaces, load_history, save_history,
     reset_settings_to_defaults,
 )
+from app.core.guards import (
+    MAX_BATCH_FILES,
+    MAX_CUSTOM_SEARCH_URLS,
+    MAX_TORRENT_FILE_BYTES,
+    MAX_UPLOAD_BYTES,
+    atomic_write_json,
+    filter_tracker_urls,
+    filter_web_seeds,
+    has_symlink_component,
+    is_safe_http_url,
+    is_within_dir,
+    sanitize_display_name,
+    strip_control_chars,
+)
 from app.engine.helpers import (
-    ENGINE_RESTART_KEYS, SERVER_RESTART_KEYS, _regex_or_words, _plain_query,
+    ENGINE_RESTART_KEYS,
+    SERVER_RESTART_KEYS,
+    _regex_or_words,
+    _plain_query,
+    effective_proxy_url,
+    redact_proxy_url,
 )
 
+_MAX_RSS_SEEN = 2000
+_MAX_RSS_FEEDS = 100
+_SECRET_FILENAMES = frozenset({"auth_token", "settings.json", ".kyoko_aes256.key", "rsa_2048_private.pem", "rsa_2048_public.pem"})
+_SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
 
 _WIN_RESERVED_NAMES = frozenset({
     "CON", "PRN", "AUX", "NUL",
     *(f"COM{i}" for i in range(1, 10)),
     *(f"LPT{i}" for i in range(1, 10)),
 })
+
+
+def _chmod_private(path):
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def _is_blocked_system_dir(path):
+    """Return True if canonical path points inside a protected OS/credential directory."""
+    if not path:
+        return True
+    real = os.path.realpath(os.path.abspath(os.path.expanduser(str(path))))
+    if os.name == "nt":
+        low = real.lower()
+        sys_root = os.path.realpath(os.environ.get("SystemRoot") or r"C:\Windows").lower()
+        pf = os.path.realpath(os.environ.get("ProgramFiles") or r"C:\Program Files").lower()
+        pf86 = os.path.realpath(os.environ.get("ProgramFiles(x86)") or r"C:\Program Files (x86)").lower()
+        pdata = os.path.realpath(os.environ.get("ProgramData") or r"C:\ProgramData").lower()
+        for base in (sys_root, pf, pf86, pdata):
+            if low == base or low.startswith(base + os.sep):
+                return True
+        return False
+    home_ssh = os.path.realpath(os.path.join(os.path.expanduser("~"), ".ssh"))
+    blocked = ("/proc", "/sys", "/dev", "/etc", "/root", "/boot", home_ssh)
+    for b in blocked:
+        try:
+            if os.path.commonpath([b, real]) == b:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _is_unsafe_clear_dir(real_dir, state_real=""):
+    """Reject filesystem roots, home dir, OS system dirs, or anything overlapping STATE_DIR."""
+    if not real_dir:
+        return True
+    if real_dir == os.path.dirname(real_dir):
+        return True
+    try:
+        home_real = os.path.realpath(str(Path.home()))
+        if real_dir == home_real:
+            return True
+    except Exception:
+        pass
+    if state_real:
+        try:
+            if os.path.commonpath([real_dir, state_real]) in (real_dir, state_real):
+                return True
+        except ValueError:
+            pass
+    if _is_blocked_system_dir(real_dir):
+        return True
+    return False
+
+
+def _is_strict_child(path, parent_dir):
+    """Return True iff realpath(path) is strictly inside realpath(parent_dir)."""
+    if not path or not parent_dir:
+        return False
+    try:
+        real_parent = os.path.realpath(os.path.abspath(str(parent_dir)))
+        real_path = os.path.realpath(os.path.abspath(str(path)))
+        return real_path != real_parent and os.path.commonpath([real_parent, real_path]) == real_parent
+    except Exception:
+        return False
+
+
+def _is_safe_torrent_store_path(path):
+    """Return True only if path is a non-symlink file strictly inside STATE_DIR/{created,created_torrents,torrents}."""
+    if not path or os.path.islink(path):
+        return False
+    state_real = os.path.realpath(CONFIG["STATE_DIR"])
+    for sub in ("created", "created_torrents", "torrents"):
+        base = os.path.realpath(os.path.join(state_real, sub))
+        if _is_strict_child(path, base):
+            return True
+    return False
+
+
+def _is_state_secret_or_dotfile(path, root_dirs=None):
+    """Return True if path resolves inside STATE_DIR, is a secret file, or contains hidden dot-segments."""
+    if not path:
+        return True
+    real_p = os.path.realpath(path)
+    state_real = os.path.realpath(CONFIG["STATE_DIR"])
+    if is_within_dir(real_p, state_real):
+        return True
+    base = os.path.basename(real_p).lower()
+    if base in _SECRET_FILENAMES or base.endswith(_SECRET_SUFFIXES):
+        return True
+    for r in (root_dirs or ()):
+        if not r:
+            continue
+        rr = os.path.realpath(r)
+        if is_within_dir(real_p, rr):
+            try:
+                rel = os.path.relpath(real_p, rr)
+                if rel != "." and any(part.startswith(".") for part in rel.split(os.sep)):
+                    return True
+            except ValueError:
+                pass
+    return False
+
+
+def _validate_category_name(raw):
+    cs = str(raw if raw is not None else "").strip()
+    if not cs:
+        return "Default", None
+    if len(cs) > 32 or "/" in cs or "\\" in cs or ".." in cs or any(ord(ch) < 32 for ch in cs):
+        return "", "Category names cannot contain slashes, '..' or control characters (max 32 chars)."
+    return cs, None
+
+
+def _redact_settings_for_view(settings):
+    out = dict(settings or {})
+    if out.get("proxy_url"):
+        out["proxy_url"] = redact_proxy_url(out["proxy_url"])
+    if out.get("tor_socks5_proxy"):
+        out["tor_socks5_proxy"] = redact_proxy_url(out["tor_socks5_proxy"])
+    return out
+
+
+def _sanitize_imported_records(records, is_upload=False):
+    """Strip unsafe or traversal paths from imported history/upload records."""
+    clean = []
+    state_real = os.path.realpath(CONFIG["STATE_DIR"])
+    for item in (records or []):
+        if not isinstance(item, dict):
+            continue
+        rec = dict(item)
+        tp = rec.get("torrent_path")
+        if tp and not _is_safe_torrent_store_path(str(tp)):
+            rec["torrent_path"] = ""
+        for pkey in ("save_path", "source_path"):
+            pv = rec.get(pkey)
+            if not pv:
+                continue
+            ps = str(pv)
+            if os.path.islink(ps):
+                rec[pkey] = ""
+                continue
+            real_pv = os.path.realpath(ps)
+            up_real = os.path.realpath(CONFIG.get("UPLOADS_DIR") or os.path.join(state_real, "uploads"))
+            if (is_within_dir(real_pv, state_real) and not is_within_dir(real_pv, up_real)) or _is_blocked_system_dir(real_pv):
+                rec[pkey] = ""
+        clean.append(rec)
+    return clean
+
+
+def _parse_batch_inputs_safe(raw_text, allow_local_paths=False):
+    """Delegate to parse_batch_text_inputs while rejecting local filesystem .torrent paths for API callers."""
+    if not raw_text:
+        return [], []
+    if allow_local_paths:
+        return parse_batch_text_inputs(raw_text)
+    # Filter out any local file paths before calling parse_batch_text_inputs so files are never read off disk.
+    raw_chunks = re.split(
+        r"[\r\n]+|,(?=\s*(?:magnet:|https?://|[A-Fa-f0-9]{40}\b|[A-Za-z2-7]{32}\b|[A-Fa-f0-9]{64}\b))",
+        raw_text or "",
+    )
+    allowed_tokens = []
+    blocked = []
+    for chunk in raw_chunks:
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        if chunk.lower().startswith(("magnet:?", "http://", "https://")):
+            allowed_tokens.append(chunk)
+        else:
+            for sub in re.split(r"[\s,]+", chunk):
+                sub = sub.strip().strip('"').strip("'")
+                if not sub:
+                    continue
+                if (
+                    re.fullmatch(r"[A-Fa-f0-9]{40}", sub)
+                    or re.fullmatch(r"[A-Za-z2-7]{32}", sub)
+                    or re.fullmatch(r"[A-Fa-f0-9]{64}", sub)
+                ):
+                    allowed_tokens.append(sub)
+                else:
+                    blocked.append(sub[:48])
+    valid, invalid = parse_batch_text_inputs("\n".join(allowed_tokens)) if allowed_tokens else ([], [])
+    return valid, blocked + invalid
+
 
 def _make_torrent_job_dir(base_dir, label, job_id):
     """Create a human-readable, collision-safe folder name for a torrent download."""
@@ -64,6 +275,7 @@ def _make_torrent_job_dir(base_dir, label, job_id):
         if not os.path.exists(alt):
             return alt
     return os.path.join(base_dir, f"{cleaned}_{job_id}")
+
 
 def _harden_downloaded_files(job_dir):
     """Neutralize downloaded files so they cannot auto-execute on the host OS."""
@@ -89,8 +301,11 @@ def _harden_downloaded_files(job_dir):
             except OSError:
                 pass
 
+
 class SettingsQueueMixin:
     def _persist_queue(self, force=False):
+        if self.settings.get("ephemeral_mode", False):
+            return
         now = time.time()
         if not force and (now - self._last_queue_save) < 4.0:
             return
@@ -106,6 +321,7 @@ class SettingsQueueMixin:
                         "torrent_path": j.get("torrent_path") or "",
                         "dedupe_key": j.get("dedupe_key") or "",
                         "job_dir": j.get("job_dir") or "",
+                        "owns_job_dir": bool(j.get("owns_job_dir", False)),
                         "name": j.get("name") or "",
                         "category": j.get("category") or "Default",
                         "tags": list(j.get("tags") or []),
@@ -117,14 +333,14 @@ class SettingsQueueMixin:
                         "zip_path": j.get("zip_path"),
                         "created_at": j.get("created_at", now),
                     })
-            tmp = CONFIG["QUEUE_FILE"] + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(data, fh, indent=2)
-            os.replace(tmp, CONFIG["QUEUE_FILE"])
+            atomic_write_json(CONFIG["QUEUE_FILE"], data)
+            _chmod_private(CONFIG["QUEUE_FILE"])
         except Exception:
             pass
 
     def _restore_queue(self):
+        if self.settings.get("ephemeral_mode", False):
+            return
         if not os.path.isfile(CONFIG["QUEUE_FILE"]):
             return
         try:
@@ -135,13 +351,30 @@ class SettingsQueueMixin:
         except Exception:
             return
 
+        from app.engine.helpers import check_proxy_kill_switch, curated_trackers_csv
+        ks_err = check_proxy_kill_switch(self.settings)
+        https_only = bool(self.settings.get("https_trackers_only", False))
+        work_real = os.path.realpath(CONFIG["WORK_DIR"])
+
         for rec in saved:
-            jid = rec.get("id") or uuid.uuid4().hex[:8]
-            jdir = rec.get("job_dir") or os.path.join(CONFIG["WORK_DIR"], f"job_{jid}")
+            if not isinstance(rec, dict):
+                continue
+            jid = str(rec.get("id") or uuid.uuid4().hex[:8])
+            owns_dir = bool(rec.get("owns_job_dir", False))
+            raw_jdir = rec.get("job_dir") or os.path.join(CONFIG["WORK_DIR"], f"job_{jid}")
+            if os.path.islink(raw_jdir) or not _is_strict_child(raw_jdir, work_real):
+                if owns_dir:
+                    jdir = os.path.join(CONFIG["WORK_DIR"], f"job_{re.sub(r'[^a-zA-Z0-9_-]', '', jid) or uuid.uuid4().hex[:8]}")
+                else:
+                    continue
+            else:
+                jdir = raw_jdir
             st = rec.get("status", "complete")
-            src_uri = rec.get("source_uri") or ""
-            torrent_path = rec.get("torrent_path") or ""
-            has_torrent_file = bool(torrent_path and os.path.isfile(torrent_path))
+            src_uri = str(rec.get("source_uri") or "")
+            torrent_path = str(rec.get("torrent_path") or "")
+            has_torrent_file = bool(torrent_path and os.path.isfile(torrent_path) and _is_safe_torrent_store_path(torrent_path))
+            if not has_torrent_file:
+                torrent_path = ""
             cat = rec.get("category") or "Default"
             tags = list(rec.get("tags") or [])
 
@@ -149,7 +382,7 @@ class SettingsQueueMixin:
                 continue
             elif st in ("resolving", "downloading", "queued", "paused") and (src_uri or has_torrent_file):
                 os.makedirs(jdir, exist_ok=True)
-                opts = {"dir": jdir, "bt-tracker": self.trackers_csv}
+                opts = {"dir": jdir, "bt-tracker": curated_trackers_csv(self.trackers_csv, https_only=https_only)}
                 if rec.get("sequential"):
                     opts["bt-prioritize-piece"] = "head=5M,tail=5M"
                 if rec.get("dl_limit") and rec["dl_limit"] != "0":
@@ -157,51 +390,59 @@ class SettingsQueueMixin:
                 _eff_ul = rec.get("ul_limit") if (rec.get("ul_limit") and rec["ul_limit"] != "0") else self._effective_download_ul_limit(rec)
                 if _eff_ul and _eff_ul != "0":
                     opts["max-upload-limit"] = _eff_ul
-                if st == "paused":
+                force_paused = (st == "paused") or bool(ks_err)
+                if force_paused:
                     opts["pause"] = "true"
                 try:
                     if src_uri:
+                        if src_uri.lower().startswith(("http://", "https://")):
+                            ok_u, clean_u, _ = validate_safe_external_url(src_uri)
+                            if not ok_u:
+                                continue
+                            src_uri = clean_u
                         gid = self.engine.rpc("aria2.addUri", [[src_uri], opts])
                     else:
                         with open(torrent_path, "rb") as _tf:
-                            b64 = base64.b64encode(_tf.read()).decode("ascii")
+                            b64 = base64.b64encode(_tf.read(MAX_TORRENT_FILE_BYTES)).decode("ascii")
                         gid = self.engine.rpc("aria2.addTorrent", [b64, [], opts])
                 except Exception:
                     continue
-                self.jobs[jid] = {
-                    "id": jid,
-                    "gid": gid,
-                    "source_uri": src_uri,
-                    "torrent_path": torrent_path,
-                    "dedupe_key": rec.get("dedupe_key") or f"restored:{jid}",
-                    "job_dir": jdir,
-                    "name": rec.get("name") or "Restored Torrent",
-                    "category": cat,
-                    "tags": tags,
-                    "status": "paused" if st == "paused" else "resolving",
-                    "done_bytes": 0,
-                    "total_bytes": 0,
-                    "pct": 0.0,
-                    "dl_speed": 0,
-                    "ul_speed": 0,
-                    "dl_limit": rec.get("dl_limit", "0"),
-                    "ul_limit": rec.get("ul_limit", "0"),
-                    "sequential": bool(rec.get("sequential", False)),
-                    "peers": 0,
-                    "seeders": 0,
-                    "ratio": 0.0,
-                    "eta": None,
-                    "indeterminate": st != "paused",
-                    "disk_checked": False,
-                    "files": [],
-                    "zip_path": None,
-                    "zip_just_ready": False,
-                    "drive_path": None,
-                    "note": "Resuming from saved session...",
-                    "note_level": "info",
-                    "io_cancel": threading.Event(),
-                    "created_at": rec.get("created_at", time.time()),
-                }
+                with self.lock:
+                    self.jobs[jid] = {
+                        "id": jid,
+                        "gid": gid,
+                        "source_uri": src_uri,
+                        "torrent_path": torrent_path,
+                        "dedupe_key": rec.get("dedupe_key") or f"restored:{jid}",
+                        "job_dir": jdir,
+                        "owns_job_dir": owns_dir,
+                        "name": sanitize_display_name(rec.get("name") or "Restored Torrent"),
+                        "category": cat,
+                        "tags": tags,
+                        "status": "paused" if force_paused else "resolving",
+                        "done_bytes": 0,
+                        "total_bytes": 0,
+                        "pct": 0.0,
+                        "dl_speed": 0,
+                        "ul_speed": 0,
+                        "dl_limit": rec.get("dl_limit", "0"),
+                        "ul_limit": rec.get("ul_limit", "0"),
+                        "sequential": bool(rec.get("sequential", False)),
+                        "peers": 0,
+                        "seeders": 0,
+                        "ratio": 0.0,
+                        "eta": None,
+                        "indeterminate": not force_paused,
+                        "disk_checked": False,
+                        "files": [],
+                        "zip_path": None,
+                        "zip_just_ready": False,
+                        "drive_path": None,
+                        "note": (ks_err.get("error") if ks_err and st != "paused" else "Resuming from saved session..."),
+                        "note_level": "err" if (ks_err and st != "paused") else "info",
+                        "io_cancel": threading.Event(),
+                        "created_at": rec.get("created_at", time.time()),
+                    }
 
     def _effective_download_ul_limit(self, job=None):
         if job is not None:
@@ -300,13 +541,17 @@ class SettingsQueueMixin:
                 check_part = re.sub(r"^[A-Za-z]:", "", raw_dir)
                 if re.search(r'[<>"|?*]', check_part):
                     return {"ok": False, "error": "Download folder contains invalid path characters."}
+                expanded_dir = os.path.abspath(os.path.expanduser(raw_dir))
+                real_dir = os.path.realpath(expanded_dir)
+                state_real = os.path.realpath(CONFIG["STATE_DIR"]) if CONFIG.get("STATE_DIR") else ""
+                if os.path.islink(expanded_dir) or _is_unsafe_clear_dir(real_dir, state_real):
+                    return {"ok": False, "error": "Download folder cannot be a root, home, app state, or system directory."}
                 try:
-                    new_dir = os.path.abspath(os.path.expanduser(raw_dir))
-                    os.makedirs(new_dir, exist_ok=True)
+                    os.makedirs(expanded_dir, exist_ok=True)
                 except OSError:
                     return {"ok": False, "error": "Could not access or create that download folder."}
-                s["download_dir"] = new_dir
-                CONFIG["WORK_DIR"] = new_dir
+                s["download_dir"] = expanded_dir
+                CONFIG["WORK_DIR"] = expanded_dir
                 self._last_storage_scan = 0.0
 
             if "max_parallel" in patch:
@@ -325,7 +570,7 @@ class SettingsQueueMixin:
                         return {"ok": False, "error": str(exc)}
             if "min_battery_percent" in patch:
                 try:
-                    s["min_battery_percent"] = self._parse_strict_int(patch["min_battery_percent"], 0, 95, "Battery stop threshold")
+                    s["min_battery_percent"] = self._parse_strict_int(patch["min_battery_percent"], 0, 20, "Battery pause threshold")
                 except ValueError as exc:
                     return {"ok": False, "error": str(exc)}
             if "battery_saver_on_battery" in patch:
@@ -400,6 +645,15 @@ class SettingsQueueMixin:
                     return {"ok": False, "error": str(exc)}
                 if np != s.get("proxy_url", ""):
                     s["proxy_url"] = np
+                    restart_needed = True
+            if "tor_socks5_proxy" in patch:
+                try:
+                    nt = self._validate_proxy_url(patch["tor_socks5_proxy"], "SOCKS5 proxy")
+                except ValueError as exc:
+                    return {"ok": False, "error": str(exc)}
+                if nt != s.get("tor_socks5_proxy", ""):
+                    s["tor_socks5_proxy"] = nt
+                    restart_needed = True
             if "net_interface" in patch:
                 ni = str(patch["net_interface"] if patch["net_interface"] is not None else "").strip()
                 if ni and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,63}", ni):
@@ -410,17 +664,63 @@ class SettingsQueueMixin:
             if "categories" in patch and isinstance(patch["categories"], list):
                 cats = []
                 for c in patch["categories"]:
-                    cs = str(c).strip()
-                    if not cs:
-                        continue
-                    if len(cs) > 32 or "/" in cs or "\\" in cs or ".." in cs or any(ord(ch) < 32 for ch in cs):
-                        return {"ok": False, "error": "Category names cannot contain slashes or control characters."}
+                    cs, cerr = _validate_category_name(c)
+                    if cerr:
+                        return {"ok": False, "error": cerr}
                     cats.append(cs)
                 if "Default" not in cats:
                     cats.insert(0, "Default")
                 s["categories"] = list(dict.fromkeys(cats))
-            if "rss_feeds" in patch and isinstance(patch["rss_feeds"], list):
-                s["rss_feeds"] = patch["rss_feeds"]
+            if "rss_feeds" in patch:
+                if not isinstance(patch["rss_feeds"], list):
+                    return {"ok": False, "error": "Invalid RSS feeds list."}
+                clean_feeds = []
+                for fitem in patch["rss_feeds"][:_MAX_RSS_FEEDS]:
+                    if not isinstance(fitem, dict):
+                        return {"ok": False, "error": "Invalid RSS feed entry."}
+                    furl = str(fitem.get("url") or "").strip()
+                    if not is_safe_http_url(furl, allow_schemes=frozenset({"http", "https"}), block_private=True):
+                        return {"ok": False, "error": "RSS feed URL must be a valid public http:// or https:// URL."}
+                    fcat, fcat_err = _validate_category_name(fitem.get("category", "Default"))
+                    if fcat_err:
+                        return {"ok": False, "error": fcat_err}
+                    fpat = strip_control_chars(fitem.get("pattern", ""), max_len=200).strip()
+                    if fpat:
+                        try:
+                            re.compile(fpat)
+                        except re.error:
+                            return {"ok": False, "error": "Invalid regex pattern in RSS feed."}
+                    clean_feeds.append({
+                        "id": re.sub(r"[^a-zA-Z0-9_-]", "", str(fitem.get("id") or ""))[:16] or uuid.uuid4().hex[:8],
+                        "name": strip_control_chars(fitem.get("name") or furl, max_len=60).strip() or "Feed",
+                        "url": furl,
+                        "pattern": fpat,
+                        "category": fcat,
+                        "enabled": bool(fitem.get("enabled", True)),
+                        "last_checked": int(fitem.get("last_checked") or 0),
+                        "matched": max(0, int(fitem.get("matched") or 0)),
+                    })
+                s["rss_feeds"] = clean_feeds
+            if "custom_search_urls" in patch:
+                if not isinstance(patch["custom_search_urls"], list):
+                    return {"ok": False, "error": "Invalid custom search URLs list."}
+                clean_cs = []
+                for citem in patch["custom_search_urls"][:MAX_CUSTOM_SEARCH_URLS]:
+                    if not isinstance(citem, dict):
+                        return {"ok": False, "error": "Invalid custom search URL entry."}
+                    cu = str(citem.get("url") or "").strip()
+                    cn = strip_control_chars(citem.get("name") or "", max_len=60).strip()
+                    if not cn or not cu or ("{query}" not in cu and "{q}" not in cu):
+                        return {"ok": False, "error": "Each custom search URL needs a name and an http(s) URL containing {query}."}
+                    probe_u = cu.replace("{query}", "test").replace("{q}", "test")
+                    if not is_safe_http_url(probe_u, allow_schemes=frozenset({"http", "https"}), block_private=True):
+                        return {"ok": False, "error": "Custom search URL must be a valid public http:// or https:// URL."}
+                    clean_cs.append({
+                        "id": re.sub(r"[^a-zA-Z0-9_-]", "", str(citem.get("id") or ""))[:16] or uuid.uuid4().hex[:8],
+                        "name": cn,
+                        "url": cu,
+                    })
+                s["custom_search_urls"] = clean_cs
             if "rss_poll_minutes" in patch:
                 try:
                     s["rss_poll_minutes"] = self._parse_strict_int(patch["rss_poll_minutes"], 1, 1440, "RSS check interval")
@@ -432,10 +732,16 @@ class SettingsQueueMixin:
                 s["theme"] = patch["theme"]
 
             handled = {
-                "download_dir", "max_parallel", "dl_limit", "ul_limit", "dl_ul_limit", "alt_dl_limit", "alt_ul_limit",
-                "alt_speed_enabled", "sequential", "first_last_piece", "auto_drive", "seed_ratio", "seed_time",
-                "bt_port", "max_peers", "enable_dht", "enable_pex", "enable_lpd", "require_crypto", "proxy_url",
-                "net_interface", "categories", "rss_feeds", "rss_poll_minutes", "theme",
+                "download_dir", "max_parallel", "max_storage_limit", "daily_data_limit",
+                "min_battery_percent", "battery_saver_on_battery",
+                "anonymous_mode", "privacy_mask_ip", "privacy_kill_switch",
+                "disable_dht_anon", "disable_lpd_pex_anon", "doh_enabled", "ip_blocklist_enabled",
+                "dl_limit", "ul_limit", "dl_ul_limit", "alt_dl_limit", "alt_ul_limit",
+                "alt_speed_enabled", "sequential", "first_last_piece", "auto_drive",
+                "seed_ratio", "seed_time", "bt_port", "max_peers",
+                "enable_dht", "enable_pex", "enable_lpd", "require_crypto",
+                "proxy_url", "tor_socks5_proxy", "net_interface",
+                "categories", "rss_feeds", "rss_poll_minutes", "custom_search_urls", "theme",
             }
             choices = {
                 "file_allocation": ("none", "prealloc", "trunc", "falloc"),
@@ -489,8 +795,6 @@ class SettingsQueueMixin:
                             nv = "auto"
                         elif not re.fullmatch(r"[1-9]\d*[KM]", nv):
                             return {"ok": False, "error": f"Invalid size for {key}: use auto, 200K, 15M, 50M."}
-                    elif key == "tor_socks5_proxy":
-                        nv = self._validate_proxy_url(val, "SOCKS5 proxy")
                     elif key == "lan_allowed_ips":
                         raw_ips = str(val if val is not None else "").strip()
                         if not raw_ips:
@@ -524,7 +828,9 @@ class SettingsQueueMixin:
                             if not isinstance(item, dict):
                                 return {"ok": False, "error": "Invalid automatic category rule."}
                             ext_raw = str(item.get("ext") or "").strip()
-                            cat_raw = str(item.get("category") or "Default").strip() or "Default"
+                            cat_raw, cat_err = _validate_category_name(item.get("category") or "Default")
+                            if cat_err:
+                                return {"ok": False, "error": cat_err}
                             if not ext_raw:
                                 continue
                             toks = []
@@ -592,14 +898,14 @@ class SettingsQueueMixin:
             "max-concurrent-downloads": str(self.max_parallel),
             "bt-max-peers": mp_str,
             "bt-request-peer-speed-limit": default_psl if psl_val.lower() == "auto" else psl_val.upper(),
-            "all-proxy": self.settings.get("proxy_url", ""),
+            "all-proxy": effective_proxy_url(self.settings),
         }
         try:
             self.engine.rpc("aria2.changeGlobalOption", [global_opts])
         except Exception:
             pass
         self._apply_active_speed_limits()
-        return {"ok": True, "settings": dict(self.settings), "restart_needed": restart_needed}
+        return {"ok": True, "settings": _redact_settings_for_view(self.settings), "restart_needed": restart_needed}
 
     def set_max_parallel(self, count):
         return self.update_settings({"max_parallel": int(count)})
@@ -629,7 +935,7 @@ class SettingsQueueMixin:
         return res
 
     def export_settings_json(self):
-        return {"ok": True, "config": dict(self.settings)}
+        return {"ok": True, "config": _redact_settings_for_view(self.settings)}
 
     def import_settings_json(self, data):
         if not isinstance(data, dict):
@@ -708,11 +1014,18 @@ from app.engine.helpers import (
 class JobsControlMixin:
     def force_start_job(self, job_id):
         """Force-start a queued or paused torrent, bypassing max_parallel."""
+        from app.engine.helpers import check_proxy_kill_switch
+        ks_err = check_proxy_kill_switch(self.settings)
+        if ks_err:
+            return ks_err
         with self.lock:
             job = self.jobs.get(job_id)
             if not job:
                 return {"ok": False, "error": "Job not found."}
+            if job.get("malware_detected"):
+                return {"ok": False, "error": "Blocked: malware was detected in this transfer."}
             gid = job.get("gid")
+            jname = job.get("name", job_id)
             job["force_started"] = True
         if gid:
             try:
@@ -724,13 +1037,12 @@ class JobsControlMixin:
                 if job_id in self.jobs:
                     self.jobs[job_id]["status"] = "downloading"
                     self.jobs[job_id]["note"] = "Force started"
-            self._log("info", f"Force started {self.jobs[job_id]['name']}")
+            self._log("info", f"Force started {jname}")
             self._persist_queue(force=True)
             return {"ok": True}
         return {"ok": False, "error": "No active engine handle to force start."}
 
     def rename_job(self, job_id, new_name):
-        from app.core.guards import sanitize_display_name
         clean = sanitize_display_name(new_name)
         if not clean:
             return {"ok": False, "error": "Name cannot be empty."}
@@ -787,15 +1099,28 @@ class JobsControlMixin:
 
     def recheck_job(self, job_id):
         """Re-verify local downloaded files against torrent piece hashes."""
+        from app.engine.helpers import check_proxy_kill_switch, curated_trackers_csv
+        ks_err = check_proxy_kill_switch(self.settings)
+        if ks_err:
+            return ks_err
         with self.lock:
             job = self.jobs.get(job_id)
             if not job:
                 return {"ok": False, "error": "Job not found."}
+            if job.get("malware_detected"):
+                return {"ok": False, "error": "Blocked: malware was detected in this transfer."}
             src = job.get("source_uri") or ""
             jdir = job.get("job_dir") or ""
             old_gid = job.get("gid")
+            jname = job.get("name", job_id)
+            job_snap = dict(job)
             if not src:
                 return {"ok": False, "error": "Cannot recheck without original magnet/URI."}
+        if src.lower().startswith(("http://", "https://")):
+            ok_u, clean_u, err_u = validate_safe_external_url(src)
+            if not ok_u:
+                return {"ok": False, "error": err_u or "Blocked external URL."}
+            src = clean_u
         if old_gid:
             try:
                 self.engine.rpc("aria2.forceRemove", [old_gid])
@@ -803,13 +1128,14 @@ class JobsControlMixin:
             except Exception:
                 pass
         try:
+            https_only = bool(self.settings.get("https_trackers_only", False))
             opts = {
                 "dir": jdir,
                 "check-integrity": "true",
                 "continue": "true",
-                "bt-tracker": self.trackers_csv,
+                "bt-tracker": curated_trackers_csv(self.trackers_csv, https_only=https_only),
             }
-            _eff_ul = self._effective_download_ul_limit(job)
+            _eff_ul = self._effective_download_ul_limit(job_snap)
             if _eff_ul and _eff_ul != "0":
                 opts["max-upload-limit"] = _eff_ul
             new_gid = self.engine.rpc("aria2.addUri", [[src], opts])
@@ -819,16 +1145,26 @@ class JobsControlMixin:
                     self.jobs[job_id]["status"] = "downloading"
                     self.jobs[job_id]["note"] = "Verifying piece integrity..."
                     self.jobs[job_id]["note_level"] = "info"
-            self._log("info", f"Started integrity recheck for {job['name']}")
+            self._log("info", f"Started integrity recheck for {jname}")
             self._persist_queue(force=True)
             return {"ok": True}
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
     def move_job_location(self, job_id, new_dir):
-        target = os.path.abspath(os.path.expanduser(str(new_dir or "").strip()))
-        if not target:
+        raw = str(new_dir or "").strip()
+        if not raw or any(c in raw for c in ("\x00", "\r", "\n")):
             return {"ok": False, "error": "Destination directory is required."}
+        expanded = os.path.abspath(os.path.expanduser(raw))
+        if os.path.islink(expanded):
+            return {"ok": False, "error": "Symlink destination is not allowed."}
+        target = os.path.realpath(expanded)
+        state_real = os.path.realpath(CONFIG["STATE_DIR"]) if CONFIG.get("STATE_DIR") else ""
+        work_real = os.path.realpath(CONFIG["WORK_DIR"])
+        if _is_unsafe_clear_dir(target, state_real) or _is_blocked_system_dir(target):
+            return {"ok": False, "error": "Destination directory is protected."}
+        if not is_within_dir(target, work_real):
+            return {"ok": False, "error": "Destination must be inside the download workspace."}
         with self.lock:
             job = self.jobs.get(job_id)
             if not job:
@@ -836,12 +1172,17 @@ class JobsControlMixin:
             if job["status"] not in ("complete", "paused", "error"):
                 return {"ok": False, "error": "Pause or wait for completion before moving files."}
             old_dir = job.get("job_dir") or ""
-            if not old_dir or not os.path.isdir(old_dir):
+            jname = job.get("name", job_id)
+            if not old_dir or os.path.islink(old_dir) or not os.path.isdir(old_dir):
                 return {"ok": False, "error": "Source directory does not exist on disk."}
+            if not bool(job.get("owns_job_dir")) or not _is_strict_child(old_dir, work_real):
+                return {"ok": False, "error": "Cannot move external or shared directory."}
         try:
             os.makedirs(target, exist_ok=True)
             dest_job_dir = os.path.join(target, os.path.basename(old_dir.rstrip(os.sep)))
-            if os.path.abspath(dest_job_dir) == os.path.abspath(old_dir):
+            if not _is_strict_child(dest_job_dir, work_real):
+                return {"ok": False, "error": "Destination escapes download workspace."}
+            if os.path.realpath(dest_job_dir) == os.path.realpath(old_dir):
                 return {"ok": True, "job_dir": old_dir}
             shutil.move(old_dir, dest_job_dir)
             with self.lock:
@@ -849,7 +1190,7 @@ class JobsControlMixin:
                     self.jobs[job_id]["job_dir"] = dest_job_dir
                     self.jobs[job_id]["files"] = list_job_files(dest_job_dir)
                 self._last_storage_scan = 0.0
-            self._log("info", f"Moved {job['name']} to {dest_job_dir}")
+            self._log("info", f"Moved {jname} to {dest_job_dir}")
             self._persist_queue(force=True)
             return {"ok": True, "job_dir": dest_job_dir}
         except Exception as e:
@@ -879,16 +1220,21 @@ class JobsControlMixin:
         return {"ok": True, "dl_limit": dl, "ul_limit": ul}
 
     def set_job_meta(self, job_id, category=None, tags=None, sequential=None):
+        if category is not None:
+            clean_cat, cat_err = _validate_category_name(category)
+            if cat_err:
+                return {"ok": False, "error": cat_err}
+        else:
+            clean_cat = None
         with self.lock:
             job = self.jobs.get(job_id)
             if not job:
                 return {"ok": False, "error": "Job not found."}
             gid = job.get("gid")
-            if category is not None:
-                c = str(category).strip() or "Default"
-                job["category"] = c
-                if c not in self.settings["categories"]:
-                    self.settings["categories"].append(c)
+            if clean_cat is not None:
+                job["category"] = clean_cat
+                if clean_cat not in self.settings["categories"]:
+                    self.settings["categories"].append(clean_cat)
                     save_settings(self.settings)
             if tags is not None:
                 if isinstance(tags, str):
@@ -909,19 +1255,21 @@ class JobsControlMixin:
     def add_trackers(self, job_id, trackers_text):
         if isinstance(trackers_text, (list, tuple)):
             trackers_text = "\n".join(str(x) for x in trackers_text)
-        new_tr = [
-            ln.strip()
-            for ln in re.split(r"[\r\n,\s]+", trackers_text or "")
-            if ln.strip().startswith(("udp://", "http://", "https://", "wss://"))
-        ]
+        raw_tr = [ln.strip() for ln in re.split(r"[\r\n,\s]+", trackers_text or "") if ln.strip()]
+        new_tr = filter_tracker_urls(raw_tr)
+        if bool(self.settings.get("https_trackers_only", False)):
+            new_tr = [u for u in new_tr if u.lower().startswith("https://")]
         if not new_tr:
-            return {"ok": False, "error": "No valid tracker URLs provided."}
+            return {"ok": False, "error": "No valid public tracker URLs provided."}
         with self.lock:
             job = self.jobs.get(job_id)
             if not job or not job.get("gid"):
                 return {"ok": False, "error": "Active torrent required."}
             gid = job["gid"]
-        merged = ",".join(dict.fromkeys(self.trackers + new_tr))
+            base_tr = list(self.trackers)
+        if bool(self.settings.get("https_trackers_only", False)):
+            base_tr = [u for u in base_tr if str(u).lower().startswith("https://")]
+        merged = ",".join(filter_tracker_urls(base_tr + new_tr))
         try:
             self.engine.rpc("aria2.changeOption", [gid, {"bt-tracker": merged}])
             return {"ok": True, "added": len(new_tr)}
@@ -2283,8 +2631,38 @@ class MonitorMixin:
             seen_files = set()
             completed_total = 0
 
+            def _walk_real_size(root_path):
+                subtotal = 0
+                try:
+                    for root_d, dirnames, files in os.walk(root_path, followlinks=False):
+                        dirnames[:] = [
+                            d for d in dirnames
+                            if d != ".kyoko" and not os.path.islink(os.path.join(root_d, d))
+                        ]
+                        for fn in files:
+                            low = fn.lower()
+                            if low.endswith((".aria2", ".tmp")) or low in ("dht.dat", "dht6.dat", "aria2.log", "aria2.session"):
+                                continue
+                            fp = os.path.join(root_d, fn)
+                            if os.path.islink(fp):
+                                continue
+                            try:
+                                st_f = os.lstat(fp)
+                                key = (st_f.st_dev, st_f.st_ino)
+                                if key in seen_files:
+                                    continue
+                                seen_files.add(key)
+                                subtotal += int(st_f.st_size)
+                            except OSError:
+                                continue
+                except OSError:
+                    pass
+                return subtotal
+
             for raw in completed_job_paths + hist_paths:
                 if not raw:
+                    continue
+                if os.path.islink(str(raw)):
                     continue
                 try:
                     real = os.path.realpath(str(raw))
@@ -2296,41 +2674,39 @@ class MonitorMixin:
                     if any(real == d or real.startswith(d + os.sep) for d in seen_dirs):
                         continue
                     seen_dirs.add(real)
-                    try:
-                        for root_d, _dirs, files in os.walk(real):
-                            for fn in files:
-                                if fn.endswith(".aria2"):
-                                    continue
-                                fp = os.path.join(root_d, fn)
-                                if fp in seen_files:
-                                    continue
-                                seen_files.add(fp)
-                                try:
-                                    completed_total += os.path.getsize(fp)
-                                except OSError:
-                                    pass
-                    except OSError:
-                        pass
+                    completed_total += _walk_real_size(real)
                 elif os.path.isfile(real):
-                    if real in seen_files or any(real.startswith(d + os.sep) for d in seen_dirs):
+                    if any(real.startswith(d + os.sep) for d in seen_dirs):
                         continue
-                    seen_files.add(real)
                     try:
-                        completed_total += os.path.getsize(real)
+                        st_f = os.lstat(real)
+                        key = (st_f.st_dev, st_f.st_ino)
+                        if key in seen_files:
+                            continue
+                        seen_files.add(key)
+                        completed_total += int(st_f.st_size)
                     except OSError:
                         pass
 
             active_caps = {}
             for jid, _st, _done_b, jdir in active_jobs:
                 cap = 0
-                if jdir and os.path.isdir(jdir):
+                if jdir and os.path.isdir(jdir) and not os.path.islink(jdir):
                     try:
-                        for root_d, _dirs, files in os.walk(jdir):
+                        for root_d, dirnames, files in os.walk(jdir, followlinks=False):
+                            dirnames[:] = [
+                                d for d in dirnames
+                                if d != ".kyoko" and not os.path.islink(os.path.join(root_d, d))
+                            ]
                             for fn in files:
-                                if fn.endswith(".aria2"):
+                                low = fn.lower()
+                                if low.endswith((".aria2", ".tmp")) or low in ("dht.dat", "dht6.dat", "aria2.log", "aria2.session"):
+                                    continue
+                                fp = os.path.join(root_d, fn)
+                                if os.path.islink(fp):
                                     continue
                                 try:
-                                    cap += os.path.getsize(os.path.join(root_d, fn))
+                                    cap += int(os.lstat(fp).st_size)
                                 except OSError:
                                     pass
                     except OSError:

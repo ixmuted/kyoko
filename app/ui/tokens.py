@@ -35,22 +35,7 @@ DOCS_ROUTES = ("help", "privacy", "terms", "cookies", "security", "info", "not_f
 BRAND_SVG = f'<img class="brand-avatar" src="{KYOKO_LOGO_DATA_URI}" alt="KYOKO">'
 MOBILE_BRAND_SVG = f'<picture class="brand-pic"><img class="brand-avatar" src="{KYOKO_LOGO_DATA_URI}" alt="KYOKO"></picture>'
 FAVICON_TAG = f'<link rel="icon" type="image/svg+xml" href="{KYOKO_LOGO_DATA_URI}">'
-_GOOGLE_FONTS_URL = (
-    'https://fonts.googleapis.com/css2?'
-    'family=Bricolage+Grotesque:opsz,wght@12..96,500;600;700'
-    '&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400'
-    '&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400'
-    '&family=IBM+Plex+Mono:wght@400;500;600'
-    '&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap'
-)
-GOOGLE_FONTS_TAG = (
-    '<link rel="preconnect" href="https://fonts.googleapis.com">'
-    '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
-    '<script>(function(){try{var l=document.createElement("link");l.rel="stylesheet";l.href="'
-    + _GOOGLE_FONTS_URL
-    + '";document.head.appendChild(l);}catch(e){}})();</script>'
-    '<noscript><link rel="stylesheet" href="' + _GOOGLE_FONTS_URL + '"></noscript>'
-)
+GOOGLE_FONTS_TAG = ""
 
 NAV_ITEMS = [
     ("dashboard", "/workstation", "Workstation", "workstation", "G W"),
@@ -60,7 +45,15 @@ NAV_ITEMS = [
 ]
 
 def _json_script(obj):
-    return json.dumps(obj, separators=(",", ":")).replace("</", "<\\/")
+    return (
+        json.dumps(obj, separators=(",", ":"))
+        .replace("</", "<\\/")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
 
 def _render_sidebar(active):
     cur_attr = ' aria-current="page"'
@@ -298,7 +291,7 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
     if ui_font not in ("editorial", "serif", "sans", "system", "app"):
         ui_font = "editorial"
     cfg = {
-        "token": str(token or ""),
+        "token": str(token or "") if surface_app else "",
         "sessionId": _SERVER_SESSION_ID,
         "standalone": bool(standalone),
         "inColab": bool(IN_COLAB),
@@ -307,7 +300,7 @@ def page_shell(title, active, body, script="", settings=None, token="", standalo
         "timeFormat": s.get("time_format", "12h"),
         "settings": {k: s.get(k) for k in (
             "notify_on_complete", "notify_on_error", "notify_on_upload", "notify_toasts", "notify_sound",
-            "notify_custom_sound_name", "notify_custom_sound_b64", "notify_browser_desktop", "notify_badge",
+            "notify_custom_sound_name", "notify_browser_desktop", "notify_badge",
             "show_saved_path_on_cards", "card_detail_level", "start_paused", "sequential",
             "min_seeders_default", "auto_search_as_you_type", "clear_workstation_on_complete", "show_save_to_device_btn", "categories", "custom_search_urls",
             "webtorrent_enabled", "webtorrent_fallback", "torrent_engine_mode", "search_source_default",

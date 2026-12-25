@@ -1,11 +1,17 @@
+use crate::security::is_safe_endpoint_url;
 use crate::util::build_canonical_magnet;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::io::{ErrorKind, Read};
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+const MIN_PIECE_LENGTH: u64 = 16 * 1024;
+const MAX_PIECE_LENGTH: u64 = 64 * 1024 * 1024;
+const MAX_WALK_DEPTH: usize = 32;
+const MAX_WALK_ENTRIES: usize = 10_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 pub struct TorrentBuildResult {
@@ -74,8 +80,14 @@ impl BencodeVal {
 }
 
 fn pick_piece_length(total_size: u64, requested: u64) -> usize {
-    if requested >= 16384 {
-        return requested as usize;
+    if requested > 0 {
+        let clamped = requested.clamp(MIN_PIECE_LENGTH, MAX_PIECE_LENGTH);
+        let pow2 = if clamped.is_power_of_two() {
+            clamped
+        } else {
+            clamped.next_power_of_two().clamp(MIN_PIECE_LENGTH, MAX_PIECE_LENGTH)
+        };
+        return pow2 as usize;
     }
     if total_size < 16 * 1024 * 1024 {
         256 * 1024
@@ -85,6 +97,61 @@ fn pick_piece_length(total_size: u64, requested: u64) -> usize {
         1024 * 1024
     } else {
         4 * 1024 * 1024
+    }
+}
+
+fn sanitize_info_name(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| !c.is_control() && *c != '/' && *c != '\\')
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    let without_dots = trimmed.replace("..", "_");
+    let final_s = without_dots.trim().to_string();
+    if final_s.is_empty() {
+        "kyoko_torrent".to_string()
+    } else {
+        final_s.chars().take(180).collect()
+    }
+}
+
+fn open_file_nofollow(path: &Path) -> std::io::Result<File> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path)
+    }
+    #[cfg(not(unix))]
+    {
+        File::open(path)
+    }
+}
+
+fn build_err(
+    msg: impl Into<String>,
+    name: String,
+    comment: &str,
+    private: bool,
+    trackers: Vec<String>,
+) -> TorrentBuildResult {
+    TorrentBuildResult {
+        ok: false,
+        error: Some(msg.into()),
+        name,
+        info_hash: String::new(),
+        magnet: String::new(),
+        torrent_path: String::new(),
+        total_size: 0,
+        piece_length: 0,
+        piece_count: 0,
+        file_count: 0,
+        files: Vec::new(),
+        trackers,
+        comment: comment.to_string(),
+        private,
     }
 }
 
@@ -99,123 +166,216 @@ pub fn build_torrent_from_path<F: Fn(u64, u64)>(
     web_seeds: &[String],
     on_progress: F,
 ) -> TorrentBuildResult {
-    if !target_path.exists() {
-        return TorrentBuildResult {
-            ok: false,
-            error: Some(format!("Path not found: {}", target_path.display())),
-            name: String::new(),
-            info_hash: String::new(),
-            magnet: String::new(),
-            torrent_path: String::new(),
-            total_size: 0,
-            piece_length: 0,
-            piece_count: 0,
-            file_count: 0,
-            files: Vec::new(),
-            trackers: Vec::new(),
-            comment: comment.to_string(),
-            private,
-        };
-    }
-
-    let torrent_name = name_override
+    let raw_name = name_override
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .or_else(|| target_path.file_name().map(|s| s.to_string_lossy().to_string()))
         .unwrap_or_else(|| "kyoko_torrent".to_string());
+    let torrent_name = sanitize_info_name(&raw_name);
 
-    let clean_trackers: Vec<String> = trackers.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-    let clean_seeds: Vec<String> = web_seeds.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    let clean_trackers: Vec<String> = trackers
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && is_safe_endpoint_url(s, &["http", "https", "udp", "ws", "wss"]))
+        .map(String::from)
+        .collect();
+    let clean_seeds: Vec<String> = web_seeds
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && is_safe_endpoint_url(s, &["http", "https"]))
+        .map(String::from)
+        .collect();
+
+    let Ok(root_meta) = fs::symlink_metadata(target_path) else {
+        return build_err(
+            format!("Path not found: {}", target_path.display()),
+            torrent_name,
+            comment,
+            private,
+            clean_trackers,
+        );
+    };
+    if root_meta.file_type().is_symlink() {
+        return build_err(
+            "Refusing to build torrent from a symbolic link.",
+            torrent_name,
+            comment,
+            private,
+            clean_trackers,
+        );
+    }
 
     let mut entries: Vec<(PathBuf, Option<Vec<String>>, u64)> = Vec::new();
     let mut total_size = 0u64;
 
-    if target_path.is_file() {
-        total_size = fs::metadata(target_path).map(|m| m.len()).unwrap_or(0);
+    if root_meta.is_file() {
+        let sz = root_meta.len();
+        if i64::try_from(sz).is_err() {
+            return build_err("File exceeds supported size.", torrent_name, comment, private, clean_trackers);
+        }
+        total_size = sz;
         entries.push((target_path.to_path_buf(), None, total_size));
-    } else {
-        let mut stack = vec![target_path.to_path_buf()];
-        while let Some(dir) = stack.pop() {
+    } else if root_meta.is_dir() {
+        let mut stack = vec![(target_path.to_path_buf(), 0usize)];
+        while let Some((dir, depth)) = stack.pop() {
+            if depth >= MAX_WALK_DEPTH {
+                continue;
+            }
             let Ok(rd) = fs::read_dir(&dir) else { continue };
             let mut kids: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|x| x.path())).collect();
             kids.sort();
             for kid in kids {
-                if kid.is_dir() {
-                    stack.push(kid);
-                } else if kid.is_file() {
-                    let sz = fs::metadata(&kid).map(|m| m.len()).unwrap_or(0);
-                    let rel_parts: Vec<String> = kid
-                        .strip_prefix(target_path)
-                        .map(|r| r.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect())
-                        .unwrap_or_default();
-                    total_size += sz;
+                if entries.len() >= MAX_WALK_ENTRIES {
+                    return build_err(
+                        "Folder exceeds maximum supported file count.",
+                        torrent_name,
+                        comment,
+                        private,
+                        clean_trackers,
+                    );
+                }
+                let Ok(kmeta) = fs::symlink_metadata(&kid) else { continue };
+                if kmeta.file_type().is_symlink() {
+                    continue;
+                }
+                if kmeta.is_dir() {
+                    stack.push((kid, depth + 1));
+                } else if kmeta.is_file() {
+                    let sz = kmeta.len();
+                    if i64::try_from(sz).is_err() {
+                        return build_err(
+                            "File exceeds supported size.",
+                            torrent_name,
+                            comment,
+                            private,
+                            clean_trackers,
+                        );
+                    }
+                    let Some(next_total) = total_size.checked_add(sz) else {
+                        return build_err(
+                            "Total torrent size overflow.",
+                            torrent_name,
+                            comment,
+                            private,
+                            clean_trackers,
+                        );
+                    };
+                    if i64::try_from(next_total).is_err() {
+                        return build_err(
+                            "Total torrent size exceeds supported limit.",
+                            torrent_name,
+                            comment,
+                            private,
+                            clean_trackers,
+                        );
+                    }
+                    let Ok(rel_path) = kid.strip_prefix(target_path) else { continue };
+                    let mut rel_parts = Vec::new();
+                    let mut bad_part = false;
+                    for comp in rel_path.components() {
+                        match comp {
+                            Component::Normal(s) => {
+                                let part = s.to_string_lossy().to_string();
+                                if part.is_empty() || part == "." || part == ".." {
+                                    bad_part = true;
+                                    break;
+                                }
+                                rel_parts.push(part);
+                            }
+                            _ => {
+                                bad_part = true;
+                                break;
+                            }
+                        }
+                    }
+                    if bad_part || rel_parts.is_empty() {
+                        continue;
+                    }
+                    total_size = next_total;
                     entries.push((kid, Some(rel_parts), sz));
                 }
             }
         }
         entries.sort_by(|a, b| a.1.cmp(&b.1));
         if entries.is_empty() {
-            return TorrentBuildResult {
-                ok: false,
-                error: Some("Selected folder contains no files.".to_string()),
-                name: torrent_name,
-                info_hash: String::new(),
-                magnet: String::new(),
-                torrent_path: String::new(),
-                total_size: 0,
-                piece_length: 0,
-                piece_count: 0,
-                file_count: 0,
-                files: Vec::new(),
-                trackers: clean_trackers,
-                comment: comment.to_string(),
+            return build_err(
+                "Selected folder contains no files.",
+                torrent_name,
+                comment,
                 private,
-            };
+                clean_trackers,
+            );
         }
+    } else {
+        return build_err(
+            "Target path must be a regular file or directory.",
+            torrent_name,
+            comment,
+            private,
+            clean_trackers,
+        );
     }
 
     let plen = pick_piece_length(total_size, requested_piece_length);
     let mut pieces = Vec::new();
-    let mut buf = Vec::with_capacity(plen);
+    let buf_cap = usize::try_from(total_size).map(|t| plen.min(t)).unwrap_or(plen);
+    let mut buf = Vec::with_capacity(buf_cap);
     let mut hashed_bytes = 0u64;
     let mut read_buf = vec![0u8; 256 * 1024];
 
-    for (full, _, _) in &entries {
-        let Ok(mut f) = File::open(full) else {
-            return TorrentBuildResult {
-                ok: false,
-                error: Some(format!("Failed to read {}", full.display())),
-                name: torrent_name,
-                info_hash: String::new(),
-                magnet: String::new(),
-                torrent_path: String::new(),
-                total_size,
-                piece_length: plen as u64,
-                piece_count: 0,
-                file_count: entries.len() as u64,
-                files: Vec::new(),
-                trackers: clean_trackers,
-                comment: comment.to_string(),
-                private,
-            };
-        };
-        while let Ok(n) = f.read(&mut read_buf) {
-            if n == 0 {
-                break;
+    for (full, _, expected_sz) in &entries {
+        let mut f = match open_file_nofollow(full) {
+            Ok(fh) => fh,
+            Err(e) => {
+                return build_err(
+                    format!("Failed to read {}: {e}", full.display()),
+                    torrent_name,
+                    comment,
+                    private,
+                    clean_trackers,
+                );
             }
-            let mut offset = 0;
-            while offset < n {
-                let take = (plen - buf.len()).min(n - offset);
-                buf.extend_from_slice(&read_buf[offset..offset + take]);
-                offset += take;
-                hashed_bytes += take as u64;
-                if buf.len() == plen {
-                    let digest = Sha1::digest(&buf);
-                    pieces.extend_from_slice(&digest);
-                    buf.clear();
-                    on_progress(hashed_bytes, total_size.max(1));
+        };
+        let mut file_read = 0u64;
+        loop {
+            match f.read(&mut read_buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    file_read = file_read.saturating_add(n as u64);
+                    let mut offset = 0;
+                    while offset < n {
+                        let take = (plen - buf.len()).min(n - offset);
+                        buf.extend_from_slice(&read_buf[offset..offset + take]);
+                        offset += take;
+                        hashed_bytes = hashed_bytes.saturating_add(take as u64);
+                        if buf.len() == plen {
+                            let digest = Sha1::digest(&buf);
+                            pieces.extend_from_slice(&digest);
+                            buf.clear();
+                            on_progress(hashed_bytes, total_size.max(1));
+                        }
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    return build_err(
+                        format!("Read error in {}: {e}", full.display()),
+                        torrent_name,
+                        comment,
+                        private,
+                        clean_trackers,
+                    );
                 }
             }
+        }
+        if file_read != *expected_sz {
+            return build_err(
+                format!("File changed size while hashing: {}", full.display()),
+                torrent_name,
+                comment,
+                private,
+                clean_trackers,
+            );
         }
     }
     if !buf.is_empty() {
@@ -278,15 +438,16 @@ pub fn build_torrent_from_path<F: Fn(u64, u64)>(
         );
     }
 
-    let _ = fs::create_dir_all(output_dir);
-    let safe_fn: String = torrent_name
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ' ') { c } else { '_' })
-        .collect::<String>()
-        .trim()
-        .to_string();
-    let fname = if safe_fn.is_empty() { "kyoko".to_string() } else { safe_fn };
-    let out_path = output_dir.join(format!("{fname}.torrent"));
+    if let Err(e) = fs::create_dir_all(output_dir) {
+        return build_err(
+            format!("Failed creating output dir: {e}"),
+            torrent_name,
+            comment,
+            private,
+            clean_trackers,
+        );
+    }
+    let out_path = output_dir.join(format!("{info_hash}.torrent"));
     if let Err(e) = fs::write(&out_path, BencodeVal::Dict(meta).encode()) {
         return TorrentBuildResult {
             ok: false,

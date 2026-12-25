@@ -74,7 +74,8 @@ pub fn build_engine_stats(
             dht_outstanding: 0,
             has_incoming_connections: false,
             upnp_enabled: settings.enable_upnp,
-            natpmp_enabled: settings.enable_natpmp,
+            // librqbit 9.1.0 only implements UPnP port forwarding, not NAT-PMP.
+            natpmp_enabled: false,
             announce_all_enabled: settings.announce_to_all_trackers,
             listen_port: settings.bt_port,
             uptime_seconds: 0,
@@ -106,7 +107,8 @@ pub fn build_engine_stats(
         dht_outstanding: dht_stats.as_ref().map(|d| d.outstanding_requests as u64).unwrap_or(0),
         has_incoming_connections: incoming,
         upnp_enabled: settings.enable_upnp,
-        natpmp_enabled: settings.enable_natpmp,
+        // librqbit 9.1.0 only implements UPnP port forwarding, not NAT-PMP.
+        natpmp_enabled: false,
         announce_all_enabled: settings.announce_to_all_trackers,
         listen_port: settings.bt_port,
         uptime_seconds: snap.uptime_seconds,

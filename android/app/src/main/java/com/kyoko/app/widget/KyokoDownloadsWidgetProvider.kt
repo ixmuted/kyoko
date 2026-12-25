@@ -26,9 +26,9 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         val app = context.applicationContext as? KyokoApplication
-        val snap = app?.client?.snapshot?.value
+        val snap = if (app?.isClientInitialized == true) app.client.snapshot.value else null
         for (id in appWidgetIds) {
-            appWidgetManager.updateAppWidget(id, buildViews(context, snap))
+            runCatching { appWidgetManager.updateAppWidget(id, buildViews(context, snap)) }
         }
     }
 
@@ -45,9 +45,17 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
 
     companion object {
         private const val MAX_ROWS = 3
+        private const val MAX_WIDGET_NAME_CHARS = 80
+        private val signatureLock = Any()
 
         @Volatile
         private var lastSignature: String = ""
+
+        private fun truncateName(raw: String): String {
+            val clean = raw.trim().replace(Regex("\\s+"), " ")
+            if (clean.length <= MAX_WIDGET_NAME_CHARS) return clean
+            return clean.take(MAX_WIDGET_NAME_CHARS - 1).trimEnd() + "…"
+        }
 
         fun updateAll(context: Context, snapshot: EngineSnapshotUi?, force: Boolean = false) {
             val manager = AppWidgetManager.getInstance(context)
@@ -57,18 +65,32 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
             // Everything the widget shows is in the signature, so unchanged content is never redrawn.
             val active = activeDownloads(snapshot)
             val isDark = resolveAppDarkTheme(context, snapshot)
+            val redact = snapshot?.settings?.ephemeralMode == true
             val sig = buildString {
-                append(if (isDark) "dark" else "light").append(':').append(active.size).append(':').append(isOffline(context))
+                append(if (isDark) "dark" else "light")
+                    .append(':')
+                    .append(if (redact) "anon" else "show")
+                    .append(':')
+                    .append(active.size)
+                    .append(':')
+                    .append(isOffline(context))
                 active.take(MAX_ROWS).forEach { j ->
-                    append('|').append(j.id).append(':').append(j.name).append(':')
+                    val label = if (redact) "Active download" else truncateName(j.name)
+                    append('|').append(j.id).append(':').append(label).append(':')
                     append(j.pct.roundToInt()).append(':').append(j.status)
                 }
             }
-            if (!force && sig == lastSignature) return
-
-            lastSignature = sig
-            for (id in ids) {
-                manager.updateAppWidget(id, buildViews(context, snapshot))
+            synchronized(signatureLock) {
+                if (!force && sig == lastSignature) return
+                val views = buildViews(context, snapshot)
+                var anyUpdated = false
+                for (id in ids) {
+                    val ok = runCatching { manager.updateAppWidget(id, views) }.isSuccess
+                    if (ok) anyUpdated = true
+                }
+                if (anyUpdated) {
+                    lastSignature = sig
+                }
             }
         }
 
@@ -119,6 +141,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
         private fun buildViews(context: Context, snapshot: EngineSnapshotUi?): RemoteViews {
             val rv = RemoteViews(context.packageName, R.layout.widget_kyoko_downloads)
             val isDark = resolveAppDarkTheme(context, snapshot)
+            val redact = snapshot?.settings?.ephemeralMode == true
             val inkPrimary = if (isDark) 0xFFF3F0EA.toInt() else 0xFF1C1B19.toInt()
             val inkMuted = if (isDark) 0xFFA09C94.toInt() else 0xFF66625B.toInt()
             val accent = if (isDark) 0xFFD46B47.toInt() else 0xFFC95E3C.toInt()
@@ -193,7 +216,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                     rv.setTextViewText(row.state, Formatters.stateBadgeLabel(state))
                 }
 
-                val name = job.name.ifBlank { job.infoHash }
+                val name = if (redact) "Active download" else truncateName(job.name.ifBlank { job.infoHash })
                 rv.setTextViewText(row.name, name)
             }
             rv.setViewVisibility(R.id.widget_divider_1, if (active.size >= 2) View.VISIBLE else View.INVISIBLE)

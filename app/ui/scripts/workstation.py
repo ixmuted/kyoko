@@ -5,7 +5,13 @@ DASH_JS_WEBRTC = r"""
     'wss://tracker.btorrent.xyz',
     'wss://tracker.webtorrent.dev'
   ];
-  var wrSockets = {}, wrPeerId = '-KY0020-' + Math.random().toString(36).slice(2, 14).padEnd(12, '0');
+  function _randId(len) {
+    var s = (window.crypto && typeof crypto.randomUUID === 'function')
+      ? crypto.randomUUID().replace(/-/g, '')
+      : String(Date.now().toString(36));
+    return s.slice(0, len || 12).padEnd(len || 12, '0');
+  }
+  var wrSockets = Object.create(null), wrCooldown = Object.create(null), wrPeerId = '-KY0020-' + _randId(12);
 
   function hexToBinStr(hex) {
     var out = '';
@@ -13,25 +19,45 @@ DASH_JS_WEBRTC = r"""
     return out;
   }
 
+  function _privacyMasksIp() {
+    var cfg = (window.KYOKO && window.KYOKO.settings) || {};
+    return !!(cfg.anonymous_mode || cfg.privacy_mask_ip || (cfg.proxy_url && String(cfg.proxy_url).trim()));
+  }
+
   async function makeSdpOffer() {
     if (typeof RTCPeerConnection === 'undefined') return null;
+    if (_privacyMasksIp()) return null;
+    var pc = null;
     try {
-      var pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+      pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
       pc.createDataChannel('kyoko-bt');
       var offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      setTimeout(function () { try { pc.close(); } catch (e) {} }, 12000);
-      return { offer_id: Math.random().toString(36).slice(2, 14), offer: { type: offer.type, sdp: offer.sdp } };
-    } catch (e) { return null; }
+      setTimeout(function () { try { if (pc) pc.close(); } catch (e) {} }, 12000);
+      return { offer_id: _randId(12), offer: { type: offer.type, sdp: offer.sdp } };
+    } catch (e) {
+      if (pc) { try { pc.close(); } catch (e2) {} }
+      return null;
+    }
   }
 
   window.KyokoWebRTC = {
     announce: async function (item, onUpdate) {
+      if (_privacyMasksIp()) return;
       var h = extractInfoHash(item.info_hash || item.magnet || item.source || '');
-      if (!h || h.length !== 40 || typeof WebSocket === 'undefined') return;
+      if (!/^[a-fA-F0-9]{40}$/.test(h) || typeof WebSocket === 'undefined') return;
+      h = h.toLowerCase();
+      var now = Date.now();
+      var targets = WR_TRACKERS.filter(function (url) {
+        var key = h + '@' + url;
+        if (wrSockets[key] && wrSockets[key].readyState <= 1) return false;
+        if (wrCooldown[key] && wrCooldown[key] > now) return false;
+        return true;
+      });
+      if (!targets.length) return;
       var binHash = hexToBinStr(h);
       var sdp = await makeSdpOffer();
-      WR_TRACKERS.forEach(function (url) {
+      targets.forEach(function (url) {
         var key = h + '@' + url;
         if (wrSockets[key] && wrSockets[key].readyState <= 1) return;
         try {
@@ -53,8 +79,8 @@ DASH_JS_WEBRTC = r"""
           ws.onmessage = function (ev) {
             try {
               var msg = JSON.parse(ev.data);
-              var seeds = Number(msg.complete || 0);
-              var peers = Number(msg.incomplete || 0) + (msg.offer ? 1 : 0);
+              var seeds = Math.max(0, Math.floor(Number(msg.complete || 0) || 0));
+              var peers = Math.max(0, Math.floor((Number(msg.incomplete || 0) || 0) + (msg.offer ? 1 : 0)));
               if (seeds || peers) {
                 item.seeders = Math.max(item.seeders || 0, seeds);
                 item.peers = Math.max(item.peers || 0, peers);
@@ -63,8 +89,17 @@ DASH_JS_WEBRTC = r"""
               }
             } catch (e) {}
           };
-          ws.onerror = function () { try { ws.close(); } catch (e) {} };
-        } catch (e) {}
+          ws.onerror = function () {
+            wrCooldown[key] = Date.now() + 30000;
+            try { ws.close(); } catch (e) {}
+          };
+          ws.onclose = function () {
+            if (wrSockets[key] === ws) delete wrSockets[key];
+            if (!wrCooldown[key] || wrCooldown[key] < Date.now()) wrCooldown[key] = Date.now() + 15000;
+          };
+        } catch (e) {
+          wrCooldown[key] = Date.now() + 30000;
+        }
       });
     },
     stop: function (hash) {
@@ -85,7 +120,7 @@ DASH_JS_QUEUE = r"""
   var QSORT = 'queue';
   var WR_KEY = 'kyoko_webrtc_queue_v1';
   var st = null, tab = 'all', page = 1, PS = 20, selected = new Set(), selecting = false, lastSelId = null;
-  var prevStatus = {}, fails = 0, firstPoll = true, connState = 'connecting';
+  var prevStatus = Object.create(null), fails = 0, firstPoll = true, connState = 'connecting';
   var ACTIVE = ['downloading', 'resolving', 'syncing_drive', 'packaging'];
   var STATUS = {
     downloading: ['Downloading', 'active'], resolving: ['Fetching metadata', 'active'],
@@ -97,13 +132,16 @@ DASH_JS_QUEUE = r"""
   var KEBAB_SVG = '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="5" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.25" fill="currentColor" stroke="none"/></svg>';
   var el = function (id) { return document.getElementById(id); };
 
+  function safeDecode(s) {
+    try { return decodeURIComponent(String(s || '')); } catch (e) { return String(s || ''); }
+  }
   function getEnginePref() { return String((S && S.torrent_engine_mode) || 'auto').toLowerCase(); }
   function loadWr() { try { return JSON.parse(localStorage.getItem(WR_KEY) || '[]'); } catch (e) { return []; } }
   function saveWr(arr) { try { localStorage.setItem(WR_KEY, JSON.stringify(arr)); } catch (e) {} }
 
   function groupOf(j) {
     if (j.status === 'paused') return 'paused';
-    if (j.status === 'complete') return 'done';
+    if (j.status === 'complete' || j.status === 'seeding') return 'done';
     return j.status === 'error' ? 'error' : 'active';
   }
   function dotState(j) { return (STATUS[j.status] && STATUS[j.status][1]) || 'warn'; }
@@ -118,12 +156,13 @@ DASH_JS_QUEUE = r"""
   }
   function download(url, path, filename) {
     if (!K.standalone && K.inColab && path && window.colabDownload) { window.colabDownload(path); return; }
-    var full = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(K.token);
-    var absUrl = full;
-    try { absUrl = new URL(full, location.origin).href; } catch (e) {}
+    var parsed;
+    try { parsed = new URL(String(url || ''), location.origin); } catch (e) { toast('Invalid download URL', 'error'); return; }
+    if (parsed.origin !== location.origin) { toast('Blocked external download URL', 'error'); return; }
+    var absUrl = parsed.href;
     var nm = filename || String(path || '').split(/[\\/]/).pop() || 'kyoko_download';
     if (window.KyokoNative && typeof window.KyokoNative.saveToDevice === 'function') {
-      /* Android: stream in-process into MediaStore.Downloads using absolute loopback URL */
+      /* Android: stream in-process into MediaStore.Downloads using same-origin loopback URL */
       window.__onNativeSaveResult = function (ok, msg) { toast(ok ? 'Saved to Downloads: ' + msg : 'Save failed: ' + msg, ok ? 'success' : 'error'); };
       try { window.KyokoNative.saveToDevice(absUrl, nm, ''); return; } catch (e) {}
     }
@@ -161,21 +200,26 @@ DASH_JS_QUEUE = r"""
   }
 
   /* ---------- Polling & 4-Mode Engine Routing ---------- */
-  var _wsNeedStorageRefresh = true;
+  var _wsNeedStorageRefresh = true, _pollBusy = false;
   async function poll(refreshStorage) {
-    if (!el('webrtcBanner')) return;
-    var body = (refreshStorage || _wsNeedStorageRefresh) ? { refresh_storage: true } : {};
-    _wsNeedStorageRefresh = false;
-    var r = await api('poll', body);
-    if (!r || !Array.isArray(r.jobs)) {
-      fails++;
-      if (fails >= 1) enterWebRtcFallback();
-      return;
+    if (!el('webrtcBanner') || _pollBusy) return;
+    _pollBusy = true;
+    try {
+      var body = (refreshStorage || _wsNeedStorageRefresh) ? { refresh_storage: true } : {};
+      _wsNeedStorageRefresh = false;
+      var r = await api('poll', body);
+      if (!r || !Array.isArray(r.jobs)) {
+        fails++;
+        if (fails >= 3) enterWebRtcFallback();
+        return;
+      }
+      fails = 0; connState = 'live';
+      if (r.settings) { K.settings = S = r.settings; }
+      el('webrtcBanner').classList.toggle('hidden', getEnginePref() !== 'webtorrent');
+      apply(r);
+    } finally {
+      _pollBusy = false;
     }
-    fails = 0; connState = 'live';
-    if (r.settings) { K.settings = S = r.settings; }
-    el('webrtcBanner').classList.toggle('hidden', getEnginePref() !== 'webtorrent');
-    apply(r);
   }
   function enterWebRtcFallback() {
     connState = 'offline';
@@ -262,8 +306,9 @@ DASH_JS_QUEUE = r"""
   }
 
   /* ---------- Grouped queue rendering ---------- */
-  var GROUPS = [['active', 'Downloading'], ['waiting', 'Waiting'], ['done', 'Completed'], ['error', 'Needs attention']];
+  var GROUPS = [['active', 'Downloading'], ['seeding', 'Seeding'], ['waiting', 'Waiting'], ['done', 'Completed'], ['error', 'Needs attention']];
   function groupKey(j) {
+    if (j.status === 'seeding') return 'seeding';
     if (j.status === 'queued' || j.status === 'paused') return 'waiting';
     if (j.status === 'complete') return 'done';
     return j.status === 'error' ? 'error' : 'active';
@@ -461,7 +506,7 @@ DASH_JS_QUEUE = r"""
     var pages = Math.max(1, Math.ceil(list.length / PS)); if (page > pages) page = pages;
     var slice = list.slice((page - 1) * PS, page * PS);
     var grouped = tab === 'all' && QSORT === 'queue';
-    var counts = {}; list.forEach(function (j) { var g = groupKey(j); counts[g] = (counts[g] || 0) + 1; });
+    var counts = Object.create(null); list.forEach(function (j) { var g = groupKey(j); counts[g] = (counts[g] || 0) + 1; });
     function syncPager() {
       if (list.length > PS) { pager.classList.remove('hidden'); el('qInfo').textContent = 'Page ' + page + ' of ' + pages; el('qPrev').disabled = page <= 1; el('qNext').disabled = page >= pages; }
       else pager.classList.add('hidden');
@@ -561,13 +606,13 @@ DASH_JS_QUEUE = r"""
       if (ok0) { await run('remove', id); toast('Removed', 'success'); }
       return;
     }
-    var done = j && j.status === 'complete';
+    var done = j && j.status === 'complete', del = !done;
     var ok = await dialog({
       title: 'Remove transfer?', text: j ? j.name : '', danger: true, confirm: 'Remove',
-      html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="rmFiles"' + (done ? '' : ' checked') + '><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Delete files from disk</span></label>'
+      html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="rmFiles"' + (done ? '' : ' checked') + '><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Delete files from disk</span></label>',
+      onConfirm: function (card) { var cb = card.querySelector('#rmFiles'); del = !!(cb && cb.checked); }
     });
     if (!ok) return;
-    var del = !!(document.getElementById('rmFiles') || {}).checked;
     var r = await run('remove', id, { delete_files: del });
     if (r.ok) toast('Transfer removed', 'success');
   }
@@ -604,14 +649,24 @@ DASH_JS_QUEUE = r"""
 
 DASH_JS_SEARCH = r"""
   var SHIST_KEY = 'kyoko_search_hist_v1', SHIST_MAX = 8;
+  function searchHistAllowed() {
+    return window.kyokoConsentAllows ? window.kyokoConsentAllows('searchHistory') : true;
+  }
   function loadSHist() {
+    if (!searchHistAllowed()) return [];
     try {
       var raw = JSON.parse(localStorage.getItem(SHIST_KEY) || '[]');
       return Array.isArray(raw) ? raw.filter(function (s) { return typeof s === 'string' && s.trim().length >= 2; }) : [];
     } catch (e) { return []; }
   }
-  function saveSHist(list) { try { localStorage.setItem(SHIST_KEY, JSON.stringify((list || []).slice(0, SHIST_MAX))); } catch (e) {} }
+  function saveSHist(list) {
+    try {
+      if (!searchHistAllowed()) { localStorage.removeItem(SHIST_KEY); return; }
+      localStorage.setItem(SHIST_KEY, JSON.stringify((list || []).slice(0, SHIST_MAX)));
+    } catch (e) {}
+  }
   function commitSHist(query) {
+    if (!searchHistAllowed()) return;
     var clean = String(query || '').trim();
     if (clean.length < 2) return;
     var low = clean.toLowerCase();
@@ -623,25 +678,37 @@ DASH_JS_SEARCH = r"""
     saveSHist(loadSHist().filter(function (item) { return item.toLowerCase() !== low; }));
     renderSHist();
   }
-  function clearAllSHist() { saveSHist([]); renderSHist(); }
+  function clearAllSHist() {
+    try {
+      localStorage.removeItem(SHIST_KEY);
+      localStorage.removeItem(SCACHE_KEY);
+    } catch (e) {}
+    sMemPages = Object.create(null);
+    renderSHist();
+  }
 
   /* ---------- Stale-while-revalidate search cache (localStorage, 24h TTL, 25 entries, honours cookie choices) ---------- */
   var SCACHE_KEY = 'kyoko_search_cache_v1', SCACHE_TTL = 24 * 3600 * 1000, SCACHE_FRESH = 5 * 60 * 1000, SCACHE_MAX = 25;
   function cacheAllowed() {
-    try { var p = JSON.parse(localStorage.getItem('kyoko_cookie_prefs_v1') || '{}'); return p.search_cache !== false && p.searchCache !== false; } catch (e) { return true; }
+    return window.kyokoConsentAllows ? window.kyokoConsentAllows('searchHistory') : true;
   }
   function loadSCache() {
-    try { var o = JSON.parse(localStorage.getItem(SCACHE_KEY) || '{}'); return (o && typeof o === 'object') ? o : {}; } catch (e) { return {}; }
+    try { var o = JSON.parse(localStorage.getItem(SCACHE_KEY) || '{}'); return (o && typeof o === 'object' && !Array.isArray(o)) ? Object.assign(Object.create(null), o) : Object.create(null); } catch (e) { return Object.create(null); }
   }
   function saveSCache(o) {
-    try { localStorage.setItem(SCACHE_KEY, JSON.stringify(o)); } catch (e) {
+    try {
+      if (!cacheAllowed()) { localStorage.removeItem(SCACHE_KEY); return; }
+      localStorage.setItem(SCACHE_KEY, JSON.stringify(o));
+    } catch (e) {
       try { localStorage.removeItem(SCACHE_KEY); } catch (e2) {}
     }
   }
   function sCacheKey(q, src, sort, minSeeds, pg) { return [q.toLowerCase(), src, sort, minSeeds, pg].join('|'); }
   function getSCache(key) {
     if (!cacheAllowed()) return null;
-    var e = loadSCache()[key]; if (!e || !e.t) return null;
+    var map = loadSCache();
+    var e = Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null;
+    if (!e || !e.t) return null;
     var age = Date.now() - e.t; if (age > SCACHE_TTL) return null;
     return { data: e.d, age: age, fresh: age < SCACHE_FRESH };
   }
@@ -663,13 +730,18 @@ DASH_JS_SEARCH = r"""
   function saveSessionViewed(list) {
     try { sessionStorage.setItem(SVIEW_KEY, JSON.stringify((list || []).slice(0, 5))); } catch (e) {}
   }
+  function _itemDedupeKey(it) {
+    var h = extractInfoHash((it && (it.info_hash || it.magnet)) || '');
+    if (h) return h;
+    return String((it && (it.magnet || it.name)) || '');
+  }
   function recordSessionViewed(items) {
     if (!Array.isArray(items) || !items.length) return;
-    var cur = loadSessionViewed(), merged = [], seen = {};
+    var cur = loadSessionViewed(), merged = [], seen = Object.create(null);
     items.concat(cur).forEach(function (it) {
       if (!it || typeof it !== 'object') return;
-      var k = String(it.magnet || it.name || '').slice(0, 90);
-      if (!k || seen[k] || merged.length >= 5) return;
+      var k = _itemDedupeKey(it);
+      if (!k || Object.prototype.hasOwnProperty.call(seen, k) || merged.length >= 5) return;
       seen[k] = 1; merged.push(it);
     });
     saveSessionViewed(merged);
@@ -751,10 +823,10 @@ DASH_JS_SEARCH = r"""
     return false;
   });
 
-  var sPage = 1, sSeq = 0, searchItems = [], added = {}, sMemPages = {};
+  var sPage = 1, sSeq = 0, searchItems = [], added = Object.create(null), sMemPages = Object.create(null);
   function sQueryBaseKey(q, src, sort, minSeeds) { return [q.toLowerCase(), src, sort, minSeeds].join('|'); }
   function getMemPage(baseKey, pg) {
-    var bucket = sMemPages[baseKey];
+    var bucket = Object.prototype.hasOwnProperty.call(sMemPages, baseKey) ? sMemPages[baseKey] : null;
     if (!bucket || !bucket.pages || !bucket.pages[pg]) return null;
     var pgData = bucket.pages[pg];
     return {
@@ -771,8 +843,8 @@ DASH_JS_SEARCH = r"""
   }
   function putMemPage(baseKey, pg, data) {
     if (!data || !data.ok) return;
-    var bucket = sMemPages[baseKey];
-    if (!bucket) { bucket = { ts: Date.now(), pages: {}, total: 0, total_pages: 1, loaded_pages: 1, more_available: false }; sMemPages[baseKey] = bucket; }
+    var bucket = Object.prototype.hasOwnProperty.call(sMemPages, baseKey) ? sMemPages[baseKey] : null;
+    if (!bucket) { bucket = { ts: Date.now(), pages: Object.create(null), total: 0, total_pages: 1, loaded_pages: 1, more_available: false }; sMemPages[baseKey] = bucket; }
     bucket.ts = bucket.ts || Date.now();
     bucket.total = Math.max(bucket.total || 0, Number(data.total || 0));
     bucket.total_pages = Math.max(bucket.total_pages || 1, Number(data.total_pages || 1));
@@ -806,7 +878,7 @@ DASH_JS_SEARCH = r"""
     return '<div class="sr-skel">' + one + one + one + one + '</div>';
   }
   function resultHtml(it, idx) {
-    var key = String(it.magnet || '').slice(0, 90), done = !!added[key];
+    var key = _itemDedupeKey(it), done = !!added[key];
     var meta = [it.size ? fmtBytes(it.size) : '--', (it.seeders || 0) + ' seeds', (it.leechers || 0) + ' peers', it.source || 'Web'].map(esc).join(' \u00b7 ');
     return '<div class="sr-item"><div class="sr-row"><div class="grow" style="min-width:0"><div class="sr-title">' + esc(it.name) + '</div><div class="sr-meta">' + meta + '</div></div><div class="sr-acts">' +
       (it.magnet ? '<button class="icon-btn sm" type="button" data-sr-copy="' + esc(it.magnet) + '" title="Copy magnet" aria-label="Copy magnet">' + I('torrent', 14) + '</button>' : '') +
@@ -941,15 +1013,16 @@ DASH_JS_SEARCH = r"""
 
 DASH_JS_DRAWERS = r"""
   /* ---------- One-Liner Composer (reads Sequential/Paused/WebRTC defaults from Settings) ---------- */
+  var MAX_TORRENT_BYTES = 10 * 1024 * 1024;
   function addWebRtcItems(text) {
-    var parts = String(text || '').split(/[\r\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+    var parts = String(text || '').split(/[\r\n]+/).map(function (s) { return s.trim(); }).filter(Boolean);
     if (!parts.length) return { ok: false, error: 'Nothing to add' };
     var wr = loadWr();
     parts.forEach(function (p) {
       var m = p.match(/dn=([^&]+)/i), h = extractInfoHash(p);
-      var nm = m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : (h ? ('Torrent ' + h.slice(0, 12)) : p.slice(0, 64));
+      var nm = m ? safeDecode(m[1].replace(/\+/g, ' ')) : (h ? ('Torrent ' + h.slice(0, 12)) : p.slice(0, 64));
       var mag = /^magnet:/i.test(p) ? p : buildMagnet(h, nm);
-      wr.unshift({ id: 'wr_' + Math.random().toString(36).slice(2, 9), name: nm, status: S.start_paused ? 'paused' : 'webrtc', category: 'WebRTC', pct: 0, done_bytes: 0, total_bytes: 0, dl_speed: 0, ul_speed: 0, peers: 0, seeders: 0, is_webrtc: true, source: p, info_hash: h, magnet: mag });
+      wr.unshift({ id: 'wr_' + _randId(10), name: nm, status: S.start_paused ? 'paused' : 'webrtc', category: 'WebRTC', pct: 0, done_bytes: 0, total_bytes: 0, dl_speed: 0, ul_speed: 0, peers: 0, seeders: 0, is_webrtc: true, source: p, info_hash: h, magnet: mag });
     });
     saveWr(wr); announceActiveWr(wr);
     if (connState === 'offline') enterWebRtcFallback(); else poll();
@@ -986,24 +1059,29 @@ DASH_JS_DRAWERS = r"""
   async function importFiles(files) {
     files = Array.prototype.filter.call(files || [], function (f) { return /\.torrent$/i.test(f.name); });
     if (!files.length) { toast('Choose one or more .torrent files', 'error'); return; }
+    var oversized = files.filter(function (f) { return Number(f.size || 0) > MAX_TORRENT_BYTES; });
+    if (oversized.length) { toast('Skipped .torrent file(s) over 10 MB', 'error'); }
+    files = files.filter(function (f) { return Number(f.size || 0) <= MAX_TORRENT_BYTES; });
+    if (!files.length) return;
     if (connState === 'offline' || getEnginePref() === 'webtorrent') {
       var wr = loadWr();
-      files.forEach(function (f) { wr.unshift({ id: 'wr_' + Math.random().toString(36).slice(2, 9), name: f.name, status: 'webrtc', category: 'WebRTC', pct: 0, done_bytes: 0, total_bytes: f.size, dl_speed: 0, ul_speed: 0, is_webrtc: true }); });
+      files.forEach(function (f) { wr.unshift({ id: 'wr_' + _randId(10), name: f.name, status: 'webrtc', category: 'WebRTC', pct: 0, done_bytes: 0, total_bytes: f.size, dl_speed: 0, ul_speed: 0, is_webrtc: true }); });
       saveWr(wr); if (connState === 'offline') enterWebRtcFallback(); else poll();
       toast('Queued ' + files.length + ' .torrent file(s) in WebRTC Hub', 'success'); return;
     }
     var ups = [];
     for (var i = 0; i < files.length; i++) {
-      var b64 = await new Promise(function (res) { var fr = new FileReader(); fr.onload = function () { res(String(fr.result || '').split(',')[1] || ''); }; fr.readAsDataURL(files[i]); });
-      ups.push({ name: files[i].name, b64: b64 });
+      var b64 = await new Promise(function (res) { var fr = new FileReader(); fr.onerror = function () { res(''); }; fr.onload = function () { res(String(fr.result || '').split(',')[1] || ''); }; fr.readAsDataURL(files[i]); });
+      if (b64) ups.push({ name: files[i].name, b64: b64 });
     }
+    if (!ups.length) { toast('Could not read .torrent file(s)', 'error'); return; }
     var r = await api('add', { files: ups, category: 'Default', start_paused: !!S.start_paused });
     if (r.state) apply(r.state);
     toast(r.ok ? 'Imported ' + ups.length + ' .torrent file(s)' : (r.error || 'Import failed'), r.ok ? 'success' : 'error');
   }
 
   /* ---------- Tabbed Inspect Slide-Over Drawer (Hosts the 8 Relocated Power Actions) ---------- */
-  var inspId = null, inspFiles = [], inspInitSel = {}, inspTr = [], inspTab = 'overview', inspData = null, inspScan = null;
+  var inspId = null, inspSeq = 0, inspFiles = [], inspInitSel = {}, inspTr = [], inspTab = 'overview', inspData = null, inspScan = null;
   function isPhoneInsp() { return !!(window.matchMedia && window.matchMedia('(max-width: 899px)').matches); }
   function syncInspHead() {
     var head = el('insp') && el('insp').querySelector('.drawer-head'); if (!head) return;
@@ -1019,7 +1097,7 @@ DASH_JS_DRAWERS = r"""
     if (titleEl) titleEl.textContent = isSub ? (subNames[inspTab] || 'Transfer details') : ((inspData && inspData.name) || 'Transfer details');
   }
   async function openInspector(id) {
-    var d = el('insp');
+    var d = el('insp'), seq = ++inspSeq;
     inspId = id; inspTab = isPhoneInsp() ? 'menu' : 'overview'; inspScan = null; inspInitSel = {};
     if (d && isPhoneInsp()) {
       d.setAttribute('data-insp-mode', 'menu');
@@ -1027,6 +1105,7 @@ DASH_JS_DRAWERS = r"""
     }
     showDrawer('insp', 'Transfer details', skelHtml());
     var r = await act('get_details', { job_id: id });
+    if (seq !== inspSeq || inspId !== id) return;
     if (!r.ok) { el('insp').querySelector('.drawer-body').innerHTML = '<div class="empty">' + esc(r.error || 'Not found') + '</div>'; return; }
     inspData = r; inspFiles = r.files || []; inspTr = r.trackers || [];
     inspFiles.forEach(function (f) { inspInitSel[String(f.index)] = !!f.selected; });
@@ -1211,7 +1290,7 @@ DASH_JS_DRAWERS = r"""
   document.addEventListener('click', function (e) {
     var t = e.target.closest('[data-job],[data-inspect],[data-kebab],[data-add-idx],[data-sr-copy],[data-use-src],[data-rm-src],[data-i],[data-itab],[data-iback],[data-tab]');
     if (!t) return;
-    if (t.dataset.rmSrc) { e.stopPropagation(); act('remove_custom_search', { id: t.dataset.rmSrc }).then(function (r) { if (r.state) apply(r.state); toast('Source removed', 'success'); }); return; }
+    if (t.dataset.rmSrc) { e.stopPropagation(); act('remove_custom_search', { id: t.dataset.rmSrc }).then(function (r) { if (r.state) apply(r.state); toast(r && r.ok ? 'Source removed' : ((r && r.error) || 'Failed to remove source'), r && r.ok ? 'success' : 'error'); }); return; }
     if (t.dataset.useSrc) { el('sUrl').value = t.dataset.useSrc; runCustom(); return; }
     if (t.dataset.iback) { inspTab = 'menu'; renderInspBody(); return; }
     if (t.dataset.itab) { inspTab = t.dataset.itab; renderInspBody(); return; }
@@ -1230,7 +1309,7 @@ DASH_JS_DRAWERS = r"""
       addText(item.magnet).then(function (r) {
         t.classList.remove('is-adding');
         if (r.ok) {
-          added[String(item.magnet).slice(0, 90)] = 1;
+          added[_itemDedupeKey(item)] = 1;
           t.classList.remove('btn-primary'); t.classList.add('is-added');
           t.innerHTML = I('check', 14) + '<span>Added</span>';
         } else t.disabled = false;
@@ -1260,7 +1339,7 @@ DASH_JS_DRAWERS = r"""
     magInp.addEventListener('input', syncComposerBtn);
     magInp.addEventListener('paste', function (e) {
       var txt = (e.clipboardData || window.clipboardData) ? (e.clipboardData || window.clipboardData).getData('text') : '';
-      if (txt && /[\r\n]/.test(txt)) { var lines = txt.split(/[\r\n,]+/).map(function (x) { return x.trim(); }).filter(Boolean); if (lines.length > 1) { e.preventDefault(); addText(lines.join('\n')); } }
+      if (txt && /[\r\n]/.test(txt)) { var lines = txt.split(/[\r\n]+/).map(function (x) { return x.trim(); }).filter(Boolean); if (lines.length > 1) { e.preventDefault(); addText(lines.join('\n')); } }
     });
   }
   if (el('btnImportFile') && fileInp) el('btnImportFile').addEventListener('click', function () { fileInp.click(); });
@@ -1269,21 +1348,21 @@ DASH_JS_DRAWERS = r"""
   if (dropTarget && addForm) {
     ['dragenter', 'dragover'].forEach(function (n) { dropTarget.addEventListener(n, function (e) { e.preventDefault(); addForm.classList.add('is-dragover'); if (magInp) magInp.placeholder = 'Drop .torrent file to add'; }); });
     ['dragleave', 'drop'].forEach(function (n) { dropTarget.addEventListener(n, function (e) { if (n === 'dragleave' && dropTarget.contains(e.relatedTarget)) return; e.preventDefault(); addForm.classList.remove('is-dragover'); if (magInp) magInp.placeholder = DEFAULT_PH; }); });
-    dropTarget.addEventListener('drop', function (e) { var f = e.dataTransfer && e.dataTransfer.files; if (f && f.length) importFiles(f); else if (e.dataTransfer) { var t = e.dataTransfer.getData('text'); if (t && magInp) { magInp.value = (magInp.value ? magInp.value + ', ' : '') + t; syncComposerBtn(); } } });
+    dropTarget.addEventListener('drop', function (e) { var f = e.dataTransfer && e.dataTransfer.files; if (f && f.length) importFiles(f); else if (e.dataTransfer) { var t = e.dataTransfer.getData('text'); if (t && magInp) { magInp.value = (magInp.value ? magInp.value + '\n' : '') + t; syncComposerBtn(); } } });
   }
 
   if (el('qSearchWrap')) bindSearch(el('qSearchWrap'), function () { page = 1; renderQueue(); }, 120);
   if (el('btnQueueMenu')) el('btnQueueMenu').addEventListener('click', function () {
     var c = { active: 0, paused: 0, done: 0 };
-    ((st && st.jobs) || []).forEach(function (j) { var g = groupOf(j); if (c[g] != null) c[g]++; });
+    ((st && st.jobs) || []).forEach(function (j) { var g = groupOf(j); if (Object.prototype.hasOwnProperty.call(c, g)) c[g]++; });
     KMenu.open(this, [
-      { label: 'Pause all', icon: 'pause', disabled: c.active === 0, onClick: function () { run('pause_all'); toast('Paused all'); } },
-      { label: 'Resume all', icon: 'play', disabled: c.paused === 0, onClick: function () { run('resume_all'); toast('Resumed all'); } },
+      { label: 'Pause all', icon: 'pause', disabled: c.active === 0, onClick: async function () { var r = await run('pause_all'); if (r && r.ok) toast('Paused all', 'success'); } },
+      { label: 'Resume all', icon: 'play', disabled: c.paused === 0, onClick: async function () { var r = await run('resume_all'); if (r && r.ok) toast('Resumed all', 'success'); } },
       { sep: true },
-      { label: 'Clear completed', icon: 'trash-2', danger: true, disabled: c.done === 0, onClick: async function () { if (await dialog({ title: 'Clear completed?', text: 'Files stay on disk.', confirm: 'Clear' })) run('clear_finished'); } }
+      { label: 'Clear completed', icon: 'trash-2', danger: true, disabled: c.done === 0, onClick: async function () { if (await dialog({ title: 'Clear completed?', text: 'Files stay on disk.', confirm: 'Clear' })) { var r = await run('clear_finished'); if (r && r.ok) toast('Cleared completed', 'success'); } } }
     ]);
   });
-  function swapQueuePage(delta) { page = Math.max(1, page + delta); renderQueue(); var ql = el('queueList'); if (ql) { ql.classList.remove('ky-page-swap'); void ql.offsetWidth; ql.classList.add('ky-page-swap'); } }
+  function swapQueuePage(delta) { page = Math.max(1, page + delta); renderQueue(); var ql = el('queue'); if (ql) { ql.classList.remove('ky-page-swap'); void ql.offsetWidth; ql.classList.add('ky-page-swap'); } }
   if (el('qPrev')) el('qPrev').addEventListener('click', function () { swapQueuePage(-1); });
   if (el('qNext')) el('qNext').addEventListener('click', function () { swapQueuePage(1); });
   if (el('bAll')) el('bAll').addEventListener('click', function () { filtered().forEach(function (j) { if (!j.is_webrtc) selected.add(j.id); }); renderQueue(); });
@@ -1293,10 +1372,16 @@ DASH_JS_DRAWERS = r"""
   if (el('bResume')) el('bResume').addEventListener('click', async function () { if (!selected.size) return; var r = await run('bulk_action', null, { sub_action: 'resume', job_ids: Array.from(selected) }); poll(); setSelecting(false); toast(r.ok ? ('Resumed ' + (r.count || 0) + ' transfer(s)') : (r.error || 'Could not resume'), r.ok ? 'success' : 'error'); });
   if (el('bZip')) el('bZip').addEventListener('click', async function () { if (!selected.size) return; await saveToDevice(Array.from(selected), 'kyoko_selected.zip'); setSelecting(false); });
   if (el('bRemove')) el('bRemove').addEventListener('click', async function () {
-    var ok = await dialog({ title: 'Remove ' + selected.size + ' transfer(s)?', danger: true, confirm: 'Remove', html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="rmFiles"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Delete files from disk</span></label>' });
+    var del = false;
+    var ok = await dialog({
+      title: 'Remove ' + selected.size + ' transfer(s)?', danger: true, confirm: 'Remove',
+      html: '<label class="sw-label"><span class="sw"><input type="checkbox" id="rmFiles"><span class="sw-track"></span><span class="sw-thumb"></span></span><span>Delete files from disk</span></label>',
+      onConfirm: function (card) { var cb = card.querySelector('#rmFiles'); del = !!(cb && cb.checked); }
+    });
     if (!ok) return;
-    var r = await run('bulk_action', null, { sub_action: 'remove', job_ids: Array.from(selected), delete_files: !!(document.getElementById('rmFiles') || {}).checked });
-    setSelecting(false); toast('Removed ' + (r.count || 0), 'success');
+    var r = await run('bulk_action', null, { sub_action: 'remove', job_ids: Array.from(selected), delete_files: del });
+    setSelecting(false);
+    if (r && r.ok) toast('Removed ' + (r.count || 0), 'success');
   });
   if (el('btnPaste')) el('btnPaste').addEventListener('click', async function () {
     var inp = el('magnetInput'); if (!inp) return;
@@ -1304,16 +1389,16 @@ DASH_JS_DRAWERS = r"""
       var t = await (window.readClipboardText ? window.readClipboardText() : navigator.clipboard.readText());
       if (!t || !t.trim()) { toast('Clipboard is empty', 'error'); return; }
       inp.value = t.trim(); syncComposerBtn(); if (window.safeFocus) safeFocus(inp);
-      if (/^(magnet:|[a-f0-9]{40}$)/i.test(inp.value) || /[\r\n]/.test(t)) addFromBox();
+      if (/^(magnet:|[a-f0-9]{40}$|[a-f0-9]{64}$)/i.test(inp.value) || /[\r\n]/.test(t)) addFromBox();
     } catch (e) { toast('Clipboard is empty or unavailable — tap the field and paste manually', 'error'); }
   });
   if (el('btnSelectMode')) el('btnSelectMode').addEventListener('click', function () { setSelecting(true); });
   if (el('qSort')) el('qSort').addEventListener('change', function () { QSORT = this.value || 'queue'; page = 1; renderQueue(); });
   if (el('btnSearch')) el('btnSearch').addEventListener('click', openSearch);
   if (el('btnColabSearch')) el('btnColabSearch').addEventListener('click', openSearch);
-  if (el('btnMount')) el('btnMount').addEventListener('click', async function () { var r = await run('mount_drive'); toast(r.ok ? 'Google Drive mounted' : 'Drive mount failed', r.ok ? 'success' : 'error'); });
-  if (el('colabAutoSync')) el('colabAutoSync').addEventListener('change', async function () { var on = !!this.checked; await act('save_settings', { settings: { drive_auto_sync: on } }); toast(on ? 'Drive auto-sync enabled' : 'Drive auto-sync disabled', 'success'); });
-  if (el('btnSyncNow')) el('btnSyncNow').addEventListener('click', async function () { var r = await act('sync_drive_now'); toast(r.ok ? 'Drive sync complete' : (r.error || 'Sync failed'), r.ok ? 'success' : 'error'); });
+  if (el('btnMount')) el('btnMount').addEventListener('click', async function () { var r = await run('mount_drive'); toast(r.ok ? 'Google Drive mounted' : (r.error || 'Drive mount failed'), r.ok ? 'success' : 'error'); });
+  if (el('colabAutoSync')) el('colabAutoSync').addEventListener('change', async function () { var cb = this, on = !!cb.checked; var r = await act('update_settings', { settings: { drive_auto_sync: on } }); if (r && r.ok) toast(on ? 'Drive auto-sync enabled' : 'Drive auto-sync disabled', 'success'); else { cb.checked = !on; toast((r && r.error) || 'Failed to update setting', 'error'); } });
+  if (el('btnSyncNow')) el('btnSyncNow').addEventListener('click', async function () { var r = await act('sync_all_drive'); toast(r.ok ? 'Drive sync complete' : (r.error || 'Sync failed'), r.ok ? 'success' : 'error'); });
   $$('[data-close]').forEach(function (b) { b.addEventListener('click', closeDrawers); });
   if (el('drawerBg')) el('drawerBg').addEventListener('click', closeDrawers);
   if (el('wrReconnect')) el('wrReconnect').addEventListener('click', poll);

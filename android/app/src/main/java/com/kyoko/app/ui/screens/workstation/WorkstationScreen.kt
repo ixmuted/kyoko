@@ -167,10 +167,14 @@ fun WorkstationScreen(
                 }
             }
             // Hold the last non-zero count during exit animations so fading text never flashes "0".
-            var displaySeedingCount by remember { mutableIntStateOf(0) }
-            if (seedingCount > 0) displaySeedingCount = seedingCount
-            var displayCompletedCount by remember { mutableIntStateOf(0) }
-            if (unseenCompletedCount > 0) displayCompletedCount = unseenCompletedCount
+            var displaySeedingCount by remember { mutableIntStateOf(seedingCount) }
+            androidx.compose.runtime.LaunchedEffect(seedingCount) {
+                if (seedingCount > 0) displaySeedingCount = seedingCount
+            }
+            var displayCompletedCount by remember { mutableIntStateOf(unseenCompletedCount) }
+            androidx.compose.runtime.LaunchedEffect(unseenCompletedCount) {
+                if (unseenCompletedCount > 0) displayCompletedCount = unseenCompletedCount
+            }
 
             val statusEnter = fadeIn(
                 animationSpec = tween(durationMillis = 280, easing = KyokoMotion.EaseSheetIn),

@@ -129,6 +129,8 @@ jobs:
           $zip = Join-Path $env:TEMP "aria2.zip"
           $out = Join-Path $env:TEMP "aria2-out"
           Invoke-WebRequest -Uri $url -OutFile $zip
+          # TODO(security): pin the verified upstream SHA-256 of aria2-1.37.0-win-64bit-build1.zip
+          # and verify with Get-FileHash -Algorithm SHA256 before extraction.
           Expand-Archive -Path $zip -DestinationPath $out -Force
           $bin = Get-ChildItem -Path $out -Recurse -Filter "aria2c.exe" | Select-Object -First 1
           if (-not $bin) { throw "aria2c.exe not found in archive" }
@@ -366,12 +368,15 @@ jobs:
             if [ "$HAS_PLAY_ACCOUNT" = "true" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
               echo "PLAY_UPLOAD=true" >> "$GITHUB_ENV"
             fi
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "::error::Release tag builds require Android signing secrets; refusing to upload an unsigned APK."
+            exit 1
           else
             cp app/build/outputs/apk/sideload/release/app-sideload-release-unsigned.apk dist/Kyoko.apk
           fi
 
-      - name: Remove temporary signing keystore on failure
-        if: failure()
+      - name: Remove temporary signing keystore
+        if: always()
         run: rm -f "${RUNNER_TEMP}/release.keystore"
 
       - name: Upload Android Debug APK

@@ -44,12 +44,27 @@ import com.kyoko.app.ui.components.M3ETextField
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+
 private val PieceOptions = listOf(
     0L to "Auto",
     262_144L to "256K",
     1_048_576L to "1M",
     4_194_304L to "4M",
 )
+
+private val EmphasizedDecelEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+private val EmphasizedAccelEasing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
 
 @Composable
 fun CreateTorrentCard(
@@ -81,6 +96,8 @@ fun CreateTorrentCard(
     var comment by remember { mutableStateOf("") }
     var pieceIdx by remember { mutableIntStateOf(0) }
     var privateTorrent by remember { mutableStateOf(false) }
+    var cachedPath by remember { mutableStateOf(pickedPath) }
+    if (pickedPath.isNotBlank()) cachedPath = pickedPath
 
     LaunchedEffect(pickedPath) {
         if (pickedPath.isBlank()) {
@@ -118,9 +135,31 @@ fun CreateTorrentCard(
 
         AnimatedVisibility(
             visible = pickedPath.isNotBlank(),
-            enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) + expandVertically(tween(200, easing = FastOutSlowInEasing)),
-            exit = fadeOut(tween(150, easing = FastOutSlowInEasing)) + shrinkVertically(tween(180, easing = FastOutSlowInEasing)),
+            enter = fadeIn(tween(190, easing = EmphasizedDecelEasing)) +
+                scaleIn(initialScale = 0.96f, animationSpec = tween(210, easing = EmphasizedDecelEasing)) +
+                expandVertically(
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
+                    clip = true,
+                ),
+            exit = fadeOut(tween(130, easing = EmphasizedAccelEasing)) +
+                scaleOut(targetScale = 0.96f, animationSpec = tween(150, easing = EmphasizedAccelEasing)) +
+                shrinkVertically(
+                    animationSpec = tween(190, easing = EmphasizedAccelEasing),
+                    clip = true,
+                ),
         ) {
+            val clearInteraction = remember { MutableInteractionSource() }
+            val clearPressed by clearInteraction.collectIsPressedAsState()
+            val clearScale by animateFloatAsState(
+                targetValue = if (clearPressed) 0.86f else 1f,
+                animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = Spring.DampingRatioMediumBouncy),
+                label = "clearPathScale",
+            )
+            val clearAlpha by animateFloatAsState(
+                targetValue = if (clearPressed) 0.65f else 1f,
+                animationSpec = tween(durationMillis = 100),
+                label = "clearPathAlpha",
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -132,7 +171,7 @@ fun CreateTorrentCard(
             ) {
                 KyokoIcon(KyokoIconName.Folder, size = 16.dp, tint = palette.brandPebble)
                 Text(
-                    pickedPath,
+                    cachedPath,
                     style = typo.monoCode,
                     color = palette.inkPrimary,
                     maxLines = 2,
@@ -142,16 +181,23 @@ fun CreateTorrentCard(
                 if (!creating) {
                     Box(
                         modifier = Modifier
-                            .size(24.dp)
+                            .size(32.dp)
+                            .graphicsLayer {
+                                scaleX = clearScale
+                                scaleY = clearScale
+                                alpha = clearAlpha
+                            }
                             .clip(KyokoShapes.Pill)
+                            .semantics { contentDescription = "Clear selected path" }
                             .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
+                                interactionSource = clearInteraction,
                                 indication = null,
+                                role = Role.Button,
                                 onClick = onClearPath,
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        KyokoIcon(KyokoIconName.X, size = 14.dp, tint = palette.inkMuted)
+                        KyokoIcon(KyokoIconName.X, size = 15.dp, tint = palette.inkMuted)
                     }
                 }
             }

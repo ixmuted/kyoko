@@ -30,7 +30,7 @@ internal object SettingsValidators {
         val cleaned = raw.trim().trimEnd('%').trim()
         if (cleaned.equals("off", ignoreCase = true) || cleaned == "0") return 0
         val v = cleaned.toIntOrNull() ?: return null
-        return if (v in 0..50) v else null
+        return if (v in 0..20) v else null
     }
 
     fun normalizeSpeedLimit(raw: String): String? {
@@ -78,11 +78,21 @@ internal object SettingsValidators {
         }
     }
 
+    private fun hasControlOrBidi(s: String): Boolean = s.any {
+        it.code < 32 ||
+            it.code == 127 ||
+            it in '\u202A'..'\u202E' ||
+            it in '\u2066'..'\u2069' ||
+            it == '\u200E' ||
+            it == '\u200F' ||
+            it == '\u061C'
+    }
+
     fun normalizeCategoryName(raw: String, existing: List<String>): String? {
         val cleaned = raw.trim()
         if (cleaned.length !in 3..10) return null
         if (cleaned.equals("Default", ignoreCase = true)) return null
-        if (cleaned.contains('/') || cleaned.contains('\\') || cleaned.contains("..") || cleaned.any { it.code < 32 }) {
+        if (cleaned.contains('/') || cleaned.contains('\\') || cleaned.contains("..") || hasControlOrBidi(cleaned)) {
             return null
         }
         if (existing.any { it.equals(cleaned, ignoreCase = true) }) return null
@@ -99,11 +109,12 @@ internal object SettingsValidators {
 
     fun normalizeHttpUrl(raw: String): String? {
         val cleaned = raw.trim()
-        if (cleaned.isEmpty() || cleaned.any { it.isWhitespace() }) return null
+        if (cleaned.isEmpty() || cleaned.any { it.isWhitespace() } || hasControlOrBidi(cleaned)) return null
         return try {
             val uri = URI(cleaned)
             val scheme = uri.scheme?.lowercase() ?: return null
             if (scheme != "http" && scheme != "https") return null
+            if (uri.rawUserInfo != null) return null
             val host = uri.host ?: return null
             if (host.isBlank() || (!host.contains('.') && !host.equals("localhost", ignoreCase = true))) return null
             val port = uri.port

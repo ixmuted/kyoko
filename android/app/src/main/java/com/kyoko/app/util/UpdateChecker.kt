@@ -3,7 +3,9 @@ package com.kyoko.app.util
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 
 data class ReleaseInfo(
@@ -17,6 +19,20 @@ data class ReleaseInfo(
 
 object UpdateChecker {
     private const val RELEASES_URL = "https://api.github.com/repos/ixmuted/kyoko/releases?per_page=8"
+    private const val ALLOWED_RELEASE_PREFIX = "https://github.com/ixmuted/kyoko/"
+    private const val DEFAULT_RELEASES_HTML_URL = "https://github.com/ixmuted/kyoko/releases"
+    private const val MAX_BODY_BYTES = 1024 * 1024
+
+    private fun isAllowedRepoUrl(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith(ALLOWED_RELEASE_PREFIX, ignoreCase = true)) return false
+        return runCatching {
+            val uri = URI(trimmed)
+            uri.scheme.equals("https", ignoreCase = true) &&
+                uri.host.equals("github.com", ignoreCase = true) &&
+                (uri.path ?: "").startsWith("/ixmuted/kyoko/")
+        }.getOrDefault(false)
+    }
 
     suspend fun fetchReleases(currentVersion: String): Result<Pair<List<ReleaseInfo>, Boolean>> =
         withContext(Dispatchers.IO) {
@@ -28,16 +44,32 @@ object UpdateChecker {
                     setRequestProperty("Accept", "application/vnd.github+json")
                     setRequestProperty("User-Agent", "Kyoko-Android/$currentVersion")
                 }
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    val msg = when (code) {
-                        403, 429 -> "Rate limited by GitHub. Try again shortly."
-                        404 -> "Releases unavailable right now."
-                        else -> "Unable to check updates (HTTP $code)."
+                val body = try {
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        val msg = when (code) {
+                            403, 429 -> "Rate limited by GitHub. Try again shortly."
+                            404 -> "Releases unavailable right now."
+                            else -> "Unable to check updates (HTTP $code)."
+                        }
+                        error(msg)
                     }
-                    error(msg)
+                    conn.inputStream.use { input ->
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            if (out.size() + n > MAX_BODY_BYTES) {
+                                error("Update response exceeded size limit.")
+                            }
+                            out.write(buf, 0, n)
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    }
+                } finally {
+                    conn.disconnect()
                 }
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val arr = JSONArray(body)
                 val list = buildList {
                     for (i in 0 until arr.length()) {
@@ -47,14 +79,15 @@ object UpdateChecker {
                         val title = rawTitle.replace(Regex("\\bKYOKO\\b"), "Kyoko")
                         val published = obj.optString("published_at", "").take(10)
                         val notes = stripHtmlAndMarkdown(obj.optString("body", ""))
-                        val htmlUrl = obj.optString("html_url", "https://github.com/ixmuted/kyoko/releases")
+                        val rawHtmlUrl = obj.optString("html_url", DEFAULT_RELEASES_HTML_URL)
+                        val htmlUrl = if (isAllowedRepoUrl(rawHtmlUrl)) rawHtmlUrl else DEFAULT_RELEASES_HTML_URL
                         var apkUrl: String? = null
                         val assets = obj.optJSONArray("assets")
                         if (assets != null) {
                             for (a in 0 until assets.length()) {
                                 val asset = assets.getJSONObject(a)
                                 val url = asset.optString("browser_download_url", "")
-                                if (url.endsWith(".apk", ignoreCase = true)) {
+                                if (url.endsWith(".apk", ignoreCase = true) && isAllowedRepoUrl(url)) {
                                     apkUrl = url
                                     break
                                 }
@@ -114,14 +147,37 @@ object UpdateChecker {
     }
 
     fun compareSemVer(a: String, b: String): Int {
-        val pa = a.split(".", "-", "+").mapNotNull { it.toIntOrNull() }
-        val pb = b.split(".", "-", "+").mapNotNull { it.toIntOrNull() }
-        val n = maxOf(pa.size, pb.size)
+        val cleanA = a.trim().trimStart('v', 'V').substringBefore('+')
+        val cleanB = b.trim().trimStart('v', 'V').substringBefore('+')
+        val coreA = cleanA.substringBefore('-').split(".").map { it.toIntOrNull() ?: 0 }
+        val coreB = cleanB.substringBefore('-').split(".").map { it.toIntOrNull() ?: 0 }
+        val n = maxOf(coreA.size, coreB.size)
         for (i in 0 until n) {
-            val va = pa.getOrElse(i) { 0 }
-            val vb = pb.getOrElse(i) { 0 }
+            val va = coreA.getOrElse(i) { 0 }
+            val vb = coreB.getOrElse(i) { 0 }
             if (va != vb) return va.compareTo(vb)
         }
-        return 0
+        val preA = cleanA.substringAfter('-', "").takeIf { '-' in cleanA && it.isNotEmpty() }
+        val preB = cleanB.substringAfter('-', "").takeIf { '-' in cleanB && it.isNotEmpty() }
+        if (preA == null && preB == null) return 0
+        if (preA == null) return 1
+        if (preB == null) return -1
+        val idsA = preA.split('.')
+        val idsB = preB.split('.')
+        val m = minOf(idsA.size, idsB.size)
+        for (i in 0 until m) {
+            val ia = idsA[i]
+            val ib = idsB[i]
+            if (ia == ib) continue
+            val na = ia.toLongOrNull()
+            val nb = ib.toLongOrNull()
+            return when {
+                na != null && nb != null -> na.compareTo(nb)
+                na != null -> -1
+                nb != null -> 1
+                else -> ia.compareTo(ib)
+            }
+        }
+        return idsA.size.compareTo(idsB.size)
     }
 }

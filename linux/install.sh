@@ -2,9 +2,13 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/128x128/apps"
-DESKTOP_FILE="$APPS_DIR/app.desktop"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+if [[ "$DATA_HOME" != /* ]]; then
+  DATA_HOME="$HOME/.local/share"
+fi
+APPS_DIR="$DATA_HOME/applications"
+ICON_DIR="$DATA_HOME/icons/hicolor/128x128/apps"
+DESKTOP_FILE="$APPS_DIR/kyoko.desktop"
 mkdir -p "$APPS_DIR" "$ICON_DIR"
 
 install_missing_deps() {
@@ -15,11 +19,15 @@ install_missing_deps() {
     return 0
   fi
   if command -v apt-get >/dev/null 2>&1; then
-    sudo apt-get update -qq && sudo apt-get install -y -qq aria2 python3-gi gir1.2-webkit2-4.1 || true
+    sudo apt-get update -qq
+    sudo apt-get install -y -qq aria2 python3-gi gir1.2-webkit2-4.1
   elif command -v dnf >/dev/null 2>&1; then
-    sudo dnf install -y aria2 python3-gobject webkit2gtk4.1 || true
+    sudo dnf install -y aria2 python3-gobject webkit2gtk4.1
   elif command -v pacman >/dev/null 2>&1; then
-    sudo pacman -S --needed --noconfirm aria2 python-gobject webkit2gtk-4.1 || true
+    sudo pacman -S --needed --noconfirm aria2 python-gobject webkit2gtk-4.1
+  else
+    echo "[KYOKO] Error: unsupported package manager; install aria2 and WebKitGTK 4.1 manually." >&2
+    return 1
   fi
 }
 
@@ -31,12 +39,27 @@ elif [[ -f "$SCRIPT_DIR/../extension/icons/icon128.png" ]]; then
   cp "$SCRIPT_DIR/../extension/icons/icon128.png" "$ICON_DIR/kyoko.png"
 fi
 
+# Escape a single argument per FreeDesktop Desktop Entry Exec= specification.
+desktop_quote_arg() {
+  local s="$1"
+  s="${s//$'\r'/}"
+  s="${s//$'\n'/}"
+  # Escape backslashes, double quotes, backticks, dollar signs, and field-code %.
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//\`/\\\`}"
+  s="${s//\$/\\\$}"
+  s="${s//%/%%}"
+  printf '"%s"' "$s"
+}
+
 if [[ -x "$SCRIPT_DIR/kyoko" ]]; then
-  EXEC_CMD="$SCRIPT_DIR/kyoko"
+  EXEC_CMD="$(desktop_quote_arg "$SCRIPT_DIR/kyoko")"
 elif [[ -x "$SCRIPT_DIR/dist/kyoko/kyoko" ]]; then
-  EXEC_CMD="$SCRIPT_DIR/dist/kyoko/kyoko"
+  EXEC_CMD="$(desktop_quote_arg "$SCRIPT_DIR/dist/kyoko/kyoko")"
 else
-  EXEC_CMD="python3 $SCRIPT_DIR/launcher.py"
+  PYTHON_BIN="$(command -v python3)"
+  EXEC_CMD="$(desktop_quote_arg "$PYTHON_BIN") $(desktop_quote_arg "$SCRIPT_DIR/launcher.py")"
 fi
 
 ICON_LINE=""
@@ -44,12 +67,17 @@ if [[ -f "$ICON_DIR/kyoko.png" ]]; then
   ICON_LINE="Icon=kyoko"
 fi
 
+if [[ -L "$DESKTOP_FILE" ]]; then
+  echo "[KYOKO] Error: refusing to overwrite symlink $DESKTOP_FILE" >&2
+  exit 1
+fi
+
 cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
 Name=KYOKO
 Comment=BitTorrent Workstation v1.2
-Exec=$EXEC_CMD %u
+Exec=$EXEC_CMD -- %u
 Terminal=false
 Categories=Network;FileTransfer;P2P;
 MimeType=x-scheme-handler/magnet;application/x-bittorrent;
@@ -57,12 +85,12 @@ StartupWMClass=KYOKO
 $ICON_LINE
 EOF
 
-chmod +x "$DESKTOP_FILE"
+chmod 0644 "$DESKTOP_FILE"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
 if command -v xdg-mime >/dev/null 2>&1; then
-  xdg-mime default app.desktop x-scheme-handler/magnet >/dev/null 2>&1 || true
-  xdg-mime default app.desktop application/x-bittorrent >/dev/null 2>&1 || true
+  xdg-mime default kyoko.desktop x-scheme-handler/magnet >/dev/null 2>&1 || true
+  xdg-mime default kyoko.desktop application/x-bittorrent >/dev/null 2>&1 || true
 fi
-command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor" >/dev/null 2>&1 || true
+command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
 
 echo "[KYOKO v1.2] Installed desktop launcher at $DESKTOP_FILE"

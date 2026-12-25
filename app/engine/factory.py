@@ -1,63 +1,61 @@
-import os
-import re
-import json
-import time
-import uuid
-import shutil
-import base64
-import hashlib
-import zipfile
 import threading
-import subprocess
-import urllib.parse
-import urllib.request
-import http.client
-import urllib.error
-import xml.etree.ElementTree as ET
 from collections import deque, OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
-from app.core.security import (
-    scan_path_security, create_safe_zip, get_crypto,
-    encrypt_e2ee_vault, decrypt_e2ee_vault,
-    validate_safe_external_url, panic_wipe_traces,
-)
 from app.core.config import (
-    DEFAULT_SETTINGS, DEFAULT_SHORTCUTS, load_shortcuts, save_shortcuts,
-    load_search_history, save_search_history, load_uploads, save_uploads,
-    IN_COLAB, CONFIG, colab_drive, fmt_bytes, sanitize_filename,
-    get_free_space, is_drive_mounted, find_free_port,
-    parse_batch_text_inputs, canonical_uri_key, list_job_files,
-    ensure_aria2_installed, load_settings, save_settings,
-    list_network_interfaces, load_history, save_history,
-    reset_settings_to_defaults,
+    IN_COLAB,
+    CONFIG,
+    load_settings,
+    load_history,
 )
 from app.engine.aria2 import Aria2Engine
 from app.engine.libtorrent import LibtorrentEngine, is_libtorrent_available
+from app.engine.dispatch import dispatch_api
+from app.engine.helpers import (
+    ENGINE_RESTART_KEYS,
+    SERVER_RESTART_KEYS,
+    DriveZipMixin,
+    _regex_or_words,
+    _plain_query,
+    effective_proxy_url,
+)
+from app.engine.manager import (
+    SettingsQueueMixin,
+    JobsBatchMixin,
+    JobsControlMixin,
+    MonitorMixin,
+    HistoryUploadsMixin,
+    RssSecurityMixin,
+)
+from app.engine.search import SearchCoreMixin, SearchCustomMixin
+
 
 def create_engine(settings=None, auto_install=True, log_fn=None):
-    """Select LibtorrentEngine (auto-installing if needed), falling back to Aria2Engine."""
-    pref = str((settings or {}).get("engine_backend") or "libtorrent").strip().lower()
+    """Select LibtorrentEngine (auto-installing if needed), falling back to Aria2Engine safely."""
+    cfg = dict(settings or {})
+    pref = str(cfg.get("engine_backend") or "libtorrent").strip().lower()
     if pref in ("auto", "libtorrent"):
         if not is_libtorrent_available() and auto_install:
             from app.core.config import ensure_libtorrent_installed
             ensure_libtorrent_installed(log_fn=log_fn)
         if is_libtorrent_available():
             return LibtorrentEngine()
+        eff_proxy = effective_proxy_url(cfg)
+        anon_active = bool(cfg.get("anonymous_mode", False)) or bool(cfg.get("privacy_mask_ip", False))
+        socks_active = eff_proxy.lower().startswith("socks")
+        if anon_active or socks_active:
+            msg = (
+                "Refusing silent fallback to aria2c while anonymity/privacy mode or SOCKS proxy is active. "
+                "Install python-libtorrent or disable anonymous mode / SOCKS proxy explicitly."
+            )
+            if log_fn:
+                try:
+                    log_fn(msg)
+                except Exception:
+                    pass
+            raise RuntimeError(msg)
     return Aria2Engine()
-from app.engine.dispatch import dispatch_api
-from app.engine.helpers import (
-    ENGINE_RESTART_KEYS, SERVER_RESTART_KEYS, _regex_or_words, _plain_query,
-)
-from app.engine.manager import SettingsQueueMixin
-from app.engine.manager import JobsBatchMixin
-from app.engine.manager import JobsControlMixin
-from app.engine.manager import MonitorMixin
-from app.engine.helpers import DriveZipMixin
-from app.engine.search import SearchCoreMixin
-from app.engine.search import SearchCustomMixin
-from app.engine.manager import HistoryUploadsMixin
-from app.engine.manager import RssSecurityMixin
+
 
 class ParallelTorrentManager(
     SettingsQueueMixin,
@@ -70,7 +68,7 @@ class ParallelTorrentManager(
     HistoryUploadsMixin,
     RssSecurityMixin,
 ):
-    """Coordinates concurrent aria2c downloads with persistent state, search, Drive sync, and safety scans."""
+    """Coordinates concurrent torrent downloads with persistent state, search, Drive sync, and safety scans."""
 
     def __init__(self, engine, trackers, settings=None):
         self.engine = engine
@@ -93,7 +91,7 @@ class ParallelTorrentManager(
         self.stop_event = threading.Event()
         self.io_pool = ThreadPoolExecutor(max_workers=CONFIG["MAX_IO_WORKERS"])
         self._last_queue_save = 0.0
-        self._rss_seen = set()
+        self._rss_seen = OrderedDict()
         self._last_rss_poll = 0.0
         self._last_sched_check = 0.0
         self.logs = deque(maxlen=100)
@@ -101,6 +99,7 @@ class ParallelTorrentManager(
         self._storage_used = 0
         self._last_storage_scan = 0.0
         self._search_cache = {}
+        self._search_cache_lock = threading.Lock()
         self._log("info", "KYOKO engine initialized")
 
         # Restore unfinished transfers (resolving/downloading/queued/paused) across restarts; completed transfers stay in Library (/history).
@@ -131,5 +130,23 @@ class ParallelTorrentManager(
 
     def shutdown(self):
         self.stop_event.set()
+        wake_ev = getattr(self, "_wake_event", None)
+        if wake_ev is not None:
+            wake_ev.set()
+        mt = getattr(self, "monitor_thread", None)
+        if mt is not None and mt.is_alive() and mt is not threading.current_thread():
+            try:
+                mt.join(timeout=3.0)
+            except Exception:
+                pass
         self._persist_queue(force=True)
+        sp = getattr(self, "_search_pool", None)
+        if sp is not None:
+            try:
+                sp.shutdown(wait=False, cancel_futures=True)
+            except TypeError:
+                sp.shutdown(wait=False)
+            except Exception:
+                pass
+            self._search_pool = None
         self.io_pool.shutdown(wait=False)

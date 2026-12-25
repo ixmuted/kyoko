@@ -78,12 +78,12 @@ private val BuiltinIndexers = listOf(
 )
 
 private val SuspiciousPatterns = Regex(
-    """\.(exe|scr|bat|cmd|ps1|vbs|msi|com|pif|hta)$|\.(mp4|mkv|avi|pdf|jpg|png|zip|mp3)\.(exe|apk|scr|bat|cmd|ps1)$""",
+    """\.(exe|scr|bat|cmd|ps1|psm1|vbs|vbe|msi|msp|com|pif|hta|apk|apks|xapk|apkm|jar|js|jse|wsf|wsh|dll|reg|chm|cpl|scf|lnk|url|desktop|iso|img|dmg|appimage|deb|rpm|sh|elf|dex|py|rb|pl|php)$|\.(mp4|mkv|avi|pdf|jpg|jpeg|png|zip|mp3|flac|doc|docx)\.(exe|apk|scr|bat|cmd|ps1|vbs|msi|hta|jar|js|sh|lnk|iso)$""",
     RegexOption.IGNORE_CASE,
 )
 
 private fun isSuspiciousResult(name: String): Boolean =
-    SuspiciousPatterns.containsMatchIn(name.trim())
+    SuspiciousPatterns.containsMatchIn(name.trim().trimEnd { it.isWhitespace() || it == '.' })
 
 private fun formatIndexerLabel(raw: String): String = when (raw.lowercase()) {
     "archive" -> "Archive.org"
@@ -110,6 +110,7 @@ fun SearchTorrentsSheet(
     onSearchCustomUrl: suspend (url: String, query: String, name: String, saveSource: Boolean) -> Result<List<SearchResultUi>>,
     onAddResultMagnet: (SearchResultUi) -> Unit,
     onCopyMagnet: (String) -> Unit,
+    onRecordSearchHistory: (String) -> Unit = {},
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -132,6 +133,7 @@ fun SearchTorrentsSheet(
     var totalPages by remember { mutableIntStateOf(1) }
     var loading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var searchGen by remember { mutableIntStateOf(0) }
     var addedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sourceMenuOpen by remember { mutableStateOf(false) }
     var sortMenuOpen by remember { mutableStateOf(false) }
@@ -200,12 +202,14 @@ fun SearchTorrentsSheet(
 
     fun runSearch(targetPage: Int = 1, forceSeeds: Int = minSeeders, forceSource: String = selectedSource) {
         val clean = query.trim()
-        if (clean.isEmpty() && !showCustomPanel) return
+        if (clean.isEmpty() && !(showCustomPanel && customUrl.isNotBlank())) return
         dismissKeyboard()
         hasSearched = true
         errorMsg = null
+        val gen = ++searchGen
 
         if (!showCustomPanel) {
+            if (targetPage == 1) onRecordSearchHistory(clean)
             val hit = pageCache[cacheKey(clean, forceSource, sortBy, forceSeeds, targetPage)]
             if (hit != null) {
                 pendingOfflineSearch = null
@@ -239,12 +243,14 @@ fun SearchTorrentsSheet(
             if (showCustomPanel && customUrl.isNotBlank()) {
                 onSearchCustomUrl(customUrl.trim(), clean, customName.trim(), true)
                     .onSuccess { list ->
+                        if (gen != searchGen) return@onSuccess
                         results = list
                         page = 1
                         totalPages = 1
                         showCustomPanel = false
                     }
                     .onFailure {
+                        if (gen != searchGen) return@onFailure
                         if (isOffline) {
                             pendingOfflineCustom = true
                             keepSkeleton = true
@@ -261,12 +267,14 @@ fun SearchTorrentsSheet(
                             pageCache.keys.firstOrNull()?.let { pageCache.remove(it) }
                         }
                         pageCache[key] = list to safeTotal
+                        if (gen != searchGen) return@onSuccess
                         results = list
                         page = targetPage
                         totalPages = safeTotal
                         prefetchNextPage(clean, forceSource, sortBy, forceSeeds, targetPage, safeTotal)
                     }
                     .onFailure {
+                        if (gen != searchGen) return@onFailure
                         if (isOffline) {
                             pendingOfflineSearch = Triple(targetPage, forceSeeds, forceSource)
                             keepSkeleton = true
@@ -275,7 +283,7 @@ fun SearchTorrentsSheet(
                         }
                     }
             }
-            if (!keepSkeleton) {
+            if (gen == searchGen && !keepSkeleton) {
                 loading = false
             }
         }
