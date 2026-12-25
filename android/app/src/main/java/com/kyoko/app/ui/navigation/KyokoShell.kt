@@ -161,7 +161,6 @@ fun KyokoShell(
     }
 }
 
-@Composable
 private fun kyokoErrorCode(msg: String): String {
     val s = msg.lowercase()
     return when {
@@ -231,6 +230,7 @@ private fun kyokoErrorCode(msg: String): String {
     }
 }
 
+@Composable
 fun KyokoToastBanner(
     toast: ToastMessage,
     onDismiss: () -> Unit,
@@ -266,7 +266,7 @@ fun KyokoToastBanner(
                 ) {
                     Text(
                         text = kyokoErrorCode(toast.text),
-                        style = typo.labelSmall,
+                        style = typo.monoCode,
                         color = palette.statusDanger,
                         maxLines = 1,
                     )
