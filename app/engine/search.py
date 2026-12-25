@@ -307,12 +307,14 @@ def _fetch_xml(url, ua, timeout=3.8):
     return _parse_xml_safe(raw)
 
 
-def fetch_bitsearch(enc, ua):
+def fetch_bitsearch(enc, ua, page=1, limit=100):
     out = []
     try:
-        data = _fetch_json(f"https://bitsearch.eu/api/v1/search?q={enc}&sort=seeders&limit=25", ua)
+        pg = max(1, int(page or 1))
+        lim = max(10, min(int(limit or 100), 100))
+        data = _fetch_json(f"https://bitsearch.eu/api/v1/search?q={enc}&sort=seeders&limit={lim}&page={pg}", ua)
         rows = data.get("results") if isinstance(data, dict) else (data if isinstance(data, list) else [])
-        for row in (rows or [])[:25]:
+        for row in (rows or [])[:lim]:
             if not isinstance(row, dict):
                 continue
             name = str(row.get("title") or row.get("name") or "").strip()
@@ -335,11 +337,13 @@ def fetch_bitsearch(enc, ua):
     return out
 
 
-def fetch_eztv(q, ua):
+def fetch_eztv(q, ua, page=1, limit=100):
     out = []
+    pg = max(1, int(page or 1))
+    lim = max(10, min(int(limit or 100), 100))
     for base in ("https://eztvx.to", "https://eztv.re"):
         try:
-            data = _fetch_json(f"{base}/api/get-torrents?limit=50&page=1", ua)
+            data = _fetch_json(f"{base}/api/get-torrents?limit={lim}&page={pg}", ua)
             rows = (data.get("torrents") if isinstance(data, dict) else []) or []
             for row in rows:
                 name = str(row.get("title") or row.get("filename") or "").strip()
@@ -363,7 +367,7 @@ def fetch_eztv(q, ua):
                 break
         except Exception:
             continue
-    return out[:25]
+    return out[:60]
 
 
 def fetch_subsplease(enc, ua):
@@ -371,12 +375,12 @@ def fetch_subsplease(enc, ua):
     try:
         data = _fetch_json(f"https://subsplease.org/api/?f=search&tz=UTC&s={enc}", ua)
         if isinstance(data, dict):
-            for key, entry in list(data.items())[:20]:
+            for key, entry in list(data.items())[:50]:
                 if not isinstance(entry, dict):
                     continue
                 show = str(entry.get("show") or key).strip()
                 ep = str(entry.get("episode") or "").strip()
-                for dl in (entry.get("downloads") or [])[:2]:
+                for dl in (entry.get("downloads") or [])[:4]:
                     mag = str(dl.get("magnet") or "").strip()
                     res = str(dl.get("res") or "").strip()
                     if not mag or not _is_safe_result_link(mag):
@@ -393,7 +397,7 @@ def fetch_subsplease(enc, ua):
                     })
     except Exception:
         pass
-    return out[:25]
+    return out[:80]
 
 
 def fetch_tokyotosho(enc, ua):
@@ -402,7 +406,7 @@ def fetch_tokyotosho(enc, ua):
         root = _fetch_xml(f"https://www.tokyotosho.info/rss.php?terms={enc}", ua)
         if root is None:
             return out
-        for it in root.findall(".//item")[:25]:
+        for it in root.findall(".//item")[:75]:
             name = (it.findtext("title") or "").strip()
             link = (it.findtext("link") or "").strip()
             desc = html_lib.unescape(it.findtext("description") or "")
@@ -451,15 +455,16 @@ def fetch_rss_catalog(url, source_name, q, ua):
     return out[:20]
 
 
-def fetch_nyaa_with_mirror(enc, ua):
+def fetch_nyaa_with_mirror(enc, ua, page=1):
     out = []
+    pg = max(1, int(page or 1))
     ns = {"nyaa": "https://nyaa.si/xmlns/nyaa"}
     for base in ("https://nyaa.si", "https://nyaa.land"):
         try:
-            root = _fetch_xml(f"{base}/?page=rss&q={enc}&c=0_0&f=0", ua)
+            root = _fetch_xml(f"{base}/?page=rss&q={enc}&c=0_0&f=0&p={pg}", ua)
             if root is None:
                 continue
-            for it in root.findall(".//item")[:25]:
+            for it in root.findall(".//item")[:75]:
                 name = (it.findtext("title") or "").strip()
                 ih = (it.findtext("nyaa:infoHash", "", ns) or "").strip()
                 if _is_valid_infohash(ih) and name:
@@ -640,9 +645,12 @@ class SearchCoreMixin:
                 try:
                     req = urllib.request.Request(f"https://apibay.org/q.php?q={enc}", headers=ua)
                     with _urlopen_proxied(req, timeout=3.8) as r:
-                        data = json.loads(_read_text(r))
+                        raw = _read_text(r).lstrip()
+                    if not raw.startswith(("[", "{")):
+                        return out
+                    data = json.loads(raw)
                     if isinstance(data, list):
-                        for row in data[:40]:
+                        for row in data[:100]:
                             ih = str(row.get("info_hash") or "").strip()
                             name = str(row.get("name") or "").strip()
                             if not _is_valid_infohash(ih) or not name:
@@ -661,15 +669,16 @@ class SearchCoreMixin:
                     pass
                 return out
 
-            def _fetch_archive():
+            def _fetch_archive(page=1):
                 out = []
                 try:
+                    pg_num = max(1, int(page or 1))
                     url = (
                         f"https://archive.org/advancedsearch.php?q={enc}+AND+format%3A%22Archive+BitTorrent%22"
-                        "&fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=downloads&rows=25&page=1&output=json"
+                        f"&fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=downloads&rows=100&page={pg_num}&output=json"
                     )
                     req = urllib.request.Request(url, headers=ua)
-                    with _urlopen_proxied(req, timeout=3.8) as r:
+                    with _urlopen_proxied(req, timeout=4.2) as r:
                         data = json.loads(_read_text(r))
                     docs = (data.get("response") or {}).get("docs") or []
                     for d in docs:
@@ -691,32 +700,39 @@ class SearchCoreMixin:
                     pass
                 return out
 
-            def _fetch_yts():
+            def _fetch_yts(page=1):
                 out = []
-                try:
-                    req = urllib.request.Request(f"https://yts.mx/api/v2/list_movies.json?query_term={enc}&limit=15", headers=ua)
-                    with _urlopen_proxied(req, timeout=3.5) as r:
-                        data = json.loads(_read_text(r))
-                    movies = ((data.get("data") or {}).get("movies")) or []
-                    for mv in movies:
-                        title = f"{mv.get('title', '')} ({mv.get('year', '')})".strip()
-                        for t in (mv.get("torrents") or [])[:2]:
-                            h = str(t.get("hash") or "").strip()
-                            if not _is_valid_infohash(h):
-                                continue
-                            qlabel = f"{title} [{t.get('quality', '')} {t.get('type', '')}]".strip()
-                            mag = f"magnet:?xt=urn:btih:{h}&dn={urllib.parse.quote(qlabel, safe='')}"
-                            out.append({
-                                "name": qlabel,
-                                "magnet": mag,
-                                "info_hash": h.lower(),
-                                "size": int(t.get("size_bytes") or 0),
-                                "seeders": int(t.get("seeds") or 0),
-                                "leechers": int(t.get("peers") or 0),
-                                "source": "YTS",
-                            })
-                except Exception:
-                    pass
+                pg_num = max(1, int(page or 1))
+                for host in ("yts.lt", "yts.am", "yts.bz", "yts.mx"):
+                    try:
+                        req = urllib.request.Request(
+                            f"https://{host}/api/v2/list_movies.json?query_term={enc}&limit=50&page={pg_num}",
+                            headers=ua,
+                        )
+                        with _urlopen_proxied(req, timeout=3.8) as r:
+                            data = json.loads(_read_text(r))
+                        movies = ((data.get("data") or {}).get("movies")) or []
+                        for mv in movies:
+                            title = f"{mv.get('title', '')} ({mv.get('year', '')})".strip()
+                            for t in (mv.get("torrents") or [])[:4]:
+                                h = str(t.get("hash") or "").strip()
+                                if not _is_valid_infohash(h):
+                                    continue
+                                qlabel = f"{title} [{t.get('quality', '')} {t.get('type', '')}]".strip()
+                                mag = f"magnet:?xt=urn:btih:{h}&dn={urllib.parse.quote(qlabel, safe='')}"
+                                out.append({
+                                    "name": qlabel,
+                                    "magnet": mag,
+                                    "info_hash": h.lower(),
+                                    "size": int(t.get("size_bytes") or 0),
+                                    "seeders": int(t.get("seeds") or 0),
+                                    "leechers": int(t.get("peers") or 0),
+                                    "source": "YTS",
+                                })
+                        if out or (isinstance(data, dict) and data.get("status") == "ok"):
+                            break
+                    except Exception:
+                        continue
                 return out
 
             def _fetch_custom(entry):
@@ -730,7 +746,7 @@ class SearchCoreMixin:
                     if raw.lstrip().startswith(("{", "[")):
                         parsed = json.loads(raw)
                         rows = parsed if isinstance(parsed, list) else (parsed.get("results") or parsed.get("items") or [])
-                        for row in rows[:25]:
+                        for row in rows[:50]:
                             if not isinstance(row, dict):
                                 continue
                             name = str(row.get("name") or row.get("title") or "").strip()
@@ -752,7 +768,7 @@ class SearchCoreMixin:
                         root = _parse_xml_safe(raw)
                         if root is None:
                             return out
-                        for item in root.findall(".//item")[:25]:
+                        for item in root.findall(".//item")[:50]:
                             name = (item.findtext("title") or "").strip()
                             link = (item.findtext("link") or "").strip()
                             enc_el = item.find("enclosure")
@@ -774,35 +790,50 @@ class SearchCoreMixin:
 
             def _fetch_torrentscsv():
                 out = []
-                try:
-                    req = urllib.request.Request(f"https://torrents-csv.com/service/search?q={enc}&size=25", headers=ua)
-                    with _urlopen_proxied(req, timeout=3.8) as r:
-                        data = json.loads(_read_text(r))
-                    rows = data.get("torrents") if isinstance(data, dict) else (data if isinstance(data, list) else [])
-                    for row in (rows or [])[:25]:
-                        ih = str(row.get("infohash") or "").strip()
-                        name = str(row.get("name") or "").strip()
-                        if _is_valid_infohash(ih) and name:
-                            out.append({
-                                "name": name,
-                                "magnet": f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}",
-                                "info_hash": ih.lower(),
-                                "size": int(row.get("size_bytes") or 0),
-                                "seeders": int(row.get("seeders") or 0),
-                                "leechers": int(row.get("leechers") or 0),
-                                "source": "Torrents-CSV",
-                            })
-                except Exception:
-                    pass
+                after = None
+                for _ in range(3):
+                    try:
+                        url = f"https://torrents-csv.com/service/search?q={enc}&size=100"
+                        if after is not None:
+                            url += f"&after={urllib.parse.quote(str(after), safe='')}"
+                        req = urllib.request.Request(url, headers=ua)
+                        with _urlopen_proxied(req, timeout=3.8) as r:
+                            data = json.loads(_read_text(r))
+                        rows = data.get("torrents") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+                        if not rows:
+                            break
+                        for row in rows[:100]:
+                            ih = str(row.get("infohash") or "").strip()
+                            name = str(row.get("name") or "").strip()
+                            if _is_valid_infohash(ih) and name:
+                                out.append({
+                                    "name": name,
+                                    "magnet": f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}",
+                                    "info_hash": ih.lower(),
+                                    "size": int(row.get("size_bytes") or 0),
+                                    "seeders": int(row.get("seeders") or 0),
+                                    "leechers": int(row.get("leechers") or 0),
+                                    "source": "Torrents-CSV",
+                                })
+                        nxt = data.get("next") if isinstance(data, dict) else None
+                        if not nxt or nxt == after:
+                            break
+                        after = nxt
+                    except Exception:
+                        break
                 return out
 
-            def _fetch_solidtorrents():
+            def _fetch_solidtorrents(page=1):
                 out = []
                 try:
-                    req = urllib.request.Request(f"https://solidtorrents.to/api/v1/search?q={enc}&sort=seeders", headers=ua)
+                    pg_num = max(1, int(page or 1))
+                    req = urllib.request.Request(
+                        f"https://solidtorrents.to/api/v1/search?q={enc}&sort=seeders&page={pg_num}",
+                        headers=ua,
+                    )
                     with _urlopen_proxied(req, timeout=3.8) as r:
                         data = json.loads(_read_text(r))
-                    for row in (data.get("results") or [])[:25]:
+                    for row in (data.get("results") or [])[:50]:
                         name = str(row.get("title") or "").strip()
                         mag = str(row.get("magnet") or "").strip()
                         ih = str(row.get("infohash") or "").strip()
@@ -823,14 +854,20 @@ class SearchCoreMixin:
                     pass
                 return out
 
-            def _fetch_knaben():
+            def _fetch_knaben(offset=0):
                 out = []
                 try:
-                    body = json.dumps({"query": q, "size": 25, "order_by": "seeders", "order_direction": "desc"}).encode("utf-8")
+                    body = json.dumps({
+                        "query": q,
+                        "size": 100,
+                        "from": max(0, int(offset or 0)),
+                        "order_by": "seeders",
+                        "order_direction": "desc",
+                    }).encode("utf-8")
                     req = urllib.request.Request("https://api.knaben.org/v1", data=body, headers={**ua, "Content-Type": "application/json"})
-                    with _urlopen_proxied(req, timeout=3.8) as r:
+                    with _urlopen_proxied(req, timeout=4.2) as r:
                         data = json.loads(_read_text(r))
-                    for row in (data.get("hits") or [])[:25]:
+                    for row in (data.get("hits") or [])[:100]:
                         name = str(row.get("title") or "").strip()
                         mag = str(row.get("magnetUrl") or "").strip()
                         ih = str(row.get("hash") or "").strip()
@@ -854,11 +891,11 @@ class SearchCoreMixin:
             by_src = {
                 "apibay": _fetch_apibay, "torrents-csv": _fetch_torrentscsv,
                 "knaben": _fetch_knaben, "yts": _fetch_yts,
-                "nyaa": lambda: fetch_nyaa_with_mirror(enc, ua),
+                "nyaa": lambda: fetch_nyaa_with_mirror(enc, ua, page=1),
                 "solidtorrents": _fetch_solidtorrents,
-                "bitsearch": lambda: fetch_bitsearch(enc, ua),
+                "bitsearch": lambda: fetch_bitsearch(enc, ua, page=1, limit=100),
                 "internet archive": _fetch_archive,
-                "eztv": lambda: fetch_eztv(q, ua),
+                "eztv": lambda: fetch_eztv(q, ua, page=1, limit=100),
                 "subsplease": lambda: fetch_subsplease(enc, ua),
                 "tokyotosho": lambda: fetch_tokyotosho(enc, ua),
                 "distrowatch": lambda: fetch_rss_catalog("https://distrowatch.com/news/torrents.xml", "DistroWatch", q, ua),
@@ -867,9 +904,38 @@ class SearchCoreMixin:
             if want_src == "all":
                 waves = [
                     [by_src["apibay"], by_src["torrents-csv"], by_src["knaben"], by_src["yts"], by_src["nyaa"], by_src["solidtorrents"], by_src["bitsearch"]],
-                    [by_src["internet archive"], by_src["eztv"], by_src["subsplease"], by_src["tokyotosho"], by_src["distrowatch"], by_src["linuxtracker"]]
-                    + [(lambda c=c: _fetch_custom(c)) for c in customs[:4]],
+                    [
+                        by_src["internet archive"], by_src["eztv"], by_src["subsplease"], by_src["tokyotosho"],
+                        by_src["distrowatch"], by_src["linuxtracker"],
+                        lambda: _fetch_knaben(offset=100),
+                        lambda: fetch_bitsearch(enc, ua, page=2, limit=100),
+                        lambda: _fetch_solidtorrents(page=2),
+                        lambda: fetch_nyaa_with_mirror(enc, ua, page=2),
+                        lambda: _fetch_yts(page=2),
+                    ] + [(lambda c=c: _fetch_custom(c)) for c in customs[:4]],
+                    [
+                        lambda: _fetch_knaben(offset=200),
+                        lambda: fetch_bitsearch(enc, ua, page=3, limit=100),
+                        lambda: _fetch_solidtorrents(page=3),
+                        lambda: fetch_nyaa_with_mirror(enc, ua, page=3),
+                        lambda: _fetch_archive(page=2),
+                        lambda: fetch_eztv(q, ua, page=2, limit=100),
+                    ],
                 ]
+            elif want_src == "knaben":
+                waves = [[lambda: _fetch_knaben(offset=0)], [lambda: _fetch_knaben(offset=100)], [lambda: _fetch_knaben(offset=200)]]
+            elif want_src == "bitsearch":
+                waves = [[lambda: fetch_bitsearch(enc, ua, page=1, limit=100)], [lambda: fetch_bitsearch(enc, ua, page=2, limit=100)], [lambda: fetch_bitsearch(enc, ua, page=3, limit=100)]]
+            elif want_src == "solidtorrents":
+                waves = [[lambda: _fetch_solidtorrents(page=1)], [lambda: _fetch_solidtorrents(page=2)], [lambda: _fetch_solidtorrents(page=3)]]
+            elif want_src == "nyaa":
+                waves = [[lambda: fetch_nyaa_with_mirror(enc, ua, page=1)], [lambda: fetch_nyaa_with_mirror(enc, ua, page=2)], [lambda: fetch_nyaa_with_mirror(enc, ua, page=3)]]
+            elif want_src == "internet archive":
+                waves = [[lambda: _fetch_archive(page=1)], [lambda: _fetch_archive(page=2)], [lambda: _fetch_archive(page=3)]]
+            elif want_src == "yts":
+                waves = [[lambda: _fetch_yts(page=1)], [lambda: _fetch_yts(page=2)]]
+            elif want_src == "eztv":
+                waves = [[lambda: fetch_eztv(q, ua, page=1, limit=100)], [lambda: fetch_eztv(q, ua, page=2, limit=100)]]
             elif want_src in by_src:
                 waves = [[by_src[want_src]]]
             else:
@@ -1178,14 +1244,14 @@ class SearchCustomMixin:
         elif (host == "archive.org" or host.endswith(".archive.org")) and q:
             target_urls.append(
                 f"https://archive.org/advancedsearch.php?q={enc}+AND+format%3A%22Archive+BitTorrent%22"
-                "&fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=downloads&rows=25&page=1&output=json"
+                "&fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=downloads&rows=100&page=1&output=json"
             )
         elif (host == "nyaa.si" or host.endswith(".nyaa.si")) and q:
             target_urls.append(f"https://nyaa.si/?page=rss&q={enc}")
         elif (host == "apibay.org" or host.endswith(".apibay.org")) and q:
             target_urls.append(f"https://apibay.org/q.php?q={enc}")
-        elif (host in ("yts.mx", "yts.lt", "yts.am") or host.endswith(".yts.mx")) and q:
-            target_urls.append(f"https://{parsed.netloc}/api/v2/list_movies.json?query_term={enc}&limit=20")
+        elif (host in ("yts.mx", "yts.lt", "yts.am", "yts.bz") or host.endswith(".yts.mx")) and q:
+            target_urls.append(f"https://{parsed.netloc}/api/v2/list_movies.json?query_term={enc}&limit=50")
         else:
             target_urls.append(clean_url)
             if q and not parsed.query:

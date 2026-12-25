@@ -641,8 +641,8 @@ def create_safe_zip(paths, allowed_roots, archive_name="kyoko_bundle.zip", max_t
 def encrypt_e2ee_vault(data_obj, passphrase):
     """Encrypt any JSON-serializable object end-to-end with AES-256-GCM + PBKDF2-SHA512."""
     pw = str(passphrase or "")
-    if len(pw) < 6:
-        return {"ok": False, "error": "Passphrase must be at least 6 characters."}
+    if len(pw) < 12:
+        return {"ok": False, "error": "Passphrase must be at least 12 characters."}
     raw = json.dumps(data_obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
     salt = secrets.token_bytes(16)
     nonce = secrets.token_bytes(12)

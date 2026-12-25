@@ -1082,7 +1082,11 @@ def apply_update(asset_url="", asset_name="", on_before_exit=None):
         archive_path = os.path.join(tmp_dir, os.path.basename(asset_name or "update.bin"))
         _download_file(asset_url, archive_path)
         expected_sha256 = _fetch_expected_sha256(status)
-        if expected_sha256 and not _verify_sha256_file(archive_path, expected_sha256):
+        if not expected_sha256:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            _set_prog("idle", 0, 0, "")
+            return {"ok": False, "error": "Update refused: missing SHA-256 checksum for this release asset.", "open_url": asset_url}
+        if not _verify_sha256_file(archive_path, expected_sha256):
             shutil.rmtree(tmp_dir, ignore_errors=True)
             _set_prog("idle", 0, 0, "")
             return {"ok": False, "error": "Update checksum (SHA-256) verification failed.", "open_url": asset_url}

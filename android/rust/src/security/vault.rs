@@ -47,8 +47,8 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 pub fn encrypt_e2ee_vault(json_payload: &str, passphrase: &str) -> Result<String, String> {
-    if passphrase.chars().count() < 6 {
-        return Err("Passphrase must be at least 6 characters.".to_string());
+    if passphrase.chars().count() < 12 {
+        return Err("Passphrase must be at least 12 characters.".to_string());
     }
     let mut salt = [0u8; 16];
     let mut nonce_bytes = [0u8; 12];

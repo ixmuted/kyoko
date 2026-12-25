@@ -339,7 +339,6 @@ def build_handler_class(server_ref_obj):
                     "ok": True,
                     "token_length": len(self.server_ref.token),
                     "token_preview": self.server_ref.token[:8] + "..." + self.server_ref.token[-8:],
-                    "token_full": self.server_ref.token,
                     "bind_host": self.server_ref.bind_host,
                     "port": self.server_ref.port,
                     "lan_enabled": bool(st.get("lan_enabled", False)),
@@ -372,7 +371,7 @@ def build_handler_class(server_ref_obj):
             auth_st, lock_s = self._require_auth_with_lockout(qs)
             if auth_st == "locked":
                 return ("locked", lock_s)
-            if auth_st != "ok":
+            if auth_st != "master":
                 return ("forbidden", None)
             b64_path = (qs.get("p") or [""])[0]
             if not b64_path:
@@ -541,7 +540,7 @@ def build_handler_class(server_ref_obj):
                 if auth_st == "locked":
                     self._send_json({"ok": False, "error": f"Too many failed attempts. Wait {lock_s}s.", "retry_after": lock_s}, code=429)
                     return
-                if auth_st != "ok":
+                if auth_st != "master":
                     self._send_json({"ok": False, "error": "Unauthorized"}, code=401)
                     return
                 raw_path = (qs.get("path") or [""])[0]
@@ -595,7 +594,7 @@ def build_handler_class(server_ref_obj):
                 if auth_st == "locked":
                     self._send_json({"ok": False, "error": f"Too many failed attempts. Wait {lock_s}s.", "retry_after": lock_s}, code=429)
                     return
-                if auth_st != "ok":
+                if auth_st != "master":
                     self._send_json({"ok": False, "error": "Unauthorized"}, code=401)
                     return
                 zid = re.sub(r"[^a-fA-F0-9]", "", (qs.get("id") or [""])[0])

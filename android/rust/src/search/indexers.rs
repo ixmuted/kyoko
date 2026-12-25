@@ -192,7 +192,7 @@ async fn search_knaben(
         "search_field": "title",
         "order_by": order_by,
         "order_direction": order_dir,
-        "size": 30,
+        "size": 100,
         "from": 0,
         "hide_unsafe": true,
     });
@@ -263,38 +263,66 @@ async fn search_knaben(
 }
 
 async fn search_torrentscsv(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
-    let url = format!("https://torrents-csv.com/service/search?q={}&size=30", urlencoding::encode(q));
-    let mut resp = c.get(url).send().await.map_err(|e| format!("Torrents-CSV: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("Torrents-CSV returned HTTP {}", resp.status().as_u16()));
-    }
-    let v = read_json_limited(&mut resp, "Torrents-CSV").await?;
     let mut out = Vec::new();
-    let Some(arr) = v.get("torrents").and_then(|x| x.as_array()) else {
-        return Ok(out);
-    };
-    for t in arr {
-        let name = t.get("name").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-        let ih = t.get("infohash").and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
-        if name.is_empty() || ih.len() != 40 {
-            continue;
+    let mut after: Option<String> = None;
+    let enc = urlencoding::encode(q);
+    for page_idx in 0..3 {
+        let url = match &after {
+            Some(tok) => format!("https://torrents-csv.com/service/search?q={enc}&size=100&after={}", urlencoding::encode(tok)),
+            None => format!("https://torrents-csv.com/service/search?q={enc}&size=100"),
+        };
+        let mut resp = match c.get(url).send().await {
+            Ok(r) => r,
+            Err(e) if page_idx == 0 => return Err(format!("Torrents-CSV: {e}")),
+            Err(_) => break,
+        };
+        if !resp.status().is_success() {
+            if page_idx == 0 {
+                return Err(format!("Torrents-CSV returned HTTP {}", resp.status().as_u16()));
+            }
+            break;
         }
-        out.push(SearchResultItem {
-            magnet: build_canonical_magnet(&ih, &name, &[]),
-            name,
-            info_hash: ih,
-            size_bytes: t.get("size_bytes").and_then(|x| x.as_u64()).unwrap_or(0),
-            seeders: u32::try_from(t.get("seeders").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
-            leechers: u32::try_from(t.get("leechers").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
-            source: "Torrents-CSV".to_string(),
-            category: "General".to_string(),
+        let v = match read_json_limited(&mut resp, "Torrents-CSV").await {
+            Ok(val) => val,
+            Err(e) if page_idx == 0 => return Err(e),
+            Err(_) => break,
+        };
+        let Some(arr) = v.get("torrents").and_then(|x| x.as_array()) else {
+            break;
+        };
+        if arr.is_empty() {
+            break;
+        }
+        for t in arr {
+            let name = t.get("name").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+            let ih = t.get("infohash").and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
+            if name.is_empty() || ih.len() != 40 {
+                continue;
+            }
+            out.push(SearchResultItem {
+                magnet: build_canonical_magnet(&ih, &name, &[]),
+                name,
+                info_hash: ih,
+                size_bytes: t.get("size_bytes").and_then(|x| x.as_u64()).unwrap_or(0),
+                seeders: u32::try_from(t.get("seeders").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
+                leechers: u32::try_from(t.get("leechers").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
+                source: "Torrents-CSV".to_string(),
+                category: "General".to_string(),
+            });
+        }
+        let next_tok = v.get("next").and_then(|x| {
+            x.as_str().map(String::from).or_else(|| x.as_i64().map(|n| n.to_string())).or_else(|| x.as_u64().map(|n| n.to_string()))
         });
+        match next_tok {
+            Some(tok) if !tok.is_empty() && Some(tok.as_str()) != after.as_deref() => after = Some(tok),
+            _ => break,
+        }
     }
     Ok(out)
 }
 
 async fn search_bitsearch(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
-    let url = format!("https://bitsearch.eu/api/v1/search?q={}", urlencoding::encode(q));
+    let url = format!("https://bitsearch.eu/api/v1/search?q={}&sort=seeders&limit=100", urlencoding::encode(q));
     let mut resp = c.get(url).send().await.map_err(|e| format!("BitSearch: {e}"))?;
     if !resp.status().is_success() {
         return Err(format!("BitSearch returned HTTP {}", resp.status().as_u16()));
@@ -304,7 +332,7 @@ async fn search_bitsearch(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResu
     let Some(arr) = v.get("results").and_then(|x| x.as_array()) else {
         return Ok(out);
     };
-    for t in arr.iter().take(25) {
+    for t in arr.iter().take(100) {
         let title = t.get("title").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
         let ih = t.get("infohash").and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
         let mag = t
@@ -342,7 +370,7 @@ async fn search_bitsearch(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResu
 
 async fn search_archive(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
     let url = format!(
-        "https://archive.org/advancedsearch.php?q={} AND mediatype:(movies OR audio OR software OR data)&fl[]=identifier,title,item_size,downloads&rows=18&output=json",
+        "https://archive.org/advancedsearch.php?q={} AND mediatype:(movies OR audio OR software OR data)&fl[]=identifier,title,item_size,downloads&rows=100&output=json",
         urlencoding::encode(q)
     );
     let mut resp = c.get(url).send().await.map_err(|e| format!("Archive.org: {e}"))?;
@@ -354,7 +382,7 @@ async fn search_archive(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResult
     let Some(docs) = v.pointer("/response/docs").and_then(|x| x.as_array()) else {
         return Ok(out);
     };
-    for doc in docs.iter().take(12) {
+    for doc in docs.iter().take(100) {
         let id = doc.get("identifier").and_then(|x| x.as_str()).unwrap_or("").trim();
         let title = doc.get("title").and_then(|x| x.as_str()).unwrap_or(id).trim().to_string();
         if id.is_empty() {
@@ -377,7 +405,7 @@ async fn search_archive(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResult
 }
 
 async fn search_eztv(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
-    let url = "https://eztvx.to/api/get-torrents?limit=40&page=1";
+    let url = "https://eztvx.to/api/get-torrents?limit=100&page=1";
     let mut resp = c.get(url).send().await.map_err(|e| format!("EZTV: {e}"))?;
     if !resp.status().is_success() {
         return Err(format!("EZTV returned HTTP {}", resp.status().as_u16()));
