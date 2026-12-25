@@ -1,7 +1,5 @@
 package com.kyoko.app.ui
 
-private val APP_SESSION_STARTED_AT_SEC: Long = System.currentTimeMillis() / 1000L
-
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -102,6 +100,8 @@ import java.io.File
 private object NoOpHapticFeedback : HapticFeedback {
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
 }
+
+private val APP_SESSION_STARTED_AT_SEC: Long = System.currentTimeMillis() / 1000L
 
 @Composable
 fun KyokoAppRoot(
