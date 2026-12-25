@@ -1,2 +1,2 @@
-APP_NAME = "KYOKO"
+APP_NAME = "Kyoko"
 APP_VERSION = "1.2.0"
