@@ -125,6 +125,7 @@ fun KyokoAppRoot(
     onPickTorrentFiles: () -> Unit = {},
     onPickUploadFolder: () -> Unit = {},
     onPickUploadFile: () -> Unit = {},
+    onClearUploadPath: () -> Unit = {},
     onPickDownloadFolder: () -> Unit = {},
     onRequestAllFilesAccess: () -> Unit = {},
     onRequestNotificationPerm: () -> Unit = {},
@@ -716,6 +717,7 @@ fun KyokoAppRoot(
                             onEnterSelection = { id -> selectedUploadIds = setOf(id) },
                             onPickFolder = onPickUploadFolder,
                             onPickFile = onPickUploadFile,
+                            onClearPath = onClearUploadPath,
                             onCreateAndSeed = { path, name, trackers, comment, pieceLen, priv ->
                                 creatingTorrent = true
                                 hashProgress = 0f
@@ -724,6 +726,7 @@ fun KyokoAppRoot(
                                     creatingTorrent = false
                                     uploads = client.listUploads()
                                     if (res.ok) {
+                                        onClearUploadPath()
                                         showToast("Created & seeding ${res.name}")
                                     } else {
                                         showToast(res.error ?: "Torrent creation failed", true)

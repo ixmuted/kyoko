@@ -382,6 +382,9 @@ UPLOAD_JS = r"""
     notifyEvent('Torrent published', pubName + (r.seeding_queued ? ' is now seeding.' : ' is ready.'), 'upload');
     picked = [];
     renderPicked();
+    if (el('path')) el('path').value = '';
+    if (el('tname')) el('tname').value = '';
+    if (el('comment')) el('comment').value = '';
     toast(pubName + ' created (seeding off)', 'success');
     loadUploads(1);
   });

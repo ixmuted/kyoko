@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +52,7 @@ fun CreateTorrentCard(
     advancedMode: Boolean = false,
     onPickFolder: () -> Unit,
     onPickFile: () -> Unit,
+    onClearPath: () -> Unit = {},
     onCreateAndSeed: (
         path: String,
         name: String,
@@ -71,6 +74,13 @@ fun CreateTorrentCard(
     var comment by remember { mutableStateOf("") }
     var pieceIdx by remember { mutableIntStateOf(0) }
     var privateTorrent by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pickedPath) {
+        if (pickedPath.isBlank()) {
+            customName = ""
+            comment = ""
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -110,7 +120,25 @@ fun CreateTorrentCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 KyokoIcon(KyokoIconName.Folder, size = 16.dp, tint = palette.brandPebble)
-                Text(pickedPath, style = typo.monoCode, color = palette.inkPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    pickedPath,
+                    style = typo.monoCode,
+                    color = palette.inkPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!creating) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(KyokoShapes.Pill)
+                            .clickable(onClick = onClearPath),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        KyokoIcon(KyokoIconName.X, size = 14.dp, tint = palette.inkMuted)
+                    }
+                }
             }
         }
 

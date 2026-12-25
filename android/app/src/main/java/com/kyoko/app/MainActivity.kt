@@ -172,6 +172,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onPickUploadFolder = { pickUploadFolderLauncher.launch(null) },
                 onPickUploadFile = { pickUploadFileLauncher.launch(arrayOf("*/*")) },
+                onClearUploadPath = { pickedUploadPath = "" },
                 onPickDownloadFolder = { pickDownloadFolderLauncher.launch(null) },
                 onRequestAllFilesAccess = {
                     if (PermissionHelper.needsLegacyStoragePermission(this)) {

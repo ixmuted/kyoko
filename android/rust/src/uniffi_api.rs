@@ -353,6 +353,12 @@ impl KyokoCore {
         if res.ok {
             let mut job_id = String::new();
             if let Ok(bytes) = std::fs::read(&res.torrent_path) {
+                if !res.info_hash.is_empty() {
+                    let hash_path = out_dir.join(format!("{}.torrent", res.info_hash.to_ascii_lowercase()));
+                    if hash_path != PathBuf::from(&res.torrent_path) {
+                        let _ = std::fs::write(&hash_path, &bytes);
+                    }
+                }
                 let target_buf = PathBuf::from(&target_path);
                 let r = self.engine.add_seed_torrent(bytes, &target_buf, "Uploads".to_string());
                 if r.ok {

@@ -641,7 +641,43 @@ impl KyokoEngine {
                 .cloned();
             if let Some(hist) = hist_match {
                 let jdir = std::path::Path::new(&hist.job_dir);
-                if !hist.magnet.trim().is_empty() && jdir.exists() {
+                if !jdir.exists() {
+                    return ActionResult::fail("Files were moved or deleted — use Add again to re-download.");
+                }
+                // Prefer the local .torrent manifest so published torrents can re-seed immediately even with 0 peers.
+                let created_dir = self.state_dir.join("created_torrents");
+                let safe_fn: String = hist
+                    .name
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ' ') { c } else { '_' })
+                    .collect::<String>()
+                    .trim()
+                    .to_string();
+                let manifest_candidates = [
+                    created_dir.join(format!("{target_hash}.torrent")),
+                    created_dir.join(format!("{safe_fn}.torrent")),
+                ];
+                for mpath in &manifest_candidates {
+                    if mpath.is_file() {
+                        if let Ok(bytes) = std::fs::read(mpath) {
+                            let cat = if hist.category.is_empty() { "Uploads".to_string() } else { hist.category.clone() };
+                            let res = self.add_seed_torrent(bytes, jdir, cat);
+                            if res.ok {
+                                let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                                if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.info_hash.to_ascii_lowercase() == target_hash) {
+                                    jm.manual_seed_override = true;
+                                    jm.completed_at = now;
+                                }
+                                self.persist_queue();
+                            }
+                            return res;
+                        }
+                    }
+                }
+                if hist.status.eq_ignore_ascii_case("uploaded") || hist.category.eq_ignore_ascii_case("uploads") {
+                    return ActionResult::fail("Original .torrent manifest was deleted — re-publish the file from Upload to seed again.");
+                }
+                if !hist.magnet.trim().is_empty() && jdir.is_dir() {
                     if let Some(sess) = self.session.read().clone() {
                         let add_res = self.runtime.block_on(sess.add_torrent(
                             AddTorrent::from_url(hist.magnet.trim()),

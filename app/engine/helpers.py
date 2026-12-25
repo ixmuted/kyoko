@@ -239,10 +239,18 @@ def toggle_history_seed(mgr, entry_id, enable=None):
             pass
     tpath = str(rec.get("torrent_path") or "").strip()
     spath = str(rec.get("save_path") or "").strip()
+    if (not tpath or not os.path.isfile(tpath)) and ih:
+        for _sub in ("created_torrents", "torrents"):
+            _cand = os.path.join(CONFIG["STATE_DIR"], _sub, f"{ih}.torrent")
+            if os.path.isfile(_cand):
+                tpath = _cand
+                break
     if tpath and os.path.isfile(tpath) and spath and os.path.exists(spath):
         ok = bool(seed_created_torrent(mgr, tpath, spath, rec, seed_minutes=seed_mins))
         if ok:
             return {"ok": True, "seeding": True, "minutes": seed_mins}
+    if str(rec.get("status") or "").lower() == "uploaded" or str(rec.get("category") or "").lower() == "uploads":
+        return {"ok": False, "error": "Original .torrent file was deleted — re-publish the file from Upload to seed again."}
     src = str(rec.get("magnet") or rec.get("source") or "").strip()
     seed_dir = spath if (spath and os.path.isdir(spath)) else (os.path.dirname(os.path.abspath(spath)) if spath else "")
     if not src or not seed_dir or not os.path.isdir(seed_dir):

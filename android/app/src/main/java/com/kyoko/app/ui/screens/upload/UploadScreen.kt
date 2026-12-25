@@ -55,6 +55,7 @@ fun UploadScreen(
     onEnterSelection: (String) -> Unit,
     onPickFolder: () -> Unit,
     onPickFile: () -> Unit,
+    onClearPath: () -> Unit = {},
     onCreateAndSeed: (
         path: String,
         name: String,
@@ -94,6 +95,7 @@ fun UploadScreen(
                 advancedMode = advancedMode,
                 onPickFolder = onPickFolder,
                 onPickFile = onPickFile,
+                onClearPath = onClearPath,
                 onCreateAndSeed = onCreateAndSeed,
             )
         }
