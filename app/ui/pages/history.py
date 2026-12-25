@@ -402,8 +402,8 @@ HISTORY_JS = r"""
 
   el('hSelectMode').addEventListener('click', function () { setSelecting(!selecting); });
   el('hSelDone').addEventListener('click', function () { setSelecting(false); });
-  el('hSelAll').addEventListener('click', function () { items.forEach(function (h) { sel.add(h.id); }); syncToolbar(); renderList(false); });
-  el('hSelNone').addEventListener('click', function () { sel.clear(); syncToolbar(); renderList(false); });
+  el('hSelAll').addEventListener('click', function () { items.forEach(function (h) { sel.add(h.id); }); syncToolbar(); syncSelDom(); });
+  el('hSelNone').addEventListener('click', function () { sel.clear(); syncToolbar(); syncSelDom(); });
   el('hBulkDelete').addEventListener('click', async function () {
     var ids = Array.from(sel), n = ids.length;
     if (!n) return;

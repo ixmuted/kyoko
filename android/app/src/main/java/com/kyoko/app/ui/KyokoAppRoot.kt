@@ -497,8 +497,23 @@ fun KyokoAppRoot(
                             actions = listOf(
                                 HeaderSegmentedAction(
                                     icon = KyokoIconName.CheckAll,
-                                    contentDescription = "Select all",
-                                    onClick = { selectedHistoryIds = mergeLibrary(historyItems, snapshot.jobs).map { it.id }.toSet() },
+                                    contentDescription = "Select visible",
+                                    onClick = {
+                                        val merged = mergeLibrary(historyItems, snapshot.jobs)
+                                        val visibleKeys = libListState.layoutInfo.visibleItemsInfo
+                                            .mapNotNull { it.key as? String }
+                                            .toSet()
+                                        val visibleIds = merged
+                                            .filter { "${it.id}_${it.infoHash}" in visibleKeys }
+                                            .map { it.id }
+                                            .toSet()
+                                        val targetIds = if (visibleIds.isNotEmpty()) visibleIds else merged.map { it.id }.toSet()
+                                        selectedHistoryIds = if (targetIds.isNotEmpty() && selectedHistoryIds.containsAll(targetIds)) {
+                                            selectedHistoryIds - targetIds
+                                        } else {
+                                            selectedHistoryIds + targetIds
+                                        }
+                                    },
                                 ),
                                 HeaderSegmentedAction(
                                     icon = KyokoIconName.Trash,
