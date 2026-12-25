@@ -1,6 +1,8 @@
 package com.kyoko.app.ui.navigation
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -132,6 +135,11 @@ fun KyokoShell(
             }
         }
 
+        val toastBottomPadding by animateDpAsState(
+            targetValue = if (!showDock) 16.dp else 72.dp,
+            animationSpec = tween(durationMillis = 260, easing = KyokoMotion.EaseSheetIn),
+            label = "toastBottomPadding",
+        )
         if (renderToastInsideShell) AnimatedVisibility(
             visible = toast != null,
             enter = fadeIn(KyokoMotion.fastFadeTween()) + slideInVertically { it / 2 },
@@ -143,7 +151,7 @@ fun KyokoShell(
                 .padding(
                     start = 18.dp,
                     end = 18.dp,
-                    bottom = if (!showDock) 16.dp else 72.dp,
+                    bottom = toastBottomPadding,
                 ),
         ) {
             toast?.let { msg ->

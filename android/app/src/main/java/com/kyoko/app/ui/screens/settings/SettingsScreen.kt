@@ -1,5 +1,12 @@
 package com.kyoko.app.ui.screens.settings
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -109,7 +116,52 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(palette.bgSheet),
     ) {
-        val page = currentPage
+        AnimatedContent(
+            targetState = currentPage,
+            transitionSpec = {
+                val goingForward = initialState == SettingsSubPage.ROOT && targetState != SettingsSubPage.ROOT
+                val goingBack = initialState != SettingsSubPage.ROOT && targetState == SettingsSubPage.ROOT
+                when {
+                    goingForward -> ContentTransform(
+                        targetContentEnter = slideInHorizontally(
+                            animationSpec = tween(durationMillis = 280, easing = KyokoMotion.EaseSheetIn),
+                            initialOffsetX = { it / 6 },
+                        ) + fadeIn(
+                            animationSpec = tween(durationMillis = 220, easing = KyokoMotion.EaseSheetIn),
+                        ),
+                        initialContentExit = slideOutHorizontally(
+                            animationSpec = tween(durationMillis = 220, easing = KyokoMotion.EaseSheetOut),
+                            targetOffsetX = { -it / 10 },
+                        ) + fadeOut(
+                            animationSpec = tween(durationMillis = 150, easing = KyokoMotion.EaseSheetOut),
+                        ),
+                        sizeTransform = null,
+                    )
+                    goingBack -> ContentTransform(
+                        targetContentEnter = slideInHorizontally(
+                            animationSpec = tween(durationMillis = 280, easing = KyokoMotion.EaseSheetIn),
+                            initialOffsetX = { -it / 10 },
+                        ) + fadeIn(
+                            animationSpec = tween(durationMillis = 220, easing = KyokoMotion.EaseSheetIn),
+                        ),
+                        initialContentExit = slideOutHorizontally(
+                            animationSpec = tween(durationMillis = 220, easing = KyokoMotion.EaseSheetOut),
+                            targetOffsetX = { it / 6 },
+                        ) + fadeOut(
+                            animationSpec = tween(durationMillis = 150, easing = KyokoMotion.EaseSheetOut),
+                        ),
+                        sizeTransform = null,
+                    )
+                    else -> ContentTransform(
+                        targetContentEnter = fadeIn(KyokoMotion.pageEnterTween()),
+                        initialContentExit = fadeOut(KyokoMotion.fastFadeTween()),
+                        sizeTransform = null,
+                    )
+                }
+            },
+            label = "settingsSubPage",
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
         if (page == SettingsSubPage.ROOT) {
             LazyColumn(
                 state = listState,
@@ -317,6 +369,7 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
         }
     }
 }
