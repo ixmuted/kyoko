@@ -46,6 +46,8 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
 
     private val _snapshot = MutableStateFlow(core.snapshot().toUi())
     override val snapshot: StateFlow<EngineSnapshotUi> = _snapshot
+    private val settingsMutationDepth = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var pendingSettings: AppSettingsUi? = null
 
     private val _events = MutableSharedFlow<EngineEvent>(
         replay = 0,
@@ -91,7 +93,9 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
     }
 
     override suspend fun refreshSnapshot() = withContext(Dispatchers.IO) {
-        _snapshot.value = core.snapshot().toUi()
+        val fresh = core.snapshot().toUi()
+        val pinned = if (settingsMutationDepth.get() > 0) pendingSettings else null
+        _snapshot.value = if (pinned != null) fresh.copy(settings = pinned) else fresh
     }
 
     override suspend fun getEngineStats(): EngineStatsUi = withContext(Dispatchers.IO) {
@@ -108,12 +112,25 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
     }
 
     override suspend fun updateSettings(next: AppSettingsUi, restartEngine: Boolean): ActionOutcome = withContext(Dispatchers.IO) {
-        val prev = _snapshot.value
-        _snapshot.value = prev.copy(settings = next)
-        val res = core.updateSettings(next.toNative(), restartEngine)
-        _snapshot.value = core.snapshot().toUi()
-        runCatching { com.kyoko.app.widget.KyokoDownloadsWidgetProvider.updateAll(appContext, _snapshot.value, force = true) }
-        res.toUi()
+        settingsMutationDepth.incrementAndGet()
+        pendingSettings = next
+        _snapshot.value = _snapshot.value.copy(settings = next)
+        try {
+            val res = core.updateSettings(next.toNative(), restartEngine)
+            val fresh = core.snapshot().toUi()
+            if (settingsMutationDepth.get() <= 1) {
+                pendingSettings = null
+                _snapshot.value = fresh
+            } else {
+                _snapshot.value = fresh.copy(settings = pendingSettings ?: next)
+            }
+            runCatching { com.kyoko.app.widget.KyokoDownloadsWidgetProvider.updateAll(appContext, _snapshot.value, force = true) }
+            res.toUi()
+        } finally {
+            if (settingsMutationDepth.decrementAndGet() <= 0) {
+                pendingSettings = null
+            }
+        }
     }
 
     override suspend fun resetSettings(): AppSettingsUi = withContext(Dispatchers.IO) {

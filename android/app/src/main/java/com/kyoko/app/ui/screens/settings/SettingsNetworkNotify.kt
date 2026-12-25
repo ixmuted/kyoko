@@ -442,35 +442,16 @@ fun SettingsNetworkPage(
                             },
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val presets = listOf(0 to "Off", 5 to "5%", 10 to "10%", 15 to "15%", 20 to "20%")
-                        presets.forEach { (presetVal, presetLabel) ->
-                            val isSelected = settings.minBatteryPercent == presetVal
-                            androidx.compose.foundation.layout.Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(com.kyoko.app.theme.KyokoShapes.Pill)
-                                    .background(if (isSelected) palette.btnPrimaryBg else palette.bgSurface2)
-                                    .clickable {
-                                        minBatDraft = presetVal.toString()
-                                        onUpdate(settings.copy(minBatteryPercent = presetVal), false)
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 9.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = presetLabel,
-                                    style = typo.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                                    color = if (isSelected) palette.btnPrimaryInk else palette.inkSecondary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        }
-                    }
+                    val presets = listOf(0 to "Off", 5 to "5%", 10 to "10%", 15 to "15%", 20 to "20%")
+                    com.kyoko.app.ui.components.M3ESegmentedControl(
+                        options = presets.map { it.second },
+                        selectedIndex = presets.indexOfFirst { it.first == settings.minBatteryPercent },
+                        onSelect = { idx ->
+                            val presetVal = presets[idx].first
+                            minBatDraft = presetVal.toString()
+                            onUpdate(settings.copy(minBatteryPercent = presetVal), false)
+                        },
+                    )
                 }
             }
         }

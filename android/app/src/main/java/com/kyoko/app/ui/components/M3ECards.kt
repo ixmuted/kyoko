@@ -1,8 +1,10 @@
 package com.kyoko.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -419,7 +421,7 @@ fun M3ESegmentedControl(
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
     if (options.isEmpty()) return
-    val clamped = selectedIndex.coerceIn(0, options.lastIndex)
+    val clamped = if (selectedIndex in options.indices) selectedIndex else -1
 
     Row(
         modifier = modifier
@@ -432,39 +434,51 @@ fun M3ESegmentedControl(
     ) {
         options.forEachIndexed { idx, label ->
             val active = idx == clamped
-            val pillFill by animateColorAsState(
-                targetValue = if (active) palette.bgSheet else Color.Transparent,
-                animationSpec = androidx.compose.animation.core.tween(160),
-                label = "segFill_$idx",
+            // Animate pure alpha (0..1) on the same RGB to avoid Color.Transparent dark-gray flash
+            // and keep transitions in-place without sliding an overlay across distant segments.
+            val activeProgress by animateFloatAsState(
+                targetValue = if (active) 1f else 0f,
+                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                label = "segProg_$idx",
             )
-            val pillStroke by animateColorAsState(
-                targetValue = if (active) palette.borderSubtle else Color.Transparent,
-                animationSpec = androidx.compose.animation.core.tween(160),
-                label = "segStroke_$idx",
-            )
-            val txtColor by animateColorAsState(
-                targetValue = if (active) palette.inkPrimary else palette.inkMuted,
-                animationSpec = androidx.compose.animation.core.tween(160),
-                label = "segTxt_$idx",
+            val txtColor = androidx.compose.ui.graphics.lerp(
+                palette.inkMuted,
+                palette.inkPrimary,
+                activeProgress,
             )
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .clip(KyokoShapes.Pill)
-                    .background(pillFill)
-                    .border(1.dp, pillStroke, KyokoShapes.Pill)
+                    .drawBehind {
+                        if (activeProgress > 0.005f) {
+                            val r = size.height / 2f
+                            drawRoundRect(
+                                color = palette.bgSheet.copy(alpha = activeProgress),
+                                cornerRadius = CornerRadius(r, r),
+                            )
+                            val strokePx = 1.dp.toPx()
+                            drawRoundRect(
+                                color = palette.borderSubtle.copy(alpha = activeProgress),
+                                topLeft = Offset(strokePx / 2f, strokePx / 2f),
+                                size = Size(size.width - strokePx, size.height - strokePx),
+                                cornerRadius = CornerRadius(r, r),
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx),
+                            )
+                        }
+                    }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                    ) { onSelect(idx) },
+                    ) {
+                        if (!active) onSelect(idx)
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
-                    style = typo.caption.copy(
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    ),
+                    style = typo.caption.copy(fontWeight = FontWeight.Medium),
                     color = txtColor,
                     maxLines = 1,
                     softWrap = false,
