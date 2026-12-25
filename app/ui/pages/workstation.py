@@ -20,12 +20,23 @@ def _drawers_html():
           <div class="ky-kebab-menu" id="sKebabMenu" role="menu" hidden>
             <button type="button" class="ky-kebab-item" role="menuitem" data-skebab="refresh">{icon("refresh-cw", 20)}<span class="ky-item-label">Refresh search</span></button>
             <button type="button" class="ky-kebab-item" role="menuitem" data-skebab="custom">{icon("globe", 20)}<span class="ky-item-label">Custom</span></button>
-            <div class="ky-menu-header sr-seed-header">Minimum seeders</div>
-          <div class="ky-seg" id="sSeedSeg" role="group" aria-label="Minimum seeders">
-            <button type="button" class="ky-seg-btn is-active" data-seeds="0">Any</button>
-            <button type="button" class="ky-seg-btn" data-seeds="5">5+</button>
-            <button type="button" class="ky-seg-btn" data-seeds="20">20+</button>
-            <button type="button" class="ky-seg-btn" data-seeds="100">100+</button>
+            <div class="ky-menu-header sr-seed-header">Seeders filter</div>
+          <div class="ky-seg" id="sSeedSeg" role="group" aria-label="Seeders filter mode">
+            <button type="button" class="ky-seg-btn is-active" data-seeds-mode="auto">Auto</button>
+            <button type="button" class="ky-seg-btn" data-seeds-mode="min">Min</button>
+            <button type="button" class="ky-seg-btn" data-seeds-mode="max">Max</button>
+          </div>
+          <div class="sr-seed-range hidden" id="sSeedRangeWrap" style="padding:6px 4px 2px">
+            <select id="sSeedRangeMenu" class="sm" aria-label="Seeders limit value" style="width:100%">
+              <option value="5">5</option>
+              <option value="10">10</option>
+              <option value="25" selected>25</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+              <option value="250">250</option>
+              <option value="500">500</option>
+              <option value="1000">1000</option>
+            </select>
           </div>
           <div class="ky-menu-sep"></div>
           <button type="button" class="ky-kebab-item" role="menuitem" data-skebab="clear-cache">{icon("refresh", 20)}<span class="ky-item-label">Clear cached searches</span></button>
@@ -49,7 +60,10 @@ def _drawers_html():
         <button type="button" class="ky-dd-trigger" id="sSortBtn" aria-haspopup="listbox" aria-expanded="false"><span class="ky-dd-label" id="sSortLabel">Most seeders</span><span class="ky-dd-chev">{icon("chevron-down", 15)}</span></button>
         <div class="ky-dd-menu" id="sSortMenu" role="listbox" hidden>
           <button type="button" class="ky-dd-opt is-active" role="option" aria-selected="true" data-sort-val="seeders"><span>Most seeders</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-sort-val="seeders_asc"><span>Fewest seeders</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-sort-val="leechers"><span>Most peers</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
           <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-sort-val="size"><span>Largest first</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-sort-val="size_asc"><span>Smallest first</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
           <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-sort-val="name"><span>Name (A-Z)</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
         </div>
       </div>
@@ -72,17 +86,28 @@ def _drawers_html():
         <option value="linuxtracker">LinuxTracker</option>
       </select>
       <select id="sSort" class="sm" aria-label="Sort search results">
-        <option value="seeders">Sort: Seeders</option>
-        <option value="size">Sort: Size</option>
-        <option value="name">Sort: Name</option>
+        <option value="seeders">Sort: Most seeders</option>
+        <option value="seeders_asc">Sort: Fewest seeders</option>
+        <option value="leechers">Sort: Most peers</option>
+        <option value="size">Sort: Largest</option>
+        <option value="size_asc">Sort: Smallest</option>
+        <option value="name">Sort: Name (A-Z)</option>
       </select>
-      <select id="sSeeders" class="sm" aria-label="Minimum seeders">
-        <option value="0">Seeders: Any</option>
-        <option value="1">Seeders: 1+</option>
-        <option value="5">Seeders: 5+</option>
-        <option value="20">Seeders: 20+</option>
-        <option value="50">Seeders: 50+</option>
-        <option value="100">Seeders: 100+</option>
+      <select id="sSeedersMode" class="sm" aria-label="Seeders filter mode">
+        <option value="auto" selected>Seeders: Auto</option>
+        <option value="min">Seeders: Min</option>
+        <option value="max">Seeders: Max</option>
+      </select>
+      <select id="sSeeders" class="sm hidden" aria-label="Seeders range value">
+        <option value="1">1</option>
+        <option value="5">5</option>
+        <option value="10">10</option>
+        <option value="25" selected>25</option>
+        <option value="50">50</option>
+        <option value="100">100</option>
+        <option value="250">250</option>
+        <option value="500">500</option>
+        <option value="1000">1000</option>
       </select>
       <button class="sr-tool-btn" id="sUrlBtn" type="button" title="Search a custom index or RSS feed">{icon("link", 14)}<span>Custom URL</span></button>
     </div>

@@ -68,14 +68,22 @@ import kotlinx.coroutines.launch
 
 private val BuiltinIndexers = listOf(
     "all" to "All Sources",
+    "apibay" to "APIBay",
     "knaben" to "Knaben",
     "torrentscsv" to "Torrents-CSV",
     "bitsearch" to "BitSearch",
+    "solidtorrents" to "SolidTorrents",
+    "yts" to "YTS Movies",
     "nyaa" to "Nyaa",
     "archive" to "Archive.org",
     "eztv" to "EZTV",
-    "distrowatch" to "Linux Distros",
+    "subsplease" to "SubsPlease",
+    "tokyotosho" to "TokyoTosho",
+    "distrowatch" to "DistroWatch",
+    "linuxtracker" to "LinuxTracker",
 )
+
+private val SeedersRangePresets = listOf(5, 10, 25, 50, 100, 250, 500, 1000)
 
 private val SuspiciousPatterns = Regex(
     """\.(exe|scr|bat|cmd|ps1|psm1|vbs|vbe|msi|msp|com|pif|hta|apk|apks|xapk|apkm|jar|js|jse|wsf|wsh|dll|reg|chm|cpl|scf|lnk|url|desktop|iso|img|dmg|appimage|deb|rpm|sh|elf|dex|py|rb|pl|php)$|\.(mp4|mkv|avi|pdf|jpg|jpeg|png|zip|mp3|flac|doc|docx)\.(exe|apk|scr|bat|cmd|ps1|vbs|msi|hta|jar|js|sh|lnk|iso)$""",
@@ -86,9 +94,15 @@ private fun isSuspiciousResult(name: String): Boolean =
     SuspiciousPatterns.containsMatchIn(name.trim().trimEnd { it.isWhitespace() || it == '.' })
 
 private fun formatIndexerLabel(raw: String): String = when (raw.lowercase()) {
+    "apibay" -> "APIBay"
     "archive" -> "Archive.org"
     "torrentscsv" -> "Torrents-CSV"
-    "distrowatch" -> "Linux Distros"
+    "solidtorrents" -> "SolidTorrents"
+    "yts" -> "YTS Movies"
+    "subsplease" -> "SubsPlease"
+    "tokyotosho" -> "TokyoTosho"
+    "distrowatch" -> "DistroWatch"
+    "linuxtracker" -> "LinuxTracker"
     "knaben" -> "Knaben"
     "bitsearch" -> "BitSearch"
     "nyaa" -> "Nyaa"
@@ -125,7 +139,10 @@ fun SearchTorrentsSheet(
     }
     var sortBy by remember { mutableStateOf("seeders") }
     var typeFilter by remember { mutableStateOf("all") }
-    var minSeeders by remember(defaultMinSeeders) { mutableIntStateOf(defaultMinSeeders.coerceAtLeast(0)) }
+    var seedersMode by remember(defaultMinSeeders) { mutableStateOf(if (defaultMinSeeders > 0) "min" else "auto") }
+    var seedersValue by remember(defaultMinSeeders) { mutableIntStateOf(if (defaultMinSeeders > 0) defaultMinSeeders else 25) }
+    val minSeeders = if (seedersMode == "min") seedersValue else 0
+    val maxSeeders = if (seedersMode == "max") seedersValue else 0
 
     var results by remember(initialResults) { mutableStateOf(initialResults) }
     var hasSearched by remember(initialResults) { mutableStateOf(initialResults.isNotEmpty()) }
@@ -160,12 +177,20 @@ fun SearchTorrentsSheet(
         }
     }
 
-    val displayResults = remember(results, sortBy, minSeeders, typeFilter) {
+    val displayResults = remember(results, sortBy, seedersMode, seedersValue, typeFilter) {
         val filtered = results.filter {
-            (minSeeders <= 0 || it.seeders >= minSeeders) && matchesTypeFilter(it, typeFilter)
+            val okSeeds = when (seedersMode) {
+                "min" -> it.seeders >= seedersValue
+                "max" -> it.seeders <= seedersValue
+                else -> true
+            }
+            okSeeds && matchesTypeFilter(it, typeFilter)
         }
         when (sortBy) {
             "size" -> filtered.sortedWith(compareByDescending<SearchResultUi> { it.sizeBytes }.thenByDescending { it.seeders })
+            "size_asc" -> filtered.sortedWith(compareBy<SearchResultUi> { it.sizeBytes }.thenByDescending { it.seeders })
+            "seeders_asc" -> filtered.sortedWith(compareBy<SearchResultUi> { it.seeders }.thenByDescending { it.sizeBytes })
+            "leechers" -> filtered.sortedWith(compareByDescending<SearchResultUi> { it.leechers }.thenByDescending { it.seeders })
             "name" -> filtered.sortedBy { it.name.lowercase() }
             else -> filtered.sortedWith(compareByDescending<SearchResultUi> { it.seeders }.thenByDescending { it.sizeBytes })
         }
@@ -223,18 +248,6 @@ fun SearchTorrentsSheet(
             }
         }
 
-        if (isOffline) {
-            if (showCustomPanel && customUrl.isNotBlank()) {
-                pendingOfflineCustom = true
-                pendingOfflineSearch = null
-            } else {
-                pendingOfflineSearch = Triple(targetPage, forceSeeds, forceSource)
-                pendingOfflineCustom = false
-            }
-            loading = true
-            return
-        }
-
         pendingOfflineSearch = null
         pendingOfflineCustom = false
         loading = true
@@ -251,12 +264,7 @@ fun SearchTorrentsSheet(
                     }
                     .onFailure {
                         if (gen != searchGen) return@onFailure
-                        if (isOffline) {
-                            pendingOfflineCustom = true
-                            keepSkeleton = true
-                        } else {
-                            errorMsg = it.message ?: "Unable to fetch feed."
-                        }
+                        errorMsg = if (isOffline) "No internet connection — tap Retry to try again." else (it.message ?: "Unable to fetch feed.")
                     }
             } else {
                 onExecuteSearch(clean, forceSource, sortBy, forceSeeds, targetPage)
@@ -275,12 +283,7 @@ fun SearchTorrentsSheet(
                     }
                     .onFailure {
                         if (gen != searchGen) return@onFailure
-                        if (isOffline) {
-                            pendingOfflineSearch = Triple(targetPage, forceSeeds, forceSource)
-                            keepSkeleton = true
-                        } else {
-                            errorMsg = it.message ?: "Search unavailable."
-                        }
+                        errorMsg = it.message ?: if (isOffline) "No internet connection — tap Retry to try again." else "Search unavailable."
                     }
             }
             if (gen == searchGen && !keepSkeleton) {
@@ -426,7 +429,10 @@ fun SearchTorrentsSheet(
 
                         Box(modifier = Modifier.weight(1f)) {
                             val sortLabel = when (sortBy) {
-                                "size" -> "Size"
+                                "size" -> "Largest"
+                                "size_asc" -> "Smallest"
+                                "seeders_asc" -> "Fewest"
+                                "leechers" -> "Peers"
                                 "name" -> "Name"
                                 else -> "Seeders"
                             }
@@ -440,33 +446,83 @@ fun SearchTorrentsSheet(
                                 expanded = sortMenuOpen,
                                 onDismissRequest = { sortMenuOpen = false },
                                 items = listOf(
-                                    KyokoMenuItem("seeders", "Seeders", selected = sortBy == "seeders") { sortBy = "seeders" },
-                                    KyokoMenuItem("size", "Size", selected = sortBy == "size") { sortBy = "size" },
-                                    KyokoMenuItem("name", "Name", selected = sortBy == "name") { sortBy = "name" },
+                                    KyokoMenuItem("seeders", "Most seeders", selected = sortBy == "seeders") { sortBy = "seeders" },
+                                    KyokoMenuItem("seeders_asc", "Fewest seeders", selected = sortBy == "seeders_asc") { sortBy = "seeders_asc" },
+                                    KyokoMenuItem("leechers", "Most peers", selected = sortBy == "leechers") { sortBy = "leechers" },
+                                    KyokoMenuItem("size", "Largest first", selected = sortBy == "size") { sortBy = "size" },
+                                    KyokoMenuItem("size_asc", "Smallest first", selected = sortBy == "size_asc") { sortBy = "size_asc" },
+                                    KyokoMenuItem("name", "Name (A-Z)", selected = sortBy == "name") { sortBy = "name" },
                                 ),
                             )
                         }
 
                         Box(modifier = Modifier.weight(1f)) {
+                            val seedsChipLabel = when (seedersMode) {
+                                "min" -> "Min $seedersValue"
+                                "max" -> "Max $seedersValue"
+                                else -> "Auto"
+                            }
                             EqualChip(
-                                label = if (minSeeders > 0) "$minSeeders+ seeds" else "Seeds",
-                                active = minSeeders > 0,
+                                label = seedsChipLabel,
+                                active = seedersMode != "auto",
                                 icon = KyokoIconName.Filter,
                                 onClick = { seedsMenuOpen = true },
                             )
                             KyokoPopoverMenu(
                                 expanded = seedsMenuOpen,
                                 onDismissRequest = { seedsMenuOpen = false },
-                                items = listOf(0, 5, 20, 100).map { threshold ->
-                                    KyokoMenuItem(
-                                        id = "seeds_$threshold",
-                                        label = if (threshold == 0) "Any seeds" else "$threshold+ seeds",
-                                        selected = minSeeders == threshold,
-                                        onClick = {
-                                            minSeeders = threshold
-                                            if (query.isNotBlank()) runSearch(1, forceSeeds = threshold)
-                                        },
+                                items = buildList {
+                                    add(
+                                        KyokoMenuItem(
+                                            id = "seeds_mode_auto",
+                                            label = "Auto (default)",
+                                            selected = seedersMode == "auto",
+                                            onClick = {
+                                                seedersMode = "auto"
+                                                if (query.isNotBlank()) runSearch(1, forceSeeds = 0)
+                                            },
+                                        ),
                                     )
+                                    add(
+                                        KyokoMenuItem(
+                                            id = "seeds_mode_min",
+                                            label = "Min seeders",
+                                            selected = seedersMode == "min",
+                                            onClick = {
+                                                seedersMode = "min"
+                                                if (query.isNotBlank()) runSearch(1, forceSeeds = seedersValue)
+                                            },
+                                        ),
+                                    )
+                                    add(
+                                        KyokoMenuItem(
+                                            id = "seeds_mode_max",
+                                            label = "Max seeders",
+                                            selected = seedersMode == "max",
+                                            onClick = {
+                                                seedersMode = "max"
+                                                if (query.isNotBlank()) runSearch(1, forceSeeds = 0)
+                                            },
+                                        ),
+                                    )
+                                    if (seedersMode == "min" || seedersMode == "max") {
+                                        SeedersRangePresets.forEachIndexed { idx, threshold ->
+                                            add(
+                                                KyokoMenuItem(
+                                                    id = "seeds_val_$threshold",
+                                                    label = if (seedersMode == "min") "≥ $threshold seeds" else "≤ $threshold seeds",
+                                                    selected = seedersValue == threshold,
+                                                    dividerBefore = idx == 0,
+                                                    onClick = {
+                                                        seedersValue = threshold
+                                                        if (query.isNotBlank()) {
+                                                            runSearch(1, forceSeeds = if (seedersMode == "min") threshold else 0)
+                                                        }
+                                                    },
+                                                ),
+                                            )
+                                        }
+                                    }
                                 },
                             )
                         }

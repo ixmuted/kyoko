@@ -50,7 +50,7 @@ window.__kyOpenLibraryDetails = async function (h, cfg) {
     '<div id="libDetDeep" class="lib-det-deep" style="margin-top:10px"><div class="row-desc">Loading files &amp; trackers…</div></div>' +
     '<div class="lib-det-acts">' +
       (isMob && srcL && (hasFiles || h.seeding) ? '<button type="button" class="btn' + (h.seeding ? '' : ' primary') + '" data-lib-det-seed="' + esc(h.id) + '">' + I(h.seeding ? 'pause' : 'sprout', 15) + '<span>' + (h.seeding ? 'Stop seeding' : 'Start seeding') + '</span></button>' : '') +
-      (srcL ? '<button type="button" class="btn' + (!hasFiles && !h.seeding ? ' primary') + '" data-lib-det-readd="' + esc(h.id) + '">' + I(hasFiles ? 'refresh-cw' : 'download', 15) + '<span>' + (hasFiles ? 'Restore' : 'Add again') + '</span></button>' : '') +
+      (srcL ? '<button type="button" class="btn' + (!hasFiles && !h.seeding ? ' primary' : '') + '" data-lib-det-readd="' + esc(h.id) + '">' + I(hasFiles ? 'refresh-cw' : 'download', 15) + '<span>' + (hasFiles ? 'Restore' : 'Add again') + '</span></button>' : '') +
       (srcL ? '<button type="button" class="btn" data-lib-det-copy="' + esc(h.id) + '">' + I('copy', 15) + '<span>Copy magnet</span></button>' : '') +
       (allowDir ? '<button type="button" class="btn" data-lib-det-open="' + esc(h.id) + '">' + I('folder-open', 15) + '<span>Open folder</span></button>' : '') +
       (srcL || ihL ? '<button type="button" class="btn" data-lib-det-qr="' + esc(h.id) + '">' + I('qr-code', 15) + '<span>Share QR</span></button>' : '') +

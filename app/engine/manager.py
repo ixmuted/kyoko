@@ -3129,19 +3129,61 @@ class HistoryUploadsMixin:
                 res["seeding_queued"] = False
         return res
 
+    def _fs_allowed_roots(self):
+        roots = []
+        for d in (
+            CONFIG.get("WORK_DIR"),
+            (self.settings or {}).get("download_dir"),
+        ):
+            if d:
+                roots.append(os.path.realpath(os.path.abspath(os.path.expanduser(str(d)))))
+        return list(dict.fromkeys(roots))
+
+    def _is_sensitive_fs_path(self, target):
+        real_t = os.path.realpath(os.path.abspath(os.path.expanduser(str(target or ""))))
+        blocked = [
+            "/proc", "/sys", "/dev",
+            os.path.realpath(os.path.expanduser("~/.ssh")),
+            os.path.realpath(os.path.expanduser("~/.gnupg")),
+            os.path.realpath(os.path.expanduser("~/.aws")),
+        ]
+        st_dir = CONFIG.get("STATE_DIR")
+        if st_dir:
+            blocked.append(os.path.realpath(os.path.abspath(st_dir)))
+        for b in blocked:
+            if not b:
+                continue
+            try:
+                if real_t == b or os.path.commonpath([real_t, b]) == b:
+                    return True
+            except ValueError:
+                continue
+        if bool((self.settings or {}).get("lan_enabled", False)):
+            allowed = self._fs_allowed_roots()
+            in_root = False
+            for r in allowed:
+                try:
+                    if os.path.commonpath([real_t, r]) == r:
+                        in_root = True
+                        break
+                except ValueError:
+                    continue
+            if not in_root:
+                return True
+        return False
+
     def browse_dir(self, path=None, include_files=False):
-        """Safely list subdirectories with Android storage root support."""
+        """Safely list subdirectories with LAN-mode root containment and sensitive-dir blocking."""
         roots = []
         default_dir = CONFIG.get("WORK_DIR") or os.path.expanduser("~")
         raw = str(path or "").strip() or default_dir
-        target = os.path.abspath(os.path.expanduser(raw))
-        blocked = ("/proc", "/sys", "/dev")
-        if any(target == b or target.startswith(b + "/") for b in blocked):
-            return {"ok": False, "error": "System directory is protected.", "current": default_dir, "parent": "", "dirs": [], "roots": roots}
+        target = os.path.realpath(os.path.abspath(os.path.expanduser(raw)))
+        if self._is_sensitive_fs_path(target):
+            return {"ok": False, "error": "Directory is restricted for security.", "current": default_dir, "parent": "", "dirs": [], "roots": roots}
         if not os.path.isdir(target):
             target = default_dir
         parent = os.path.dirname(target) if target != os.path.dirname(target) else ""
-        if parent and not os.access(parent, os.R_OK | os.X_OK):
+        if parent and (not os.access(parent, os.R_OK | os.X_OK) or self._is_sensitive_fs_path(parent)):
             parent = ""
         dirs, files = [], []
         try:
@@ -3151,6 +3193,8 @@ class HistoryUploadsMixin:
                         continue
                     try:
                         if entry.is_dir(follow_symlinks=False):
+                            if self._is_sensitive_fs_path(entry.path):
+                                continue
                             dirs.append({"name": entry.name, "path": entry.path})
                         elif include_files and entry.is_file(follow_symlinks=False):
                             sz = entry.stat().st_size
@@ -3171,8 +3215,11 @@ class HistoryUploadsMixin:
         clean = re.sub(r'[/\\<>:"|?*]+', "_", str(name or "").strip())
         if not clean or clean in (".", ".."):
             return {"ok": False, "error": "Invalid folder name."}
-        base = os.path.abspath(os.path.expanduser(str(parent_path or os.path.expanduser("~"))))
-        new_path = os.path.join(base, clean)
+        default_dir = CONFIG.get("WORK_DIR") or os.path.expanduser("~")
+        base = os.path.realpath(os.path.abspath(os.path.expanduser(str(parent_path or default_dir))))
+        new_path = os.path.realpath(os.path.join(base, clean))
+        if self._is_sensitive_fs_path(base) or self._is_sensitive_fs_path(new_path):
+            return {"ok": False, "error": "Target folder is restricted for security."}
         try:
             os.makedirs(new_path, exist_ok=True)
             return {"ok": True, "path": new_path}

@@ -17,13 +17,19 @@ pub struct SearchResponse {
 }
 
 const DEFAULT_ALL_SOURCES: &[&str] = &[
+    "apibay",
     "knaben",
     "torrentscsv",
     "bitsearch",
+    "solidtorrents",
+    "yts",
     "nyaa",
     "archive",
     "eztv",
+    "subsplease",
+    "tokyotosho",
     "distrowatch",
+    "linuxtracker",
 ];
 
 pub fn is_unsafe_or_inappropriate(item: &SearchResultItem) -> bool {
@@ -197,6 +203,9 @@ fn sort_and_filter(items: &mut Vec<SearchResultItem>, sort_by: &str, min_seeders
     }
     match sort_by {
         "size" => items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(b.seeders.cmp(&a.seeders))),
+        "size_asc" => items.sort_by(|a, b| a.size_bytes.cmp(&b.size_bytes).then(b.seeders.cmp(&a.seeders))),
+        "seeders_asc" => items.sort_by(|a, b| a.seeders.cmp(&b.seeders).then(b.size_bytes.cmp(&a.size_bytes))),
+        "leechers" => items.sort_by(|a, b| b.leechers.cmp(&a.leechers).then(b.seeders.cmp(&a.seeders))),
         "name" => items.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())),
         _ => items.sort_by(|a, b| b.seeders.cmp(&a.seeders).then(b.size_bytes.cmp(&a.size_bytes))),
     }

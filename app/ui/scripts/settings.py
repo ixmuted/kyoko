@@ -883,6 +883,13 @@ SETTINGS_JS = r"""
     K.timeFormat = serverSettings.time_format || K.timeFormat;
     if (patch.torrent_engine_mode && el('engModeCell')) el('engModeCell').textContent = MODE_LABELS[patch.torrent_engine_mode] || patch.torrent_engine_mode;
     if (window.postExtToken) window.postExtToken();
+    if (window.kyRefreshStorageAndUsage && (
+      'max_storage_limit' in patch || 'daily_data_limit' in patch ||
+      'min_battery_percent' in patch || 'battery_saver_on_battery' in patch ||
+      'dl_limit' in patch || 'ul_limit' in patch || 'alt_dl_limit' in patch || 'alt_ul_limit' in patch
+    )) {
+      window.kyRefreshStorageAndUsage();
+    }
     if (r.restart_needed || restartHint) toast('Restart Kyoko to apply', 'info');
     return true;
   }

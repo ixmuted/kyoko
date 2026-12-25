@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +58,7 @@ fun KyokoPopoverMenu(
         shape = KyokoShapes.Popover,
         modifier = Modifier
             .widthIn(min = 148.dp, max = 248.dp)
+            .heightIn(max = 320.dp)
             .border(1.dp, palette.borderSubtle, KyokoShapes.Popover)
             .padding(vertical = 4.dp),
     ) {

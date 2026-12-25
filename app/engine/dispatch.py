@@ -146,6 +146,8 @@ def dispatch_api(manager, endpoint, payload):
                     page=payload.get("page", 1),
                     page_size=payload.get("page_size", 12),
                     min_seeders=payload.get("min_seeders", 0),
+                    max_seeders=payload.get("max_seeders", 0),
+                    seeders_mode=payload.get("seeders_mode", "auto"),
                     use_regex=bool(payload.get("regex", False)),
                     sort_by=payload.get("sort_by", "seeders"),
                     no_cache=bool(payload.get("no_cache", False)),

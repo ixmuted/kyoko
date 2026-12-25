@@ -1,6 +1,7 @@
 const TRACKERS = [
   "wss://tracker.openwebtorrent.com",
   "wss://tracker.btorrent.xyz",
+  "wss://tracker.webtorrent.dev",
 ];
 const PEER_ID = "-KY0120-" + Math.random().toString(36).slice(2, 14).padEnd(12, "0");
 const sockets = new Map();

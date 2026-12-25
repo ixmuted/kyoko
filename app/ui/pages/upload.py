@@ -140,7 +140,9 @@ UPLOAD_JS = r"""
     'udp://tracker.opentrackr.org:1337/announce', 'udp://open.stealth.si:80/announce', 'udp://tracker.torrent.eu.org:451/announce',
     'udp://open.demonii.com:1337/announce', 'udp://open.tracker.cl:1337/announce', 'udp://exodus.desync.com:6969/announce',
     'udp://tracker.qu.ax:6969/announce', 'udp://tracker.dler.org:6969/announce', 'udp://explodie.org:6969/announce',
-    'http://tracker2.dler.org:80/announce', 'https://tracker.aburaya.live:443/announce', 'https://tracker.tamersunion.org:443/announce'
+    'udp://tracker.tiny-vps.com:6969/announce', 'udp://tracker.fnix.net:6969/announce', 'udp://public.popcorn-tracker.org:6969/announce',
+    'http://tracker.opentrackr.org:1337/announce', 'http://tracker2.dler.org:80/announce', 'http://bt1.archive.org:6969/announce',
+    'https://tracker.aburaya.live:443/announce', 'https://tracker.tamersunion.org:443/announce', 'https://1.tracker.eu.org:443/announce'
   ].join('\n');
   var PRESET_WSS = [
     'wss://tracker.openwebtorrent.com',

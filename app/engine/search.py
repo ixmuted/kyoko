@@ -604,7 +604,7 @@ class SearchCoreMixin:
             lk = _CACHE_FALLBACK_LOCK
         return lk
 
-    def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, use_regex=False, sort_by="seeders", no_cache=False):
+    def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, max_seeders=0, seeders_mode="auto", use_regex=False, sort_by="seeders", no_cache=False):
         """Multi-source parallel search across 13 public torrent indexes and Custom URLs."""
         q = sanitize_search_query(query)
         if not q:
@@ -619,7 +619,11 @@ class SearchCoreMixin:
             "knaben": "knaben", **EXTRA_INDEX_ALIASES,
         }
         want_src = src_aliases.get(src_low, src_low)
+        s_mode = str(seeders_mode or "auto").strip().lower()
+        if s_mode not in ("auto", "min", "max"):
+            s_mode = "auto"
         min_s = max(0, int(min_seeders or 0))
+        max_s = max(0, int(max_seeders or 0))
         match = _regex_or_words(q_raw_search, use_regex=bool(use_regex))
         cache_key = f"{q.lower()}|{want_src}"
 
@@ -952,7 +956,12 @@ class SearchCoreMixin:
                             continue
                     elif want_src not in it_src:
                         continue
-                if int(it.get("seeders") or 0) < min_s:
+                seeds_val = int(it.get("seeders") or 0)
+                if s_mode == "min" and min_s > 0 and seeds_val < min_s:
+                    continue
+                if s_mode == "max" and max_s > 0 and seeds_val > max_s:
+                    continue
+                if s_mode == "auto" and min_s > 0 and seeds_val < min_s:
                     continue
                 if q and not match(it.get("name") or ""):
                     continue
@@ -961,11 +970,17 @@ class SearchCoreMixin:
                 out.append(it)
             sb = str(sort_by or "seeders").lower()
             if sb == "size":
-                out.sort(key=lambda x: (x.get("size", 0), x.get("seeders", 0)), reverse=True)
+                out.sort(key=lambda x: (int(x.get("size") or 0), int(x.get("seeders") or 0)), reverse=True)
+            elif sb == "size_asc":
+                out.sort(key=lambda x: (int(x.get("size") or 0), -int(x.get("seeders") or 0)))
+            elif sb == "seeders_asc":
+                out.sort(key=lambda x: (int(x.get("seeders") or 0), -int(x.get("size") or 0)))
+            elif sb == "leechers":
+                out.sort(key=lambda x: (int(x.get("leechers") or 0), int(x.get("seeders") or 0)), reverse=True)
             elif sb == "name":
                 out.sort(key=lambda x: str(x.get("name") or "").lower())
             else:
-                out.sort(key=lambda x: (x.get("seeders", 0), x.get("size", 0)), reverse=True)
+                out.sort(key=lambda x: (int(x.get("seeders") or 0), int(x.get("size") or 0)), reverse=True)
             return out
 
         slock = sess.setdefault("lock", threading.Lock())

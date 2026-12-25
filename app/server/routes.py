@@ -492,9 +492,19 @@ def build_handler_class(server_ref_obj):
 
             valid_routes = ("/", "/home", "/dashboard", "/workstation", "/hub", "/index.html", "/upload", "/history", "/settings", "/help", "/privacy", "/terms", "/tos", "/security", "/cookies", "/info")
             if path in valid_routes and self.server_ref.page_provider:
+                qs_route = urllib.parse.parse_qs(parsed.query)
+                if "token" in qs_route and self._is_authorized(qs_route):
+                    clean_qs = [(k, v) for k, vals in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True) if k != "token" for v in (vals if isinstance(vals, list) else [vals])]
+                    clean_url = path + (("?" + urllib.parse.urlencode(clean_qs)) if clean_qs else "")
+                    self.send_response(302)
+                    self.send_header("Set-Cookie", self._session_cookie_header())
+                    self.send_header("Location", clean_url)
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 route = "/terms" if path == "/tos" else ("/dashboard" if path in ("/hub", "/workstation") else ("/" if path in ("/index.html", "/home") else path))
                 html_text = self.server_ref.page_provider(route)
-                qs_route = urllib.parse.parse_qs(parsed.query)
                 can_mint_cookie = self._is_loopback_client() or self._is_authorized(qs_route)
                 self._send_html(html_text, 200, head_only=head_only, set_cookie=can_mint_cookie)
                 return
@@ -550,6 +560,7 @@ def build_handler_class(server_ref_obj):
                 cand = os.path.realpath(os.path.abspath(raw_path))
                 allowed_roots = [
                     self.server_ref._get_settings().get("download_dir", CONFIG["WORK_DIR"]),
+                    self.server_ref.work_dir,
                     CONFIG["WORK_DIR"],
                 ]
                 for cfg_key in ("TMP_ZIPS_DIR", "UPLOADS_DIR"):

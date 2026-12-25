@@ -936,9 +936,13 @@ DASH_JS_SEARCH = r"""
     if (opts && opts.recordHistory && q) commitSHist(q);
     if (src.indexOf('custom:') === 0) { el('sUrl').value = src.slice(7); return runCustom(); }
     var reqPage = Math.max(1, Number(p) || 1); sPage = reqPage;
-    var minSeeds = Number((el('sSeeders') && el('sSeeders').value) || 0);
-    var baseKey = sQueryBaseKey(q, src, sort, minSeeds);
-    var ck = sCacheKey(q, src, sort, minSeeds, reqPage);
+    var sMode = (el('sSeedersMode') && el('sSeedersMode').value) || 'auto';
+    var sRange = Number((el('sSeeders') && el('sSeeders').value) || 0);
+    var minSeeds = sMode === 'min' ? sRange : 0;
+    var maxSeeds = sMode === 'max' ? sRange : 0;
+    var seedCacheTag = sMode + ':' + sRange;
+    var baseKey = sQueryBaseKey(q, src, sort, seedCacheTag);
+    var ck = sCacheKey(q, src, sort, seedCacheTag, reqPage);
     if (opts && opts.force) { delete sMemPages[baseKey]; }
     var memHit = (opts && opts.force) ? null : getMemPage(baseKey, reqPage);
     var hit = memHit || ((opts && opts.force) ? null : getSCache(ck));
@@ -974,14 +978,14 @@ DASH_JS_SEARCH = r"""
       box.innerHTML = skelHtml();
       if (reqPage <= 1) pager.classList.add('hidden');
     }
-    var r = await act('search', { query: q, source: src, sort_by: sort, page: reqPage, page_size: 12, min_seeders: minSeeds, no_cache: !!(opts && opts.force) });
+    var r = await act('search', { query: q, source: src, sort_by: sort, page: reqPage, page_size: 12, seeders_mode: sMode, min_seeders: minSeeds, max_seeders: maxSeeds, no_cache: !!(opts && opts.force) });
     if (seq !== sSeq) return;
     setSearchBusy(false);
     if (!r.ok) { if (hit) return; syncStatusBar('', null, false); searchItems = []; box.innerHTML = '<div class="empty">' + esc(r.error || 'Search unavailable offline') + '</div>'; return; }
     var actualPage = Math.max(1, Number(r.page || reqPage));
     if (reqPage > 1 && actualPage < reqPage && !r.more_available) toast('All sources loaded', 'info');
     putMemPage(baseKey, actualPage, r);
-    putSCache(sCacheKey(q, src, sort, minSeeds, actualPage), r);
+    putSCache(sCacheKey(q, src, sort, seedCacheTag, actualPage), r);
     paint(r, null);
   }
   function renderSources() {
@@ -1425,15 +1429,108 @@ DASH_JS_DRAWERS = r"""
     if (qBtn && sInput) { sInput.value = qBtn.dataset.shist; if (sClearBtn) sClearBtn.hidden = false; commitSHist(sInput.value); runSearch(1, { recordHistory: false }); }
   });
   if (el('sHistClearAll')) el('sHistClearAll').addEventListener('click', clearAllSHist);
-  ['sSource', 'sSort', 'sSeeders'].forEach(function (id) { if (el(id)) el(id).addEventListener('change', function () { if (id === 'sSource' && el('sSource').value.indexOf('custom:') === 0) runSearch(1, { recordHistory: false }); else if (sInput && sInput.value.trim()) runSearch(1, { recordHistory: false }); }); });
+  function syncSeedersModeUi() {
+    var modeSel = el('sSeedersMode'), valSel = el('sSeeders'), rangeWrap = el('sSeedRangeWrap'), rangeMenu = el('sSeedRangeMenu');
+    var mode = (modeSel && modeSel.value) || 'auto';
+    var showRange = (mode === 'min' || mode === 'max');
+    if (valSel) valSel.classList.toggle('hidden', !showRange);
+    if (rangeWrap) rangeWrap.classList.toggle('hidden', !showRange);
+    if (rangeMenu && valSel && rangeMenu.value !== valSel.value) rangeMenu.value = valSel.value;
+    var seg = el('sSeedSeg');
+    if (seg) seg.querySelectorAll('[data-seeds-mode]').forEach(function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-seeds-mode') === mode);
+    });
+    var dot = el('sKebabDot');
+    if (dot) dot.hidden = (mode === 'auto');
+  }
+  function closeSearchMenus() {
+    ['sSourceMenu', 'sSortMenu', 'sKebabMenu'].forEach(function (id) { var m = el(id); if (m) m.hidden = true; });
+    ['sSourceBtn', 'sSortBtn', 'sKebabBtn'].forEach(function (id) { var b = el(id); if (b) b.setAttribute('aria-expanded', 'false'); });
+  }
+  [['sSourceBtn', 'sSourceMenu'], ['sSortBtn', 'sSortMenu'], ['sKebabBtn', 'sKebabMenu']].forEach(function (pair) {
+    var btn = el(pair[0]), menu = el(pair[1]);
+    if (btn && menu) btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var open = menu.hidden;
+      closeSearchMenus();
+      menu.hidden = !open;
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  });
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('#sSourceDd, #sSortDd, #sKebabWrap')) closeSearchMenus();
+  });
+  if (el('sSourceMenu')) el('sSourceMenu').addEventListener('click', function (e) {
+    var opt = e.target.closest('[data-src-val]');
+    if (!opt || !el('sSource')) return;
+    el('sSource').value = opt.getAttribute('data-src-val');
+    if (el('sSourceLabel')) el('sSourceLabel').textContent = opt.textContent.trim();
+    syncSourceDropdown();
+    closeSearchMenus();
+    if (el('sSource').value.indexOf('custom:') === 0 || (sInput && sInput.value.trim())) runSearch(1, { recordHistory: false });
+  });
+  if (el('sSortMenu')) el('sSortMenu').addEventListener('click', function (e) {
+    var opt = e.target.closest('[data-sort-val]');
+    if (!opt || !el('sSort')) return;
+    var val = opt.getAttribute('data-sort-val');
+    el('sSort').value = val;
+    if (el('sSortLabel')) el('sSortLabel').textContent = opt.textContent.trim();
+    el('sSortMenu').querySelectorAll('[data-sort-val]').forEach(function (o) {
+      var on = o.getAttribute('data-sort-val') === val;
+      o.classList.toggle('is-active', on);
+      o.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    closeSearchMenus();
+    if (sInput && sInput.value.trim()) runSearch(1, { recordHistory: false });
+  });
+  if (el('sKebabMenu')) el('sKebabMenu').addEventListener('click', function (e) {
+    var segBtn = e.target.closest('[data-seeds-mode]');
+    if (segBtn && el('sSeedersMode')) {
+      el('sSeedersMode').value = segBtn.getAttribute('data-seeds-mode');
+      syncSeedersModeUi();
+      if (sInput && sInput.value.trim()) runSearch(1, { recordHistory: false });
+      return;
+    }
+    var item = e.target.closest('[data-skebab]');
+    if (!item) return;
+    var action = item.getAttribute('data-skebab');
+    closeSearchMenus();
+    if (action === 'refresh' && sInput && sInput.value.trim()) runSearch(sPage || 1, { force: true });
+    else if (action === 'custom' && el('sUrlBtn')) el('sUrlBtn').click();
+    else if (action === 'clear-cache') { sMemPages = Object.create(null); toast('Search cache cleared', 'success'); }
+    else if (action === 'clear-history') clearAllSHist();
+  });
+  if (el('sSeedRangeMenu')) el('sSeedRangeMenu').addEventListener('change', function () {
+    if (el('sSeeders')) el('sSeeders').value = this.value;
+    if (sInput && sInput.value.trim()) runSearch(1, { recordHistory: false });
+  });
+  ['sSource', 'sSort', 'sSeedersMode', 'sSeeders'].forEach(function (id) {
+    if (el(id)) el(id).addEventListener('change', function () {
+      if (id === 'sSeedersMode' || id === 'sSeeders') syncSeedersModeUi();
+      if (id === 'sSort' && el('sSortLabel')) {
+        var opt = el('sSort').options[el('sSort').selectedIndex];
+        if (opt) el('sSortLabel').textContent = opt.textContent.replace(/^Sort:\s*/i, '');
+        if (el('sSortMenu')) el('sSortMenu').querySelectorAll('[data-sort-val]').forEach(function (o) {
+          var on = o.getAttribute('data-sort-val') === el('sSort').value;
+          o.classList.toggle('is-active', on);
+          o.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+      }
+      if (id === 'sSource' && el('sSource').value.indexOf('custom:') === 0) runSearch(1, { recordHistory: false });
+      else if (sInput && sInput.value.trim()) runSearch(1, { recordHistory: false });
+    });
+  });
   if (el('sPrev')) el('sPrev').addEventListener('click', function () { runSearch(sPage - 1, { recordHistory: false }); });
   if (el('sNext')) el('sNext').addEventListener('click', function () { runSearch(sPage + 1, { recordHistory: false }); });
   if (el('sUrlBtn')) el('sUrlBtn').addEventListener('click', function () { var p = el('sCustom'); if (!p) return; var hid = p.classList.toggle('hidden'); el('sUrlBtn').classList.toggle('active', !hid); if (!hid) safeFocus(el('sUrl')); else if (el('sUrl')) el('sUrl').blur(); });
   if (el('sRefreshCacheBtn')) el('sRefreshCacheBtn').addEventListener('click', function () { var b = el('sRefreshCacheBtn'); b.classList.add('is-spinning'); runSearch(sPage || 1, { force: true }); });
   if (el('sUrl')) el('sUrl').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); runCustom(); } });
   if (el('sCustomFetch')) el('sCustomFetch').addEventListener('click', runCustom);
-  if (el('sSeeders')) el('sSeeders').value = String(S.min_seeders_default || 0);
-
+  if (Number(S.min_seeders_default || 0) > 0 && el('sSeedersMode') && el('sSeeders')) {
+    el('sSeedersMode').value = 'min';
+    el('sSeeders').value = String(S.min_seeders_default);
+  }
+  syncSeedersModeUi();
   syncSourceDropdown(); syncComposerBtn(); runSearch(0, { recordHistory: false });
 
   /* Sidebar recent transfer clicks scroll up to that transfer (unless already visible at top) and open Inspector */

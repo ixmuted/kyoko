@@ -464,22 +464,133 @@ async fn search_rss_or_html(
     ))
 }
 
+async fn search_apibay(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
+    let url = format!("https://apibay.org/q.php?q={}", urlencoding::encode(q));
+    let mut resp = c.get(url).send().await.map_err(|e| format!("APIBay: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("APIBay returned HTTP {}", resp.status().as_u16()));
+    }
+    let raw = read_body_limited(&mut resp, MAX_SEARCH_BODY_BYTES).await.map_err(|e| format!("APIBay: {e}"))?;
+    let trimmed = String::from_utf8_lossy(&raw);
+    let trimmed = trimmed.trim_start();
+    if !trimmed.starts_with('[') && !trimmed.starts_with('{') {
+        return Ok(vec![]);
+    }
+    let v: serde_json::Value = serde_json::from_str(trimmed).map_err(|e| format!("APIBay parse: {e}"))?;
+    let mut out = Vec::new();
+    let Some(arr) = v.as_array() else { return Ok(out); };
+    for t in arr.iter().take(100) {
+        let name = t.get("name").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+        let ih = t.get("info_hash").and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
+        if name.is_empty() || ih.len() != 40 || ih.chars().all(|ch| ch == '0') {
+            continue;
+        }
+        let size_bytes = t.get("size").and_then(|x| x.as_u64().or_else(|| x.as_str().and_then(|s| s.parse().ok()))).unwrap_or(0);
+        let seeders = t.get("seeders").and_then(|x| x.as_u64().or_else(|| x.as_str().and_then(|s| s.parse().ok()))).and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
+        let leechers = t.get("leechers").and_then(|x| x.as_u64().or_else(|| x.as_str().and_then(|s| s.parse().ok()))).and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
+        out.push(SearchResultItem {
+            magnet: build_canonical_magnet(&ih, &name, &[]),
+            name,
+            info_hash: ih,
+            size_bytes,
+            seeders,
+            leechers,
+            source: "APIBay".to_string(),
+            category: "General".to_string(),
+        });
+    }
+    Ok(out)
+}
+
+async fn search_yts(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
+    let enc = urlencoding::encode(q);
+    for host in ["yts.lt", "yts.am", "yts.bz", "yts.mx"] {
+        let url = format!("https://{host}/api/v2/list_movies.json?query_term={enc}&limit=50&page=1");
+        let Ok(mut resp) = c.get(url).send().await else { continue; };
+        if !resp.status().is_success() { continue; }
+        let Ok(v) = read_json_limited(&mut resp, "YTS").await else { continue; };
+        let mut out = Vec::new();
+        if let Some(movies) = v.pointer("/data/movies").and_then(|x| x.as_array()) {
+            for mv in movies {
+                let title = mv.get("title").and_then(|x| x.as_str()).unwrap_or("").trim();
+                let year = mv.get("year").and_then(|x| x.as_u64()).map(|y| y.to_string()).unwrap_or_default();
+                let base_title = if year.is_empty() { title.to_string() } else { format!("{title} ({year})") };
+                if let Some(tors) = mv.get("torrents").and_then(|x| x.as_array()) {
+                    for t in tors.iter().take(4) {
+                        let ih = t.get("hash").and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
+                        if ih.len() != 40 { continue; }
+                        let qual = t.get("quality").and_then(|x| x.as_str()).unwrap_or("");
+                        let typ = t.get("type").and_then(|x| x.as_str()).unwrap_or("");
+                        let name = format!("{base_title} [{qual} {typ}]").trim().to_string();
+                        out.push(SearchResultItem {
+                            magnet: build_canonical_magnet(&ih, &name, &[]),
+                            name,
+                            info_hash: ih,
+                            size_bytes: t.get("size_bytes").and_then(|x| x.as_u64()).unwrap_or(0),
+                            seeders: u32::try_from(t.get("seeds").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
+                            leechers: u32::try_from(t.get("peers").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
+                            source: "YTS".to_string(),
+                            category: "Movies".to_string(),
+                        });
+                    }
+                }
+            }
+        }
+        return Ok(out);
+    }
+    Err("YTS mirrors unreachable".to_string())
+}
+
+async fn search_solidtorrents(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
+    let url = format!("https://solidtorrents.to/api/v1/search?q={}&sort=seeders&page=1", urlencoding::encode(q));
+    let mut resp = c.get(url).send().await.map_err(|e| format!("SolidTorrents: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("SolidTorrents returned HTTP {}", resp.status().as_u16()));
+    }
+    let v = read_json_limited(&mut resp, "SolidTorrents").await?;
+    let mut out = Vec::new();
+    let Some(arr) = v.get("results").and_then(|x| x.as_array()) else { return Ok(out); };
+    for t in arr.iter().take(50) {
+        let name = t.get("title").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+        let ih = t.get("infohash").and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
+        let mag = t.get("magnet").and_then(|x| x.as_str()).map(|s| s.trim().to_string()).filter(|s| is_magnet_uri(s)).unwrap_or_else(|| {
+            if ih.len() == 40 { build_canonical_magnet(&ih, &name, &[]) } else { String::new() }
+        });
+        if name.is_empty() || mag.is_empty() { continue; }
+        let sw = t.get("swarm");
+        out.push(SearchResultItem {
+            name,
+            magnet: mag,
+            info_hash: ih,
+            size_bytes: t.get("size").and_then(|x| x.as_u64()).unwrap_or(0),
+            seeders: u32::try_from(sw.and_then(|s| s.get("seeders")).or_else(|| t.get("seeders")).and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
+            leechers: u32::try_from(sw.and_then(|s| s.get("leechers")).or_else(|| t.get("leechers")).and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
+            source: "SolidTorrents".to_string(),
+            category: "General".to_string(),
+        });
+    }
+    Ok(out)
+}
+
 pub async fn run_indexer(source: &str, q: &str, sort_by: &str) -> Result<Vec<SearchResultItem>, String> {
     let Some(c) = shared_client() else {
         return Err("Network client unavailable.".to_string());
     };
     let enc = urlencoding::encode(q);
     match source {
+        "apibay" => search_apibay(&c, q).await,
         "knaben" => search_knaben(&c, q, sort_by).await,
         "torrentscsv" => search_torrentscsv(&c, q).await,
-        "bitsearch" | "solidtorrents" => search_bitsearch(&c, q).await,
+        "bitsearch" => search_bitsearch(&c, q).await,
+        "solidtorrents" => search_solidtorrents(&c, q).await,
+        "yts" => search_yts(&c, q).await,
         "archive" => search_archive(&c, q).await,
         "nyaa" => search_rss_or_html(&c, &format!("https://nyaa.si/?page=rss&q={enc}"), "Nyaa", "Anime", q).await,
         "eztv" => search_eztv(&c, q).await,
         "subsplease" => search_rss_or_html(&c, "https://subsplease.org/rss/?t&r=1080", "SubsPlease", "Anime", q).await,
         "tokyotosho" => search_rss_or_html(&c, &format!("https://www.tokyotosho.info/rss.php?terms={enc}"), "TokyoTosho", "Anime", q).await,
         "distrowatch" => search_rss_or_html(&c, "https://distrowatch.com/news/torrents.xml", "DistroWatch", "Linux", q).await,
-        "linuxtracker" => search_rss_or_html(&c, "https://linuxtracker.org/rss.php", "LinuxTracker", "Linux", q).await,
+        "linuxtracker" => search_rss_or_html(&c, "https://linuxtracker.org/rss_torrents.php?feed=dl", "LinuxTracker", "Linux", q).await,
         _ => Ok(vec![]),
     }
 }
@@ -487,12 +598,18 @@ pub async fn run_indexer(source: &str, q: &str, sort_by: &str) -> Result<Vec<Sea
 pub fn available_sources() -> HashMap<&'static str, &'static str> {
     HashMap::from([
         ("all", "All Sources"),
+        ("apibay", "APIBay"),
         ("knaben", "Knaben"),
         ("torrentscsv", "Torrents-CSV"),
         ("bitsearch", "BitSearch"),
+        ("solidtorrents", "SolidTorrents"),
+        ("yts", "YTS Movies"),
         ("nyaa", "Nyaa"),
         ("archive", "Archive.org"),
         ("eztv", "EZTV"),
-        ("distrowatch", "Linux Distros"),
+        ("subsplease", "SubsPlease"),
+        ("tokyotosho", "TokyoTosho"),
+        ("distrowatch", "DistroWatch"),
+        ("linuxtracker", "LinuxTracker"),
     ])
 }

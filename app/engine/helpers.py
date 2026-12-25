@@ -37,7 +37,7 @@ ENGINE_RESTART_KEYS = {
     "allow_overwrite", "reuse_uri", "enable_dht6", "engine_backend", "enable_upnp", "enable_natpmp",
     "announce_to_all_trackers", "net_interface", "proxy_url", "tor_socks5_proxy",
 }
-SERVER_RESTART_KEYS = {"lan_enabled", "lan_port"}
+SERVER_RESTART_KEYS = {"lan_enabled", "lan_tls", "lan_port"}
 
 _MAX_REGEX_LEN = 200
 _MAX_DECOMPRESSED_TORRENT_BYTES = 8 * 1024 * 1024

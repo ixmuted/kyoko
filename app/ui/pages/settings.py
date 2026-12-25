@@ -60,8 +60,8 @@ SECTIONS = [
             ("search_source_default", "select", "Default search index", "Pre-selected in Search Torrents and the extension.", {
                 "options": [("all", "All Indexes"), ("apibay", "APIBay"), ("archive", "Internet Archive"), ("yts", "YTS Movies"), ("torrentscsv", "Torrents-CSV"), ("nyaa", "Nyaa"), ("solidtorrents", "SolidTorrents"), ("knaben", "Knaben"), ("bitsearch", "BitSearch"), ("eztv", "EZTV"), ("subsplease", "SubsPlease"), ("tokyotosho", "TokyoTosho"), ("distrowatch", "DistroWatch"), ("linuxtracker", "LinuxTracker")]
             }),
-            ("min_seeders_default", "select", "Minimum seeders", "Default filter in Search Torrents.", {
-                "options": [("0", "Any"), ("1", "1+"), ("5", "5+"), ("20", "20+"), ("50", "50+")], "int": True
+            ("min_seeders_default", "select", "Seeders filter default", "Default mode in Search Torrents (Auto = no hard cutoff).", {
+                "options": [("0", "Auto"), ("5", "Min 5"), ("10", "Min 10"), ("25", "Min 25"), ("50", "Min 50"), ("100", "Min 100"), ("250", "Min 250"), ("500", "Min 500")], "int": True
             }),
             ("auto_search_as_you_type", "switch", "Auto-search torrents as you type", "Start searching automatically while typing; turn off to search only when you press Enter.", {}),
             ("clear_workstation_on_complete", "switch", "Clear workstation when downloaded", "Automatically clear finished transfers from Workstation once downloaded; files stay on disk and in History.", {}),
@@ -222,6 +222,7 @@ SECTIONS = [
             ("doh_enabled", "switch", "DNS-over-HTTPS for search", "Resolves torrent search indexer domains over encrypted HTTPS DNS.", {"adv": True}),
             ("ip_blocklist_enabled", "switch", "Peer IP blocklist filter", "Blocks bogon, link-local, and multicast peer ranges in libtorrent.", {"restart": True, "adv": True}),
             ("lan_enabled", "switch", "Allow LAN network access", "Off keeps Kyoko bound to 127.0.0.1 only.", {"restart": True, "adv": True}),
+            ("lan_tls", "switch", "Encrypt LAN access (self-signed HTTPS)", "Generates a local TLS certificate in state storage for LAN mode.", {"restart": True, "adv": True}),
             ("lan_allowed_ips", "mono", "Allowed LAN addresses", "Comma-separated IPs or CIDRs.", {"ph": "192.168.1.0/24", "restart": True, "adv": True}),
             ("lan_port", "num", "Network port", "Listening port after restart (1024–65535).", {"min": 1024, "max": 65535, "restart": True, "adv": True}),
             ("strict_origin_guard", "switch", "Strict origin check", "Reject requests from unknown web origins.", {"adv": True}),

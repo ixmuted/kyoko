@@ -456,9 +456,62 @@ class KyokoHttpServer:
             self._server = ReusableThreadingHTTPServer((self.bind_host, 0), Handler)
 
         self.port = self._server.server_address[1]
+        self.scheme = "http"
+        if lan_ok and bool(s.get("lan_tls", False)):
+            try:
+                import ipaddress as _ipaddr
+                import ssl as _ssl
+                import datetime as _dt
+                from cryptography import x509
+                from cryptography.hazmat.primitives import hashes, serialization
+                from cryptography.hazmat.primitives.asymmetric import rsa
+                from cryptography.x509.oid import NameOID
+
+                sdir = CONFIG["STATE_DIR"]
+                os.makedirs(sdir, mode=0o700, exist_ok=True)
+                cert_path = os.path.join(sdir, "lan_tls_cert.pem")
+                key_path = os.path.join(sdir, "lan_tls_key.pem")
+                if not (os.path.isfile(cert_path) and os.path.isfile(key_path)):
+                    pkey = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+                    subj = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "KYOKO Local LAN")])
+                    now_utc = _dt.datetime.now(_dt.timezone.utc)
+                    cert = (
+                        x509.CertificateBuilder()
+                        .subject_name(subj)
+                        .issuer_name(subj)
+                        .public_key(pkey.public_key())
+                        .serial_number(x509.random_serial_number())
+                        .not_valid_before(now_utc - _dt.timedelta(days=1))
+                        .not_valid_after(now_utc + _dt.timedelta(days=365))
+                        .add_extension(
+                            x509.SubjectAlternativeName([
+                                x509.DNSName("localhost"),
+                                x509.IPAddress(_ipaddr.ip_address("127.0.0.1")),
+                            ]),
+                            critical=False,
+                        )
+                        .sign(pkey, hashes.SHA256())
+                    )
+                    with open(key_path, "wb") as kf:
+                        kf.write(pkey.private_bytes(
+                            serialization.Encoding.PEM,
+                            serialization.PrivateFormat.TraditionalOpenSSL,
+                            serialization.NoEncryption(),
+                        ))
+                    os.chmod(key_path, 0o600)
+                    with open(cert_path, "wb") as cf:
+                        cf.write(cert.public_bytes(serialization.Encoding.PEM))
+                    os.chmod(cert_path, 0o600)
+                ctx = _ssl.SSLContext(_ssl.PROTOCOL_TLS_SERVER)
+                ctx.minimum_version = _ssl.TLSVersion.TLSv1_2
+                ctx.load_cert_chain(certfile=cert_path, keyfile=key_path)
+                self._server.socket = ctx.wrap_socket(self._server.socket, server_side=True)
+                self.scheme = "https"
+            except Exception as tls_exc:
+                self.audit("LAN_TLS_ERROR", f"Failed to enable LAN TLS: {tls_exc}")
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
-        self.audit("SERVER_STARTED", f"Listening on {self.bind_host}:{self.port}")
+        self.audit("SERVER_STARTED", f"Listening on {self.scheme}://{self.bind_host}:{self.port}")
         return self.port
 
     def stop(self):

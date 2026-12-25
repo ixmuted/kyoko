@@ -80,7 +80,6 @@ class PowerNetworkObserver(
 
     private fun isOnlineCaps(caps: NetworkCapabilities): Boolean {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
             hasLiveTransport(caps)
     }
 
