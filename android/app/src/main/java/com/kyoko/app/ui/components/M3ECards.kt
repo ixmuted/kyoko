@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -198,6 +199,7 @@ fun M3EActionTile(
     index: Int = 0,
     count: Int = 1,
     danger: Boolean = false,
+    enabled: Boolean = true,
     showChevron: Boolean = true,
     trailing: (@Composable RowScope.() -> Unit)? = null,
     onClick: () -> Unit,
@@ -207,9 +209,11 @@ fun M3EActionTile(
     val titleColor = if (danger) palette.statusDanger else palette.inkPrimary
     val iconColor = if (danger) palette.statusDanger else palette.inkSecondary
 
-    M3ESegmentedItem(index = index, count = count, onClick = onClick) {
+    M3ESegmentedItem(index = index, count = count, onClick = if (enabled) onClick else null) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (enabled) Modifier else Modifier.alpha(0.42f)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(13.dp),
         ) {

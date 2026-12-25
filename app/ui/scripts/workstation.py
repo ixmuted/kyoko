@@ -1096,16 +1096,29 @@ DASH_JS_DRAWERS = r"""
       }
       var advMode = false;
       try { advMode = localStorage.getItem('kyoko-settings-mode') === 'advanced'; } catch (e) {}
+      var stLow = String(j.status || '').toLowerCase();
+      var isFinished = stLow === 'complete' || stLow === 'completed' || stLow === 'uploaded' || stLow === 'removed';
+      var isSeeding = stLow === 'seeding';
+      var activeQ = (st && Array.isArray(st.jobs) ? st.jobs : []).filter(function (x) {
+        var xs = String((x && x.status) || '').toLowerCase();
+        return xs !== 'complete' && xs !== 'completed' && xs !== 'seeding' && xs !== 'uploaded' && xs !== 'removed';
+      });
+      var qIdx = activeQ.findIndex(function (x) { return x && x.id === j.id; });
+      var canMoveUp = qIdx > 0;
+      var canMoveDown = qIdx >= 0 && qIdx < activeQ.length - 1;
+      var canForceStart = !isFinished && !isSeeding;
+      var canReannounce = isSeeding || stLow === 'downloading' || stLow === 'active' || stLow === 'metadata';
+      var canSuperSeed = isSeeding;
       var advControlsHtml = advMode
         ? '<div class="insp-act-card" data-adv-controls="true"><div class="row-title">Advanced engine controls</div><div class="row-desc">libtorrent tracker reannounce, super-seeding, and live DHT/UPnP status.</div>' +
-          '<div class="insp-act-grid"><button class="btn" data-i="reannounce" type="button">' + I('force-restart', 15) + '<span>Force reannounce</span></button><button class="btn" data-i="super_seed" type="button">' + I('share-2', 15) + '<span>' + (j.super_seeding ? 'Super-seed: ON' : 'Super-seed: OFF') + '</span></button></div>' +
+          '<div class="insp-act-grid"><button class="btn" data-i="reannounce" type="button"' + (canReannounce ? '' : ' disabled') + '>' + I('force-restart', 15) + '<span>Force reannounce</span></button><button class="btn" data-i="super_seed" type="button"' + (canSuperSeed ? '' : ' disabled') + '>' + I('share-2', 15) + '<span>' + (j.super_seeding ? 'Super-seed: ON' : 'Super-seed: OFF') + '</span></button></div>' +
           '<div class="insp-act-grid single"><button class="btn" data-i="eng_stats" type="button">' + I('activity', 15) + '<span>Engine &amp; DHT status</span></button></div>' +
           '<div id="iEngOut" class="text-muted" style="font-size:12px;margin-top:4px"></div></div>'
         : '';
       content = '<div class="insp-pane stack" style="gap:12px">' +
-        '<div class="insp-act-card"><div class="row-title">Queue order</div><div class="row-desc">Adjust priority in the active download queue.</div><div class="insp-act-grid"><button class="btn" data-i="move_up" type="button">' + I('arrow-up', 15) + '<span>Move up</span></button><button class="btn" data-i="move_down" type="button">' + I('arrow-down', 15) + '<span>Move down</span></button></div></div>' +
-        '<div class="insp-act-card"><div class="row-title">Engine override</div><div class="row-desc">Bypass queue limits or re-verify downloaded pieces.</div><div class="insp-act-grid"><button class="btn" data-i="force_start" type="button">' + I('force-start', 15) + '<span>Force start</span></button><button class="btn" data-i="recheck" type="button">' + I('refresh-cw', 15) + '<span>Recheck</span></button></div></div>' +
-        '<div class="insp-act-card"><div class="row-title">Safety scan (SHA-512)</div><div class="row-desc">Compute SHA-512 digest and check for suspicious executables.</div><div class="insp-act-grid single"><button class="btn primary" data-i="scan" type="button">' + I('scan-search', 15) + '<span>Run scan</span></button></div></div>' +
+        '<div class="insp-act-card"><div class="row-title">Queue order</div><div class="row-desc">Adjust priority in the active download queue.</div><div class="insp-act-grid"><button class="btn" data-i="move_up" type="button"' + (canMoveUp ? '' : ' disabled') + '>' + I('arrow-up', 15) + '<span>Move up</span></button><button class="btn" data-i="move_down" type="button"' + (canMoveDown ? '' : ' disabled') + '>' + I('arrow-down', 15) + '<span>Move down</span></button></div></div>' +
+        '<div class="insp-act-card"><div class="row-title">Engine override</div><div class="row-desc">Bypass queue limits or re-verify downloaded pieces.</div><div class="insp-act-grid"><button class="btn" data-i="force_start" type="button"' + (canForceStart ? '' : ' disabled') + '>' + I('force-start', 15) + '<span>Force start</span></button><button class="btn" data-i="recheck" type="button">' + I('refresh-cw', 15) + '<span>Recheck</span></button></div></div>' +
+        '<div class="insp-act-card"><div class="row-title">Safety scan (SHA-512)</div><div class="row-desc">Scan files for suspicious extensions &amp; headers.</div><div class="insp-act-grid single"><button class="btn primary" data-i="scan" type="button">' + I('scan-search', 15) + '<span>Run scan</span></button></div></div>' +
         advControlsHtml +
         '<div id="iScanOut" class="stack" style="gap:8px">' + scanHtml + '</div></div>';
     }

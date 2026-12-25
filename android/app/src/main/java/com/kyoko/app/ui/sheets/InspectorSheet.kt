@@ -104,6 +104,8 @@ fun InspectorSheet(
     onShowQr: (title: String, magnet: String) -> Unit,
     onNotifyToast: (String) -> Unit,
     offline: Boolean = false,
+    queueIndex: Int = -1,
+    queueSize: Int = 0,
     onRequestRemove: (() -> Unit)? = null,
     fileMenu: ((FileUi, List<FileUi>) -> List<KyokoMenuItem>)? = null,
 ) {
@@ -584,44 +586,57 @@ fun InspectorSheet(
                                             engineStats = onLoadEngineStats()
                                         }
                                     }
+                                    val stLow = j.status.lowercase()
+                                    val isFinished = offline || stLow in setOf("complete", "completed", "uploaded", "removed")
+                                    val isSeeding = !offline && stLow == "seeding"
+                                    val canReannounce = !offline && (isSeeding || stLow in setOf("downloading", "active", "metadata"))
+                                    val canForceStart = !offline && !isFinished && !isSeeding
+                                    val canRecheck = !offline
+                                    val canMoveUp = !offline && !isFinished && !isSeeding && queueIndex > 0
+                                    val canMoveDown = !offline && !isFinished && !isSeeding && queueIndex >= 0 && queueIndex < queueSize - 1
                                     M3EActionTile(
                                         title = "Force reannounce",
-                                        subtitle = "Broadcast immediate announce to all active trackers & DHT",
+                                        subtitle = if (canReannounce) "Broadcast immediate announce to active trackers & DHT" else "Available while downloading or seeding",
                                         icon = KyokoIconName.ForceRestart,
                                         index = 0,
                                         count = 5,
+                                        enabled = canReannounce,
                                         onClick = { onForceReannounce(j.id); refreshInspector() },
                                     )
                                     M3EActionTile(
                                         title = "Force start",
-                                        subtitle = "Bypass parallel queue limit and activate immediately",
+                                        subtitle = if (canForceStart) "Bypass parallel queue limit and activate immediately" else "Available for active or queued downloads",
                                         icon = KyokoIconName.ForceStart,
                                         index = 1,
                                         count = 5,
+                                        enabled = canForceStart,
                                         onClick = { onForceStart(j.id); refreshInspector() },
                                     )
                                     M3EActionTile(
                                         title = "Recheck piece hashes",
-                                        subtitle = "Verify downloaded files against SHA-1/v2 piece hashes",
+                                        subtitle = if (canRecheck) "Verify downloaded files against SHA-1/v2 piece hashes" else "Available for active transfers only",
                                         icon = KyokoIconName.Shield,
                                         index = 2,
                                         count = 5,
+                                        enabled = canRecheck,
                                         onClick = { onRecheck(j.id); refreshInspector() },
                                     )
                                     M3EActionTile(
                                         title = "Move higher in queue",
-                                        subtitle = "Prioritize this transfer above preceding queued jobs",
+                                        subtitle = if (canMoveUp) "Prioritize above preceding queued transfers" else "Already at top or not in queue",
                                         icon = KyokoIconName.ArrowUp,
                                         index = 3,
                                         count = 5,
+                                        enabled = canMoveUp,
                                         onClick = { onMoveQueue(j.id, "up"); refreshInspector() },
                                     )
                                     M3EActionTile(
                                         title = "Move lower in queue",
-                                        subtitle = "Deprioritize in favor of other queued items",
+                                        subtitle = if (canMoveDown) "Deprioritize below other queued transfers" else "Already at bottom or not in queue",
                                         icon = KyokoIconName.ArrowDown,
                                         index = 4,
                                         count = 5,
+                                        enabled = canMoveDown,
                                         onClick = { onMoveQueue(j.id, "down"); refreshInspector() },
                                     )
                                 }
@@ -639,13 +654,15 @@ fun InspectorSheet(
 
                                 M3ESectionLabel("Payload Malware & Integrity Guard")
                                 M3ECardGroup {
+                                    val canScan = !offline
                                     M3EActionTile(
                                         title = if (scanning) "Scanning payload..." else "Run Security Check",
                                         subtitle = scanResult?.let { "Risk: ${it.risk.uppercase()} • ${it.filesScanned} file(s) scanned" }
-                                            ?: "Inspect double-extensions and binary magic headers (MZ/ELF/Mach-O/shebang)",
+                                            ?: "Scan files for suspicious extensions & headers",
                                         icon = KyokoIconName.ShieldAlert,
                                         index = 0,
                                         count = 1,
+                                        enabled = canScan && !scanning,
                                         onClick = {
                                             if (!scanning) {
                                                 scanning = true

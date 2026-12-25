@@ -912,10 +912,16 @@ fun KyokoAppRoot(
                 val offlineEntry = offlineInspect
                 val offlineJob = if (inspectedJob == null) offlineEntry?.toOfflineJob() else null
                 val shownJob = inspectedJob ?: offlineJob
+                val activeQueueJobs = snapshot.jobs.filter {
+                    it.status.lowercase() !in setOf("complete", "completed", "seeding", "uploaded", "removed")
+                }
+                val inspectedQueueIdx = shownJob?.let { sj -> activeQueueJobs.indexOfFirst { it.id == sj.id } } ?: -1
                 InspectorSheet(
                     visible = shownJob != null,
                     job = shownJob,
                     offline = offlineJob != null,
+                    queueIndex = inspectedQueueIdx,
+                    queueSize = activeQueueJobs.size,
                     onDismiss = {
                         inspectJobId = null
                         offlineInspect = null
