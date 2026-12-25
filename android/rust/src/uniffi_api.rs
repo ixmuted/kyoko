@@ -1,7 +1,6 @@
 use crate::config::{save_json_vec, save_settings_file, AppSettings, CustomSearchSource, HistoryItem, SearchHistoryEntry, UploadRecord};
 use crate::engine::stats::build_engine_stats;
 use crate::engine::{ActionResult, EngineSnapshot, EngineStatsInfo, JobDetails, KyokoEngine, KyokoEventListener};
-use crate::search::custom::fetch_custom_url;
 use crate::search::query::execute_search;
 use crate::search::SearchResponse;
 use crate::security::{create_safe_zip, decrypt_e2ee_vault, encrypt_e2ee_vault, scan_path_security, SecurityScanResult, ZipBundleResult};

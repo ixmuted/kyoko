@@ -581,16 +581,12 @@ pub async fn fetch_url_bytes_hardened_with_policy(
 
         let parsed_for_join: Url;
         let send_url: String;
-        let hop_host: String;
-        let hop_port: u16;
 
         if !eff_proxy.is_empty() && !started_local && hop > 0 {
             let parsed = validate_external_url_with_policy(&current_url, hop_policy)?;
             let px = reqwest::Proxy::all(&eff_proxy)
                 .map_err(|e| format!("Invalid proxy configuration (fail-closed): {e}"))?;
             builder = builder.proxy(px);
-            hop_host = normalize_host_for_check(parsed.host_str().unwrap_or(""));
-            hop_port = parsed.port_or_known_default().unwrap_or(443);
             send_url = parsed.as_str().to_string();
             parsed_for_join = parsed;
         } else {
@@ -604,8 +600,8 @@ pub async fn fetch_url_bytes_hardened_with_policy(
                 return Err("Only http:// and https:// URLs can be fetched.".to_string());
             }
             parsed_for_join = Url::parse(&safe).map_err(|e| format!("Invalid URL: {e}"))?;
-            hop_host = host.clone();
-            hop_port = parsed_for_join.port_or_known_default().unwrap_or(443);
+            let hop_host = host.clone();
+            let hop_port = parsed_for_join.port_or_known_default().unwrap_or(443);
             let is_local_now = addrs.iter().any(|a| is_non_public_ip(a.ip()));
             if hop == 0 {
                 initial_origin = Some((hop_host.clone(), hop_port));
