@@ -362,6 +362,15 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
         return ""
     if key == "keep_running_in_background" and (IN_COLAB or _plat not in ("windows", "linux")):
         return ""
+    if key in ("min_battery_percent", "battery_saver_on_battery"):
+        if IN_COLAB:
+            return ""
+        try:
+            from app.engine.helpers import get_system_battery_status
+            if not (get_system_battery_status() or {}).get("has_battery"):
+                return ""
+        except Exception:
+            return ""
     plat_off_badge = ""
     plat_off_tip = ""
     row_disabled = False
