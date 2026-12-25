@@ -15,21 +15,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -40,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.kyoko.app.engine.EngineSnapshotUi
 import com.kyoko.app.engine.HistoryItemUi
 import com.kyoko.app.engine.JobUi
+import com.kyoko.app.theme.KyokoMotion
 import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.components.BusyOverlay
@@ -69,7 +74,8 @@ fun WorkstationScreen(
     busy: Map<String, Float> = emptyMap(),
     isOffline: Boolean = false,
     historyItems: List<HistoryItemUi> = emptyList(),
-    sessionStartedAtSec: Long = 0L,
+    lastSeenLibraryAtSec: Long = 0L,
+    onOpenLibrary: () -> Unit = {},
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -144,13 +150,6 @@ fun WorkstationScreen(
                     textAlign = TextAlign.Center,
                 )
             }
-            var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
-            LaunchedEffect(Unit) {
-                while (true) {
-                    delay(15_000L)
-                    nowSec = System.currentTimeMillis() / 1000L
-                }
-            }
             val seedingCount = remember(snapshot.jobs) {
                 snapshot.jobs.count { it.status.equals("seeding", ignoreCase = true) }
             }
@@ -160,43 +159,100 @@ fun WorkstationScreen(
                     .map { it.infoHash.lowercase() }
                     .toSet()
             }
-            val recentCompletedCount = remember(historyItems, sessionStartedAtSec, nowSec, seedingHashes) {
-                if (sessionStartedAtSec <= 0L) 0
-                else historyItems.count { item ->
+            val unseenCompletedCount = remember(historyItems, lastSeenLibraryAtSec, seedingHashes) {
+                historyItems.count { item ->
                     item.status.equals("complete", ignoreCase = true) &&
-                        item.finishedAt >= sessionStartedAtSec &&
-                        (nowSec - item.finishedAt) in 0L until 3600L &&
+                        item.finishedAt > lastSeenLibraryAtSec &&
                         (item.infoHash.isBlank() || item.infoHash.lowercase() !in seedingHashes)
                 }
             }
+            // Hold the last non-zero count during exit animations so fading text never flashes "0".
+            var displaySeedingCount by remember { mutableIntStateOf(0) }
+            if (seedingCount > 0) displaySeedingCount = seedingCount
+            var displayCompletedCount by remember { mutableIntStateOf(0) }
+            if (unseenCompletedCount > 0) displayCompletedCount = unseenCompletedCount
+
+            val statusEnter = fadeIn(
+                animationSpec = tween(durationMillis = 280, easing = KyokoMotion.EaseSheetIn),
+            ) + expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                expandFrom = Alignment.Top,
+            ) + slideInVertically(
+                animationSpec = tween(durationMillis = 280, easing = KyokoMotion.EaseSheetIn),
+                initialOffsetY = { it / 3 },
+            )
+            val statusExit = fadeOut(
+                animationSpec = tween(durationMillis = 240, easing = KyokoMotion.EaseSheetOut),
+            ) + shrinkVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                shrinkTowards = Alignment.Top,
+            ) + slideOutVertically(
+                animationSpec = tween(durationMillis = 240, easing = KyokoMotion.EaseSheetOut),
+                targetOffsetY = { -it / 4 },
+            )
+
             AnimatedVisibility(
                 visible = seedingCount > 0,
-                enter = fadeIn(tween(320)) + expandVertically(tween(320)),
-                exit = fadeOut(tween(320)) + shrinkVertically(tween(320)),
+                enter = statusEnter,
+                exit = statusExit,
+                label = "seedingStatusVisibility",
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "$seedingCount seeding in Library",
-                        style = typo.caption,
-                        color = palette.inkMuted,
-                        textAlign = TextAlign.Center,
-                    )
+                    AnimatedContent(
+                        targetState = displaySeedingCount,
+                        transitionSpec = {
+                            fadeIn(tween(200, easing = KyokoMotion.EaseSheetIn)) togetherWith
+                                fadeOut(tween(140, easing = KyokoMotion.EaseSheetOut))
+                        },
+                        label = "seedingStatusCount",
+                    ) { count ->
+                        Text(
+                            text = "$count seeding in Library",
+                            style = typo.caption,
+                            color = palette.inkMuted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .clip(KyokoShapes.Pill)
+                                .clickable(onClick = onOpenLibrary)
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
                 }
             }
             AnimatedVisibility(
-                visible = recentCompletedCount > 0,
-                enter = fadeIn(tween(320)) + expandVertically(tween(320)),
-                exit = fadeOut(tween(320)) + shrinkVertically(tween(320)),
+                visible = unseenCompletedCount > 0,
+                enter = statusEnter,
+                exit = statusExit,
+                label = "completedStatusVisibility",
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(Modifier.height(if (seedingCount > 0) 4.dp else 10.dp))
-                    Text(
-                        text = "$recentCompletedCount completed in Library",
-                        style = typo.caption,
-                        color = palette.inkMuted,
-                        textAlign = TextAlign.Center,
-                    )
+                    Spacer(Modifier.height(if (seedingCount > 0) 2.dp else 10.dp))
+                    AnimatedContent(
+                        targetState = displayCompletedCount,
+                        transitionSpec = {
+                            fadeIn(tween(200, easing = KyokoMotion.EaseSheetIn)) togetherWith
+                                fadeOut(tween(140, easing = KyokoMotion.EaseSheetOut))
+                        },
+                        label = "completedStatusCount",
+                    ) { count ->
+                        Text(
+                            text = "$count completed in Library",
+                            style = typo.caption,
+                            color = palette.inkMuted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .clip(KyokoShapes.Pill)
+                                .clickable(onClick = onOpenLibrary)
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
                 }
             }
         }

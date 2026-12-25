@@ -1,5 +1,6 @@
 package com.kyoko.app.ui
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -32,6 +33,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -100,8 +102,6 @@ import java.io.File
 private object NoOpHapticFeedback : HapticFeedback {
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
 }
-
-private val APP_SESSION_STARTED_AT_SEC: Long = System.currentTimeMillis() / 1000L
 
 @Composable
 fun KyokoAppRoot(
@@ -184,6 +184,20 @@ fun KyokoAppRoot(
     var toast by remember { mutableStateOf<ToastMessage?>(null) }
 
     val context = LocalContext.current
+    val uiPrefs = remember(context) {
+        context.getSharedPreferences("kyoko_ui_prefs", Context.MODE_PRIVATE)
+    }
+    var lastSeenLibraryAtSec by remember(uiPrefs) {
+        val stored = uiPrefs.getLong("last_seen_library_at_sec", -1L)
+        val initial = if (stored >= 0L) {
+            stored
+        } else {
+            val now = System.currentTimeMillis() / 1000L
+            uiPrefs.edit().putLong("last_seen_library_at_sec", now).apply()
+            now
+        }
+        mutableLongStateOf(initial)
+    }
     val actions = rememberFileActionsState()
     var libraryDetail by remember { mutableStateOf<HistoryItemUi?>(null) }
     var pendingHistoryRename by remember { mutableStateOf<HistoryItemUi?>(null) }
@@ -215,11 +229,25 @@ fun KyokoAppRoot(
     }
 
     LaunchedEffect(selectedTab, snapshot.historyCount) {
-        if (selectedTab == KyokoTab.Upload) {
-            uploads = client.listUploads()
-        } else if (selectedTab == KyokoTab.Library) {
-            historyItems = client.listHistory()
-            uploads = client.listUploads()
+        when (selectedTab) {
+            KyokoTab.Workstation -> {
+                historyItems = client.listHistory()
+            }
+            KyokoTab.Upload -> {
+                uploads = client.listUploads()
+            }
+            KyokoTab.Library -> {
+                val loaded = client.listHistory()
+                historyItems = loaded
+                uploads = client.listUploads()
+                val seenAt = maxOf(
+                    System.currentTimeMillis() / 1000L,
+                    loaded.maxOfOrNull { it.finishedAt } ?: 0L,
+                )
+                lastSeenLibraryAtSec = seenAt
+                uiPrefs.edit().putLong("last_seen_library_at_sec", seenAt).apply()
+            }
+            KyokoTab.Settings -> Unit
         }
     }
 
@@ -666,7 +694,8 @@ fun KyokoAppRoot(
                             busy = actions.busy,
                             isOffline = isOffline,
                             historyItems = historyItems,
-                            sessionStartedAtSec = APP_SESSION_STARTED_AT_SEC,
+                            lastSeenLibraryAtSec = lastSeenLibraryAtSec,
+                            onOpenLibrary = { selectedTab = KyokoTab.Library },
                         )
 
                         KyokoTab.Upload -> UploadScreen(
