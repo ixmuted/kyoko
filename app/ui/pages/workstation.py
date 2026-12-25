@@ -93,22 +93,8 @@ def _drawers_html():
         <option value="size_asc">Sort: Smallest</option>
         <option value="name">Sort: Name (A-Z)</option>
       </select>
-      <select id="sSeedersMode" class="sm" aria-label="Seeders filter mode">
-        <option value="auto" selected>Seeders: Auto</option>
-        <option value="min">Seeders: Min</option>
-        <option value="max">Seeders: Max</option>
-      </select>
-      <select id="sSeeders" class="sm hidden" aria-label="Seeders range value">
-        <option value="1">1</option>
-        <option value="5">5</option>
-        <option value="10">10</option>
-        <option value="25" selected>25</option>
-        <option value="50">50</option>
-        <option value="100">100</option>
-        <option value="250">250</option>
-        <option value="500">500</option>
-        <option value="1000">1000</option>
-      </select>
+      <input type="hidden" id="sSeedersMode" value="auto">
+      <input type="hidden" id="sSeeders" value="25">
       <button class="sr-tool-btn" id="sUrlBtn" type="button" title="Search a custom index or RSS feed">{icon("link", 14)}<span>Custom URL</span></button>
     </div>
     <div class="shist-wrap" id="sHistWrap" hidden>
@@ -204,6 +190,27 @@ def build_ui_html(port, token, standalone=True, default_theme="system", time_for
       <button class="icon-btn hidden" id="btnQueueMenu" type="button" aria-label="Queue actions" title="Queue actions">{icon("kebab", 18)}</button>
     </div>
   </header>
+
+  <div class="ws-upd-banner hidden" id="wsUpdateBanner" role="status" aria-live="polite">
+    <div class="ws-upd-l">
+      <span class="ws-upd-svg" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v10"/>
+          <path d="m8 9 4 4 4-4"/>
+          <path d="M5 17a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2"/>
+          <circle cx="19" cy="5" r="2.2" fill="currentColor" stroke="none"/>
+        </svg>
+      </span>
+      <div class="ws-upd-copy">
+        <span class="ws-upd-title" id="wsUpdTitle">Update available</span>
+        <span class="ws-upd-sub" id="wsUpdSub">A newer version of Kyoko is ready to install.</span>
+      </div>
+    </div>
+    <div class="ws-upd-acts">
+      <a class="btn sm primary" id="wsUpdGo" href="/settings#updates">View update</a>
+      <button class="icon-btn sm" id="wsUpdDismiss" type="button" aria-label="Dismiss update notice" title="Dismiss">{icon("x", 15)}</button>
+    </div>
+  </div>
 
   <div class="banner hidden" id="webrtcBanner" role="status">
     <div class="b-l">{icon("globe", 16)}<span><strong>WebRTC Hub mode.</strong> Local terminal engine is offline &mdash; browser WebRTC swarm is active.</span></div>

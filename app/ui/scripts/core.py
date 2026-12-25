@@ -441,7 +441,7 @@ CORE_JS_PART2 = r"""
   }
   window.upgradeSelect = function (sel) {
     if (!sel || sel.__kdd || sel.multiple || sel.size > 1) return;
-    var wrap = document.createElement('div'); wrap.className = 'kdd' + (sel.classList.contains('sm') ? ' sm' : '') + (sel.classList.contains('block') ? ' block' : '');
+    var wrap = document.createElement('div'); wrap.className = 'kdd' + (sel.classList.contains('sm') ? ' sm' : '') + (sel.classList.contains('block') ? ' block' : '') + (sel.classList.contains('hidden') ? ' hidden' : '');
     if (sel.dataset.w) { wrap.style.width = sel.dataset.w; wrap.style.minWidth = sel.dataset.w; }
     var trigger = document.createElement('button'); trigger.type = 'button'; trigger.className = 'kdd-trigger';
     trigger.setAttribute('aria-haspopup', 'listbox'); trigger.setAttribute('aria-expanded', 'false');
@@ -456,7 +456,7 @@ CORE_JS_PART2 = r"""
     trigger.addEventListener('click', function (e) { e.stopPropagation(); selOpen(st); });
     trigger.addEventListener('keydown', function (e) { selKey(st, e); });
     sel.addEventListener('change', function () { selSync(st); });
-    new MutationObserver(function () { selSync(st); if (selCur === st && selPop) selRenderOptions(st, selPop); }).observe(sel, { childList: true, subtree: true, attributes: true });
+    new MutationObserver(function () { wrap.classList.toggle('hidden', sel.classList.contains('hidden')); selSync(st); if (selCur === st && selPop) selRenderOptions(st, selPop); }).observe(sel, { childList: true, subtree: true, attributes: true });
     selSync(st);
   };
   window.refreshSelect = function (sel) { if (sel && sel.__kdd) selSync(sel.__kdd); };
@@ -580,7 +580,10 @@ CORE_JS_PART2 = r"""
   window.applyFont = function (font) {
     var valid = (font === 'editorial' || font === 'serif' || font === 'sans' || font === 'system' || font === 'app') ? font : 'editorial';
     document.documentElement.setAttribute('data-font', valid);
-    try { localStorage.setItem('kyoko-font', valid); } catch (e) {}
+    try {
+      if (!window.kyokoConsentAllows || window.kyokoConsentAllows('preferences')) localStorage.setItem('kyoko-font', valid);
+      else localStorage.removeItem('kyoko-font');
+    } catch (e) {}
     K.uiFont = valid;
     return valid;
   };
@@ -646,14 +649,26 @@ CORE_JS_PART2 = r"""
       } catch (e4) {}
     }
   };
-  /* ---------- Restrained First-Visit Notice & Anthropic Privacy Preferences Modal ---------- */
+  /* ---------- Compact Floating Bottom-Right Consent Card & Privacy Preferences Modal ---------- */
   var COOKIE_KEY = 'kyoko_cookie_consent_v1', ckModal = null, ckPrevFocus = null;
   function ensureCookieStyle() {
     if (document.getElementById('kyokoCookieCss')) return;
     var st = document.createElement('style'); st.id = 'kyokoCookieCss';
     st.textContent =
-      '.cookie-notice{position:fixed;left:0;right:0;bottom:0;z-index:260;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:12px 24px;background:var(--bg-surface,var(--bg-surface-0,#1F1F1D));border-top:1px solid var(--border-hairline,var(--border-subtle));font-size:13px;color:var(--ink-secondary,var(--fg-2));transition:opacity 180ms ease,transform 180ms ease}' +
-      '.cookie-notice.leaving{opacity:0;transform:translateY(8px);pointer-events:none}.cookie-notice-acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;max-width:320px;flex-shrink:0}.cookie-notice-acts .btn{width:100%;height:40px;justify-content:center;border-radius:999px;font-size:13px}' +
+      '.cookie-notice{position:fixed;right:20px;bottom:20px;z-index:260;width:min(356px,calc(100vw - 24px));display:flex;flex-direction:column;gap:12px;padding:15px 16px;background:var(--bg-surface,var(--bg-surface-0,#1F1F1D));border:1px solid var(--border-subtle,rgba(250,249,245,.14));border-radius:14px;box-shadow:var(--shadow-modal,0 18px 48px rgba(0,0,0,.42));font-size:13px;color:var(--ink-secondary,var(--fg-2));animation:ckSlideIn 220ms cubic-bezier(.16,1,.3,1);transition:opacity 180ms ease,transform 180ms ease}' +
+      '@keyframes ckSlideIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}' +
+      '.cookie-notice.leaving{opacity:0;transform:translateY(8px) scale(.985);pointer-events:none}' +
+      '.ck-card-head{display:flex;align-items:flex-start;gap:10px}' +
+      '.ck-card-ico{flex:none;width:28px;height:28px;border-radius:8px;display:inline-grid;place-items:center;background:var(--accent-brand-soft,rgba(217,119,87,.14));color:var(--accent-brand,#D97757)}' +
+      '.ck-card-copy{min-width:0;display:flex;flex-direction:column;gap:3px}' +
+      '.ck-card-title{font-size:13.5px;font-weight:600;color:var(--ink-primary,var(--fg));line-height:1.25}' +
+      '.ck-card-desc{font-size:12.5px;line-height:1.45;color:var(--ink-secondary,var(--fg-2))}' +
+      '.ck-card-desc a{color:inherit;text-decoration:underline;text-underline-offset:2px}' +
+      '.cookie-notice-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}' +
+      '.cookie-notice-acts .btn{width:100%;height:34px;padding:0 12px;justify-content:center;border-radius:999px;font-size:12.5px;font-weight:500}' +
+      '.cookie-notice-acts .ck-pref-link{grid-column:1 / -1;height:28px;border:0;background:transparent;color:var(--ink-muted,var(--fg-3));font:inherit;font-size:12px;cursor:pointer;border-radius:8px;transition:color 140ms ease,background 140ms ease}' +
+      '.cookie-notice-acts .ck-pref-link:hover{color:var(--ink-primary,var(--fg));background:var(--hover,rgba(127,127,127,.12))}' +
+      '@media (max-width:640px){.cookie-notice{left:12px;right:12px;bottom:12px;width:auto}}' +
       '.ck-scrim{position:fixed;inset:0;z-index:320;display:grid;place-items:center;padding:20px;background:var(--bg-scrim,var(--scrim,rgba(10,10,9,.72)));backdrop-filter:blur(6px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity 200ms cubic-bezier(.16,1,.3,1),visibility 200ms}' +
       '.ck-scrim[data-open="true"]{opacity:1;visibility:visible;pointer-events:auto}' +
       '.ck-dialog{width:min(500px,100%);background:var(--bg-surface,var(--bg-surface-0,#1F1F1D));border:1px solid var(--border-subtle);border-radius:16px;box-shadow:var(--shadow-modal,0 24px 64px rgba(0,0,0,.56));overflow:hidden;transform:translateY(8px) scale(.985);transition:transform 220ms cubic-bezier(.16,1,.3,1)}' +
@@ -680,6 +695,12 @@ CORE_JS_PART2 = r"""
     var next = Object.assign({ essential: true, preferences: true, searchHistory: true, savedAt: Date.now() }, prefs || {});
     try {
       localStorage.setItem(COOKIE_KEY, JSON.stringify(next));
+      if (next.preferences === false) {
+        localStorage.removeItem('kyoko-font');
+        localStorage.removeItem('kyoko_sb_collapsed');
+        localStorage.removeItem('kyoko-settings-mode');
+        localStorage.removeItem('kyoko_ui_prefs_v1');
+      }
       if (next.searchHistory === false) {
         localStorage.removeItem('kyoko_search_hist_v1');
         localStorage.removeItem('kyoko_search_cache_v1');
@@ -705,7 +726,7 @@ CORE_JS_PART2 = r"""
         '<div class="ck-head"><h3 id="ckModalTitle">Privacy preferences</h3><button type="button" class="icon-btn" id="ckCloseBtn" aria-label="Close">' + I('x', 16) + '</button></div>' +
         '<div class="ck-body">' +
           '<div class="row"><div class="row-main"><div class="row-title">Strictly Necessary Storage</div><div class="row-desc">Required for local authentication, engine session state, and security.</div></div><span class="ck-pill">Always active</span></div>' +
-          '<div class="row"><div class="row-main"><div class="row-title">Interface Preferences</div><div class="row-desc">Remembers your theme, sidebar state, and sort order.</div></div><label class="sw" aria-label="Interface Preferences"><input type="checkbox" role="switch" id="ckPrefToggle"><span class="sw-track"></span><span class="sw-thumb"></span></label></div>' +
+          '<div class="row"><div class="row-main"><div class="row-title">Interface Preferences</div><div class="row-desc">Remembers your theme, sidebar state, filters, and sort order.</div></div><label class="sw" aria-label="Interface Preferences"><input type="checkbox" role="switch" id="ckPrefToggle"><span class="sw-track"></span><span class="sw-thumb"></span></label></div>' +
           '<div class="row"><div class="row-main"><div class="row-title">Search History</div><div class="row-desc">Stores recent torrent searches locally on this device.</div></div><label class="sw" aria-label="Search History"><input type="checkbox" role="switch" id="ckSearchToggle"><span class="sw-track"></span><span class="sw-thumb"></span></label></div>' +
         '</div>' +
         '<div class="ck-foot"><button type="button" class="btn btn-ghost" id="ckRejectBtn">Reject optional</button><button type="button" class="btn btn-primary" id="ckSaveBtn">Save preferences</button></div>' +
@@ -733,19 +754,26 @@ CORE_JS_PART2 = r"""
   };
   function maybeShowCookieBanner() {
     var isNativeApp = !!(window.pywebview);
-    var isMobileVp = !!(window.matchMedia && window.matchMedia('(max-width: 899px)').matches);
-    if (!K.standalone || isNativeApp || isMobileVp || getCookiePrefs()) return;
+    if (!K.standalone || isNativeApp || getCookiePrefs()) return;
     ensureCookieStyle();
     var bar = document.createElement('div');
     bar.id = 'cookieBanner'; bar.className = 'cookie-notice';
-    bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', 'Privacy notice');
+    bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', 'Privacy choices');
     bar.innerHTML =
-      '<span>Kyoko uses local storage on this device for your preferences and transfer state.</span>' +
+      '<div class="ck-card-head">' +
+        '<span class="ck-card-ico" aria-hidden="true">' + I('cookie', 16) + '</span>' +
+        '<div class="ck-card-copy">' +
+          '<span class="ck-card-title">Local storage preferences</span>' +
+          '<span class="ck-card-desc">Kyoko stores preferences and session data locally on this device. No tracking. <a href="/privacy#cookies">Learn more</a></span>' +
+        '</div>' +
+      '</div>' +
       '<div class="cookie-notice-acts">' +
-        '<button type="button" class="btn btn-ghost" id="ckCustomize">Preferences</button>' +
-        '<button type="button" class="btn btn-primary" id="ckAccept">Accept</button>' +
+        '<button type="button" class="btn btn-ghost" id="ckRejectQuick">Reject optional</button>' +
+        '<button type="button" class="btn btn-primary" id="ckAccept">Accept all</button>' +
+        '<button type="button" class="ck-pref-link" id="ckCustomize">Manage preferences</button>' +
       '</div>';
     document.body.appendChild(bar);
+    bar.querySelector('#ckRejectQuick').addEventListener('click', function () { saveCookiePrefs({ essential: true, preferences: false, searchHistory: false }); });
     bar.querySelector('#ckAccept').addEventListener('click', function () { saveCookiePrefs({ essential: true, preferences: true, searchHistory: true }); });
     bar.querySelector('#ckCustomize').addEventListener('click', function () { window.openCookiePrefs(); });
   }
@@ -1178,7 +1206,10 @@ CORE_JS_PART3 = r"""
       btn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
     }
     if (persist) {
-      try { localStorage.setItem(SB_KEY, collapsed ? '1' : '0'); } catch (e) {}
+      try {
+        if (!window.kyokoConsentAllows || window.kyokoConsentAllows('preferences')) localStorage.setItem(SB_KEY, collapsed ? '1' : '0');
+        else localStorage.removeItem(SB_KEY);
+      } catch (e) {}
     }
   }
   window.toggleSidebar = function (force) {

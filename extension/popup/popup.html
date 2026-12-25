@@ -66,47 +66,6 @@
             <span class="search-ico" data-ico="search" data-ico-size="15"></span>
             <input id="searchQuery" class="search-input" type="text" placeholder="Search torrents" aria-label="Search torrents">
           </div>
-          <div class="sr-filters" aria-label="Search filters">
-            <select id="searchSource" class="sr-select" aria-label="Search source">
-              <option value="all">All sources</option>
-              <option value="apibay">APIBay</option>
-              <option value="knaben">Knaben</option>
-              <option value="torrentscsv">Torrents-CSV</option>
-              <option value="bitsearch">BitSearch</option>
-              <option value="solidtorrents">SolidTorrents</option>
-              <option value="yts">YTS Movies</option>
-              <option value="archive">Internet Archive</option>
-              <option value="nyaa">Nyaa</option>
-              <option value="eztv">EZTV</option>
-              <option value="subsplease">SubsPlease</option>
-              <option value="tokyotosho">TokyoTosho</option>
-              <option value="distrowatch">DistroWatch</option>
-              <option value="linuxtracker">LinuxTracker</option>
-            </select>
-            <select id="searchSort" class="sr-select" aria-label="Sort results">
-              <option value="seeders">Most seeds</option>
-              <option value="seeders_asc">Fewest seeds</option>
-              <option value="leechers">Most peers</option>
-              <option value="size">Largest</option>
-              <option value="size_asc">Smallest</option>
-              <option value="name">Name (A-Z)</option>
-            </select>
-            <select id="searchSeedersMode" class="sr-select sr-select-sm" aria-label="Seeders filter mode">
-              <option value="auto" selected>Seeds: Auto</option>
-              <option value="min">Seeds: Min</option>
-              <option value="max">Seeds: Max</option>
-            </select>
-            <select id="searchSeeders" class="sr-select sr-select-sm" aria-label="Seeders threshold" hidden>
-              <option value="5">5</option>
-              <option value="10" selected>10</option>
-              <option value="25">25</option>
-              <option value="50">50</option>
-              <option value="100">100</option>
-              <option value="250">250</option>
-              <option value="500">500</option>
-              <option value="1000">1000</option>
-            </select>
-          </div>
         </form>
 
         <div id="searchStatus" class="sr-status" hidden></div>

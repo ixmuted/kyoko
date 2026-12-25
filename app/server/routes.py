@@ -85,8 +85,8 @@ def build_handler_class(server_ref_obj):
             if not ok_rate:
                 self._send_json({"ok": False, "error": f"Rate limit reached. Wait {retry_s}s.", "retry_after": retry_s}, code=429)
                 return
-            if not (is_loop and sec_site != "cross-site" and self._is_extension_origin(origin, st) and self.headers.get("X-Kyoko-Ext", "") == "1"):
-                self.server_ref.audit("EXT_PAIR_BLOCKED", f"Unauthorized ext_pair POST from {cip} origin={origin or 'none'}")
+            if not (is_loop and self._is_extension_origin(origin, st) and self.headers.get("X-Kyoko-Ext", "") == "1"):
+                self.server_ref.audit("EXT_PAIR_BLOCKED", f"Unauthorized ext_pair POST from {cip} origin={origin or 'none'} sfs={sec_site or 'none'}")
                 self._send_json({"ok": False, "error": "Forbidden"}, code=403)
                 return
             ok_len, clen, code, err = parse_content_length(self.headers.get("Content-Length"), 4096)
@@ -419,7 +419,7 @@ def build_handler_class(server_ref_obj):
                     return
                 step = (qs_pair.get("step") or [""])[0].strip().lower()
                 ext_allowed = self._is_extension_origin(origin, st) and self.headers.get("X-Kyoko-Ext", "") == "1"
-                if is_loop and sec_site != "cross-site" and step == "challenge" and ext_allowed:
+                if is_loop and step == "challenge" and ext_allowed:
                     ch = self.server_ref.create_ext_challenge(origin=origin, client_ip=cip)
                     self._send_json({
                         "ok": True,

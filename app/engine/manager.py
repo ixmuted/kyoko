@@ -326,6 +326,12 @@ class SettingsQueueMixin:
                         "category": j.get("category") or "Default",
                         "tags": list(j.get("tags") or []),
                         "status": j.get("status") or "queued",
+                        "done_bytes": int(j.get("done_bytes") or 0),
+                        "total_bytes": int(j.get("total_bytes") or 0),
+                        "pct": float(j.get("pct") or 0.0),
+                        "manual_seed_override": bool(j.get("manual_seed_override", False)),
+                        "malware_detected": bool(j.get("malware_detected", False)),
+                        "malware_reason": str(j.get("malware_reason") or ""),
                         "dl_limit": j.get("dl_limit") or "0",
                         "ul_limit": j.get("ul_limit") or "0",
                         "sequential": bool(j.get("sequential", False)),
@@ -390,7 +396,7 @@ class SettingsQueueMixin:
                 _eff_ul = rec.get("ul_limit") if (rec.get("ul_limit") and rec["ul_limit"] != "0") else self._effective_download_ul_limit(rec)
                 if _eff_ul and _eff_ul != "0":
                     opts["max-upload-limit"] = _eff_ul
-                force_paused = (st == "paused") or bool(ks_err)
+                force_paused = (st == "paused") or bool(ks_err) or bool(rec.get("malware_detected", False))
                 if force_paused:
                     opts["pause"] = "true"
                 try:
@@ -407,6 +413,11 @@ class SettingsQueueMixin:
                         gid = self.engine.rpc("aria2.addTorrent", [b64, [], opts])
                 except Exception:
                     continue
+                saved_done = max(0, int(rec.get("done_bytes") or 0))
+                saved_tot = max(0, int(rec.get("total_bytes") or 0))
+                saved_pct = max(0.0, min(100.0, float(rec.get("pct") or 0.0)))
+                mw_flag = bool(rec.get("malware_detected", False))
+                mw_reason = str(rec.get("malware_reason") or "")
                 with self.lock:
                     self.jobs[jid] = {
                         "id": jid,
@@ -420,26 +431,29 @@ class SettingsQueueMixin:
                         "category": cat,
                         "tags": tags,
                         "status": "paused" if force_paused else "resolving",
-                        "done_bytes": 0,
-                        "total_bytes": 0,
-                        "pct": 0.0,
+                        "done_bytes": saved_done,
+                        "total_bytes": saved_tot,
+                        "pct": saved_pct,
                         "dl_speed": 0,
                         "ul_speed": 0,
                         "dl_limit": rec.get("dl_limit", "0"),
                         "ul_limit": rec.get("ul_limit", "0"),
                         "sequential": bool(rec.get("sequential", False)),
+                        "manual_seed_override": bool(rec.get("manual_seed_override", False)),
+                        "malware_detected": mw_flag,
+                        "malware_reason": mw_reason,
                         "peers": 0,
                         "seeders": 0,
                         "ratio": 0.0,
                         "eta": None,
-                        "indeterminate": not force_paused,
+                        "indeterminate": not force_paused and saved_tot <= 0,
                         "disk_checked": False,
                         "files": [],
                         "zip_path": None,
                         "zip_just_ready": False,
                         "drive_path": None,
-                        "note": (ks_err.get("error") if ks_err and st != "paused" else "Resuming from saved session..."),
-                        "note_level": "err" if (ks_err and st != "paused") else "info",
+                        "note": (mw_reason if mw_flag else (ks_err.get("error") if ks_err and st != "paused" else "Resuming from saved session...")),
+                        "note_level": "err" if (mw_flag or (ks_err and st != "paused")) else "info",
                         "io_cancel": threading.Event(),
                         "created_at": rec.get("created_at", time.time()),
                     }

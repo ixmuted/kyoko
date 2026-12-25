@@ -161,9 +161,10 @@ SETTINGS_UPDATES_JS = r"""
   var pendingAutoInstall = false;
 
   function fmtSize(bytes) {
-    var b = Number(bytes || 0);
-    if (!b) return '';
-    return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB';
+    var b = Math.max(0, Number(bytes || 0));
+    if (b === 0) return '0 B';
+    if (b < 1024) return Math.round(b) + ' B';
+    return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : (b / 1024).toFixed(1) + ' KB';
   }
 
   function postAction(action, payload) {
@@ -290,8 +291,14 @@ SETTINGS_UPDATES_JS = r"""
         var wStr = pct + '%';
         if (progBar.style.width !== wStr) progBar.style.width = wStr;
         var txt = p.msg || 'Updating…';
-        if (p.total > 0 && ph === 'downloading') {
-          txt = fmtSize(p.done) + ' / ' + fmtSize(p.total);
+        if (ph === 'downloading') {
+          if (p.unit === 'files') {
+            txt = p.msg || ('Downloading ' + (p.done || 0) + ' / ' + (p.total || 0) + ' files…');
+          } else if (Number(p.total || 0) > 0) {
+            txt = fmtSize(p.done || 0) + ' / ' + fmtSize(p.total);
+          } else if (Number(p.done || 0) > 0) {
+            txt = 'Downloading ' + fmtSize(p.done) + '…';
+          }
         }
         var changed = false;
         if (progLbl.textContent !== txt) { progLbl.textContent = txt; changed = true; }
@@ -592,7 +599,11 @@ SETTINGS_JS = r"""
   window.addEventListener('hashchange', syncHash);
   /* Standard / Advanced mode */
   var mode = 'standard';
-  try { mode = localStorage.getItem('kyoko-settings-mode') || 'standard'; } catch (e) {}
+  try {
+    if (!window.kyokoConsentAllows || window.kyokoConsentAllows('preferences')) {
+      mode = localStorage.getItem('kyoko-settings-mode') || 'standard';
+    }
+  } catch (e) {}
   function setMode(m) {
     mode = m === 'advanced' ? 'advanced' : 'standard';
     document.body.classList.toggle('mode-standard', mode === 'standard');
@@ -601,7 +612,13 @@ SETTINGS_JS = r"""
       b.innerHTML = I('sliders-horizontal', 15) + '<span>' + (mode === 'standard' ? 'Switch to Advanced settings' : 'Switch to Standard settings') + '</span>';
       b.classList.toggle('active', mode === 'advanced');
     }
-    try { localStorage.setItem('kyoko-settings-mode', mode); } catch (e) {}
+    try {
+      if (!window.kyokoConsentAllows || window.kyokoConsentAllows('preferences')) {
+        localStorage.setItem('kyoko-settings-mode', mode);
+      } else {
+        localStorage.removeItem('kyoko-settings-mode');
+      }
+    } catch (e) {}
   }
   if (el('modeBtn')) el('modeBtn').onclick = async function () {
     if (mode === 'standard') {

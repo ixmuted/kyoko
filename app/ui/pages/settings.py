@@ -301,7 +301,7 @@ ROW_ICONS = {
     "max_storage_limit": "hard-drive",
     "daily_data_limit": "activity",
     "min_battery_percent": "battery-low",
-    "battery_saver_on_battery": "zap",
+    "battery_saver_on_battery": "power-saver",
     "alt_speed_enabled": "gauge",
     "alt_dl_limit": "arrow-down",
     "alt_ul_limit": "arrow-up",

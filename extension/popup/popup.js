@@ -801,17 +801,7 @@ function renderSearchResultsList() {
 }
 
 function getSearchOpts() {
-  return {
-    source: ($("searchSource") && $("searchSource").value) || "all",
-    sort_by: ($("searchSort") && $("searchSort").value) || "seeders",
-    seeders_mode: ($("searchSeedersMode") && $("searchSeedersMode").value) || "auto",
-    seeders_val: Number(($("searchSeeders") && $("searchSeeders").value) || 0),
-  };
-}
-
-function syncPopupSeedersUi() {
-  const mode = ($("searchSeedersMode") && $("searchSeedersMode").value) || "auto";
-  if ($("searchSeeders")) $("searchSeeders").hidden = mode === "auto";
+  return { source: "all", sort_by: "seeders", seeders_mode: "auto", seeders_val: 0 };
 }
 
 async function runSearch(page = 1) {
@@ -1039,18 +1029,6 @@ async function init() {
     if (!q) { renderSearchIdle(); return; }
     if (/^(?:https?:\/\/|magnet:\?)/i.test(q)) return;
     if (q.length >= 3) state.searchTimer = setTimeout(() => runSearch(1), 400);
-  });
-  syncPopupSeedersUi();
-  ["searchSource", "searchSort", "searchSeedersMode", "searchSeeders"].forEach((id) => {
-    const el = $(id);
-    if (!el) return;
-    el.addEventListener("change", () => {
-      if (id === "searchSeedersMode") syncPopupSeedersUi();
-      if ($("searchQuery").value.trim()) {
-        clearTimeout(state.searchTimer);
-        runSearch(1);
-      }
-    });
   });
 
   let tokVis = false;

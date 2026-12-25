@@ -67,13 +67,14 @@ pub(crate) fn filtered_default_trackers(proxied_or_anon: bool) -> Vec<String> {
         .iter()
         .copied()
         .filter(|t| {
-            if proxied_or_anon {
-                !t.as_bytes()
-                    .get(..6)
-                    .is_some_and(|b| b.eq_ignore_ascii_case(b"udp://"))
-            } else {
-                true
+            let low = t.to_ascii_lowercase();
+            if low.starts_with("wss://") || low.starts_with("ws://") {
+                return false;
             }
+            if proxied_or_anon && low.starts_with("udp://") {
+                return false;
+            }
+            true
         })
         .map(String::from)
         .collect()

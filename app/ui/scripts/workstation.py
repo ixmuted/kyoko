@@ -1679,6 +1679,7 @@ DASH_JS_DRAWERS = r"""
     if (!opt || !el('sSource')) return;
     el('sSource').value = opt.getAttribute('data-src-val');
     if (el('sSourceLabel')) el('sSourceLabel').textContent = opt.textContent.trim();
+    if (typeof saveUiPrefs === 'function') saveUiPrefs({ sSource: el('sSource').value });
     syncSourceDropdown();
     closeSearchMenus();
     if (el('sSource').value.indexOf('custom:') === 0 || (sInput && sInput.value.trim())) runSearch(1, { recordHistory: false });
@@ -1744,8 +1745,82 @@ DASH_JS_DRAWERS = r"""
     el('sSeedersMode').value = 'min';
     el('sSeeders').value = String(S.min_seeders_default);
   }
+  /* Persist Workstation filter/sort/search prefs (honors Preferences consent) */
+  var UI_PREFS_KEY = 'kyoko_ui_prefs_v1';
+  function uiPrefsAllowed() { return !window.kyokoConsentAllows || window.kyokoConsentAllows('preferences'); }
+  function loadUiPrefs() {
+    if (!uiPrefsAllowed()) return {};
+    try { var o = JSON.parse(localStorage.getItem(UI_PREFS_KEY) || '{}'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; } catch (e) { return {}; }
+  }
+  function saveUiPrefs(patch) {
+    if (!uiPrefsAllowed()) { try { localStorage.removeItem(UI_PREFS_KEY); } catch (e) {} return; }
+    try {
+      var cur = loadUiPrefs();
+      Object.assign(cur, patch || {});
+      localStorage.setItem(UI_PREFS_KEY, JSON.stringify(cur));
+    } catch (e) {}
+  }
+  var savedUi = loadUiPrefs();
+  if (savedUi.qSort && el('qSort')) { QSORT = savedUi.qSort; el('qSort').value = savedUi.qSort; if (window.refreshSelect) window.refreshSelect(el('qSort')); }
+  if (savedUi.tab && ['all', 'active', 'paused', 'done', 'error'].indexOf(savedUi.tab) > -1) {
+    tab = savedUi.tab;
+    $$('[data-tab]').forEach(function (b) { var on = b.dataset.tab === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+  }
+  if (savedUi.sSort && el('sSort')) {
+    el('sSort').value = savedUi.sSort;
+    if (el('sSortLabel')) {
+      var sOpt = el('sSort').options[el('sSort').selectedIndex];
+      if (sOpt) el('sSortLabel').textContent = sOpt.textContent.replace(/^Sort:\s*/i, '');
+    }
+    if (el('sSortMenu')) el('sSortMenu').querySelectorAll('[data-sort-val]').forEach(function (o) {
+      var on = o.getAttribute('data-sort-val') === savedUi.sSort;
+      o.classList.toggle('is-active', on); o.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+  if (savedUi.sSeedersMode && ['auto', 'min', 'max'].indexOf(savedUi.sSeedersMode) > -1 && el('sSeedersMode')) el('sSeedersMode').value = savedUi.sSeedersMode;
+  if (savedUi.sSeeders && el('sSeeders')) el('sSeeders').value = String(savedUi.sSeeders);
+  document.addEventListener('click', function (e) {
+    var tb = e.target.closest && e.target.closest('[data-tab]');
+    if (tb && tb.dataset.tab) saveUiPrefs({ tab: tb.dataset.tab });
+    var sm = e.target.closest && e.target.closest('[data-sort-val]');
+    if (sm) saveUiPrefs({ sSort: sm.getAttribute('data-sort-val') });
+    var sg = e.target.closest && e.target.closest('[data-seeds-mode]');
+    if (sg) saveUiPrefs({ sSeedersMode: sg.getAttribute('data-seeds-mode') });
+  });
+  if (el('qSort')) el('qSort').addEventListener('change', function () { saveUiPrefs({ qSort: this.value || 'queue' }); });
+  if (el('sSort')) el('sSort').addEventListener('change', function () { saveUiPrefs({ sSort: this.value || 'seeders' }); });
+  if (el('sSource')) el('sSource').addEventListener('change', function () { saveUiPrefs({ sSource: this.value || 'all' }); });
+  if (el('sSeedRangeMenu')) el('sSeedRangeMenu').addEventListener('change', function () { saveUiPrefs({ sSeeders: this.value }); });
   syncSeedersModeUi();
-  syncSourceDropdown(); syncComposerBtn(); runSearch(0, { recordHistory: false });
+  syncSourceDropdown();
+  if (savedUi.sSource && el('sSource') && Array.prototype.some.call(el('sSource').options, function (o) { return o.value === savedUi.sSource; })) {
+    el('sSource').value = savedUi.sSource;
+    buildSourceMenu();
+  }
+  syncComposerBtn(); runSearch(0, { recordHistory: false });
+
+  /* Soft Workstation Update Banner (respects auto_update_check and session dismissal) */
+  function initWsUpdateBanner() {
+    var banner = el('wsUpdateBanner'), titleEl = el('wsUpdTitle'), subEl = el('wsUpdSub'), disBtn = el('wsUpdDismiss');
+    if (!banner || (S && S.auto_update_check === false)) return;
+    if (!K.standalone || navigator.onLine === false) return;
+    act('check_update', { force: false }).then(function (res) {
+      if (!res || !res.ok || !res.has_update) return;
+      var verKey = 'ky_upd_dismissed_' + String(res.latest || res.latest_commit || 'new');
+      try { if (sessionStorage.getItem(verKey) === '1') return; } catch (e) {}
+      var isCm = res.update_channel === 'commit';
+      if (titleEl) titleEl.textContent = isCm ? ('Update available · ' + res.latest) : ('Kyoko v' + res.latest + ' is available');
+      if (subEl) subEl.textContent = isCm
+        ? ('A newer commit is ready on main' + (res.current_commit ? ' (current: ' + res.current_commit + ')' : '') + '.')
+        : ('Open Settings → Updates to review release notes and install.');
+      banner.classList.remove('hidden');
+      if (disBtn) disBtn.onclick = function () {
+        banner.classList.add('hidden');
+        try { sessionStorage.setItem(verKey, '1'); } catch (e) {}
+      };
+    }).catch(function () {});
+  }
+  setTimeout(initWsUpdateBanner, 1200);
 
   /* Sidebar recent transfer clicks scroll up to that transfer (unless already visible at top) and open Inspector */
   window.__kyFocusWorkstationRecent = function (jid) {

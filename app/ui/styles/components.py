@@ -217,8 +217,19 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .sr-top { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 0; }
 .sr-top .drawer-head { padding: 0; border: 0; }
 .sr-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
-.sr-filters > select, .sr-filters > .ky-sel, .sr-filters > .sr-tool-btn { width: 100% !important; min-width: 0; height: 34px; box-sizing: border-box; }
+.sr-filters > select, .sr-filters > .kdd, .sr-filters > .ky-sel, .sr-filters > .sr-tool-btn { width: 100% !important; min-width: 0; height: 34px; box-sizing: border-box; }
+.sr-filters > .sr-tool-btn { grid-column: 1 / -1; }
+.kdd.hidden, .sr-filters .kdd.hidden, .sr-filters .hidden { display: none !important; }
 .sr-filters .ky-sel-btn { width: 100%; height: 34px; }
+.ws-upd-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 14px; margin-bottom: 14px; border-radius: var(--rad-md); background: color-mix(in srgb, var(--accent-brand) 10%, var(--bg-surface-1)); border: 1px solid color-mix(in srgb, var(--accent-brand) 30%, var(--border-subtle)); font-size: 13px; color: var(--ink-primary); animation: kToast 220ms var(--ease); }
+.ws-upd-banner.hidden { display: none !important; }
+.ws-upd-l { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ws-upd-svg { flex: none; width: 28px; height: 28px; border-radius: 8px; display: inline-grid; place-items: center; background: color-mix(in srgb, var(--accent-brand) 16%, transparent); color: var(--accent-brand); }
+.ws-upd-copy { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ws-upd-title { font-weight: 600; font-size: 13px; line-height: 1.25; color: var(--ink-primary); }
+.ws-upd-sub { font-size: 12px; color: var(--ink-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-upd-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+@media (max-width: 640px) { .ws-upd-banner { flex-wrap: wrap; } .ws-upd-sub { white-space: normal; } .ws-upd-acts { width: 100%; justify-content: flex-end; } }
 .sr-tool-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-width: 0; height: 34px; padding: 0 12px; border: 1px solid var(--border-subtle); border-radius: var(--rad-md); background: var(--bg-surface-1); color: var(--ink-secondary); font-family: inherit; font-size: 12.5px; font-weight: 500; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease); }
 .sr-tool-btn .ico { flex: none; opacity: 0.85; }
 .sr-tool-btn:hover { background: var(--hover); border-color: var(--border-strong); color: var(--ink-primary); }

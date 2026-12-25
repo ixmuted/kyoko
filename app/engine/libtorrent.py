@@ -368,7 +368,10 @@ def build_speed_settings_pack(cfg):
         "listen_interfaces": listen_ifaces,
         "outgoing_interfaces": net_iface,
         "connections_limit": global_conns,
-        "connection_speed": 50,
+        "connection_speed": 100,
+        "peer_connect_timeout": 15,
+        "request_queue_time": 3,
+        "mixed_mode_algorithm": 0,
         "max_peerlist_size": 4000,
         "active_downloads": max_par,
         "active_seeds": max(4, max_par),
@@ -592,7 +595,10 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
             return
         tr_csv = opts.get("bt-tracker") or ""
         if tr_csv and hasattr(handle, "add_tracker"):
-            for tier, url in enumerate(t.strip() for t in tr_csv.split(",") if t.strip()):
+            for tier, url in enumerate(
+                t.strip() for t in tr_csv.split(",")
+                if t.strip() and not t.strip().lower().startswith(("ws://", "wss://"))
+            ):
                 try:
                     handle.add_tracker({"url": url, "tier": tier})
                 except Exception:
@@ -670,7 +676,7 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         else:
             params.save_path = save_path
         tr_csv = str((opts or {}).get("bt-tracker") or "")
-        extra_tr = [t.strip() for t in tr_csv.split(",") if t.strip()]
+        extra_tr = [t.strip() for t in tr_csv.split(",") if t.strip() and not t.strip().lower().startswith(("ws://", "wss://"))]
         if extra_tr:
             if isinstance(params, dict):
                 cur_tr = list(params.get("trackers") or [])

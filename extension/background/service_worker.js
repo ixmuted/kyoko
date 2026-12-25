@@ -676,12 +676,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (Array.isArray(msg.customSearchUrls)) {
       patch.customSearchUrls = sanitizeCustomSearchUrls(msg.customSearchUrls);
     }
-    clearPopKey()
-      .then(() => chrome.storage.local.set(patch))
-      .then(() => {
-        refreshBadge();
-        sendResponse({ ok: true, port: targetPort });
-      });
+    (async () => {
+      const cur = await getConfig();
+      const hasPop = Boolean(await loadPopKey());
+      if (cur.token && cur.token.startsWith("kye_") && hasPop && cur.port === targetPort && rawToken.startsWith("kye_")) {
+        if (patch.customSearchUrls) await chrome.storage.local.set({ customSearchUrls: patch.customSearchUrls });
+        sendResponse({ ok: true, port: targetPort, keptPop: true });
+        return;
+      }
+      await clearPopKey();
+      await chrome.storage.local.set(patch);
+      refreshBadge();
+      sendResponse({ ok: true, port: targetPort });
+    })();
     return true;
   }
   if (msg.type === "STOP_WEBRTC") {
