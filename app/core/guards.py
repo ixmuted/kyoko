@@ -221,10 +221,13 @@ def atomic_write_json(path, obj):
 
 def _is_blocked_ssrf_host(host):
     h = (host or "").strip().lower().strip("[]")
-    if not h or h in ("localhost", "0.0.0.0", "::", "::1"):
+    if not h or h in ("localhost", "localhost.localdomain", "0.0.0.0", "::", "::1"):
         return True
     try:
         ip = ipaddress.ip_address(h)
+        mapped = getattr(ip, "ipv4_mapped", None)
+        if mapped is not None:
+            ip = mapped
         return (
             ip.is_private
             or ip.is_loopback

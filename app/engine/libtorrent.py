@@ -226,9 +226,11 @@ def build_speed_settings_pack(cfg):
     enable_natpmp = bool(cfg.get("enable_natpmp", True)) and not anon
     announce_all = bool(cfg.get("announce_to_all_trackers", True))
     req_crypto = bool(cfg.get("require_crypto", False)) or anon
+    net_iface = str(cfg.get("net_interface") or "").strip()
 
     pack = {
-        "listen_interfaces": f"0.0.0.0:{bt_port},[::]:{bt_port}",
+        "listen_interfaces": f"{net_iface}:{bt_port}" if net_iface else f"0.0.0.0:{bt_port},[::]:{bt_port}",
+        "outgoing_interfaces": net_iface,
         "connections_limit": global_conns,
         "connection_speed": 50,
         "max_peerlist_size": 4000,

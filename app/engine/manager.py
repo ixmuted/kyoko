@@ -1110,6 +1110,11 @@ class JobsBatchMixin:
             try:
                 if kind == "uri":
                     src_uri = payload
+                    if str(payload).lower().startswith(("http://", "https://")):
+                        ok_u, clean_u, err_u = validate_safe_external_url(payload)
+                        if not ok_u:
+                            raise ValueError(err_u or "Blocked external URL (SSRF protection).")
+                        payload = clean_u
                     gid = self.engine.rpc("aria2.addUri", [[payload], opts])
                 else:
                     tdir = os.path.join(CONFIG["STATE_DIR"], "torrents")
@@ -2925,6 +2930,10 @@ class RssSecurityMixin:
         url = str(url or "").strip()
         if not url.startswith(("http://", "https://")):
             return {"ok": False, "error": "Enter a valid http:// or https:// RSS feed URL."}
+        ok_u, clean_u, err_u = validate_safe_external_url(url)
+        if not ok_u:
+            return {"ok": False, "error": err_u or "Blocked RSS feed URL (SSRF protection)."}
+        url = clean_u
         feed = {
             "id": uuid.uuid4().hex[:8],
             "name": str(name or url).strip()[:60],
@@ -2958,9 +2967,18 @@ class RssSecurityMixin:
             if not feed.get("enabled", True):
                 continue
             try:
-                req = urllib.request.Request(feed["url"], headers={"User-Agent": "KYOKO-RSS/1.0"})
-                with urllib.request.urlopen(req, timeout=8) as resp:
-                    xml_bytes = resp.read()
+                from app.core.security import open_safe_external_url
+                from app.core.guards import is_safe_xml
+                from app.core.config import effective_proxy_url
+                with open_safe_external_url(
+                    feed["url"],
+                    headers={"User-Agent": "KYOKO-RSS/1.0"},
+                    timeout=8,
+                    proxy=effective_proxy_url(self.settings),
+                ) as resp:
+                    xml_bytes = resp.read(2 * 1024 * 1024)
+                if not is_safe_xml(xml_bytes):
+                    continue
                 root = ET.fromstring(xml_bytes)
                 pat = feed.get("pattern") or ""
                 rx = re.compile(pat, re.IGNORECASE) if pat else None

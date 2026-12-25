@@ -15,6 +15,9 @@ pub fn is_non_public_ip(ip: IpAddr) -> bool {
                 || cgnat
         }
         IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_non_public_ip(IpAddr::V4(v4));
+            }
             let seg = v6.segments();
             let ula = (seg[0] & 0xfe00) == 0xfc00;
             let link_local = (seg[0] & 0xffc0) == 0xfe80;

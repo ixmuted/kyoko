@@ -283,7 +283,9 @@ def build_handler_class(server_ref_obj):
             if path in valid_routes and self.server_ref.page_provider:
                 route = "/terms" if path == "/tos" else ("/dashboard" if path in ("/hub", "/workstation") else ("/" if path in ("/index.html", "/home") else path))
                 html_text = self.server_ref.page_provider(route)
-                self._send_html(html_text, 200, head_only=head_only, set_cookie=True)
+                qs_route = urllib.parse.parse_qs(parsed.query)
+                can_mint_cookie = self._is_loopback_client() or self._is_authorized(qs_route)
+                self._send_html(html_text, 200, head_only=head_only, set_cookie=can_mint_cookie)
                 return
 
             if path == "/thumb":

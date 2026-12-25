@@ -514,15 +514,8 @@ def fetch_live_trackers(max_trackers=40):
         except Exception:
             continue
 
-    seen = set()
-    merged = []
-    for t in trackers + CONFIG["FALLBACK_TRACKERS"]:
-        if t not in seen:
-            seen.add(t)
-            merged.append(t)
-            if len(merged) >= max_trackers:
-                break
-    return merged
+    from app.core.guards import filter_tracker_urls
+    return filter_tracker_urls(trackers + CONFIG["FALLBACK_TRACKERS"], limit=max_trackers)
 
 def normalize_btih_hex(raw_hash):
     """Normalize 40-char hex or 32-char Base32 BTIH infohash into 40-char lowercase hex."""

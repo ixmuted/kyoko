@@ -159,7 +159,7 @@ CORE_JS_PART1 = r"""
       else toast((r && r.error) || 'Could not download file from Colab', 'error');
       return;
     }
-    window.open('/download?path=' + encodeURIComponent(path) + '&token=' + encodeURIComponent(K.token || ''), '_blank', 'noopener');
+    window.open('/download_file?path=' + encodeURIComponent(path), '_blank', 'noopener');
   };
 
   /* ---------- Extension auto-pair bridge (loopback only) ---------- */

@@ -100,8 +100,11 @@ def _resolve_doh_ip(hostname, timeout=2.0):
     return None
 
 
+_SOCKS_LOCK = threading.Lock()
+
+
 def _urlopen_proxied(req, timeout=3.8):
-    proxy = _SEARCH_NET_CFG.get("proxy") or ""
+    proxy = (_SEARCH_NET_CFG.get("proxy") or "").strip()
     if proxy:
         p = urllib.parse.urlparse(proxy if "://" in proxy else f"socks5://{proxy}")
         scheme = (p.scheme or "").lower()
@@ -112,7 +115,9 @@ def _urlopen_proxied(req, timeout=3.8):
             try:
                 import socks  # type: ignore
                 import socket as _sk
-                # Use PySocks if installed
+            except ImportError as exc:
+                raise urllib.error.URLError("SOCKS proxy configured but PySocks is not installed (fail-closed).") from exc
+            with _SOCKS_LOCK:
                 orig_socket = _sk.socket
                 stype = socks.SOCKS5 if "5" in scheme else socks.SOCKS4
                 socks.set_default_proxy(stype, p.hostname, p.port or 9050, True, p.username, p.password)
@@ -121,8 +126,7 @@ def _urlopen_proxied(req, timeout=3.8):
                     return urllib.request.urlopen(req, timeout=timeout)
                 finally:
                     _sk.socket = orig_socket
-            except ImportError:
-                pass
+        raise urllib.error.URLError(f"Unsupported proxy scheme: {scheme or 'unknown'} (fail-closed).")
     if _SEARCH_NET_CFG.get("doh") and not proxy:
         # Warm DoH lookup to verify domain over HTTPS DNS
         parsed = urllib.parse.urlparse(req.full_url)
@@ -457,7 +461,7 @@ class SearchCoreMixin:
                 out = []
                 try:
                     req = urllib.request.Request(f"https://apibay.org/q.php?q={enc}", headers=ua)
-                    with urllib.request.urlopen(req, timeout=3.8) as r:
+                    with _urlopen_proxied(req, timeout=3.8) as r:
                         data = json.loads(_read_text(r))
                     if isinstance(data, list):
                         for row in data[:40]:
@@ -487,7 +491,7 @@ class SearchCoreMixin:
                         "&fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=downloads&rows=25&page=1&output=json"
                     )
                     req = urllib.request.Request(url, headers=ua)
-                    with urllib.request.urlopen(req, timeout=3.8) as r:
+                    with _urlopen_proxied(req, timeout=3.8) as r:
                         data = json.loads(_read_text(r))
                     docs = (data.get("response") or {}).get("docs") or []
                     for d in docs:
@@ -512,7 +516,7 @@ class SearchCoreMixin:
                 out = []
                 try:
                     req = urllib.request.Request(f"https://yts.mx/api/v2/list_movies.json?query_term={enc}&limit=15", headers=ua)
-                    with urllib.request.urlopen(req, timeout=3.5) as r:
+                    with _urlopen_proxied(req, timeout=3.5) as r:
                         data = json.loads(_read_text(r))
                     movies = ((data.get("data") or {}).get("movies")) or []
                     for mv in movies:
@@ -539,10 +543,14 @@ class SearchCoreMixin:
             def _fetch_custom(entry):
                 out = []
                 try:
+                    from app.core.security import validate_safe_external_url, open_safe_external_url
+                    from app.core.guards import is_safe_xml
                     u = str(entry.get("url") or "").replace("{query}", enc).replace("{q}", enc)
+                    ok_u, safe_u, _ = validate_safe_external_url(u)
+                    if not ok_u:
+                        return out
                     src_name = str(entry.get("name") or "Custom")
-                    req = urllib.request.Request(u, headers=ua)
-                    with urllib.request.urlopen(req, timeout=3.8) as r:
+                    with open_safe_external_url(safe_u, headers=ua, timeout=3.8, proxy=_SEARCH_NET_CFG.get("proxy")) as r:
                         raw = _read_text(r)
                     if raw.lstrip().startswith(("{", "[")):
                         parsed = json.loads(raw)
@@ -564,6 +572,8 @@ class SearchCoreMixin:
                                     "source": src_name,
                                 })
                     else:
+                        if not is_safe_xml(raw):
+                            return out
                         root = ET.fromstring(raw)
                         for item in root.findall(".//item")[:25]:
                             name = (item.findtext("title") or "").strip()
@@ -588,7 +598,7 @@ class SearchCoreMixin:
                 out = []
                 try:
                     req = urllib.request.Request(f"https://torrents-csv.com/service/search?q={enc}&size=25", headers=ua)
-                    with urllib.request.urlopen(req, timeout=3.8) as r:
+                    with _urlopen_proxied(req, timeout=3.8) as r:
                         data = json.loads(_read_text(r))
                     rows = data.get("torrents") if isinstance(data, dict) else (data if isinstance(data, list) else [])
                     for row in (rows or [])[:25]:
@@ -604,7 +614,7 @@ class SearchCoreMixin:
                 out = []
                 try:
                     req = urllib.request.Request(f"https://solidtorrents.to/api/v1/search?q={enc}&sort=seeders", headers=ua)
-                    with urllib.request.urlopen(req, timeout=3.8) as r:
+                    with _urlopen_proxied(req, timeout=3.8) as r:
                         data = json.loads(_read_text(r))
                     for row in (data.get("results") or [])[:25]:
                         name = str(row.get("title") or "").strip()
@@ -624,7 +634,7 @@ class SearchCoreMixin:
                 try:
                     body = json.dumps({"query": q, "size": 25, "order_by": "seeders", "order_direction": "desc"}).encode("utf-8")
                     req = urllib.request.Request("https://api.knaben.org/v1", data=body, headers={**ua, "Content-Type": "application/json"})
-                    with urllib.request.urlopen(req, timeout=3.8) as r:
+                    with _urlopen_proxied(req, timeout=3.8) as r:
                         data = json.loads(_read_text(r))
                     for row in (data.get("hits") or [])[:25]:
                         name = str(row.get("title") or "").strip()
@@ -765,8 +775,8 @@ class SearchCoreMixin:
         try:
             url = f"https://apibay.org/q.php?q={urllib.parse.quote(q)}"
             req = urllib.request.Request(url, headers={"User-Agent": "KYOKO-Search/1.0"})
-            with urllib.request.urlopen(req, timeout=3.5) as resp:
-                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            with _urlopen_proxied(req, timeout=3.5) as resp:
+                data = json.loads(resp.read(2 * 1024 * 1024).decode("utf-8", errors="ignore"))
             if isinstance(data, list):
                 for row in data[:25]:
                     ih = str(row.get("info_hash") or "").strip()
@@ -787,10 +797,14 @@ class SearchCoreMixin:
 
         if len(results) < 10:
             try:
+                from app.core.guards import is_safe_xml
                 url = f"https://nyaa.si/?page=rss&q={urllib.parse.quote(q)}"
                 req = urllib.request.Request(url, headers={"User-Agent": "KYOKO-Search/1.0"})
-                with urllib.request.urlopen(req, timeout=3.5) as resp:
-                    root = ET.fromstring(resp.read())
+                with _urlopen_proxied(req, timeout=3.5) as resp:
+                    xml_bytes = resp.read(2 * 1024 * 1024)
+                if not is_safe_xml(xml_bytes):
+                    raise ValueError("Unsafe XML response")
+                root = ET.fromstring(xml_bytes)
                 ns = {"nyaa": "https://nyaa.si/xmlns/nyaa"}
                 for it in root.findall(".//item")[:20]:
                     title = (it.findtext("title") or "").strip()
@@ -820,6 +834,10 @@ class SearchCoreMixin:
         u = str(url or "").strip()
         if not nm or not u or ("{query}" not in u and "{q}" not in u) or not u.startswith(("http://", "https://")):
             return {"ok": False, "error": "Provide a name and an http(s) URL containing {query}."}
+        from app.core.security import validate_safe_external_url
+        ok_u, _, err_u = validate_safe_external_url(u.replace("{query}", "test").replace("{q}", "test"))
+        if not ok_u:
+            return {"ok": False, "error": err_u or "Blocked custom search URL (SSRF protection)."}
         cur = list(self.settings.get("custom_search_urls") or [])
         if len(cur) >= MAX_CUSTOM_SEARCH_URLS:
             return {"ok": False, "error": f"Custom search source limit reached ({MAX_CUSTOM_SEARCH_URLS})."}
@@ -1020,7 +1038,7 @@ class SearchCustomMixin:
                 last_err = verr or "Blocked URL"
                 continue
             try:
-                with open_safe_external_url(safe_t, headers=headers, timeout=10) as resp:
+                with open_safe_external_url(safe_t, headers=headers, timeout=10, proxy=_SEARCH_NET_CFG.get("proxy")) as resp:
                     ctype = (resp.headers.get("Content-Type") or "").lower()
                     raw = resp.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
                     fetched_any = True

@@ -50,7 +50,11 @@ async function autoPair(preferredPort) {
   for (const port of ports) {
     for (const host of ["127.0.0.1", "localhost"]) {
       try {
-        const res = await fetch(`http://${host}:${port}/api/ext_pair`, { method: "GET", cache: "no-store" });
+        const res = await fetch(`http://${host}:${port}/api/ext_pair`, {
+          method: "GET",
+          cache: "no-store",
+          headers: { "X-Kyoko-Ext": "1" },
+        });
         if (!res.ok) continue;
         const data = await res.json();
         if (data && data.ok && String(data.app || "").toLowerCase() === "kyoko" && data.token) {
@@ -266,6 +270,20 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg.type === "PAIR_TOKEN" && msg.token) {
+    const senderUrl = (_sender && _sender.tab && _sender.tab.url) ? String(_sender.tab.url) : "";
+    let senderOk = !_sender || !_sender.tab;
+    if (!senderOk && senderUrl) {
+      try {
+        const u = new URL(senderUrl);
+        senderOk = (u.protocol === "http:" || u.protocol === "https:") && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
+      } catch (_e) {
+        senderOk = false;
+      }
+    }
+    if (!senderOk) {
+      sendResponse({ ok: false, error: "Forbidden sender origin for PAIR_TOKEN." });
+      return true;
+    }
     const patch = { port: Number(msg.port) || DEFAULT_PORT, token: String(msg.token).trim(), engineMode: "auto" };
     if (Array.isArray(msg.customSearchUrls)) patch.customSearchUrls = msg.customSearchUrls;
     chrome.storage.local.set(patch).then(() => { refreshBadge(); sendResponse({ ok: true, ...patch }); });

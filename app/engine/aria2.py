@@ -211,20 +211,25 @@ class Aria2Engine:
             f"--max-connection-per-server={mc_srv}",
             f"--split={split_cnt}",
             f"--file-allocation={file_alloc}",
-            "--enable-dht=true",
+            f"--enable-dht={enable_dht}",
             f"--dht-file-path={dht_path}",
-            "--enable-peer-exchange=true",
+            f"--bt-enable-lpd={enable_lpd}",
+            f"--enable-peer-exchange={enable_pex}",
+            f"--bt-require-crypto={req_crypto}",
             "--follow-torrent=true",
             "--continue=true",
-            "--allow-overwrite=true",
+            f"--allow-overwrite={allow_ow}",
             "--auto-file-renaming=false",
-            "--check-certificate=false",
             "--async-dns=true",
             "--dht-entry-point=router.bittorrent.com:6881",
             "--enable-mmap=false",
             "--bt-tracker-interval=0",
             "--summary-interval=0",
         ]
+        if eff_proxy:
+            fallback_cmd.append(f"--all-proxy={eff_proxy}")
+        if net_iface:
+            fallback_cmd.append(f"--interface={net_iface}")
         if _spawn_and_wait(fallback_cmd):
             return
 

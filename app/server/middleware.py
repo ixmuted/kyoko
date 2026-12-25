@@ -57,7 +57,7 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", safe_header_value(origin, 256))
             self.send_header("Access-Control-Allow-Credentials", "true")
             self.send_header("Vary", "Origin")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Kyoko-Token, X-Kyoko-Batch, X-Kyoko-Filename")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Kyoko-Token, X-Kyoko-Batch, X-Kyoko-Filename, X-Kyoko-Ext")
         self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
         self._send_security_headers()
 
@@ -92,16 +92,20 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin", "").strip()
         if not origin:
             return True
-        if origin.startswith("http://127.0.0.1") or origin.startswith("http://localhost"):
-            return True
         if self._is_extension_origin(origin, st):
             return True
+        try:
+            parsed = urllib.parse.urlparse(origin)
+            scheme = (parsed.scheme or "").lower()
+            host = (parsed.hostname or "").strip().lower()
+        except Exception:
+            return False
+        if scheme not in ("http", "https") or not host:
+            return False
+        if host in ("127.0.0.1", "localhost", "::1"):
+            return True
         if st.get("lan_enabled", False):
-            try:
-                host = urllib.parse.urlparse(origin).hostname or ""
-                return self.server_ref._is_ip_allowed(host)
-            except Exception:
-                return False
+            return self.server_ref._is_ip_allowed(host)
         return False
 
     def _cookie_token(self):

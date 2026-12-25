@@ -4,7 +4,7 @@ ENGINE_RESTART_KEYS = {
     "disk_cache_mb", "file_allocation", "max_connections_per_server", "split_count", "min_split_size",
     "bt_max_open_files", "bt_request_peer_speed_limit", "piece_retry_wait", "max_tries", "connect_timeout",
     "tracker_timeout", "user_agent", "optimize_concurrent_downloads", "save_metadata", "check_integrity",
-    "allow_overwrite", "reuse_uri", "enable_dht6", "engine_backend", "enable_upnp", "enable_natpmp", "announce_to_all_trackers",
+    "allow_overwrite", "reuse_uri", "enable_dht6", "engine_backend", "enable_upnp", "enable_natpmp", "announce_to_all_trackers", "net_interface",
 }
 SERVER_RESTART_KEYS = {"lan_enabled", "lan_port"}
 
@@ -987,8 +987,9 @@ def parse_torrent_summary(torrent_path):
         return {}
 
 def _fetch_one(url, expected_hex, timeout):
+    from app.engine.search import _urlopen_proxied
     req = urllib.request.Request(url, headers=_UA)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _urlopen_proxied(req, timeout=timeout) as resp:
         raw = resp.read(2 * 1024 * 1024)
         if resp.headers.get("Content-Encoding", "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
             try:

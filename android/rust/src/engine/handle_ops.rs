@@ -88,15 +88,39 @@ impl KyokoEngine {
                 Some(make_opts()),
             ));
             if res.is_err() && is_http {
-                if let Some(c) = crate::search::indexers::shared_client() {
-                    if let Ok(resp) = self.runtime.block_on(c.get(&uri).send()) {
-                        if resp.status().is_success() {
-                            if let Ok(bytes) = self.runtime.block_on(resp.bytes()) {
-                                if bytes.len() > 2 && bytes.len() <= 20 * 1024 * 1024 {
-                                    res = self.runtime.block_on(sess.add_torrent(
-                                        AddTorrent::from_bytes(bytes.to_vec()),
-                                        Some(make_opts()),
-                                    ));
+                if let Ok((safe_uri, host, addrs)) = crate::security::validate_and_resolve_external_url(&uri) {
+                    let mut builder = reqwest::Client::builder();
+                    let active_px = crate::search::indexers::current_search_proxy();
+                    if !active_px.is_empty() {
+                        if let Ok(px) = reqwest::Proxy::all(&active_px) {
+                            builder = builder.proxy(px);
+                        }
+                    }
+                    builder = builder
+                        .timeout(std::time::Duration::from_secs(12))
+                        .user_agent("Kyoko/1.2")
+                        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                            if attempt.previous().len() >= 5 {
+                                attempt.error("Too many redirects (SSRF guard).")
+                            } else if let Err(msg) = crate::security::validate_safe_external_url(attempt.url().as_str()) {
+                                attempt.error(msg)
+                            } else {
+                                attempt.follow()
+                            }
+                        }));
+                    if !host.is_empty() && !addrs.is_empty() && active_px.is_empty() {
+                        builder = builder.resolve_to_addrs(&host, &addrs);
+                    }
+                    if let Ok(c) = builder.build() {
+                        if let Ok(resp) = self.runtime.block_on(c.get(&safe_uri).send()) {
+                            if resp.status().is_success() {
+                                if let Ok(bytes) = self.runtime.block_on(resp.bytes()) {
+                                    if bytes.len() > 2 && bytes.len() <= 20 * 1024 * 1024 {
+                                        res = self.runtime.block_on(sess.add_torrent(
+                                            AddTorrent::from_bytes(bytes.to_vec()),
+                                            Some(make_opts()),
+                                        ));
+                                    }
                                 }
                             }
                         }

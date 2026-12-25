@@ -603,6 +603,20 @@ def decrypt_e2ee_vault(vault_obj, passphrase):
     except Exception:
         return {"ok": False, "error": "Decryption failed: wrong passphrase or tampered vault."}
 
+def _is_non_public_ip(ip):
+    """Return True if an IPv4/IPv6 address (including IPv4-mapped IPv6) is non-public."""
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        ip = mapped
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
 def validate_safe_external_url(url):
     """Block file://, localhost, loopback, cloud metadata, and RFC1918 private IPs."""
     import socket, ipaddress, urllib.parse
@@ -629,12 +643,12 @@ def validate_safe_external_url(url):
             return False, "", "Could not resolve hostname (SSRF protection)."
         for info in infos:
             ip = ipaddress.ip_address(info[4][0])
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+            if _is_non_public_ip(ip):
                 return False, "", f"Blocked non-public IP address ({ip}) by SSRF guard."
     except socket.gaierror:
         try:
             ip = ipaddress.ip_address(host)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+            if _is_non_public_ip(ip):
                 return False, "", f"Blocked non-public IP ({ip}) by SSRF guard."
         except ValueError:
             return False, "", "Could not resolve hostname (SSRF protection)."
@@ -642,7 +656,7 @@ def validate_safe_external_url(url):
         return False, "", f"Invalid URL: {e}"
     return True, raw, ""
 
-def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5):
+def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5, proxy=None):
     """Fetch an external HTTP(S) URL while re-validating every redirect hop and verifying the connected peer IP."""
     import ipaddress, urllib.parse, urllib.request, urllib.error
 
@@ -663,28 +677,31 @@ def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5):
                 raise urllib.error.URLError(err_r or "Blocked redirect target (SSRF guard).")
             return super().redirect_request(req, fp, code, msg, hdrs, clean_r)
 
-    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    handlers = [_SafeRedirectHandler()]
+    proxy_str = str(proxy or "").strip()
+    if proxy_str:
+        p = urllib.parse.urlparse(proxy_str if "://" in proxy_str else f"http://{proxy_str}")
+        if (p.scheme or "").lower() in ("http", "https"):
+            handlers.append(urllib.request.ProxyHandler({"http": proxy_str, "https": proxy_str}))
+        elif (p.scheme or "").lower().startswith("socks"):
+            raise urllib.error.URLError("SOCKS proxy requires proxied fetcher (fail-closed).")
+
+    opener = urllib.request.build_opener(*handlers)
     req = urllib.request.Request(clean, headers=headers or {})
     resp = opener.open(req, timeout=timeout)
-    try:
-        sock = getattr(getattr(resp, "fp", None), "raw", None)
-        raw_sock = getattr(sock, "_sock", None)
-        if raw_sock is not None and hasattr(raw_sock, "getpeername"):
-            peer_ip = ipaddress.ip_address(raw_sock.getpeername()[0])
-            if (
-                peer_ip.is_private
-                or peer_ip.is_loopback
-                or peer_ip.is_link_local
-                or peer_ip.is_multicast
-                or peer_ip.is_reserved
-                or peer_ip.is_unspecified
-            ):
-                resp.close()
-                raise urllib.error.URLError(f"Blocked rebinding to non-public peer IP ({peer_ip}).")
-    except urllib.error.URLError:
-        raise
-    except Exception:
-        pass
+    if not proxy_str:
+        try:
+            sock = getattr(getattr(resp, "fp", None), "raw", None)
+            raw_sock = getattr(sock, "_sock", None)
+            if raw_sock is not None and hasattr(raw_sock, "getpeername"):
+                peer_ip = ipaddress.ip_address(raw_sock.getpeername()[0])
+                if _is_non_public_ip(peer_ip):
+                    resp.close()
+                    raise urllib.error.URLError(f"Blocked rebinding to non-public peer IP ({peer_ip}).")
+        except urllib.error.URLError:
+            raise
+        except Exception:
+            pass
     return resp
 
 def panic_wipe_traces():
