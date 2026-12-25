@@ -286,23 +286,33 @@ SETTINGS_UPDATES_JS = r"""
           shown = true;
           progRow.classList.remove('hidden');
         }
+        var doneNum = Number(p.done || 0);
+        var totNum = Number(p.total || 0);
+        var bytesDone = Number(p.bytes_done != null ? p.bytes_done : (p.unit === 'files' ? 0 : doneNum));
+        var isFiles = p.unit === 'files' || (totNum > 0 && totNum < 512 && /file/i.test(String(p.msg || '')));
+        var indet = (ph === 'downloading' && !isFiles && totNum <= 0);
+        progRow.classList.toggle('is-indeterminate', indet);
+        progRow.classList.toggle('is-restarting', ph === 'restarting' || ph === 'extracting');
         var pct = Math.max(0, Math.min(100, Number(p.pct || 0)));
         if (ph === 'restarting' || ph === 'done') pct = 100;
-        var wStr = pct + '%';
+        var wStr = indet ? '38%' : (pct + '%');
         if (progBar.style.width !== wStr) progBar.style.width = wStr;
+        var pctLbl = indet ? (bytesDone > 0 ? fmtSize(bytesDone) : '…') : (pct + '%');
         var txt = p.msg || 'Updating…';
         if (ph === 'downloading') {
-          if (p.unit === 'files') {
-            txt = p.msg || ('Downloading ' + (p.done || 0) + ' / ' + (p.total || 0) + ' files…');
-          } else if (Number(p.total || 0) > 0) {
-            txt = fmtSize(p.done || 0) + ' / ' + fmtSize(p.total);
-          } else if (Number(p.done || 0) > 0) {
-            txt = 'Downloading ' + fmtSize(p.done) + '…';
+          if (isFiles) {
+            txt = p.msg || ('Downloading ' + doneNum + ' / ' + totNum + ' files' + (bytesDone > 0 ? ' (' + fmtSize(bytesDone) + ')' : '') + '…');
+          } else if (totNum > 0) {
+            txt = fmtSize(doneNum) + ' / ' + fmtSize(totNum);
+          } else if (bytesDone > 0) {
+            txt = 'Downloading ' + fmtSize(bytesDone) + '…';
+          } else {
+            txt = p.msg || 'Downloading update…';
           }
         }
         var changed = false;
         if (progLbl.textContent !== txt) { progLbl.textContent = txt; changed = true; }
-        if (progPct.textContent !== wStr) { progPct.textContent = wStr; changed = true; }
+        if (progPct.textContent !== pctLbl) { progPct.textContent = pctLbl; changed = true; }
         if (changed && typeof syncModalUi === 'function') syncModalUi();
       }).catch(function () {});
     }, 350);
@@ -337,10 +347,11 @@ SETTINGS_UPDATES_JS = r"""
     if (progRow) {
       progRow.classList.remove('hidden');
       progRow.classList.remove('is-restarting');
+      progRow.classList.add('is-indeterminate');
     }
-    if (progLbl) progLbl.textContent = latestData.is_git ? 'Pulling latest update…' : 'Downloading update…';
-    if (progPct) progPct.textContent = '0%';
-    if (progBar) progBar.style.width = '12%';
+    if (progLbl) progLbl.textContent = latestData.is_git ? 'Pulling latest update…' : 'Preparing update…';
+    if (progPct) progPct.textContent = '…';
+    if (progBar) progBar.style.width = '38%';
     setBadge(latestData.is_git ? 'Updating…' : 'Downloading…', '');
     if (typeof syncModalUi === 'function') syncModalUi();
     startProgPoll();
@@ -351,7 +362,7 @@ SETTINGS_UPDATES_JS = r"""
           stopProgPoll(false);
           setActionButtonsHidden(true);
           if (progRow) {
-            progRow.classList.remove('hidden');
+            progRow.classList.remove('hidden', 'is-indeterminate');
             progRow.classList.add('is-restarting');
           }
           if (progBar) progBar.style.width = '100%';
@@ -370,7 +381,7 @@ SETTINGS_UPDATES_JS = r"""
               stopProgPoll(true);
               if (progRow) {
                 progRow.classList.add('hidden');
-                progRow.classList.remove('is-restarting');
+                progRow.classList.remove('is-restarting', 'is-indeterminate');
               }
               setBadge('Restart complete', 'ok');
               desc.textContent = 'Update installed — please refresh this page.';
@@ -481,6 +492,8 @@ SETTINGS_UPDATES_JS = r"""
     }
     if (mProgWrap && progRow) {
       mProgWrap.classList.toggle('hidden', progRow.classList.contains('hidden'));
+      mProgWrap.classList.toggle('is-indeterminate', progRow.classList.contains('is-indeterminate'));
+      mProgWrap.classList.toggle('is-restarting', progRow.classList.contains('is-restarting'));
       if (mProgBar && progBar) mProgBar.style.width = progBar.style.width;
       if (mProgLbl && progLbl) mProgLbl.textContent = progLbl.textContent;
       if (mProgPct && progPct) mProgPct.textContent = progPct.textContent;

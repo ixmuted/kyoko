@@ -283,10 +283,20 @@ def _partition_diff_files(diff_files, allowed_fn):
                 to_fetch.append(fn)
     return to_fetch, to_delete
 
+def _fmt_upd_size(n):
+    b = max(0, int(n or 0))
+    if b < 1024:
+        return f"{b} B"
+    if b < 1048576:
+        return f"{b / 1024:.1f} KB"
+    return f"{b / 1048576:.1f} MB"
+
+
 def _download_changed_files(head_ref, rel_paths, staging_dir, expected_shas=None):
     import hashlib
     total = len(rel_paths)
-    _set_prog("downloading", 0, max(1, total), f"Downloading {total} updated file{'s' if total != 1 else ''}…", unit="files")
+    cum_bytes = 0
+    _set_prog("downloading", 0, max(1, total), f"Downloading {total} updated file{'s' if total != 1 else ''}…", unit="files", bytes_done=0)
     base_real = os.path.realpath(staging_dir)
     for idx, rel in enumerate(rel_paths, 1):
         if not _is_safe_rel_path(rel):
@@ -300,6 +310,8 @@ def _download_changed_files(head_ref, rel_paths, staging_dir, expected_shas=None
         req = urllib.request.Request(url, headers={"User-Agent": f"KYOKO/{APP_VERSION}"})
         exp_sha = str((expected_shas or {}).get(rel) or "").strip().lower()
         chunks = [] if exp_sha else None
+        last_tick = 0.0
+        _set_prog("downloading", max(0, idx - 1), max(1, total), f"Downloading file {idx}/{total} ({_fmt_upd_size(cum_bytes)})…", unit="files", bytes_done=cum_bytes)
         with urllib.request.urlopen(req, timeout=30) as resp, open(dest, "wb") as out:
             geturl = getattr(resp, "geturl", None)
             if callable(geturl):
@@ -315,8 +327,13 @@ def _download_changed_files(head_ref, rel_paths, staging_dir, expected_shas=None
                 if written > MAX_DELTA_FILE_BYTES:
                     raise ValueError(f"Delta file exceeds size limit: {rel}")
                 out.write(chunk)
+                cum_bytes += len(chunk)
                 if chunks is not None:
                     chunks.append(chunk)
+                now = time.monotonic()
+                if now - last_tick >= 0.12:
+                    last_tick = now
+                    _set_prog("downloading", max(0, idx - 1), max(1, total), f"Downloading file {idx}/{total} ({_fmt_upd_size(cum_bytes)})…", unit="files", bytes_done=cum_bytes)
         if exp_sha:
             raw_bytes = b"".join(chunks)
             blob_sha = hashlib.sha1(f"blob {len(raw_bytes)}\0".encode("ascii") + raw_bytes).hexdigest()
@@ -326,7 +343,7 @@ def _download_changed_files(head_ref, rel_paths, staging_dir, expected_shas=None
                 except OSError:
                     pass
                 raise ValueError(f"Delta file SHA-1 mismatch for {rel}")
-        _set_prog("downloading", idx, total, f"Updated {idx}/{total} files…", unit="files")
+        _set_prog("downloading", idx, max(1, total), f"Updated {idx}/{total} files ({_fmt_upd_size(cum_bytes)})…", unit="files", bytes_done=cum_bytes)
 
 def _apply_staged_changes(staging_dir, dest_root, fetched_paths, delete_paths):
     dest_real = os.path.realpath(dest_root)
@@ -602,10 +619,11 @@ def check_update(force=False):
     return info
 
 _prog_lock = threading.Lock()
-_progress = {"phase": "idle", "done": 0, "total": 0, "pct": 0, "unit": "bytes", "msg": ""}
+_progress = {"phase": "idle", "done": 0, "total": 0, "pct": 0, "unit": "bytes", "bytes_done": 0, "msg": ""}
 
-def _set_prog(phase, done=0, total=0, msg="", unit="bytes"):
+def _set_prog(phase, done=0, total=0, msg="", unit="bytes", bytes_done=None):
     pct = int(min(100, (done * 100) / total)) if total > 0 else (100 if phase in ("restarting", "done") else 0)
+    b_done = int(bytes_done) if bytes_done is not None else (0 if unit == "files" else int(done))
     with _prog_lock:
         _progress.update({
             "phase": phase,
@@ -613,6 +631,7 @@ def _set_prog(phase, done=0, total=0, msg="", unit="bytes"):
             "total": int(total),
             "pct": pct,
             "unit": str(unit or "bytes"),
+            "bytes_done": b_done,
             "msg": str(msg or ""),
         })
 
@@ -635,7 +654,8 @@ def _download_file(url, dest_path, total_hint=0, max_bytes=MAX_BINARY_DOWNLOAD_B
             raise ValueError("Update download exceeds maximum allowed size.")
         total = max(0, hdr_len or int(total_hint or 0))
         done = 0
-        _set_prog("downloading", 0, total, "Downloading update…", unit="bytes")
+        last_tick = 0.0
+        _set_prog("downloading", 0, total, "Downloading update…", unit="bytes", bytes_done=0)
         while True:
             chunk = resp.read(65536)
             if not chunk:
@@ -644,8 +664,11 @@ def _download_file(url, dest_path, total_hint=0, max_bytes=MAX_BINARY_DOWNLOAD_B
             if done > max_bytes:
                 raise ValueError("Update download exceeded maximum allowed size.")
             out.write(chunk)
-            _set_prog("downloading", done, total, "Downloading update…")
-    _set_prog("extracting", done, done or total, "Extracting files…")
+            now = time.monotonic()
+            if now - last_tick >= 0.12 or (total > 0 and done >= total):
+                last_tick = now
+                _set_prog("downloading", done, total, f"Downloading {_fmt_upd_size(done)}…", unit="bytes", bytes_done=done)
+    _set_prog("extracting", done, done or total, "Extracting files…", unit="bytes", bytes_done=done)
 
 def _verify_sha256_file(path, expected_hex):
     want = str(expected_hex or "").strip().lower()

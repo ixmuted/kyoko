@@ -204,7 +204,9 @@ body.mode-standard .adv-only { display: none !important; }
 .upd-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; }
 .upd-actions .btn { min-width: 132px; justify-content: center; }
 .upd-prog.is-restarting .progress > span { animation: kyUpdPulse 1.3s ease-in-out infinite; }
+.upd-prog.is-indeterminate .progress > span { width: 38% !important; animation: kyUpdSlide 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite; will-change: transform; }
 @keyframes kyUpdPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.48; } }
+@keyframes kyUpdSlide { 0% { transform: translateX(-115%); } 100% { transform: translateX(300%); } }
 .upd-meta-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .upd-meta-cell { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--border-hairline); border-radius: var(--rad-md); background: var(--bg-surface-1); min-width: 0; }
 .upd-meta-k { font-size: 11.5px; font-weight: 500; color: var(--ink-muted); }
