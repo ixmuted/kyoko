@@ -5,20 +5,24 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 
 pub fn free_disk_bytes(path: &Path) -> u64 {
-    let target = if path.exists() {
-        path.to_path_buf()
-    } else if let Some(parent) = path.parent() {
-        parent.to_path_buf()
-    } else {
-        Path::new("/").to_path_buf()
-    };
+    let mut target = path.to_path_buf();
+    while !target.exists() {
+        match target.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => target = parent.to_path_buf(),
+            _ => {
+                target = Path::new("/").to_path_buf();
+                break;
+            }
+        }
+    }
     let Ok(cstr) = CString::new(target.to_string_lossy().as_bytes()) else {
         return 0;
     };
     unsafe {
         let mut stat: libc::statvfs = std::mem::zeroed();
         if libc::statvfs(cstr.as_ptr(), &mut stat) == 0 {
-            return (stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64);
+            let block_size = if stat.f_frsize > 0 { stat.f_frsize as u64 } else { stat.f_bsize as u64 };
+            return (stat.f_bavail as u64).saturating_mul(block_size);
         }
     }
     0

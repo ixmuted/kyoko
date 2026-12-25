@@ -92,8 +92,25 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         }
     }
 
+    private fun accurateAndroidFreeBytes(path: String, fallback: Long): Long {
+        var cur: File? = File(path.ifBlank { defaultDownloadDir })
+        while (cur != null && !cur.exists()) {
+            cur = cur.parentFile
+        }
+        val target = cur ?: appContext.filesDir
+        return runCatching {
+            android.os.StatFs(target.absolutePath).availableBytes
+        }.getOrDefault(fallback).let { if (it > 0L) it else fallback }
+    }
+
+    private fun readSnapshot(): EngineSnapshotUi {
+        val raw = core.snapshot().toUi()
+        val exactFree = accurateAndroidFreeBytes(raw.settings.downloadDir.ifBlank { raw.workDir }, raw.vmFree)
+        return if (exactFree != raw.vmFree) raw.copy(vmFree = exactFree) else raw
+    }
+
     override suspend fun refreshSnapshot() = withContext(Dispatchers.IO) {
-        val fresh = core.snapshot().toUi()
+        val fresh = readSnapshot()
         val pinned = if (settingsMutationDepth.get() > 0) pendingSettings else null
         _snapshot.value = if (pinned != null) fresh.copy(settings = pinned) else fresh
     }
@@ -117,7 +134,7 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         _snapshot.value = _snapshot.value.copy(settings = next)
         try {
             val res = core.updateSettings(next.toNative(), restartEngine)
-            val fresh = core.snapshot().toUi()
+            val fresh = readSnapshot()
             if (settingsMutationDepth.get() <= 1) {
                 pendingSettings = null
                 _snapshot.value = fresh

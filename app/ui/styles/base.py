@@ -324,9 +324,13 @@ input[type="number"].input { -moz-appearance: textfield; }
 .search > span:first-child { display: inline-flex; flex: none; }
 .search-field kbd { flex: none; }
 .search-clear-btn, .search .clear, .search-field .clear {
-  display: none; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ink-muted); cursor: pointer; flex: none;
+  display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ink-muted); cursor: pointer; flex: none;
+  opacity: 0; transform: scale(0.78); pointer-events: none;
+  transition: opacity 150ms var(--ease), transform 160ms var(--ease), background-color 120ms, color 120ms;
 }
-.search-field.has-value .clear, .search.has-value .clear, .search-clear-btn:not(.clear):not([hidden]) { display: inline-grid; }
+.search-field.has-value .clear, .search.has-value .clear, .search-clear-btn:not(.clear):not([hidden]) {
+  opacity: 1; transform: scale(1); pointer-events: auto;
+}
 .search-clear-btn:hover, .search .clear:hover, .search-field .clear:hover { background: var(--hover); color: var(--ink-primary); }
 
 /* ---------- Switch & checkbox ---------- */

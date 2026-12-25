@@ -558,7 +558,7 @@ impl KyokoEngine {
 
         let dl_path = Path::new(&cfg.download_dir);
         let vm_free = crate::engine::stats::free_disk_bytes(dl_path);
-        let storage_used = crate::engine::stats::scan_dir_bytes(dl_path, 400);
+        let storage_used = crate::engine::stats::scan_dir_bytes(dl_path, 10_000);
 
         EngineSnapshot {
             work_dir: cfg.download_dir.clone(),

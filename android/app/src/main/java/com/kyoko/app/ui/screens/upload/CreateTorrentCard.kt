@@ -1,6 +1,13 @@
 package com.kyoko.app.ui.screens.upload
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -109,7 +116,11 @@ fun CreateTorrentCard(
             )
         }
 
-        if (pickedPath.isNotBlank()) {
+        AnimatedVisibility(
+            visible = pickedPath.isNotBlank(),
+            enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) + expandVertically(tween(200, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(150, easing = FastOutSlowInEasing)) + shrinkVertically(tween(180, easing = FastOutSlowInEasing)),
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -133,7 +144,11 @@ fun CreateTorrentCard(
                         modifier = Modifier
                             .size(24.dp)
                             .clip(KyokoShapes.Pill)
-                            .clickable(onClick = onClearPath),
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onClearPath,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         KyokoIcon(KyokoIconName.X, size = 14.dp, tint = palette.inkMuted)
