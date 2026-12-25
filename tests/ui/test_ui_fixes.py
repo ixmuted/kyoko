@@ -508,7 +508,8 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn("((mob && (j.status === 'complete' || j.status === 'seeding'))", DASH_JS)
         self.assertIn("function __kyIsPhoneDet()", DETAILS_MODAL_JS)
         self.assertIn("isMob = __kyIsPhoneDet();", DETAILS_MODAL_JS)
-        self.assertIn("isMob && srcL ?", DETAILS_MODAL_JS)
+        self.assertIn("isMob && srcL && (hasFiles || h.seeding) ?", DETAILS_MODAL_JS)
+        self.assertIn("Add again", DETAILS_MODAL_JS)
         self.assertIn("I(h.seeding ? 'pause' : 'sprout', 15)", DETAILS_MODAL_JS)
         self.assertIn("I(u.seeding ? 'pause' : 'sprout', 15)", DETAILS_MODAL_JS)
 

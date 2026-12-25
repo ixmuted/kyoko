@@ -2440,8 +2440,18 @@ class HistoryUploadsMixin:
                 magnet = f"magnet:?xt=urn:btih:{ih}&dn={dn}"
             size_b = int(job.get("total_bytes") or job.get("done_bytes") or 0)
             now = time.time()
+            ih_low = ih.lower() if ih else ""
             with self.lock:
-                prev = next((h for h in self.history if h.get("id") == jid), None)
+                prev = next(
+                    (
+                        h for h in self.history
+                        if h.get("id") == jid
+                        or (ih_low and str(h.get("info_hash") or "").strip().lower() == ih_low)
+                    ),
+                    None,
+                )
+                eff_ih = ih or (prev or {}).get("info_hash", "")
+                eff_ih_low = str(eff_ih or "").strip().lower()
                 added_at = float((prev or {}).get("added_at") or job.get("created_at") or now)
                 entry = {
                     "id": jid,
@@ -2453,14 +2463,18 @@ class HistoryUploadsMixin:
                     "size_h": fmt_bytes(size_b) if size_b > 0 else (prev or {}).get("size_h", ""),
                     "source_uri": src_uri or (prev or {}).get("source_uri", ""),
                     "magnet": magnet or (prev or {}).get("magnet", ""),
-                    "info_hash": ih or (prev or {}).get("info_hash", ""),
+                    "info_hash": eff_ih,
                     "save_path": job.get("job_dir") or job.get("save_path") or (prev or {}).get("save_path", ""),
                     "added_at": added_at,
                     "finished_at": now if event in ("complete", "error", "removed") else float((prev or {}).get("finished_at") or 0.0),
                     "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                     "ts": now,
                 }
-                self.history = [h for h in self.history if h.get("id") != jid]
+                self.history = [
+                    h for h in self.history
+                    if h.get("id") != jid
+                    and not (eff_ih_low and str(h.get("info_hash") or "").strip().lower() == eff_ih_low)
+                ]
                 self.history.insert(0, entry)
                 self.history = self.history[:500]
                 snap = list(self.history)
@@ -2512,6 +2526,7 @@ class HistoryUploadsMixin:
                 ih_j = str(j.get("info_hash") or "").strip().lower()
                 if ih_j:
                     active_seed_hashes.add(ih_j)
+        from app.engine.helpers import has_real_payload_files
         for it in chunk:
             ih_h = str(it.get("info_hash") or "").strip().lower()
             if not ih_h:
@@ -2520,6 +2535,10 @@ class HistoryUploadsMixin:
                 if m_ih:
                     ih_h = (normalize_btih_hex(m_ih.group(1)) or m_ih.group(1)).lower()
             it["seeding"] = bool(ih_h and ih_h in active_seed_hashes)
+            sp = str(it.get("save_path") or "").strip()
+            it["files_present"] = bool(
+                sp and (os.path.isfile(sp) or (os.path.isdir(sp) and has_real_payload_files(sp)))
+            )
         return {
             "ok": True,
             "items": chunk,

@@ -330,6 +330,11 @@ impl KyokoEngine {
         if !jm.notified_complete {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
             let mut hist = self.history.write();
+            hist.retain(|existing| {
+                !(existing.id == jm.id
+                    || (!jm.info_hash.is_empty()
+                        && existing.info_hash.eq_ignore_ascii_case(&jm.info_hash)))
+            });
             hist.insert(
                 0,
                 HistoryItem {

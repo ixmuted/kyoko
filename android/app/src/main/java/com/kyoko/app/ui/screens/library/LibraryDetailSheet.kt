@@ -49,6 +49,7 @@ data class LibraryHandlers(
     val save: (HistoryItemUi) -> Unit,
     val share: (HistoryItemUi) -> Unit,
     val seed: (HistoryItemUi) -> Unit,
+    val redownload: (HistoryItemUi) -> Unit,
     val copyMagnet: (HistoryItemUi) -> Unit,
     val shareMagnet: (HistoryItemUi) -> Unit,
     val qr: (HistoryItemUi) -> Unit,
@@ -73,11 +74,19 @@ fun libraryMenu(
         add(KyokoMenuItem("save", "Save to…", KyokoIconName.Save) { handlers.save(item) })
         add(KyokoMenuItem("share", "Share file", KyokoIconName.UploadDrop) { handlers.share(item) })
     }
-    add(
-        KyokoMenuItem("seed", seedLabel(isLive, isSeeding), KyokoIconName.Sprout, dividerBefore = hasFiles) {
-            handlers.seed(item)
-        },
-    )
+    if (hasFiles || isSeeding) {
+        add(
+            KyokoMenuItem("seed", seedLabel(isLive, isSeeding), KyokoIconName.Sprout, dividerBefore = hasFiles) {
+                handlers.seed(item)
+            },
+        )
+    } else if (item.magnet.isNotBlank() || item.infoHash.isNotBlank()) {
+        add(
+            KyokoMenuItem("redownload", "Add again", KyokoIconName.Download) {
+                handlers.redownload(item)
+            },
+        )
+    }
     add(KyokoMenuItem("magnet", "Copy magnet", KyokoIconName.Copy) { handlers.copyMagnet(item) })
     add(KyokoMenuItem("link", "Share link", KyokoIconName.Link) { handlers.shareMagnet(item) })
     add(KyokoMenuItem("qr", "QR code", KyokoIconName.QrCode) { handlers.qr(item) })
@@ -143,13 +152,24 @@ fun LibraryDetailSheet(
                     }
                 }
                 ButtonRow {
-                    M3EPillButton(
-                        seedLabel(isLive, isSeeding),
-                        { handlers.seed(entry) },
-                        Modifier.weight(1f),
-                        if (isSeeding) KyokoIconName.Pause else KyokoIconName.Sprout,
-                        compact = true,
-                    )
+                    if (hasFiles || isSeeding) {
+                        M3EPillButton(
+                            seedLabel(isLive, isSeeding),
+                            { handlers.seed(entry) },
+                            Modifier.weight(1f),
+                            if (isSeeding) KyokoIconName.Pause else KyokoIconName.Sprout,
+                            compact = true,
+                        )
+                    } else if (entry.magnet.isNotBlank() || entry.infoHash.isNotBlank()) {
+                        M3EPillButton(
+                            "Add again",
+                            { handlers.redownload(entry) },
+                            Modifier.weight(1f),
+                            KyokoIconName.Download,
+                            primary = true,
+                            compact = true,
+                        )
+                    }
                     M3EPillButton("Copy magnet", { handlers.copyMagnet(entry) }, Modifier.weight(1f), KyokoIconName.Copy, compact = true)
                 }
                 ButtonRow {

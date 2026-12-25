@@ -604,7 +604,20 @@ SETTINGS_JS = r"""
     }
     try { localStorage.setItem('kyoko-settings-mode', mode); } catch (e) {}
   }
-  if (el('modeBtn')) el('modeBtn').onclick = function () { setMode(mode === 'standard' ? 'advanced' : 'standard'); };
+  if (el('modeBtn')) el('modeBtn').onclick = async function () {
+    if (mode === 'standard') {
+      var ok = await dialog({
+        title: 'Switch to Advanced settings?',
+        text: 'Advanced settings expose low-level BitTorrent, proxy, anonymity, and network controls. Changing them incorrectly can slow down or block transfers.',
+        confirm: 'Enable Advanced',
+        cancel: 'Stay in Standard'
+      });
+      if (!ok) return;
+      setMode('advanced');
+    } else {
+      setMode('standard');
+    }
+  };
   /* Live search popover with blue character-match highlighting */
   var sInput = el('settingsSearchInput'), sPop = el('settingsSearchPopover'), sClear = el('settingsSearchClear');
   var sIndex = [], sMatches = [], sCursor = -1;

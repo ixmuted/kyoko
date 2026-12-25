@@ -77,7 +77,7 @@ fun KyokoSnapBottomSheet(
                 (screenHeightPx * (1f - d.fraction)).coerceAtLeast(0f)
             }
             val dynamicTopFor: (Float) -> Float = { hPx ->
-                val minPx = screenHeightPx * 0.28f
+                val minPx = screenHeightPx * 0.20f
                 val maxPx = screenHeightPx * maxDetent.fraction
                 val clampedH = hPx.coerceIn(minPx, maxPx)
                 (screenHeightPx - clampedH).coerceAtLeast(topTargetFor(maxDetent))
@@ -177,7 +177,7 @@ fun KyokoSnapBottomSheet(
                     .layout { measurable, constraints ->
                         val full = constraints.maxHeight
                         val minVisible = if (targetHeightPx != null) {
-                            (full * 0.25f).roundToInt()
+                            (full * 0.18f).roundToInt()
                         } else {
                             (full * SheetSnapDetent.HALF.fraction).roundToInt()
                         }
@@ -205,8 +205,9 @@ fun KyokoSnapBottomSheet(
                                 onDragStart = { velocity = 0f },
                                 onVerticalDrag = { _, dragAmount ->
                                     velocity = dragAmount
+                                    val minTopBound = targetHeightPx?.let(dynamicTopFor) ?: topTargetFor(maxDetent)
                                     val next = (sheetTopPx.value + dragAmount).coerceIn(
-                                        topTargetFor(maxDetent),
+                                        minTopBound,
                                         screenHeightPx,
                                     )
                                     scope.launch { sheetTopPx.snapTo(next) }
@@ -215,11 +216,8 @@ fun KyokoSnapBottomSheet(
                                     val pos = sheetTopPx.value
                                     if (targetHeightPx != null) {
                                         val restTop = dynamicTopFor(targetHeightPx)
-                                        val fullTop = topTargetFor(maxDetent)
                                         when {
-                                            velocity > 24f || pos > restTop + screenHeightPx * 0.16f -> dismissAnimated()
-                                            velocity < -20f -> snapTo(maxDetent)
-                                            abs(pos - fullTop) < abs(pos - restTop) -> snapTo(maxDetent)
+                                            velocity > 24f || pos > restTop + screenHeightPx * 0.14f -> dismissAnimated()
                                             else -> {
                                                 currentDetent.value = clampDetent(initialDetent)
                                                 scope.launch {

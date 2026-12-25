@@ -34,9 +34,11 @@ window.__kyOpenLibraryDetails = async function (h, cfg) {
   if (!h) return;
   var srcL = cfg.source(h), ihL = cfg.hash(h), dL = cfg.ts(h), K = window.KYOKO || {}, isMob = __kyIsPhoneDet();
   var stL = (cfg.states && cfg.states[h.status]) || [h.status || 'Unknown', 'plain', 'file'];
-  var allowDir = !!(h.save_path && !K.inColab);
+  var hasFiles = h.files_present !== false;
+  var allowDir = !!(hasFiles && h.save_path && !K.inColab);
   var detHtml = '<div class="lib-det-sheet">' +
     '<div class="insp-row"><span>Status</span><span class="pill ' + esc(stL[1]) + '">' + esc(stL[0]) + '</span></div>' +
+    (!hasFiles && !h.seeding ? '<div class="row-desc" style="color:var(--warn);margin:6px 0 4px">Files were moved or deleted from the download folder.</div>' : '') +
     '<div class="insp-row"><span>Size</span><span class="mono">' + esc(h.size ? fmtBytes(h.size) : '--') + '</span></div>' +
     (h.category ? '<div class="insp-row"><span>Category</span><span>' + esc(h.category) + '</span></div>' : '') +
     (dL ? '<div class="insp-row"><span>Date</span><span class="mono">' + esc(cfg.fmtDate(dL)) + '</span></div>' : '') +
@@ -44,8 +46,8 @@ window.__kyOpenLibraryDetails = async function (h, cfg) {
     (h.save_path ? '<div class="insp-row"><span>Save path</span><span class="mono" style="word-break:break-all;font-size:11px">' + esc(h.save_path) + '</span></div>' : '') +
     '<div id="libDetDeep" class="lib-det-deep" style="margin-top:10px"><div class="row-desc">Loading files &amp; trackers…</div></div>' +
     '<div class="lib-det-acts">' +
-      (isMob && srcL ? '<button type="button" class="btn' + (h.seeding ? '' : ' primary') + '" data-lib-det-seed="' + esc(h.id) + '">' + I(h.seeding ? 'pause' : 'sprout', 15) + '<span>' + (h.seeding ? 'Stop seeding' : 'Start seeding') + '</span></button>' : '') +
-      (srcL ? '<button type="button" class="btn" data-lib-det-readd="' + esc(h.id) + '">' + I('refresh-cw', 15) + '<span>Restore</span></button>' : '') +
+      (isMob && srcL && (hasFiles || h.seeding) ? '<button type="button" class="btn' + (h.seeding ? '' : ' primary') + '" data-lib-det-seed="' + esc(h.id) + '">' + I(h.seeding ? 'pause' : 'sprout', 15) + '<span>' + (h.seeding ? 'Stop seeding' : 'Start seeding') + '</span></button>' : '') +
+      (srcL ? '<button type="button" class="btn' + (!hasFiles && !h.seeding ? ' primary' : '') + '" data-lib-det-readd="' + esc(h.id) + '">' + I(hasFiles ? 'refresh-cw' : 'download', 15) + '<span>' + (hasFiles ? 'Restore' : 'Add again') + '</span></button>' : '') +
       (srcL ? '<button type="button" class="btn" data-lib-det-copy="' + esc(h.id) + '">' + I('copy', 15) + '<span>Copy magnet</span></button>' : '') +
       (allowDir ? '<button type="button" class="btn" data-lib-det-open="' + esc(h.id) + '">' + I('folder-open', 15) + '<span>Open folder</span></button>' : '') +
       (srcL || ihL ? '<button type="button" class="btn" data-lib-det-qr="' + esc(h.id) + '">' + I('qr-code', 15) + '<span>Share QR</span></button>' : '') +

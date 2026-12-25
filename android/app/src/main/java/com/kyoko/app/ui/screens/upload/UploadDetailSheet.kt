@@ -13,6 +13,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -45,13 +50,26 @@ fun UploadDetailSheet(
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
     val clipboard = LocalClipboardManager.current
+    val density = LocalDensity.current
+    val chromePx = with(density) { 88.dp.toPx() }
+    var estHeightPx by remember(record?.id) { mutableIntStateOf(0) }
+    val targetHeightPx = if (estHeightPx > 0) estHeightPx + chromePx else null
 
     KyokoSnapBottomSheet(
         visible = record != null,
         initialDetent = SheetSnapDetent.LARGE,
+        targetHeightPx = targetHeightPx,
         onDismiss = onDismiss,
     ) { _, _ ->
         val rec = record ?: return@KyokoSnapBottomSheet
+        val computedEst = with(density) {
+            val fileRows = rec.files.size.coerceIn(0, 6) * 44
+            val trackerRows = rec.trackers.size.coerceIn(0, 4) * 32
+            (460 + fileRows + trackerRows).dp.toPx().toInt()
+        }
+        if (estHeightPx != computedEst) {
+            estHeightPx = computedEst
+        }
         LazyColumn(
             modifier = Modifier.fillMaxSize().navigationBarsPadding(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),

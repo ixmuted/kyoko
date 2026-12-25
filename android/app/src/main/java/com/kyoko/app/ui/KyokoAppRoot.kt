@@ -1,5 +1,7 @@
 package com.kyoko.app.ui
 
+private val APP_SESSION_STARTED_AT_SEC: Long = System.currentTimeMillis() / 1000L
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -362,6 +364,29 @@ fun KyokoAppRoot(
                 showToast(res.message ?: res.error ?: "Updated", !res.ok)
             }
         },
+        redownload = { item ->
+            scope.launch {
+                val magnet = item.magnet.ifBlank {
+                    if (item.infoHash.isNotBlank()) "magnet:?xt=urn:btih:${item.infoHash}" else ""
+                }
+                if (magnet.isBlank()) {
+                    showToast("No magnet link saved for this transfer", true)
+                    return@launch
+                }
+                liveJobFor(item.infoHash)?.let { stale ->
+                    client.removeJob(stale.id, false)
+                }
+                val cat = item.category.takeIf { it.isNotBlank() && it != "Default" } ?: ""
+                val res = client.addBatch(magnet, category = cat)
+                if (res.ok) {
+                    libraryDetail = null
+                    selectedTab = KyokoTab.Workstation
+                    showToast("Added to Workstation")
+                } else {
+                    showToast(res.error ?: "Could not add transfer", true)
+                }
+            }
+        },
         copyMagnet = { item ->
             clipboard.setText(AnnotatedString(item.magnet))
             showToast("Magnet URI copied")
@@ -625,6 +650,8 @@ fun KyokoAppRoot(
                             greetingOverride = emptyGreetingOverride,
                             busy = actions.busy,
                             isOffline = isOffline,
+                            historyItems = historyItems,
+                            sessionStartedAtSec = APP_SESSION_STARTED_AT_SEC,
                         )
 
                         KyokoTab.Upload -> UploadScreen(

@@ -87,7 +87,7 @@ HISTORY_JS = r"""
     var s = source(h);
     if (!s) { toast('No source link saved for this transfer', 'error'); return; }
     var r = await api('add', { text: s, category: h.category || 'Default' });
-    toast(r.ok ? 'Restored to Workstation' : (r.error || 'Could not restore'), r.ok ? 'success' : 'error');
+    toast(r.ok ? 'Added to Workstation' : (r.error || 'Could not add transfer'), r.ok ? 'success' : 'error');
   }
   async function openFolder(h) {
     if (!h.save_path) return;
@@ -164,8 +164,8 @@ HISTORY_JS = r"""
       '<span class="job-sel-size">' + esc(h.size ? fmtBytes(h.size) : '--') + '</span>' +
       '<span class="job-time"' + (d ? ' data-tip="' + esc(fmtFullDateTime(d)) + '"' : '') + '>' + esc(fmtTime(d)) + '</span>' +
       '<div class="job-actions">' +
-        (src && !(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone()) ? '<button class="icon-btn sm" type="button" data-readd="' + esc(h.id) + '" title="Restore" aria-label="Restore">' + I('refresh-cw', 16) + '</button>' : '') +
-        (h.save_path && !K.inColab ? '<button class="icon-btn sm" type="button" data-open-dir="' + esc(h.id) + '" data-tip="Open folder" aria-label="Open folder">' + I('folder-open', 16) + '</button>' : '') +
+        (src && !(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone()) ? '<button class="icon-btn sm" type="button" data-readd="' + esc(h.id) + '" title="' + (h.files_present === false ? 'Add again' : 'Restore') + '" aria-label="' + (h.files_present === false ? 'Add again' : 'Restore') + '">' + I(h.files_present === false ? 'download' : 'refresh-cw', 16) + '</button>' : '') +
+        (h.files_present !== false && h.save_path && !K.inColab ? '<button class="icon-btn sm" type="button" data-open-dir="' + esc(h.id) + '" data-tip="Open folder" aria-label="Open folder">' + I('folder-open', 16) + '</button>' : '') +
         '<button class="icon-btn sm" type="button" data-hk="' + esc(h.id) + '" title="More actions" aria-label="More actions">' + KEBAB_ICO + '</button>' +
       '</div></div>';
   }
@@ -358,18 +358,18 @@ HISTORY_JS = r"""
     if (k) {
       var h = find(k.dataset.hk);
       if (!h) return;
-      var src = source(h), ih = itemHash(h);
+      var src = source(h), ih = itemHash(h), hasFiles = h.files_present !== false;
       KMenu.open(k, [
         { label: 'Transfer details', icon: 'info', onClick: function () { openLibraryDetails(h); } },
         { sep: true },
-        { label: h.seeding ? 'Stop seeding' : 'Start seeding', icon: h.seeding ? 'pause' : 'sprout', hidden: !src, onClick: async function () {
+        { label: h.seeding ? 'Stop seeding' : 'Start seeding', icon: h.seeding ? 'pause' : 'sprout', hidden: !src || (!hasFiles && !h.seeding), onClick: async function () {
           var r = await act('toggle_history_seed', { entry_id: h.id, enable: !h.seeding });
           toast(r.ok ? (r.seeding ? 'Seeding started' : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error');
           if (r.ok) load(true);
         } },
-        { label: 'Restore', icon: 'refresh-cw', hidden: !src, onClick: function () { readd(h); } },
+        { label: hasFiles ? 'Restore' : 'Add again', icon: hasFiles ? 'refresh-cw' : 'download', hidden: !src, onClick: function () { readd(h); } },
         { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename entry', label: 'Name', value: h.name, maxlength: 180 }); if (n && n.trim()) { var res = await act('rename_history', { entry_id: h.id, name: n.trim() }); toast(res.ok ? 'Renamed' : (res.error || 'Rename failed'), res.ok ? 'success' : 'error'); if (res.ok) { load(true); if (window.refreshSidebarRecents) window.refreshSidebarRecents(); } } } },
-        { label: 'Open folder', icon: 'folder-open', hidden: !h.save_path || !!K.inColab, onClick: function () { openFolder(h); } },
+        { label: 'Open folder', icon: 'folder-open', hidden: !hasFiles || !h.save_path || !!K.inColab, onClick: function () { openFolder(h); } },
         { label: 'Copy magnet', icon: 'torrent', hidden: !src, onClick: function () { copyText(src).then(function (ok) { copied(ok, 'Magnet'); }); } },
         { label: 'Copy infohash', icon: 'hash', hidden: !ih, onClick: function () { copyText(ih).then(function (ok) { copied(ok, 'Infohash'); }); } },
         { label: 'Share QR', icon: 'qr-code', hidden: !src && !ih, onClick: function () { openQrModal(h.name, src, ih); } },

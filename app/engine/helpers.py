@@ -213,6 +213,12 @@ def toggle_history_seed(mgr, entry_id, enable=None):
                     mgr.jobs[active_jid]["note"] = "Seeding stopped."
             mgr._persist_queue(force=True)
         return {"ok": True, "seeding": False}
+    spath_chk = str(rec.get("save_path") or "").strip()
+    files_ok = bool(
+        spath_chk and (os.path.isfile(spath_chk) or (os.path.isdir(spath_chk) and has_real_payload_files(spath_chk)))
+    )
+    if not files_ok:
+        return {"ok": False, "error": "Files were moved or deleted. Use Add again to re-download."}
     seed_mins = max(0, min(525600, int(mgr.settings.get("seed_time", 360) or 0)))
     seed_ratio = str(mgr.settings.get("seed_ratio", 0.0) or 0.0)
     if active_jid and active_gid and not active_is_seed_job:

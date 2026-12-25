@@ -79,9 +79,9 @@ fun SettingsNetworkPage(
             )
         }
 
-        M3ESectionLabel("Bandwidth & Scheduler")
+        M3ESectionLabel(if (advancedMode) "Bandwidth & Scheduler" else "Bandwidth")
         M3ECardGroup {
-            val bwCount = if (advancedMode) 4 else 3
+            val bwCount = if (advancedMode) 4 else 2
             M3ESegmentedItem(index = 0, count = bwCount) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -192,16 +192,16 @@ fun SettingsNetworkPage(
                     }
                 }
             }
-            M3EToggleRow(
-                title = "Alternative speed limits",
-                subtitle = "Reduced ${settings.altDlLimit} down / ${settings.altUlLimit} up cap",
-                checked = settings.altSpeedEnabled,
-                onCheckedChange = { onUpdate(settings.copy(altSpeedEnabled = it), false) },
-                icon = KyokoIconName.SlidersHorizontal,
-                index = 2,
-                count = bwCount,
-            )
             if (advancedMode) {
+                M3EToggleRow(
+                    title = "Alternative speed limits",
+                    subtitle = "Reduced ${settings.altDlLimit} down / ${settings.altUlLimit} up cap",
+                    checked = settings.altSpeedEnabled,
+                    onCheckedChange = { onUpdate(settings.copy(altSpeedEnabled = it), false) },
+                    icon = KyokoIconName.SlidersHorizontal,
+                    index = 2,
+                    count = bwCount,
+                )
                 M3EToggleRow(
                     title = "Scheduled alt speed window",
                     subtitle = "${settings.altScheduleStart} – ${settings.altScheduleEnd}",
@@ -214,9 +214,10 @@ fun SettingsNetworkPage(
             }
         }
 
+        if (advancedMode) {
         M3ESectionLabel("BitTorrent Session & Discovery")
         M3ECardGroup {
-            val totalDiscovery = if (advancedMode) 8 else 5
+            val totalDiscovery = 8
             M3EToggleRow(
                 title = "DHT Peer Discovery",
                 subtitle = "Distributed hash table (restarts engine)",
@@ -345,7 +346,8 @@ fun SettingsNetworkPage(
                 }
             }
         }
-    
+        }
+
         M3ESectionLabel("Data & Battery Limits")
         M3ECardGroup {
             M3ESegmentedItem(index = 0, count = 2) {
@@ -473,6 +475,7 @@ fun SettingsNetworkPage(
             }
         }
 
+        if (advancedMode) {
         M3ESectionLabel("Network Privacy & Anonymity")
         M3ECardGroup {
             val privCount = 7
@@ -561,7 +564,8 @@ fun SettingsNetworkPage(
                 count = privCount,
             )
         }
-}
+        }
+    }
 }
 
 @Composable
