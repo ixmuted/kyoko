@@ -646,7 +646,7 @@ def encrypt_e2ee_vault(data_obj, passphrase):
     raw = json.dumps(data_obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
     salt = secrets.token_bytes(16)
     nonce = secrets.token_bytes(12)
-    key = hashlib.pbkdf2_hmac("sha512", pw.encode("utf-8"), salt, 200000, dklen=32)
+    key = hashlib.pbkdf2_hmac("sha512", pw.encode("utf-8"), salt, 210000, dklen=32)
     try:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         ct = AESGCM(key).encrypt(nonce, raw, b"KYOKO-E2EE-V1")
@@ -659,7 +659,7 @@ def encrypt_e2ee_vault(data_obj, passphrase):
         "ok": True,
         "format": "KYOKO-E2EE-VAULT-1",
         "algorithm": algo,
-        "kdf_iterations": 200000,
+        "kdf_iterations": 210000,
         "salt_b64": base64.b64encode(salt).decode("ascii"),
         "nonce_b64": base64.b64encode(nonce).decode("ascii"),
         "ciphertext_b64": base64.b64encode(ct).decode("ascii"),
@@ -674,6 +674,9 @@ def decrypt_e2ee_vault(vault_obj, passphrase):
         return {"ok": False, "error": "Invalid E2EE vault object."}
     if vault_obj.get("format") != "KYOKO-E2EE-VAULT-1":
         return {"ok": False, "error": "Unsupported E2EE vault format."}
+    algo = vault_obj.get("algorithm")
+    if algo is not None and algo != "AES-256-GCM+PBKDF2-SHA512":
+        return {"ok": False, "error": "Unsupported E2EE vault algorithm."}
     try:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         salt = base64.b64decode(vault_obj["salt_b64"], validate=True)
@@ -682,7 +685,7 @@ def decrypt_e2ee_vault(vault_obj, passphrase):
         if len(salt) != 16 or len(nonce) != 12:
             return {"ok": False, "error": "Invalid E2EE vault parameters."}
         raw_iters = vault_obj.get("kdf_iterations")
-        iters = int(200000 if raw_iters is None else raw_iters)
+        iters = int(210000 if raw_iters is None else raw_iters)
         if iters < 100_000 or iters > 500_000:
             return {"ok": False, "error": "E2EE vault KDF iterations out of allowed range (100000..500000)."}
         key = hashlib.pbkdf2_hmac("sha512", str(passphrase or "").encode("utf-8"), salt, iters, dklen=32)
@@ -976,7 +979,7 @@ def _get_or_create_at_rest_key():
     """Load or generate a machine-local 256-bit AES-GCM key atomically with 0600 permissions."""
     key_path = Path(CONFIG["STATE_DIR"]) / ".kyoko_aes256.key"
     try:
-        if key_path.is_file():
+        if key_path.is_file() and not key_path.is_symlink():
             raw = key_path.read_bytes()
             if len(raw) == 32:
                 _chmod_private(key_path, 0o600)
@@ -1010,7 +1013,7 @@ def decrypt_secret_at_rest(value: str) -> str:
         return value or ""
     try:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-        blob = base64.b64decode(value[len("aes256gcm:"):])
+        blob = base64.b64decode(value[len("aes256gcm:"):], validate=True)
         if len(blob) < 28:
             return ""
         nonce, ct = blob[:12], blob[12:]

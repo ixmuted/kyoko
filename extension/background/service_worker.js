@@ -4,6 +4,10 @@ const MAX_URI_LEN = 16384;
 const MAX_TOKEN_LEN = 512;
 const MAX_CUSTOM_URLS = 20;
 const MAX_CUSTOM_URL_LEN = 2048;
+const POP_DB_NAME = "kyoko_ext_crypto";
+const POP_STORE_NAME = "keys";
+const POP_KEY_ID = "session_pop_hmac";
+const ALLOWED_POP_PATHS = new Set(["/api/add", "/api/poll", "/api/action", "/api/settings"]);
 
 function randomHex(byteLen = 32) {
   const bytes = new Uint8Array(byteLen);
@@ -11,10 +15,105 @@ function randomHex(byteLen = 32) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function sha256Hex(text) {
+function bytesToB64(bytes) {
+  let bin = "";
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  for (let i = 0; i < arr.length; i += 1) bin += String.fromCharCode(arr[i]);
+  return btoa(bin);
+}
+
+function b64ToBytes(b64) {
+  const bin = atob(String(b64 || ""));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function sha256Bytes(text) {
   const enc = new TextEncoder().encode(String(text || ""));
-  const digest = await crypto.subtle.digest("SHA-256", enc);
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", enc));
+}
+
+async function sha256Hex(text) {
+  const digest = await sha256Bytes(text);
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function openPopDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(POP_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(POP_STORE_NAME)) {
+        req.result.createObjectStore(POP_STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+let _cachedPopKey = null;
+
+async function savePopKey(cryptoKey) {
+  _cachedPopKey = cryptoKey;
+  try {
+    const db = await openPopDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(POP_STORE_NAME, "readwrite");
+      tx.objectStore(POP_STORE_NAME).put(cryptoKey, POP_KEY_ID);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    });
+  } catch (_e) {
+  }
+}
+
+async function loadPopKey() {
+  if (_cachedPopKey) return _cachedPopKey;
+  try {
+    const db = await openPopDb();
+    const key = await new Promise((resolve, reject) => {
+      const tx = db.transaction(POP_STORE_NAME, "readonly");
+      const req = tx.objectStore(POP_STORE_NAME).get(POP_KEY_ID);
+      req.onsuccess = () => { db.close(); resolve(req.result || null); };
+      req.onerror = () => { db.close(); reject(req.error); };
+    });
+    _cachedPopKey = key || null;
+    return _cachedPopKey;
+  } catch (_e) {
+    return null;
+  }
+}
+
+async function clearPopKey() {
+  _cachedPopKey = null;
+  try {
+    const db = await openPopDb();
+    await new Promise((resolve) => {
+      const tx = db.transaction(POP_STORE_NAME, "readwrite");
+      tx.objectStore(POP_STORE_NAME).delete(POP_KEY_ID);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); resolve(); };
+    });
+  } catch (_e) {
+  }
+}
+
+async function buildSignedHeaders(method, path, bodyStr, token) {
+  const headers = { "Content-Type": "application/json", "X-Kyoko-Token": token };
+  const popKey = await loadPopKey();
+  if (popKey && token && token.startsWith("kye_")) {
+    const ts = String(Math.floor(Date.now() / 1000));
+    const nonce = randomHex(16);
+    const bodyHash = await sha256Hex(bodyStr || "");
+    const canonical = `${String(method).toUpperCase()}\n${path}\n${ts}\n${nonce}\n${bodyHash}`;
+    const sigBuf = await crypto.subtle.sign("HMAC", popKey, new TextEncoder().encode(canonical));
+    const sigHex = Array.from(new Uint8Array(sigBuf), (b) => b.toString(16).padStart(2, "0")).join("");
+    headers["X-Kyoko-Ts"] = ts;
+    headers["X-Kyoko-Nonce"] = nonce;
+    headers["X-Kyoko-Sig"] = sigHex;
+  }
+  return headers;
 }
 
 function getExtOrigin() {
@@ -170,6 +269,7 @@ async function autoPair(preferredPort) {
   if (isValidPort(preferredPort)) ports.push(Number(preferredPort));
   for (const p of PROBE_PORTS) if (!ports.includes(p)) ports.push(p);
   const extOrigin = getExtOrigin();
+  const enc = new TextEncoder();
 
   for (const port of ports) {
     for (const host of ["127.0.0.1", "localhost"]) {
@@ -187,14 +287,21 @@ async function autoPair(preferredPort) {
           ch.step !== "challenge" ||
           String(ch.app || "").toLowerCase() !== "kyoko" ||
           typeof ch.nonce !== "string" ||
-          typeof ch.challenge_mac !== "string"
+          typeof ch.challenge_mac !== "string" ||
+          typeof ch.server_pub !== "string"
         ) {
           continue;
         }
         const chPort = isValidPort(Number(ch.port)) ? Number(ch.port) : port;
         if (chPort !== port) continue;
+
+        // Ephemeral ECDH P-256 keypair inside Web Crypto
+        const clientKp = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+        const clientPubRaw = new Uint8Array(await crypto.subtle.exportKey("raw", clientKp.publicKey));
+        const clientPubB64 = bytesToB64(clientPubRaw);
         const clientNonce = randomHex(32);
-        const proof = await sha256Hex(`${ch.challenge_mac}:${clientNonce}:${extOrigin}:${port}`);
+        const proof = await sha256Hex(`${ch.challenge_mac}:${clientNonce}:${extOrigin}:${port}:${clientPubB64}`);
+
         const verRes = await fetchWithTimeout(`http://${host}:${port}/api/ext_pair`, {
           method: "POST",
           cache: "no-store",
@@ -205,27 +312,66 @@ async function autoPair(preferredPort) {
             ts: ch.ts,
             challenge_mac: ch.challenge_mac,
             client_nonce: clientNonce,
+            client_pub: clientPubB64,
             proof,
           }),
         }, 3000);
         if (!verRes.ok) continue;
-        const data = await verRes.json();
-        const rawTok = (data && typeof data.token === "string") ? data.token.trim() : "";
-        const reportedPort = Number(data && data.port);
+        const env = await verRes.json();
+        if (!env || !env.ok || typeof env.iv !== "string" || typeof env.ciphertext !== "string") continue;
+        const reportedPort = Number(env.port);
         const finalPort = isValidPort(reportedPort) ? reportedPort : port;
-        if (
-          data &&
-          data.ok &&
-          String(data.app || "").toLowerCase() === "kyoko" &&
-          rawTok.startsWith("kye_") &&
-          rawTok.length <= MAX_TOKEN_LEN &&
-          finalPort === port
-        ) {
-          const stored = await chrome.storage.local.get(["engineMode"]);
-          const engineMode = normalizeEngineMode(stored.engineMode);
-          await chrome.storage.local.set({ port: finalPort, token: rawTok, engineMode });
-          return { ok: true, port: finalPort, token: rawTok, engineMode };
-        }
+        if (finalPort !== port) continue;
+
+        // Derive AES-256-GCM wrapping key via ECDH + HKDF-SHA256 and decrypt bundle
+        const serverPubRaw = b64ToBytes(ch.server_pub);
+        const serverPubKey = await crypto.subtle.importKey(
+          "raw",
+          serverPubRaw,
+          { name: "ECDH", namedCurve: "P-256" },
+          false,
+          []
+        );
+        const sharedBits = await crypto.subtle.deriveBits(
+          { name: "ECDH", public: serverPubKey },
+          clientKp.privateKey,
+          256
+        );
+        const hkdfBase = await crypto.subtle.importKey("raw", sharedBits, "HKDF", false, ["deriveKey"]);
+        const salt = await sha256Bytes(`${ch.nonce}:${clientNonce}`);
+        const info = enc.encode(`KYOKO-EXT-HANDSHAKE-V2|${extOrigin}|${port}`);
+        const aesKey = await crypto.subtle.deriveKey(
+          { name: "HKDF", hash: "SHA-256", salt, info },
+          hkdfBase,
+          { name: "AES-GCM", length: 256 },
+          false,
+          ["decrypt"]
+        );
+        const aad = enc.encode(`KYOKO-EXT-V2|${extOrigin}|${port}|${ch.nonce}|${clientNonce}`);
+        const ptBuf = await crypto.subtle.decrypt(
+          { name: "AES-GCM", iv: b64ToBytes(env.iv), additionalData: aad },
+          aesKey,
+          b64ToBytes(env.ciphertext)
+        );
+        const bundle = JSON.parse(new TextDecoder().decode(ptBuf));
+        const rawTok = (bundle && typeof bundle.token === "string") ? bundle.token.trim() : "";
+        const rawPopB64 = (bundle && typeof bundle.pop_key === "string") ? bundle.pop_key.trim() : "";
+        if (!rawTok.startsWith("kye_") || rawTok.length > MAX_TOKEN_LEN || !rawPopB64) continue;
+
+        // Import PoP HMAC key as NON-EXTRACTABLE CryptoKey in IndexedDB
+        const popKey = await crypto.subtle.importKey(
+          "raw",
+          b64ToBytes(rawPopB64),
+          { name: "HMAC", hash: "SHA-256" },
+          false,
+          ["sign"]
+        );
+        await savePopKey(popKey);
+
+        const stored = await chrome.storage.local.get(["engineMode"]);
+        const engineMode = normalizeEngineMode(stored.engineMode);
+        await chrome.storage.local.set({ port: finalPort, token: rawTok, engineMode });
+        return { ok: true, port: finalPort, token: rawTok, engineMode };
       } catch (_e) {
       }
     }
@@ -304,23 +450,31 @@ async function reannounceWebRtcQueue() {
   }
 }
 
-async function sendToLocal(uriText, port, token) {
+async function signedLocalPost(path, payload, port, token, timeoutMs = 6000) {
   const safePort = normalizePort(port);
-  let res = await fetchWithTimeout(`http://127.0.0.1:${safePort}/api/add`, {
+  const bodyStr = JSON.stringify(payload || {});
+  const headers = await buildSignedHeaders("POST", path, bodyStr, token);
+  let res = await fetchWithTimeout(`http://127.0.0.1:${safePort}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Kyoko-Token": token },
-    body: JSON.stringify({ text: uriText, files: [] }),
-  }, 6000);
+    headers,
+    body: bodyStr,
+  }, timeoutMs);
   if (res.status === 401 || res.status === 403) {
     const re = await autoPair(safePort);
     if (re.ok && re.port === safePort) {
-      res = await fetchWithTimeout(`http://127.0.0.1:${safePort}/api/add`, {
+      const retryHeaders = await buildSignedHeaders("POST", path, bodyStr, re.token);
+      res = await fetchWithTimeout(`http://127.0.0.1:${safePort}${path}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Kyoko-Token": re.token },
-        body: JSON.stringify({ text: uriText, files: [] }),
-      }, 6000);
+        headers: retryHeaders,
+        body: bodyStr,
+      }, timeoutMs);
     }
   }
+  return res;
+}
+
+async function sendToLocal(uriText, port, token) {
+  const res = await signedLocalPost("/api/add", { text: uriText, files: [] }, port, token, 6000);
   return res.json().catch(() => ({ ok: false, error: `Local Hub returned HTTP ${res.status}` }));
 }
 
@@ -359,10 +513,12 @@ async function refreshBadge() {
     return;
   }
   try {
+    const bodyStr = "{}";
+    const headers = await buildSignedHeaders("POST", "/api/poll", bodyStr, cfg.token);
     const res = await fetchWithTimeout(`http://127.0.0.1:${normalizePort(cfg.port)}/api/poll`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Kyoko-Token": cfg.token },
-      body: "{}",
+      headers,
+      body: bodyStr,
     }, 5000);
     if (res.status === 401 || res.status === 403) { await autoPair(cfg.port); return; }
     if (!res.ok) return;
@@ -428,6 +584,32 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!_sender || _sender.id !== chrome.runtime.id) return;
   if (!msg || typeof msg.type !== "string") return;
 
+  if (msg.type === "HUB_REQUEST") {
+    if (_sender.tab || !ALLOWED_POP_PATHS.has(msg.path)) {
+      sendResponse({ ok: false, error: "Forbidden request." });
+      return true;
+    }
+    (async () => {
+      try {
+        const cfg = await ensurePaired();
+        if (!cfg.token) {
+          sendResponse({ ok: false, error: "Local Hub not paired." });
+          return;
+        }
+        const timeoutMs = Math.max(2000, Math.min(20000, Number(msg.timeoutMs) || 6000));
+        const res = await signedLocalPost(msg.path, msg.payload || {}, cfg.port, cfg.token, timeoutMs);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.ok === false) {
+          sendResponse({ ok: false, status: res.status, error: data.error || `Hub error (${res.status})` });
+          return;
+        }
+        sendResponse({ ok: true, data });
+      } catch (e) {
+        sendResponse({ ok: false, error: String((e && e.message) || "Hub unreachable") });
+      }
+    })();
+    return true;
+  }
   if (msg.type === "ADD_TORRENT") {
     if (!isValidTorrentInput(msg.url)) {
       sendResponse({ ok: false, error: "Invalid magnet or torrent URL." });
@@ -494,10 +676,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (Array.isArray(msg.customSearchUrls)) {
       patch.customSearchUrls = sanitizeCustomSearchUrls(msg.customSearchUrls);
     }
-    chrome.storage.local.set(patch).then(() => {
-      refreshBadge();
-      sendResponse({ ok: true, port: targetPort });
-    });
+    clearPopKey()
+      .then(() => chrome.storage.local.set(patch))
+      .then(() => {
+        refreshBadge();
+        sendResponse({ ok: true, port: targetPort });
+      });
     return true;
   }
   if (msg.type === "WEBRTC_PEER_UPDATE") {

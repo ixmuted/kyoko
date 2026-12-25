@@ -68,7 +68,7 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", safe_header_value(origin, 256))
             self.send_header("Access-Control-Allow-Credentials", "true")
             self.send_header("Vary", "Origin")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Kyoko-Token, X-Kyoko-Batch, X-Kyoko-Filename, X-Kyoko-Ext")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Kyoko-Token, X-Kyoko-Batch, X-Kyoko-Filename, X-Kyoko-Ext, X-Kyoko-Ts, X-Kyoko-Nonce, X-Kyoko-Sig")
         self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
         self._send_security_headers()
 

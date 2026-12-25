@@ -466,6 +466,13 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         self._state_path = os.path.join(state_dir, "lt_session.state")
 
         pack = build_speed_settings_pack(cfg)
+        if hasattr(self._lt, "default_settings"):
+            try:
+                supported = self._lt.default_settings()
+                if isinstance(supported, dict):
+                    pack = {k: v for k, v in pack.items() if k in supported}
+            except Exception:
+                pass
         self.session = self._lt.session(pack)
         if self._pex_enabled and hasattr(self.session, "add_extension"):
             try:

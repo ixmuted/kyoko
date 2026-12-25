@@ -11,7 +11,7 @@ use std::sync::atomic::{compiler_fence, Ordering};
 
 const VAULT_FORMAT: &str = "KYOKO-E2EE-VAULT-1";
 const AAD: &[u8] = b"KYOKO-E2EE-V1";
-const KDF_ITERS: u32 = 200_000;
+const KDF_ITERS: u32 = 210_000;
 const MIN_KDF_ITERS: u32 = 100_000;
 const MAX_KDF_ITERS: u32 = 500_000;
 const MAX_VAULT_JSON_BYTES: usize = 1_048_576;

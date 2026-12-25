@@ -196,48 +196,93 @@ class KyokoHttpServer:
                 self._ext_tokens.pop(t, None)
 
     def create_ext_challenge(self, origin, client_ip):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+
         now = time.time()
         ts = int(now)
         nonce = secrets.token_hex(32)
         msg = f"{origin}|{nonce}|{ts}|{self.port}".encode("utf-8")
         mac = hmac.new(self._ext_handshake_key, msg, hashlib.sha256).hexdigest()
+        priv = ec.generate_private_key(ec.SECP256R1())
+        pub_raw = priv.public_key().public_bytes(
+            encoding=serialization.Encoding.X962,
+            format=serialization.PublicFormat.UncompressedPoint,
+        )
+        server_pub_b64 = base64.b64encode(pub_raw).decode("ascii")
         with self._lock:
             self._prune_ext_state_locked(now)
-            self._ext_challenges[nonce] = (origin, now, mac, client_ip)
-        return {"nonce": nonce, "ts": ts, "challenge_mac": mac, "ttl": int(_EXT_CHALLENGE_TTL)}
+            self._ext_challenges[nonce] = (origin, now, mac, client_ip, priv)
+        return {
+            "nonce": nonce,
+            "ts": ts,
+            "challenge_mac": mac,
+            "server_pub": server_pub_b64,
+            "ttl": int(_EXT_CHALLENGE_TTL),
+        }
 
-    def verify_ext_challenge(self, origin, nonce, ts, challenge_mac, client_nonce, proof, client_ip):
+    def verify_ext_challenge_and_derive_key(self, origin, nonce, ts, challenge_mac, client_nonce, client_pub_b64, proof, client_ip):
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
         now = time.time()
         if (
             not isinstance(nonce, str) or len(nonce) != 64
             or not isinstance(challenge_mac, str) or len(challenge_mac) != 64
             or not isinstance(client_nonce, str) or not (32 <= len(client_nonce) <= 128)
+            or not isinstance(client_pub_b64, str) or not (80 <= len(client_pub_b64) <= 160)
             or not isinstance(proof, str) or len(proof) != 64
         ):
-            return False
+            return None
         with self._lock:
             self._prune_ext_state_locked(now)
             entry = self._ext_challenges.pop(nonce, None)
         if not entry:
-            return False
-        stored_origin, created_at, stored_mac, stored_ip = entry
+            return None
+        stored_origin, created_at, stored_mac, stored_ip, server_priv = entry
         if (now - created_at) > _EXT_CHALLENGE_TTL:
-            return False
+            return None
         if not hmac.compare_digest(stored_origin, origin) or not hmac.compare_digest(stored_ip, client_ip):
-            return False
+            return None
         if not hmac.compare_digest(stored_mac, challenge_mac):
-            return False
+            return None
         try:
             if abs(int(ts) - int(created_at)) > 5:
-                return False
+                return None
         except (TypeError, ValueError):
-            return False
+            return None
         expected_proof = hashlib.sha256(
-            f"{stored_mac}:{client_nonce}:{origin}:{self.port}".encode("utf-8")
+            f"{stored_mac}:{client_nonce}:{origin}:{self.port}:{client_pub_b64}".encode("utf-8")
         ).hexdigest()
-        return hmac.compare_digest(expected_proof, proof.lower())
+        if not hmac.compare_digest(expected_proof, proof.lower()):
+            return None
+        try:
+            client_pub_raw = base64.b64decode(client_pub_b64, validate=True)
+            if len(client_pub_raw) != 65 or client_pub_raw[0] != 0x04:
+                return None
+            client_pub = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), client_pub_raw)
+            shared = server_priv.exchange(ec.ECDH(), client_pub)
+            salt = hashlib.sha256(f"{nonce}:{client_nonce}".encode("utf-8")).digest()
+            info = f"KYOKO-EXT-HANDSHAKE-V2|{origin}|{self.port}".encode("utf-8")
+            aes_key = HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=info).derive(shared)
+            return aes_key
+        except Exception:
+            return None
 
-    def issue_ext_token(self, origin="", ext_id=""):
+    def encrypt_ext_handshake_bundle(self, aes_key, origin, nonce, client_nonce, payload_dict):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        iv = secrets.token_bytes(12)
+        aad = f"KYOKO-EXT-V2|{origin}|{self.port}|{nonce}|{client_nonce}".encode("utf-8")
+        plaintext = json.dumps(payload_dict, separators=(",", ":")).encode("utf-8")
+        ct = AESGCM(aes_key).encrypt(iv, plaintext, aad)
+        return {
+            "iv": base64.b64encode(iv).decode("ascii"),
+            "ciphertext": base64.b64encode(ct).decode("ascii"),
+        }
+
+    def issue_ext_token(self, origin="", ext_id="", pop_key=None, require_pop=False):
         now = time.time()
         tok = "kye_" + secrets.token_urlsafe(32)
         with self._lock:
@@ -247,20 +292,67 @@ class KyokoHttpServer:
                 "ext_id": str(ext_id or ""),
                 "created": now,
                 "expires": now + _EXT_TOKEN_TTL,
+                "pop_key": pop_key if isinstance(pop_key, (bytes, bytearray)) and len(pop_key) == 32 else None,
+                "require_pop": bool(require_pop and pop_key is not None),
+                "seen_nonces": {},
             }
         return tok
 
-    def is_valid_ext_token(self, tok):
+    def get_ext_token_info(self, tok):
         if not isinstance(tok, str) or not tok.startswith("kye_"):
-            return False
+            return None
         now = time.time()
-        matched = False
+        matched = None
         with self._lock:
             self._prune_ext_state_locked(now)
             for candidate, info in self._ext_tokens.items():
                 if hmac.compare_digest(candidate, tok) and info["expires"] > now:
-                    matched = True
+                    matched = {"token": candidate, "require_pop": bool(info.get("require_pop", False))}
         return matched
+
+    def verify_ext_pop_signature(self, tok, method, path, ts_str, req_nonce, body_bytes, sig_hex):
+        if not isinstance(tok, str) or not tok.startswith("kye_"):
+            return False
+        now = time.time()
+        with self._lock:
+            self._prune_ext_state_locked(now)
+            target_key = None
+            target_info = None
+            for candidate, info in self._ext_tokens.items():
+                if hmac.compare_digest(candidate, tok) and info["expires"] > now:
+                    target_key = candidate
+                    target_info = info
+            if target_info is None:
+                return False
+            if not target_info.get("require_pop"):
+                return True
+            pop_key = target_info.get("pop_key")
+            if not pop_key or not ts_str or not req_nonce or not sig_hex:
+                return False
+            if not (16 <= len(req_nonce) <= 128) or len(sig_hex) != 64:
+                return False
+            try:
+                ts_val = int(ts_str)
+            except (TypeError, ValueError):
+                return False
+            if abs(now - ts_val) > 60.0:
+                return False
+            seen = target_info["seen_nonces"]
+            stale_n = [n for n, t0 in seen.items() if (now - t0) > 120.0]
+            for n in stale_n:
+                seen.pop(n, None)
+            if req_nonce in seen or len(seen) > 2048:
+                return False
+            body_hash = hashlib.sha256(body_bytes or b"").hexdigest()
+            canonical = f"{method.upper()}\n{path}\n{ts_val}\n{req_nonce}\n{body_hash}".encode("utf-8")
+            expected = hmac.new(pop_key, canonical, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(expected, sig_hex.lower()):
+                return False
+            seen[req_nonce] = now
+            return True
+
+    def is_valid_ext_token(self, tok):
+        return self.get_ext_token_info(tok) is not None
 
     def rotate_rsa(self):
         info = self.crypto.regenerate_keys()

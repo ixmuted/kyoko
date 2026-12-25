@@ -102,30 +102,43 @@ def build_handler_class(server_ref_obj):
             if not isinstance(body, dict) or body.get("step") != "verify":
                 self._send_json({"ok": False, "error": "Invalid handshake step."}, code=400)
                 return
-            valid = self.server_ref.verify_ext_challenge(
+            aes_key = self.server_ref.verify_ext_challenge_and_derive_key(
                 origin=origin,
                 nonce=body.get("nonce"),
                 ts=body.get("ts"),
                 challenge_mac=body.get("challenge_mac"),
                 client_nonce=body.get("client_nonce"),
+                client_pub_b64=body.get("client_pub"),
                 proof=body.get("proof"),
                 client_ip=cip,
             )
-            if not valid:
-                self.server_ref.audit("EXT_PAIR_FAILED", f"Invalid or replayed challenge from {cip} origin={origin}")
+            if not aes_key:
+                self.server_ref.audit("EXT_PAIR_FAILED", f"Invalid or replayed ECDH challenge from {cip} origin={origin}")
                 self._send_json({"ok": False, "error": "Handshake verification failed."}, code=403)
                 return
             ext_id = (urllib.parse.urlparse(origin).hostname or "").strip().lower()
-            ext_tok = self.server_ref.issue_ext_token(origin=origin, ext_id=ext_id)
-            self.server_ref.audit("EXT_PAIRED", f"Issued scoped token for ext={ext_id}")
+            pop_key = os.urandom(32)
+            ext_tok = self.server_ref.issue_ext_token(origin=origin, ext_id=ext_id, pop_key=pop_key, require_pop=True)
+            envelope = self.server_ref.encrypt_ext_handshake_bundle(
+                aes_key=aes_key,
+                origin=origin,
+                nonce=body.get("nonce"),
+                client_nonce=body.get("client_nonce"),
+                payload_dict={
+                    "token": ext_tok,
+                    "pop_key": base64.b64encode(pop_key).decode("ascii"),
+                    "scope": "extension",
+                    "expires_in": 86400,
+                    "torrent_engine_mode": st.get("torrent_engine_mode", "auto"),
+                },
+            )
+            self.server_ref.audit("EXT_PAIRED", f"Issued AES-256-GCM wrapped PoP token for ext={ext_id}")
             self._send_json({
                 "ok": True,
                 "app": "KYOKO",
                 "port": self.server_ref.port,
-                "token": ext_tok,
-                "scope": "extension",
-                "expires_in": 86400,
-                "torrent_engine_mode": st.get("torrent_engine_mode", "auto"),
+                "alg": "ECDH-P256+HKDF-SHA256+AES-256-GCM",
+                **envelope,
             }, code=200)
 
         def _handle_stream_upload(self):
@@ -251,6 +264,21 @@ def build_handler_class(server_ref_obj):
                 return
 
             raw = self.rfile.read(clen) if clen > 0 else b"{}"
+            if is_ext_scope:
+                ext_tok = (self.headers.get("X-Kyoko-Token", "") or "").strip()
+                pop_ok = self.server_ref.verify_ext_pop_signature(
+                    tok=ext_tok,
+                    method="POST",
+                    path=parsed.path,
+                    ts_str=(self.headers.get("X-Kyoko-Ts", "") or "").strip(),
+                    req_nonce=(self.headers.get("X-Kyoko-Nonce", "") or "").strip(),
+                    body_bytes=raw,
+                    sig_hex=(self.headers.get("X-Kyoko-Sig", "") or "").strip(),
+                )
+                if not pop_ok:
+                    self.server_ref.audit("EXT_POP_FAILED", f"Missing, invalid, or replayed PoP signature on {parsed.path}")
+                    self._send_json({"ok": False, "error": "Extension proof-of-possession signature failed."}, code=401)
+                    return
             try:
                 payload = json.loads(raw.decode("utf-8")) if raw else {}
             except Exception:
@@ -399,7 +427,7 @@ def build_handler_class(server_ref_obj):
                         "step": "challenge",
                         "app": "KYOKO",
                         "port": self.server_ref.port,
-                        "alg": "HMAC-SHA256",
+                        "alg": "ECDH-P256+HKDF-SHA256+AES-256-GCM",
                         **ch,
                     }, code=200)
                 elif is_loop and sec_site != "cross-site" and self._is_authorized(qs_pair):

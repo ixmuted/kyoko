@@ -142,6 +142,33 @@ def run_colab():
             f"kyoko.{ep}",
             lambda payload=None, _ep=ep: JSON(dispatch_api(manager, _ep, payload or {})),
         )
+    colab_output.register_callback(
+        "kyoko.security_logs",
+        lambda payload=None: JSON({"ok": True, "logs": http_srv.get_security_logs(), "entries": http_srv.get_security_logs()}),
+    )
+    colab_output.register_callback(
+        "kyoko.security_info",
+        lambda payload=None: JSON({
+            "ok": True,
+            "token_length": len(http_srv.token),
+            "token_preview": http_srv.token[:8] + "..." + http_srv.token[-8:],
+            "token_full": http_srv.token,
+            "bind_host": http_srv.bind_host,
+            "port": http_srv.port,
+            "lan_enabled": False,
+            "search_rate_limit": int(manager.settings.get("search_rate_limit", 1000)),
+            "api_rate_limit": int(manager.settings.get("api_rate_limit", 5000)),
+            "crypto": http_srv.crypto.get_public_info(),
+        }),
+    )
+    colab_output.register_callback(
+        "kyoko.rotate_token",
+        lambda payload=None: JSON({"ok": True, "token": http_srv.rotate_token()}),
+    )
+    colab_output.register_callback(
+        "kyoko.rotate_rsa",
+        lambda payload=None: JSON({"ok": True, "crypto": http_srv.rotate_rsa()}),
+    )
 
     def _colab_dl(payload=None):
         try:

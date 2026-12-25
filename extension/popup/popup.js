@@ -123,6 +123,11 @@ async function copyWithFeedback(text, btn, label) {
 }
 
 async function hubRequest(path, payload, timeoutMs = 5500) {
+  if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage && (!state.token || state.token.startsWith("kye_"))) {
+    const resp = await chrome.runtime.sendMessage({ type: "HUB_REQUEST", path, payload: payload || {}, timeoutMs });
+    if (resp && resp.ok) return resp.data || {};
+    throw new Error((resp && resp.error) || "Hub unreachable");
+  }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {

@@ -32,7 +32,7 @@ class TestKyokoV2Features(unittest.TestCase):
         self.assertFalse((ext / "workspace.html").exists())
         self.assertFalse((ext / "workspace.js").exists())
         bg = (ext / "background" / "service_worker.js").read_text(encoding="utf-8")
-        self.assertIn('.toLowerCase() === "kyoko"', bg)
+        self.assertIn('.toLowerCase() !== "kyoko"', bg)
         self.assertIn("/workstation", bg)
         popup_html = (ext / "popup" / "popup.html").read_text(encoding="utf-8")
         self.assertIn("icons/icon48.png", popup_html)
