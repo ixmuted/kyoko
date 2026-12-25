@@ -152,7 +152,6 @@ def run_colab():
             "ok": True,
             "token_length": len(http_srv.token),
             "token_preview": http_srv.token[:8] + "..." + http_srv.token[-8:],
-            "token_full": http_srv.token,
             "bind_host": http_srv.bind_host,
             "port": http_srv.port,
             "lan_enabled": False,

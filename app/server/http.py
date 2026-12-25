@@ -475,6 +475,21 @@ class KyokoHttpServer:
                     pkey = rsa.generate_private_key(public_exponent=65537, key_size=2048)
                     subj = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "KYOKO Local LAN")])
                     now_utc = _dt.datetime.now(_dt.timezone.utc)
+                    import socket as _sock
+                    sans = [
+                        x509.DNSName("localhost"),
+                        x509.IPAddress(_ipaddr.ip_address("127.0.0.1")),
+                    ]
+                    seen_ips = {"127.0.0.1"}
+                    try:
+                        with _sock.socket(_sock.AF_INET, _sock.SOCK_DGRAM) as _ps:
+                            _ps.connect(("8.8.8.8", 80))
+                            lan_ip = _ps.getsockname()[0]
+                            if lan_ip and lan_ip not in seen_ips:
+                                sans.append(x509.IPAddress(_ipaddr.ip_address(lan_ip)))
+                                seen_ips.add(lan_ip)
+                    except OSError:
+                        pass
                     cert = (
                         x509.CertificateBuilder()
                         .subject_name(subj)
@@ -483,13 +498,7 @@ class KyokoHttpServer:
                         .serial_number(x509.random_serial_number())
                         .not_valid_before(now_utc - _dt.timedelta(days=1))
                         .not_valid_after(now_utc + _dt.timedelta(days=365))
-                        .add_extension(
-                            x509.SubjectAlternativeName([
-                                x509.DNSName("localhost"),
-                                x509.IPAddress(_ipaddr.ip_address("127.0.0.1")),
-                            ]),
-                            critical=False,
-                        )
+                        .add_extension(x509.SubjectAlternativeName(sans), critical=False)
                         .sign(pkey, hashes.SHA256())
                     )
                     with open(key_path, "wb") as kf:

@@ -41,12 +41,83 @@ DASH_JS_WEBRTC = r"""
     }
   }
 
+  var _wtClientPromise = null, _wtTorrents = Object.create(null);
+  function _getWebTorrentClient() {
+    if (_privacyMasksIp()) return Promise.resolve(null);
+    if (_wtClientPromise) return _wtClientPromise;
+    _wtClientPromise = import('/static/webtorrent.min.js').then(function (mod) {
+      var WT = (mod && mod.default) || mod;
+      if (typeof WT !== 'function') return null;
+      var client = new WT({
+        tracker: {
+          rtcConfig: {
+            iceServers: [
+              { urls: 'stun:stun.l.google.com:19302' },
+              { urls: 'stun:global.stun.twilio.com:3478' }
+            ]
+          },
+          announce: WR_TRACKERS
+        }
+      });
+      if (client && client.on) client.on('error', function () {});
+      return client;
+    }).catch(function () { return null; });
+    return _wtClientPromise;
+  }
+
   window.KyokoWebRTC = {
     announce: async function (item, onUpdate) {
       if (_privacyMasksIp()) return;
       var h = extractInfoHash(item.info_hash || item.magnet || item.source || '');
       if (!/^[a-fA-F0-9]{40}$/.test(h) || typeof WebSocket === 'undefined') return;
       h = h.toLowerCase();
+
+      if (!_wtTorrents[h]) {
+        var wtClient = await _getWebTorrentClient();
+        if (wtClient && !_wtTorrents[h]) {
+          try {
+            var magUri = (item.magnet && /^magnet:\?/i.test(item.magnet))
+              ? item.magnet
+              : ('magnet:?xt=urn:btih:' + h + WR_TRACKERS.map(function (t) { return '&tr=' + encodeURIComponent(t); }).join(''));
+            var tor = wtClient.add(magUri, { announce: WR_TRACKERS });
+            var entry = { torrent: tor, timer: null };
+            _wtTorrents[h] = entry;
+            var pushState = function (overrideStatus) {
+              var tot = Math.max(0, Number(tor.length || 0));
+              var done = Math.max(0, Number(tor.downloaded || 0));
+              if (tor.name) item.name = String(tor.name).slice(0, 220);
+              item.total_bytes = tot;
+              item.done_bytes = done;
+              item.pct = tot > 0 ? Math.max(0, Math.min(100, Number((tor.progress * 100).toFixed(1)))) : 0;
+              item.dl_speed = Math.max(0, Math.round(Number(tor.downloadSpeed || 0)));
+              item.ul_speed = Math.max(0, Math.round(Number(tor.uploadSpeed || 0)));
+              item.peers = Math.max(0, Number(tor.numPeers || 0));
+              item.seeders = Math.max(item.seeders || 0, item.peers);
+              item.status = overrideStatus || (tor.done ? 'complete' : 'webrtc');
+              item.note = tor.done ? 'Completed via WebRTC' : ('WebRTC active (' + item.peers + ' peer' + (item.peers === 1 ? '' : 's') + ')');
+              if (onUpdate) onUpdate(item);
+            };
+            tor.on('metadata', function () { pushState(); });
+            tor.on('wire', function () { pushState(); });
+            tor.on('done', function () {
+              pushState('complete');
+              if (entry.timer) { clearInterval(entry.timer); entry.timer = null; }
+            });
+            tor.on('error', function (err) {
+              item.note = String((err && err.message) || 'WebRTC error').slice(0, 120);
+              if (onUpdate) onUpdate(item);
+            });
+            entry.timer = setInterval(function () {
+              if (!_wtTorrents[h]) { clearInterval(entry.timer); return; }
+              pushState();
+            }, 1000);
+            return;
+          } catch (e) {}
+        }
+      } else {
+        return;
+      }
+
       var now = Date.now();
       var targets = WR_TRACKERS.filter(function (url) {
         var key = h + '@' + url;
@@ -102,8 +173,100 @@ DASH_JS_WEBRTC = r"""
         }
       });
     },
+    addTorrentFile: async function (fileObj, item, onUpdate) {
+      if (_privacyMasksIp() || !fileObj) return false;
+      var wtClient = await _getWebTorrentClient();
+      if (!wtClient) return false;
+      try {
+        var tor = wtClient.add(fileObj, { announce: WR_TRACKERS });
+        var boundKey = '';
+        var entry = { torrent: tor, timer: null };
+        var bindHash = function () {
+          var ih = extractInfoHash(tor.infoHash || '');
+          if (ih && !boundKey) {
+            boundKey = ih.toLowerCase();
+            item.info_hash = boundKey;
+            item.magnet = tor.magnetURI || buildMagnet(boundKey, tor.name || item.name);
+            _wtTorrents[boundKey] = entry;
+          }
+        };
+        var pushState = function (overrideStatus) {
+          bindHash();
+          var tot = Math.max(0, Number(tor.length || 0));
+          var done = Math.max(0, Number(tor.downloaded || 0));
+          if (tor.name) item.name = String(tor.name).slice(0, 220);
+          item.total_bytes = tot;
+          item.done_bytes = done;
+          item.pct = tot > 0 ? Math.max(0, Math.min(100, Number((tor.progress * 100).toFixed(1)))) : 0;
+          item.dl_speed = Math.max(0, Math.round(Number(tor.downloadSpeed || 0)));
+          item.ul_speed = Math.max(0, Math.round(Number(tor.uploadSpeed || 0)));
+          item.peers = Math.max(0, Number(tor.numPeers || 0));
+          item.seeders = Math.max(item.seeders || 0, item.peers);
+          item.status = overrideStatus || (tor.done ? 'complete' : 'webrtc');
+          item.note = tor.done ? 'Completed via WebRTC' : ('WebRTC active (' + item.peers + ' peer' + (item.peers === 1 ? '' : 's') + ')');
+          if (onUpdate) onUpdate(item);
+        };
+        tor.on('infoHash', bindHash);
+        tor.on('metadata', function () { pushState(); });
+        tor.on('wire', function () { pushState(); });
+        tor.on('done', function () {
+          pushState('complete');
+          if (entry.timer) { clearInterval(entry.timer); entry.timer = null; }
+        });
+        tor.on('error', function (err) {
+          item.status = 'error';
+          item.note = String((err && err.message) || 'WebRTC error').slice(0, 120);
+          if (onUpdate) onUpdate(item);
+        });
+        entry.timer = setInterval(function () {
+          if (boundKey && !_wtTorrents[boundKey]) { clearInterval(entry.timer); return; }
+          pushState();
+        }, 1000);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    },
+    saveFile: function (hash, onDone) {
+      var h = extractInfoHash(hash || '').toLowerCase();
+      var entry = _wtTorrents[h];
+      if (!entry || !entry.torrent || !Array.isArray(entry.torrent.files) || !entry.torrent.files.length) {
+        if (onDone) onDone(false, 'No downloaded WebRTC files available yet.');
+        return;
+      }
+      var files = entry.torrent.files, doneCount = 0;
+      files.forEach(function (f) {
+        try {
+          if (typeof f.blob === 'function') {
+            f.blob().then(function (b) {
+              var u = URL.createObjectURL(b);
+              var a = document.createElement('a'); a.href = u; a.download = f.name || 'download.bin';
+              document.body.appendChild(a); a.click(); a.remove();
+              setTimeout(function () { URL.revokeObjectURL(u); }, 4000);
+              if (++doneCount === files.length && onDone) onDone(true);
+            }).catch(function () { if (++doneCount === files.length && onDone) onDone(false); });
+          } else if (typeof f.getBlobURL === 'function') {
+            f.getBlobURL(function (err, url) {
+              if (!err && url) {
+                var a = document.createElement('a'); a.href = url; a.download = f.name || 'download.bin';
+                document.body.appendChild(a); a.click(); a.remove();
+              }
+              if (++doneCount === files.length && onDone) onDone(!err);
+            });
+          }
+        } catch (e) { if (onDone) onDone(false, String(e)); }
+      });
+    },
     stop: function (hash) {
-      var h = extractInfoHash(hash || '');
+      var h = extractInfoHash(hash || '').toLowerCase();
+      Object.keys(_wtTorrents).forEach(function (k) {
+        if (!h || k === h) {
+          var ent = _wtTorrents[k];
+          if (ent.timer) clearInterval(ent.timer);
+          try { if (ent.torrent && ent.torrent.destroy) ent.torrent.destroy(); } catch (e) {}
+          delete _wtTorrents[k];
+        }
+      });
       Object.keys(wrSockets).forEach(function (k) {
         if (!h || k.indexOf(h + '@') === 0) {
           try { wrSockets[k].close(); } catch (e) {}
@@ -171,15 +334,46 @@ DASH_JS_QUEUE = r"""
   function jobHash(j) { return j.info_hash || extractInfoHash(j.magnet || j.source || ''); }
   function jobMagnet(j) { return j.magnet || (j.source && /^magnet:/i.test(j.source) ? j.source : buildMagnet(jobHash(j), j.name)); }
 
+  var _wrUiSyncTimer = null;
+  function _persistWrUpdate(updated) {
+    var cur = loadWr(), changed = false;
+    cur.forEach(function (x) {
+      if (x.id === updated.id) {
+        if (updated.name) x.name = updated.name;
+        if (updated.info_hash) x.info_hash = updated.info_hash;
+        if (updated.magnet) x.magnet = updated.magnet;
+        if (updated.status) x.status = updated.status;
+        if (updated.pct != null) x.pct = updated.pct;
+        if (updated.done_bytes != null) x.done_bytes = updated.done_bytes;
+        if (updated.total_bytes != null) x.total_bytes = updated.total_bytes;
+        if (updated.dl_speed != null) x.dl_speed = updated.dl_speed;
+        if (updated.ul_speed != null) x.ul_speed = updated.ul_speed;
+        x.seeders = updated.seeders; x.peers = updated.peers; x.note = updated.note;
+        changed = true;
+      }
+    });
+    if (changed) {
+      saveWr(cur);
+      if (!_wrUiSyncTimer) {
+        _wrUiSyncTimer = setTimeout(function () {
+          _wrUiSyncTimer = null;
+          if (connState === 'offline') enterWebRtcFallback();
+          else if (st && Array.isArray(st.jobs)) {
+            var latest = loadWr(), map = Object.create(null);
+            latest.forEach(function (w) { map[w.id] = w; });
+            var nextJobs = st.jobs.map(function (j) { return j.is_webrtc && map[j.id] ? Object.assign({ is_webrtc: true }, map[j.id]) : j; });
+            st = Object.assign({}, st, { jobs: nextJobs });
+            updateTabCounts(nextJobs); syncSidebar(nextJobs, st); renderQueue();
+          }
+        }, 250);
+      }
+    }
+  }
   function announceActiveWr(list) {
     if (!window.KyokoWebRTC) return;
     (list || []).forEach(function (w) {
       if (w.status === 'webrtc') {
-        window.KyokoWebRTC.announce(w, function (updated) {
-          var cur = loadWr();
-          cur.forEach(function (x) { if (x.id === updated.id) { x.seeders = updated.seeders; x.peers = updated.peers; x.note = updated.note; } });
-          saveWr(cur);
-        });
+        window.KyokoWebRTC.announce(w, _persistWrUpdate);
       }
     });
   }
@@ -228,11 +422,13 @@ DASH_JS_QUEUE = r"""
     announceActiveWr(wr);
     var actCnt = wr.filter(function (j) { return j.status !== 'paused' && j.status !== 'complete'; }).length;
     var peers = wr.reduce(function (a, j) { return a + Number(j.peers || 0); }, 0);
-    if (el('kDl')) el('kDl').textContent = '0 B/s'; if (el('kUl')) el('kUl').textContent = '0 B/s';
+    var aggDl = wr.reduce(function (a, j) { return a + Number(j.dl_speed || 0); }, 0);
+    var aggUl = wr.reduce(function (a, j) { return a + Number(j.ul_speed || 0); }, 0);
+    if (el('kDl')) el('kDl').textContent = fmtRate(aggDl); if (el('kUl')) el('kUl').textContent = fmtRate(aggUl);
     if (el('kAct')) el('kAct').textContent = peers + ' peers \u00b7 ' + wr.filter(function (j) { return j.status === 'queued'; }).length + ' queued';
     if (el('kActN')) el('kActN').textContent = actCnt; if (el('kActOf')) el('kActOf').textContent = 'of ' + wr.length;
-    drawSpark([0, 0]); st = { jobs: wr, categories: ['Default', 'WebRTC'] };
-    updateTabCounts(wr); syncSidebar(wr); renderQueue();
+    drawSpark([0, aggDl]); st = { jobs: wr, agg_dl: aggDl, agg_ul: aggUl, categories: ['Default', 'WebRTC'] };
+    updateTabCounts(wr); syncSidebar(wr, st); renderQueue();
   }
   function updateTabCounts(jobs) {
     var c = { all: jobs.length, active: 0, paused: 0, done: 0, error: 0 };
@@ -383,7 +579,7 @@ DASH_JS_QUEUE = r"""
     var inspBtn = j.is_webrtc ? '' : '<button class="icon-btn sm" type="button" data-inspect="' + esc(j.id) + '" title="Transfer details" aria-label="Transfer details">' + I('sliders-horizontal', 16) + '</button>';
     var prog = (j.status === 'complete' || isMin) ? '' : '<div class="progress ' + pCls + '"><span style="width:' + pct + '%"></span></div>';
     var pathHtml = shouldShowPath(j, lv) ? '<div class="job-path" title="' + esc(j.job_dir) + '">' + esc(j.job_dir) + '</div>' : '';
-    var note = (j.status === 'error' && j.note) ? '<div class="job-note">' + esc(j.note) + '</div>' : '';
+    var note = ((j.status === 'error' || j.is_webrtc) && j.note) ? '<div class="job-note">' + esc(j.note) + '</div>' : '';
     var dCls = lv !== 'balanced' ? ' detail-' + lv : '';
     return '<div class="job st-' + stt[1] + dCls + (selected.has(j.id) ? ' selected' : '') + '" data-id="' + esc(j.id) + '">' +
       (j.is_webrtc ? '' : '<span class="job-check"><input type="checkbox" data-sel="' + esc(j.id) + '"' + (selected.has(j.id) ? ' checked' : '') + ' aria-label="Select transfer"></span>') +
@@ -436,7 +632,7 @@ DASH_JS_QUEUE = r"""
         if (pathEl.textContent !== String(j.job_dir)) { pathEl.textContent = j.job_dir; pathEl.setAttribute('title', j.job_dir); }
       } else if (pathEl) pathEl.remove();
       var noteEl = infoEl.querySelector('.job-note');
-      if (j.status === 'error' && j.note) {
+      if ((j.status === 'error' || j.is_webrtc) && j.note) {
         if (!noteEl) { noteEl = document.createElement('div'); noteEl.className = 'job-note'; infoEl.appendChild(noteEl); }
         if (noteEl.textContent !== String(j.note)) noteEl.textContent = j.note;
       } else if (noteEl) noteEl.remove();
@@ -1069,7 +1265,13 @@ DASH_JS_DRAWERS = r"""
     if (!files.length) return;
     if (connState === 'offline' || getEnginePref() === 'webtorrent') {
       var wr = loadWr();
-      files.forEach(function (f) { wr.unshift({ id: 'wr_' + _randId(10), name: f.name, status: 'webrtc', category: 'WebRTC', pct: 0, done_bytes: 0, total_bytes: f.size, dl_speed: 0, ul_speed: 0, is_webrtc: true }); });
+      files.forEach(function (f) {
+        var wrItem = { id: 'wr_' + _randId(10), name: f.name, status: 'webrtc', category: 'WebRTC', pct: 0, done_bytes: 0, total_bytes: f.size, dl_speed: 0, ul_speed: 0, peers: 0, seeders: 0, is_webrtc: true, note: 'Starting WebRTC\u2026' };
+        wr.unshift(wrItem);
+        if (window.KyokoWebRTC && typeof window.KyokoWebRTC.addTorrentFile === 'function') {
+          window.KyokoWebRTC.addTorrentFile(f, wrItem, _persistWrUpdate);
+        }
+      });
       saveWr(wr); if (connState === 'offline') enterWebRtcFallback(); else poll();
       toast('Queued ' + files.length + ' .torrent file(s) in WebRTC Hub', 'success'); return;
     }
@@ -1299,7 +1501,19 @@ DASH_JS_DRAWERS = r"""
     if (t.dataset.iback) { inspTab = 'menu'; renderInspBody(); return; }
     if (t.dataset.itab) { inspTab = t.dataset.itab; renderInspBody(); return; }
     if (t.dataset.inspect) { openInspector(t.dataset.inspect); return; }
-    if (t.dataset.job) return t.dataset.job === 'save' ? saveToDevice([t.dataset.id], 'kyoko_' + t.dataset.id + '.zip') : run(t.dataset.job, t.dataset.id);
+    if (t.dataset.job) {
+      if (t.dataset.job === 'save') {
+        var sj = jobById(t.dataset.id);
+        if (sj && sj.is_webrtc && window.KyokoWebRTC && typeof window.KyokoWebRTC.saveFile === 'function') {
+          window.KyokoWebRTC.saveFile(jobHash(sj), function (ok, err) {
+            toast(ok ? 'Saving downloaded WebRTC file(s)' : (err || 'No WebRTC files available yet'), ok ? 'success' : 'error');
+          });
+          return;
+        }
+        return saveToDevice([t.dataset.id], 'kyoko_' + t.dataset.id + '.zip');
+      }
+      return run(t.dataset.job, t.dataset.id);
+    }
     if (t.dataset.kebab) return kebab(t, t.dataset.kebab);
     if (t.dataset.i) return inspAction(t.dataset.i);
     if (t.dataset.tab) { tab = t.dataset.tab; page = 1; $$('[data-tab]').forEach(function (b) { var on = b.dataset.tab === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); }); renderQueue(); return; }

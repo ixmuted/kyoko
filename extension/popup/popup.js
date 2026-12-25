@@ -149,131 +149,270 @@ const HubAPI = {
   poll: () => hubRequest("/api/poll", {}),
   add: (payload) => hubRequest("/api/add", payload, 15000),
   controlJob: (jobId, action) => hubRequest("/api/action", { action, job_id: jobId }),
-  search: (query, page = 1) => {
+  search: (query, page = 1, opts = {}) => {
     const q = String(query || "").trim();
-    return /^https?:\/\//i.test(q)
-      ? hubRequest("/api/action", { action: "search_custom_url", url: q }, 12000)
-      : hubRequest("/api/action", { action: "search", query: q, source: "all", sort_by: "seeders", page, page_size: 12, min_seeders: 0 }, 12000);
+    if (/^https?:\/\//i.test(q)) {
+      return hubRequest("/api/action", { action: "search_custom_url", url: q }, 12000);
+    }
+    const sMode = ["auto", "min", "max"].includes(opts.seeders_mode) ? opts.seeders_mode : "auto";
+    const sVal = Math.max(0, Number(opts.seeders_val) || 0);
+    return hubRequest("/api/action", {
+      action: "search",
+      query: q,
+      source: opts.source || "all",
+      sort_by: opts.sort_by || "seeders",
+      page,
+      page_size: 12,
+      seeders_mode: sMode,
+      min_seeders: sMode === "min" ? sVal : 0,
+      max_seeders: sMode === "max" ? sVal : 0,
+    }, 12000);
   },
   updateSettings: (patch) => hubRequest("/api/settings", patch),
 };
 
-async function fetchJsonWithTimeout(url, ms = 5500) {
+async function fetchTextWithTimeout(url, opts = {}, ms = 5500) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
   try {
-    const res = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
+    const res = await fetch(url, { ...opts, signal: ctrl.signal, cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    return await res.text();
   } finally {
     clearTimeout(t);
   }
 }
 
-async function standaloneSearch(query) {
+async function fetchJsonWithTimeout(url, ms = 5500, opts = {}) {
+  const raw = (await fetchTextWithTimeout(url, opts, ms)).trimStart();
+  if (!raw.startsWith("[") && !raw.startsWith("{")) throw new Error("Non-JSON response");
+  return JSON.parse(raw);
+}
+
+function tokensMatch(text, query) {
+  const toks = String(query || "").toLowerCase().split(/[\s._\-/]+/).filter(Boolean);
+  if (!toks.length) return true;
+  const hay = String(text || "").toLowerCase();
+  return toks.every((t) => hay.includes(t));
+}
+
+function parseRssItems(xmlText) {
+  try {
+    const doc = new DOMParser().parseFromString(xmlText, "text/xml");
+    if (doc.querySelector("parsererror")) return [];
+    return [...doc.querySelectorAll("item")];
+  } catch (_e) {
+    return [];
+  }
+}
+
+function xmlChildText(node, localName) {
+  for (const el of node.children) {
+    if (el.localName === localName || el.tagName === localName) return String(el.textContent || "").trim();
+  }
+  return "";
+}
+
+async function standaloneSearch(query, opts = {}) {
   const q = String(query || "").trim();
   const enc = encodeURIComponent(q);
-  const providers = [
-    async () => {
+  const srcFilter = String(opts.source || "all").toLowerCase();
+  const sortBy = String(opts.sort_by || "seeders").toLowerCase();
+  const sMode = ["auto", "min", "max"].includes(opts.seeders_mode) ? opts.seeders_mode : "auto";
+  const sVal = Math.max(0, Number(opts.seeders_val) || 0);
+
+  const bySource = {
+    apibay: async () => {
       const data = await fetchJsonWithTimeout(`https://apibay.org/q.php?q=${enc}`);
       if (!Array.isArray(data)) return [];
-      return data.slice(0, 30).map((row) => {
+      return data.slice(0, 60).map((row) => {
         const ih = String(row.info_hash || "").trim();
         const name = String(row.name || "").trim();
         if (!isValidInfoHash(ih) || ih === "0".repeat(40) || !name) return null;
-        return {
-          name,
-          magnet: buildMagnetFromHash(ih, name),
-          info_hash: ih.toLowerCase(),
-          size: Number(row.size) || 0,
-          seeders: Number(row.seeders) || 0,
-          source: "APIBay",
-        };
+        return { name, magnet: buildMagnetFromHash(ih, name), info_hash: ih.toLowerCase(), size: Number(row.size) || 0, seeders: Number(row.seeders) || 0, leechers: Number(row.leechers) || 0, source: "APIBay" };
       }).filter(Boolean);
     },
-    async () => {
-      const data = await fetchJsonWithTimeout(`https://torrents-csv.com/service/search?q=${enc}&size=25`);
+    knaben: async () => {
+      const data = await fetchJsonWithTimeout("https://api.knaben.org/v1", 6000, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: q, size: 60, from: 0, order_by: "seeders", order_direction: "desc" }),
+      });
+      return (Array.isArray(data && data.hits) ? data.hits : []).slice(0, 60).map((row) => {
+        const name = String(row.title || "").trim();
+        const rawIh = String(row.hash || "").trim();
+        const ih = isValidInfoHash(rawIh) ? rawIh.toLowerCase() : "";
+        const rawMag = String(row.magnetUrl || "").trim();
+        const mag = isSafeTorrentUrl(rawMag) ? rawMag : buildMagnetFromHash(ih, name);
+        if (!name || !mag) return null;
+        return { name, magnet: mag, info_hash: ih, size: Number(row.bytes) || 0, seeders: Number(row.seeders) || 0, leechers: Number(row.peers) || 0, source: "Knaben" };
+      }).filter(Boolean);
+    },
+    torrentscsv: async () => {
+      const data = await fetchJsonWithTimeout(`https://torrents-csv.com/service/search?q=${enc}&size=60`);
       const rows = Array.isArray(data && data.torrents) ? data.torrents : (Array.isArray(data) ? data : []);
-      return rows.slice(0, 25).map((row) => {
+      return rows.slice(0, 60).map((row) => {
         const ih = String(row.infohash || "").trim();
         const name = String(row.name || "").trim();
         if (!isValidInfoHash(ih) || !name) return null;
-        return {
-          name,
-          magnet: buildMagnetFromHash(ih, name),
-          info_hash: ih.toLowerCase(),
-          size: Number(row.size_bytes) || 0,
-          seeders: Number(row.seeders) || 0,
-          source: "Torrents-CSV",
-        };
+        return { name, magnet: buildMagnetFromHash(ih, name), info_hash: ih.toLowerCase(), size: Number(row.size_bytes) || 0, seeders: Number(row.seeders) || 0, leechers: Number(row.leechers) || 0, source: "Torrents-CSV" };
       }).filter(Boolean);
     },
-    async () => {
-      const data = await fetchJsonWithTimeout(`https://bitsearch.eu/api/v1/search?q=${enc}&sort=seeders&limit=25`);
+    bitsearch: async () => {
+      const data = await fetchJsonWithTimeout(`https://bitsearch.eu/api/v1/search?q=${enc}&sort=seeders&limit=60`);
       const rows = Array.isArray(data && data.results) ? data.results : (Array.isArray(data) ? data : []);
-      return rows.slice(0, 25).map((row) => {
+      return rows.slice(0, 60).map((row) => {
         const name = String(row.title || row.name || "").trim();
         const rawIh = String(row.infohash || row.info_hash || "").trim();
         const ih = isValidInfoHash(rawIh) ? rawIh.toLowerCase() : "";
         const rawMag = String(row.magnet || "").trim();
         const mag = isSafeTorrentUrl(rawMag) ? rawMag : buildMagnetFromHash(ih, name);
         if (!name || !mag) return null;
-        return {
-          name,
-          magnet: mag,
-          info_hash: ih,
-          size: Number(row.size) || 0,
-          seeders: Number(row.seeders) || 0,
-          source: "BitSearch",
-        };
+        return { name, magnet: mag, info_hash: ih, size: Number(row.size) || 0, seeders: Number(row.seeders) || 0, leechers: Number(row.leechers) || 0, source: "BitSearch" };
       }).filter(Boolean);
     },
-    async () => {
+    solidtorrents: async () => {
+      const data = await fetchJsonWithTimeout(`https://solidtorrents.to/api/v1/search?q=${enc}&sort=seeders&page=1`);
+      return (Array.isArray(data && data.results) ? data.results : []).slice(0, 50).map((row) => {
+        const name = String(row.title || "").trim();
+        const rawIh = String(row.infohash || "").trim();
+        const ih = isValidInfoHash(rawIh) ? rawIh.toLowerCase() : "";
+        const rawMag = String(row.magnet || "").trim();
+        const mag = isSafeTorrentUrl(rawMag) ? rawMag : buildMagnetFromHash(ih, name);
+        const sw = row.swarm || {};
+        if (!name || !mag) return null;
+        return { name, magnet: mag, info_hash: ih, size: Number(row.size) || 0, seeders: Number(sw.seeders) || 0, leechers: Number(sw.leechers) || 0, source: "SolidTorrents" };
+      }).filter(Boolean);
+    },
+    archive: async () => {
       const data = await fetchJsonWithTimeout(
-        `https://archive.org/advancedsearch.php?q=${enc}+AND+format%3A%22Archive+BitTorrent%22&fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=downloads&rows=15&page=1&output=json`
+        `https://archive.org/advancedsearch.php?q=${enc}+AND+format%3A%22Archive+BitTorrent%22&fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=downloads&rows=40&page=1&output=json`
       );
       const docs = (data && data.response && Array.isArray(data.response.docs)) ? data.response.docs : [];
       return docs.map((d) => {
         const ident = String(d.identifier || "").trim();
         const title = String(d.title || ident).trim();
-        if (!ident) return null;
-        return {
-          name: title,
-          magnet: `https://archive.org/download/${encodeURIComponent(ident)}/${encodeURIComponent(ident)}_archive.torrent`,
-          info_hash: "",
-          size: Number(d.item_size) || 0,
-          seeders: Math.max(1, Math.floor((Number(d.downloads) || 1) / 50)),
-          source: "Internet Archive",
-        };
+        if (!ident || ident.includes("/") || ident.includes("..")) return null;
+        return { name: title, magnet: `https://archive.org/download/${encodeURIComponent(ident)}/${encodeURIComponent(ident)}_archive.torrent`, info_hash: "", size: Number(d.item_size) || 0, seeders: Math.max(1, Math.floor((Number(d.downloads) || 1) / 50)), leechers: 0, source: "Internet Archive" };
       }).filter(Boolean);
     },
-    async () => {
-      const data = await fetchJsonWithTimeout(`https://yts.mx/api/v2/list_movies.json?query_term=${enc}&limit=10`);
-      const movies = (data && data.data && Array.isArray(data.data.movies)) ? data.data.movies : [];
+    yts: async () => {
+      for (const host of ["yts.lt", "yts.am", "yts.bz", "yts.mx"]) {
+        try {
+          const data = await fetchJsonWithTimeout(`https://${host}/api/v2/list_movies.json?query_term=${enc}&limit=30`, 4500);
+          const movies = (data && data.data && Array.isArray(data.data.movies)) ? data.data.movies : [];
+          const out = [];
+          for (const mv of movies) {
+            const title = `${mv.title || ""} (${mv.year || ""})`.trim();
+            for (const t of (Array.isArray(mv.torrents) ? mv.torrents : []).slice(0, 4)) {
+              const h = String(t.hash || "").trim();
+              if (!isValidInfoHash(h)) continue;
+              const qlabel = `${title} [${t.quality || ""} ${t.type || ""}]`.trim();
+              out.push({ name: qlabel, magnet: buildMagnetFromHash(h, qlabel), info_hash: h.toLowerCase(), size: Number(t.size_bytes) || 0, seeders: Number(t.seeds) || 0, leechers: Number(t.peers) || 0, source: "YTS" });
+            }
+          }
+          if (out.length || (data && data.status === "ok")) return out;
+        } catch (_e) {}
+      }
+      throw new Error("YTS unreachable");
+    },
+    nyaa: async () => {
+      for (const base of ["https://nyaa.si", "https://nyaa.land"]) {
+        try {
+          const xml = await fetchTextWithTimeout(`${base}/?page=rss&q=${enc}&c=0_0&f=0&p=1`, {}, 5000);
+          const out = [];
+          for (const it of parseRssItems(xml).slice(0, 60)) {
+            const name = xmlChildText(it, "title");
+            const ih = xmlChildText(it, "infoHash");
+            if (!isValidInfoHash(ih) || !name) continue;
+            out.push({ name, magnet: buildMagnetFromHash(ih, name), info_hash: ih.toLowerCase(), size: 0, seeders: Number(xmlChildText(it, "seeders")) || 0, leechers: Number(xmlChildText(it, "leechers")) || 0, source: "Nyaa" });
+          }
+          if (out.length) return out;
+        } catch (_e) {}
+      }
+      throw new Error("Nyaa unreachable");
+    },
+    eztv: async () => {
+      for (const base of ["https://eztvx.to", "https://eztv.re"]) {
+        try {
+          const data = await fetchJsonWithTimeout(`${base}/api/get-torrents?limit=80&page=1`, 5000);
+          const rows = Array.isArray(data && data.torrents) ? data.torrents : [];
+          const out = [];
+          for (const row of rows) {
+            const name = String(row.title || row.filename || "").trim();
+            if (!name || !tokensMatch(name, q)) continue;
+            const ih = String(row.hash || "").trim();
+            const rawMag = String(row.magnet_url || "").trim();
+            const mag = isSafeTorrentUrl(rawMag) ? rawMag : buildMagnetFromHash(ih, name);
+            if (!mag) continue;
+            out.push({ name, magnet: mag, info_hash: isValidInfoHash(ih) ? ih.toLowerCase() : "", size: Number(row.size_bytes) || 0, seeders: Number(row.seeds) || 0, leechers: Number(row.peers) || 0, source: "EZTV" });
+          }
+          return out.slice(0, 40);
+        } catch (_e) {}
+      }
+      throw new Error("EZTV unreachable");
+    },
+    subsplease: async () => {
+      const data = await fetchJsonWithTimeout(`https://subsplease.org/api/?f=search&tz=UTC&s=${enc}`, 5000);
       const out = [];
-      for (const mv of movies) {
-        const title = `${mv.title || ""} (${mv.year || ""})`.trim();
-        for (const t of (Array.isArray(mv.torrents) ? mv.torrents : []).slice(0, 2)) {
-          const h = String(t.hash || "").trim();
-          if (!isValidInfoHash(h)) continue;
-          const qlabel = `${title} [${t.quality || ""} ${t.type || ""}]`.trim();
-          out.push({
-            name: qlabel,
-            magnet: buildMagnetFromHash(h, qlabel),
-            info_hash: h.toLowerCase(),
-            size: Number(t.size_bytes) || 0,
-            seeders: Number(t.seeds) || 0,
-            source: "YTS",
-          });
+      if (data && typeof data === "object" && !Array.isArray(data)) {
+        for (const [k, entry] of Object.entries(data).slice(0, 40)) {
+          if (!entry || typeof entry !== "object") continue;
+          const show = String(entry.show || k).trim();
+          const ep = String(entry.episode || "").trim();
+          for (const dl of (Array.isArray(entry.downloads) ? entry.downloads : []).slice(0, 3)) {
+            const mag = String(dl.magnet || "").trim();
+            if (!isSafeTorrentUrl(mag)) continue;
+            const name = ep ? `[SubsPlease] ${show} - ${ep} (${dl.res || ""}p)` : `[SubsPlease] ${show} (${dl.res || ""}p)`;
+            out.push({ name, magnet: mag, info_hash: "", size: 0, seeders: 1, leechers: 0, source: "SubsPlease" });
+          }
         }
       }
       return out;
     },
-  ];
+    tokyotosho: async () => {
+      const xml = await fetchTextWithTimeout(`https://www.tokyotosho.info/rss.php?terms=${enc}`, {}, 5000);
+      const out = [];
+      for (const it of parseRssItems(xml).slice(0, 50)) {
+        const name = xmlChildText(it, "title");
+        const desc = xmlChildText(it, "description");
+        const m = desc.match(/magnet:\?xt=urn:btih:[a-zA-Z0-9]{32,40}[^"'<>\s]*/i);
+        const mag = m ? m[0] : xmlChildText(it, "link");
+        if (name && isSafeTorrentUrl(mag)) out.push({ name, magnet: mag, info_hash: "", size: 0, seeders: 0, leechers: 0, source: "TokyoTosho" });
+      }
+      return out;
+    },
+    distrowatch: async () => {
+      const xml = await fetchTextWithTimeout("https://distrowatch.com/news/torrents.xml", {}, 5000);
+      return parseRssItems(xml).slice(0, 50).map((it) => {
+        const name = xmlChildText(it, "title");
+        if (!name || !tokensMatch(name, q)) return null;
+        const encEl = it.querySelector("enclosure");
+        const link = (encEl && encEl.getAttribute("url")) || xmlChildText(it, "link");
+        if (!isSafeTorrentUrl(link)) return null;
+        return { name, magnet: link, info_hash: "", size: Number(encEl && encEl.getAttribute("length")) || 0, seeders: 1, leechers: 0, source: "DistroWatch" };
+      }).filter(Boolean);
+    },
+    linuxtracker: async () => {
+      const xml = await fetchTextWithTimeout("https://linuxtracker.org/rss_torrents.php?feed=dl", {}, 5000);
+      return parseRssItems(xml).slice(0, 50).map((it) => {
+        const name = xmlChildText(it, "title");
+        if (!name || !tokensMatch(name, q)) return null;
+        const encEl = it.querySelector("enclosure");
+        const link = (encEl && encEl.getAttribute("url")) || xmlChildText(it, "link");
+        if (!isSafeTorrentUrl(link)) return null;
+        return { name, magnet: link, info_hash: "", size: Number(encEl && encEl.getAttribute("length")) || 0, seeders: 1, leechers: 0, source: "LinuxTracker" };
+      }).filter(Boolean);
+    },
+  };
 
-  const settled = await Promise.allSettled(providers.map((fn) => fn()));
+  const selectedFns = srcFilter !== "all" && bySource[srcFilter]
+    ? [bySource[srcFilter]]
+    : Object.values(bySource);
+
+  const settled = await Promise.allSettled(selectedFns.map((fn) => fn()));
   const seen = new Set();
-  const merged = [];
+  let merged = [];
   let anySucceeded = false;
   for (const s of settled) {
     if (s.status === "fulfilled") {
@@ -289,8 +428,20 @@ async function standaloneSearch(query) {
   if (!anySucceeded) {
     throw new Error(navigator.onLine === false ? "No internet connection." : "Public torrent indexes are unreachable right now.");
   }
-  merged.sort((a, b) => (b.seeders || 0) - (a.seeders || 0));
-  return { ok: true, results: merged.slice(0, 24), has_more: false };
+
+  if (sMode === "min" && sVal > 0) merged = merged.filter((x) => (x.seeders || 0) >= sVal);
+  else if (sMode === "max" && sVal > 0) merged = merged.filter((x) => (x.seeders || 0) <= sVal);
+
+  const sorters = {
+    seeders: (a, b) => (b.seeders || 0) - (a.seeders || 0),
+    seeders_asc: (a, b) => (a.seeders || 0) - (b.seeders || 0),
+    leechers: (a, b) => (b.leechers || 0) - (a.leechers || 0),
+    size: (a, b) => (b.size || 0) - (a.size || 0),
+    size_asc: (a, b) => (a.size || 0) - (b.size || 0),
+    name: (a, b) => String(a.name || "").localeCompare(String(b.name || "")),
+  };
+  merged.sort(sorters[sortBy] || sorters.seeders);
+  return { ok: true, results: merged.slice(0, 60), has_more: false };
 }
 
 const sysLightMq = window.matchMedia("(prefers-color-scheme: light)");
@@ -335,7 +486,12 @@ function buildEmptyState(ilName, title, sub, ctaLabel, ctaIcon, onCta) {
 }
 
 function statusMeta(st, isWr) {
-  if (isWr) return { cls: "is-active", ico: "globe", label: st === "paused" ? "Paused" : "WebRTC" };
+  if (isWr) {
+    if (st === "complete") return { cls: "is-ok", ico: "check", label: "WebRTC Done" };
+    if (st === "error") return { cls: "is-err", ico: "alert-circle", label: "WebRTC Error" };
+    if (st === "paused") return { cls: "is-warn", ico: "pause", label: "Paused" };
+    return { cls: "is-active", ico: "globe", label: "WebRTC" };
+  }
   if (st === "complete" || st === "completed" || st === "seeding") return { cls: "is-ok", ico: "check", label: st === "seeding" ? "Seeding" : "Complete" };
   if (st === "downloading" || st === "resolving" || st === "active") return { cls: "is-active", ico: "download", label: st === "resolving" ? "Resolving" : "Downloading" };
   if (st === "error" || st === "failed") return { cls: "is-err", ico: "alert-circle", label: "Error" };
@@ -349,6 +505,28 @@ function makeIconAction(iconName, title, onClick) {
   b.appendChild(Icons.iconEl(iconName, 14));
   b.addEventListener("click", (e) => { e.stopPropagation(); onClick(b); });
   return b;
+}
+
+async function saveWebRtcFiles(it) {
+  if (!it || !it.info_hash) { showToast("Missing infohash", "err"); return; }
+  try {
+    const res = await chrome.runtime.sendMessage({ type: "OFFSCREEN_SAVE", hash: it.info_hash });
+    if (!res || !res.ok || !Array.isArray(res.files) || !res.files.length) {
+      showToast((res && res.error) || "No downloaded WebRTC files available yet.", "err");
+      return;
+    }
+    for (const f of res.files) {
+      const a = document.createElement("a");
+      a.href = f.url;
+      a.download = f.name || "download.bin";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+    showToast(`Saving ${res.files.length} file(s)`, "ok");
+  } catch (e) {
+    showToast(friendlyError(e, "Could not save WebRTC files"), "err");
+  }
 }
 
 function renderQueue() {
@@ -384,8 +562,16 @@ function renderQueue() {
     if (it.peers > 0) parts.push(`${it.peers}p`);
     meta.appendChild(mk("span", "mono", parts.join(" · ")));
     body.append(nameEl, meta);
+    if (isWr && it.note) {
+      const nEl = mk("div", "job-note", String(it.note));
+      nEl.title = String(it.note);
+      body.appendChild(nEl);
+    }
 
     const acts = mk("div", "job-acts");
+    if (isWr && st === "complete") {
+      acts.appendChild(makeIconAction("download", "Save files", () => saveWebRtcFiles(it)));
+    }
     if (!isWr && st !== "complete" && st !== "completed") {
       const paused = st === "paused";
       acts.appendChild(makeIconAction(paused ? "play" : "pause", paused ? "Resume" : "Pause", () => controlTransfer(it, paused ? "resume" : "pause")));
@@ -427,7 +613,7 @@ async function removeTransfer(it) {
     state.webrtcQueue = state.webrtcQueue.filter((x) => x.id !== it.id);
     await chrome.storage.local.set({ webrtcQueue: state.webrtcQueue });
     if (it.info_hash) {
-      chrome.runtime.sendMessage({ type: "OFFSCREEN_STOP", hash: it.info_hash }).catch(() => {});
+      chrome.runtime.sendMessage({ type: "STOP_WEBRTC", hash: it.info_hash }).catch(() => {});
     }
     chrome.runtime.sendMessage({ type: "REFRESH_BADGE" }).catch(() => {});
     renderQueue();
@@ -477,7 +663,9 @@ async function pollHub() {
       $("footUl").textContent = fmtSpeed(st.agg_ul ?? st.total_ul ?? 0);
     } catch (_e) {
       state.online = false; state.localItems = [];
-      $("footDl").textContent = "0 B/s"; $("footUl").textContent = "0 B/s";
+      const wrDl = state.webrtcQueue.reduce((a, x) => a + (Number(x && x.dl_speed) || 0), 0);
+      const wrUl = state.webrtcQueue.reduce((a, x) => a + (Number(x && x.ul_speed) || 0), 0);
+      $("footDl").textContent = fmtSpeed(wrDl); $("footUl").textContent = fmtSpeed(wrUl);
       if (await trySilentAutoPair()) {
         try {
           const st = await HubAPI.poll();
@@ -581,7 +769,7 @@ function renderSearchResultsList() {
   const card = mk("div", "list-card");
   for (const it of items) {
     const row = mk("div", "sr-item"), body = mk("div", "sr-body"), acts = mk("div", "sr-acts");
-    body.append(mk("div", "sr-title", it.name || "Untitled"), mk("div", "sr-meta mono", `${fmtSize(it.size)} · ${it.seeders || 0} seeds · ${it.source || "Web"}`));
+    body.append(mk("div", "sr-title", it.name || "Untitled"), mk("div", "sr-meta mono", `${fmtSize(it.size)} · ${it.seeders || 0} seeds · ${it.leechers || 0} peers · ${it.source || "Web"}`));
     if (it.magnet) acts.appendChild(makeIconAction("copy", "Copy magnet", (btn) => copyWithFeedback(it.magnet, btn, "magnet")));
     const key = itemDedupeKey(it), isAdded = key && state.addedMagnets.has(key);
     const addBtn = mk("button", `btn sm${isAdded ? "" : " btn-primary"}`);
@@ -612,8 +800,23 @@ function renderSearchResultsList() {
   }
 }
 
+function getSearchOpts() {
+  return {
+    source: ($("searchSource") && $("searchSource").value) || "all",
+    sort_by: ($("searchSort") && $("searchSort").value) || "seeders",
+    seeders_mode: ($("searchSeedersMode") && $("searchSeedersMode").value) || "auto",
+    seeders_val: Number(($("searchSeeders") && $("searchSeeders").value) || 0),
+  };
+}
+
+function syncPopupSeedersUi() {
+  const mode = ($("searchSeedersMode") && $("searchSeedersMode").value) || "auto";
+  if ($("searchSeeders")) $("searchSeeders").hidden = mode === "auto";
+}
+
 async function runSearch(page = 1) {
   const q = $("searchQuery").value.trim();
+  const sOpts = getSearchOpts();
   const seq = ++state.searchSeq;
   if (!q) { renderSearchIdle(); return; }
   const isUrlOrMagnet = /^(?:https?:\/\/|magnet:\?)/i.test(q);
@@ -653,7 +856,7 @@ async function runSearch(page = 1) {
   let usedHub = false;
   if (state.online) {
     try {
-      res = await HubAPI.search(q, page);
+      res = await HubAPI.search(q, page, sOpts);
       usedHub = true;
     } catch (hubErr) {
       // Check if local terminal actually disconnected; only fall back to standalone if unreachable.
@@ -687,7 +890,7 @@ async function runSearch(page = 1) {
       return;
     }
     try {
-      res = await standaloneSearch(q);
+      res = await standaloneSearch(q, sOpts);
       usedHub = false;
     } catch (e) {
       if (seq !== state.searchSeq) return;
@@ -836,6 +1039,18 @@ async function init() {
     if (!q) { renderSearchIdle(); return; }
     if (/^(?:https?:\/\/|magnet:\?)/i.test(q)) return;
     if (q.length >= 3) state.searchTimer = setTimeout(() => runSearch(1), 400);
+  });
+  syncPopupSeedersUi();
+  ["searchSource", "searchSort", "searchSeedersMode", "searchSeeders"].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("change", () => {
+      if (id === "searchSeedersMode") syncPopupSeedersUi();
+      if ($("searchQuery").value.trim()) {
+        clearTimeout(state.searchTimer);
+        runSearch(1);
+      }
+    });
   });
 
   let tokVis = false;

@@ -283,7 +283,8 @@ def _partition_diff_files(diff_files, allowed_fn):
                 to_fetch.append(fn)
     return to_fetch, to_delete
 
-def _download_changed_files(head_ref, rel_paths, staging_dir):
+def _download_changed_files(head_ref, rel_paths, staging_dir, expected_shas=None):
+    import hashlib
     total = len(rel_paths)
     _set_prog("downloading", 0, max(1, total), f"Downloading {total} updated file{'s' if total != 1 else ''}…", unit="files")
     base_real = os.path.realpath(staging_dir)
@@ -297,6 +298,8 @@ def _download_changed_files(head_ref, rel_paths, staging_dir):
         enc_path = "/".join(urllib.parse.quote(seg, safe="") for seg in rel.split("/"))
         url = RAW_FILE_URL.format(ref=urllib.parse.quote(str(head_ref), safe=""), path=enc_path)
         req = urllib.request.Request(url, headers={"User-Agent": f"KYOKO/{APP_VERSION}"})
+        exp_sha = str((expected_shas or {}).get(rel) or "").strip().lower()
+        chunks = [] if exp_sha else None
         with urllib.request.urlopen(req, timeout=30) as resp, open(dest, "wb") as out:
             geturl = getattr(resp, "geturl", None)
             if callable(geturl):
@@ -312,6 +315,17 @@ def _download_changed_files(head_ref, rel_paths, staging_dir):
                 if written > MAX_DELTA_FILE_BYTES:
                     raise ValueError(f"Delta file exceeds size limit: {rel}")
                 out.write(chunk)
+                if chunks is not None:
+                    chunks.append(chunk)
+        if exp_sha:
+            raw_bytes = b"".join(chunks)
+            blob_sha = hashlib.sha1(f"blob {len(raw_bytes)}\0".encode("ascii") + raw_bytes).hexdigest()
+            if blob_sha != exp_sha:
+                try:
+                    os.unlink(dest)
+                except OSError:
+                    pass
+                raise ValueError(f"Delta file SHA-1 mismatch for {rel}")
         _set_prog("downloading", idx, total, f"Updated {idx}/{total} files…", unit="files")
 
 def _apply_staged_changes(staging_dir, dest_root, fetched_paths, delete_paths):
@@ -852,7 +866,12 @@ def _try_source_delta_update(root, local_sha, remote_ref, slim_web, label, on_be
     tmp_dir = tempfile.mkdtemp(prefix="kyoko_delta_")
     try:
         if to_fetch:
-            _download_changed_files(final_sha or remote_ref, to_fetch, tmp_dir)
+            exp_shas = {
+                str(e.get("filename") or "").replace("\\", "/").strip(): str(e.get("sha") or "").strip().lower()
+                for e in (diff.get("files") or [])
+                if isinstance(e, dict) and e.get("sha")
+            }
+            _download_changed_files(final_sha or remote_ref, to_fetch, tmp_dir, expected_shas=exp_shas)
         _apply_staged_changes(tmp_dir, root, to_fetch, to_delete)
         if final_sha:
             _save_local_commit(final_sha, target_dir=root)
@@ -992,7 +1011,12 @@ def _try_overlay_delta_update(plat, status, on_before_exit=None):
     tmp_dir = tempfile.mkdtemp(prefix="kyoko_ov_delta_")
     try:
         if to_fetch:
-            _download_changed_files(final_sha, to_fetch, tmp_dir)
+            exp_shas = {
+                str(e.get("filename") or "").replace("\\", "/").strip(): str(e.get("sha") or "").strip().lower()
+                for e in (diff.get("files") or [])
+                if isinstance(e, dict) and e.get("sha")
+            }
+            _download_changed_files(final_sha, to_fetch, tmp_dir, expected_shas=exp_shas)
         os.makedirs(ov_root, exist_ok=True)
         # Seed overlay from bundled app/ on first delta update (or if binary changed)
         need_seed = not os.path.isfile(os.path.join(ov_app, "__init__.py"))

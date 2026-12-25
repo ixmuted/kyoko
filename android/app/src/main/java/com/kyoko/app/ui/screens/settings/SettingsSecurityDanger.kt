@@ -298,7 +298,7 @@ fun SettingsSecurityPage(
                 M3ETextField(
                     value = passphrase,
                     onValueChange = { passphrase = it },
-                    label = "Vault passphrase (6+ chars)",
+                    label = "Vault passphrase (12+ chars)",
                     placeholder = "Enter strong passphrase",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = PasswordVisualTransformation(),
@@ -308,7 +308,7 @@ fun SettingsSecurityPage(
                     M3EPillButton(
                         text = "Encrypt",
                         primary = true,
-                        enabled = passphrase.length >= 6,
+                        enabled = passphrase.length >= 12,
                         onClick = {
                             scope.launch {
                                 val res = onExportE2ee(passphrase)

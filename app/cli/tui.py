@@ -342,16 +342,34 @@ def _new_search_state():
     }
 
 
-def _execute_terminal_search(manager, search_state, query=None, page=1, page_size=12):
+def _execute_terminal_search(manager, search_state, query=None, page=1, page_size=12, source="all", sort_by="seeders", seeders_mode="auto", min_seeders=0, max_seeders=0):
     q = str(query if query is not None else search_state.get("query") or "").strip()
     if not q:
         search_state["error"] = "Enter a search query."
         return False, "Enter a search query."
 
-    new_query = q != search_state.get("query")
-    if new_query:
+    src = str(source or search_state.get("source") or "all").strip().lower() or "all"
+    srt = str(sort_by or search_state.get("sort_by") or "seeders").strip().lower() or "seeders"
+    s_mode = str(seeders_mode or search_state.get("seeders_mode") or "auto").strip().lower()
+    if s_mode not in ("auto", "min", "max"):
+        s_mode = "auto"
+    min_s = max(0, int(min_seeders if min_seeders is not None else (search_state.get("min_seeders") or 0)))
+    max_s = max(0, int(max_seeders if max_seeders is not None else (search_state.get("max_seeders") or 0)))
+    if (
+        q != search_state.get("query")
+        or src != search_state.get("source", "all")
+        or srt != search_state.get("sort_by", "seeders")
+        or s_mode != search_state.get("seeders_mode", "auto")
+        or min_s != search_state.get("min_seeders", 0)
+        or max_s != search_state.get("max_seeders", 0)
+    ):
         search_state["pages"] = {}
         search_state["query"] = q
+        search_state["source"] = src
+        search_state["sort_by"] = srt
+        search_state["seeders_mode"] = s_mode
+        search_state["min_seeders"] = min_s
+        search_state["max_seeders"] = max_s
 
     cached = search_state["pages"].get(page)
     if cached is not None:
@@ -371,11 +389,13 @@ def _execute_terminal_search(manager, search_state, query=None, page=1, page_siz
         else:
             res = manager.search_torrents_paged(
                 q,
-                source="all",
-                sort_by="seeders",
+                source=src,
+                sort_by=srt,
                 page=page,
                 page_size=page_size,
-                min_seeders=0,
+                seeders_mode=s_mode,
+                min_seeders=min_s,
+                max_seeders=max_s,
             )
     except Exception as exc:
         err = _friendly_search_error(exc)
@@ -724,7 +744,26 @@ def _handle_slash_command(manager, raw, open_prompt, state, web_url, api_port, a
         res = manager.poll_rss_feeds()
         state["notice"] = f"Polled RSS feeds — queued {res.get('added', 0)} item(s)."
     elif verb in ("search", "find") and arg:
-        _ok, msg = _execute_terminal_search(manager, sstate, query=arg, page=1)
+        import shlex
+        tokens = shlex.split(arg) if ("--" in arg) else [arg]
+        q_parts, s_src, s_sort, s_mode, s_min, s_max = [], "all", "seeders", "auto", 0, 0
+        for tok in tokens:
+            if tok.startswith("--source="):
+                s_src = tok.split("=", 1)[1].strip().lower() or "all"
+            elif tok.startswith("--sort="):
+                s_sort = tok.split("=", 1)[1].strip().lower() or "seeders"
+            elif tok.startswith("--min-seeds=") and tok.split("=", 1)[1].isdigit():
+                s_mode, s_min, s_max = "min", int(tok.split("=", 1)[1]), 0
+            elif tok.startswith("--max-seeds=") and tok.split("=", 1)[1].isdigit():
+                s_mode, s_min, s_max = "max", 0, int(tok.split("=", 1)[1])
+            elif tok == "--auto-seeds":
+                s_mode, s_min, s_max = "auto", 0, 0
+            else:
+                q_parts.append(tok)
+        _ok, msg = _execute_terminal_search(
+            manager, sstate, query=" ".join(q_parts).strip(), page=1,
+            source=s_src, sort_by=s_sort, seeders_mode=s_mode, min_seeders=s_min, max_seeders=s_max,
+        )
         state["notice"] = msg
     elif verb in ("more", "next"):
         if not sstate.get("query"):

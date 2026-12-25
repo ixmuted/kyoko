@@ -30,10 +30,23 @@
     "http://127.0.0.1/*",
     "http://localhost/*",
     "https://apibay.org/*",
+    "https://api.knaben.org/*",
     "https://torrents-csv.com/*",
     "https://archive.org/*",
+    "https://yts.lt/*",
+    "https://yts.am/*",
+    "https://yts.bz/*",
     "https://yts.mx/*",
-    "https://bitsearch.eu/*"
+    "https://bitsearch.eu/*",
+    "https://solidtorrents.to/*",
+    "https://nyaa.si/*",
+    "https://nyaa.land/*",
+    "https://eztvx.to/*",
+    "https://eztv.re/*",
+    "https://subsplease.org/*",
+    "https://www.tokyotosho.info/*",
+    "https://distrowatch.com/*",
+    "https://linuxtracker.org/*"
   ],
   "background": {
     "service_worker": "background/service_worker.js"

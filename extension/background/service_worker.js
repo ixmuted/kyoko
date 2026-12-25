@@ -430,7 +430,7 @@ async function queueWebRtc(uriText) {
   ].slice(0, 40);
   await chrome.storage.local.set({ webrtcQueue: next });
   if (/^[0-9a-f]{40}$/.test(h) && await ensureOffscreen()) {
-    chrome.runtime.sendMessage({ type: "OFFSCREEN_ANNOUNCE", hash: h }).catch(() => {});
+    chrome.runtime.sendMessage({ type: "OFFSCREEN_ANNOUNCE", hash: h, magnet }).catch(() => {});
   }
   const offline = typeof navigator !== "undefined" && navigator.onLine === false;
   notify(
@@ -442,11 +442,11 @@ async function queueWebRtc(uriText) {
 
 async function reannounceWebRtcQueue() {
   const cfg = await getConfig();
-  const active = cfg.webrtcQueue.filter((x) => x && /^[0-9a-f]{40}$/.test(String(x.info_hash || "")) && x.status !== "paused");
+  const active = cfg.webrtcQueue.filter((x) => x && /^[0-9a-f]{40}$/.test(String(x.info_hash || "")) && x.status !== "paused" && x.status !== "complete");
   if (!active.length) return;
   if (!(await ensureOffscreen())) return;
   for (const it of active) {
-    chrome.runtime.sendMessage({ type: "OFFSCREEN_ANNOUNCE", hash: it.info_hash }).catch(() => {});
+    chrome.runtime.sendMessage({ type: "OFFSCREEN_ANNOUNCE", hash: it.info_hash, magnet: it.magnet }).catch(() => {});
   }
 }
 
@@ -684,24 +684,48 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       });
     return true;
   }
+  if (msg.type === "STOP_WEBRTC") {
+    if (_sender.tab) {
+      sendResponse({ ok: false, error: "Forbidden sender." });
+      return true;
+    }
+    const cleanHash = String(msg.hash || "").trim().toLowerCase();
+    chrome.runtime.sendMessage({ type: "OFFSCREEN_STOP", hash: cleanHash }).catch(() => {});
+    sendResponse({ ok: true });
+    return true;
+  }
   if (msg.type === "WEBRTC_PEER_UPDATE") {
     const offscreenUrl = chrome.runtime.getURL("offscreen/offscreen.html");
     if (_sender.tab || String(_sender.url || "") !== offscreenUrl) return;
     const cleanHash = String(msg.hash || "").trim().toLowerCase();
     if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(cleanHash)) return;
-    const clampCount = (v) => {
+    const clampNum = (v, max = 1e15) => {
       const n = Number(v);
-      return Number.isFinite(n) ? Math.max(0, Math.min(1000000, Math.floor(n))) : 0;
+      return Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : 0;
     };
-    const seeders = clampCount(msg.seeders);
-    const peers = clampCount(msg.peers);
+    const seeders = Math.floor(clampNum(msg.seeders, 1000000));
+    const peers = Math.floor(clampNum(msg.peers, 1000000));
     getConfig().then(async (cfg) => {
-      const next = cfg.webrtcQueue.map((it) =>
-        it && it.info_hash === cleanHash
-          ? { ...it, seeders: Math.max(it.seeders || 0, seeders), peers: Math.max(it.peers || 0, peers) }
-          : it
-      );
+      const next = cfg.webrtcQueue.map((it) => {
+        if (!it || it.info_hash !== cleanHash) return it;
+        const patch = {
+          ...it,
+          seeders: Math.max(it.seeders || 0, seeders),
+          peers: msg.dl_speed != null ? peers : Math.max(it.peers || 0, peers),
+        };
+        if (typeof msg.name === "string" && msg.name.trim()) patch.name = msg.name.trim().slice(0, 220);
+        if (typeof msg.status === "string" && ["webrtc", "complete", "paused", "error"].includes(msg.status)) patch.status = msg.status;
+        if (msg.pct != null) patch.pct = Math.max(0, Math.min(100, Number(msg.pct) || 0));
+        if (msg.done_bytes != null) patch.done_bytes = Math.floor(clampNum(msg.done_bytes));
+        if (msg.total_bytes != null) patch.total_bytes = Math.floor(clampNum(msg.total_bytes));
+        if (msg.dl_speed != null) patch.dl_speed = Math.floor(clampNum(msg.dl_speed));
+        if (msg.ul_speed != null) patch.ul_speed = Math.floor(clampNum(msg.ul_speed));
+        if (typeof msg.note === "string") patch.note = msg.note.slice(0, 140);
+        if (Array.isArray(msg.files)) patch.files = msg.files.slice(0, 40);
+        return patch;
+      });
       await chrome.storage.local.set({ webrtcQueue: next });
+      refreshBadge();
     });
   }
 });

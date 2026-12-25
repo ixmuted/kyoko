@@ -127,6 +127,7 @@ SETTINGS_GUARDS_JS = r"""
       }
     } catch (_) {}
   }
+  window.kyRefreshStorageAndUsage = refreshStorageAndUsage;
   refreshStorageAndUsage();
   var _storagePollTimer = setInterval(refreshStorageAndUsage, 15000);
   window.addEventListener('beforeunload', function () { clearInterval(_storagePollTimer); });
@@ -1200,13 +1201,29 @@ SETTINGS_JS = r"""
   }
   if (el('driveMount')) el('driveMount').onclick = async function () { var r = await act('mount_drive'); toast(r.ok ? 'Google Drive mounted' : 'Could not mount Drive', r.ok ? 'success' : 'error'); driveState(); };
   if (el('driveSync')) el('driveSync').onclick = async function () { var r = await act('sync_all_drive'); toast(r.ok ? 'Syncing ' + (r.started || 0) + ' item(s)' : (r.error || 'Sync failed'), r.ok ? 'success' : 'error'); };
-  var tokShown = false, tok = '';
-  async function loadTok() { var r = await api('security_info', {}); if (r.ok) { tok = r.token_full || ''; el('tokVal').value = tok; } }
-  el('tokEye').onclick = function () { tokShown = !tokShown; el('tokVal').type = tokShown ? 'text' : 'password'; };
-  el('tokCopy').onclick = function () { copyText(tok).then(function (ok) { toast(ok ? 'Copied' : 'Copy failed', ok ? 'success' : 'error'); }); };
+  var tokShown = false, tok = '', tokIsFull = false;
+  async function loadTok() {
+    var r = await api('security_info', {});
+    if (r.ok) {
+      tok = r.token_preview || '';
+      tokIsFull = false;
+      el('tokVal').value = tok;
+      el('tokVal').type = 'text';
+      if (el('tokEye')) el('tokEye').title = 'Full token hidden for security — rotate to reveal a new one';
+      if (el('tokCopy')) el('tokCopy').disabled = true;
+    }
+  }
+  el('tokEye').onclick = function () {
+    if (!tokIsFull) { toast('Full token hidden for security. Rotate token to generate and copy a new one.', 'info'); return; }
+    tokShown = !tokShown; el('tokVal').type = tokShown ? 'text' : 'password';
+  };
+  el('tokCopy').onclick = function () {
+    if (!tokIsFull) { toast('Rotate token to copy a fresh full token.', 'info'); return; }
+    copyText(tok).then(function (ok) { toast(ok ? 'Copied' : 'Copy failed', ok ? 'success' : 'error'); });
+  };
   el('tokRot').onclick = async function () {
     if (!await dialog({ title: 'Rotate RPC Auth Token?', text: 'Extensions and open tabs will reconnect with the new token.', confirm: 'Rotate', danger: true })) return;
-    var r = await api('rotate_token', {}); if (r.ok) { tok = r.token; K.token = r.token; el('tokVal').value = tok; toast('Token rotated', 'success'); } else toast(r.error || 'Failed', 'error');
+    var r = await api('rotate_token', {}); if (r.ok) { tok = r.token; tokIsFull = true; tokShown = false; K.token = r.token; el('tokVal').value = tok; el('tokVal').type = 'password'; if (el('tokCopy')) el('tokCopy').disabled = false; toast('Token rotated — copy it now if needed', 'success'); } else toast(r.error || 'Failed', 'error');
   };
   el('rsaRot').onclick = async function () { if (!await dialog({ title: 'Generate new signing key?', confirm: 'Generate' })) return; var r = await api('rotate_rsa', {}); toast(r.ok ? 'Signing key updated' : (r.error || 'Failed'), r.ok ? 'success' : 'error'); };
   el('secLog').onclick = async function () {
@@ -1234,8 +1251,8 @@ SETTINGS_JS = r"""
     importSettings: function () { importMode = 'settings'; el('importFile').click(); },
     e2eeImport: function () { importMode = 'vault'; el('importFile').click(); },
     e2eeExport: async function () {
-      if (!await dialog({ title: 'Create encrypted backup', text: 'Choose a passphrase to protect this vault.', confirm: 'Create backup', html: '<div class="field"><label for="bkPass">Passphrase</label><input id="bkPass" class="input" type="password" autocomplete="new-password"></div>' })) return;
-      var pass = document.getElementById('bkPass').value; if (pass.length < 8) { toast('Use at least 8 characters', 'error'); return; }
+      if (!await dialog({ title: 'Create encrypted backup', text: 'Choose a passphrase (12+ characters) to protect this vault.', confirm: 'Create backup', html: '<div class="field"><label for="bkPass">Passphrase</label><input id="bkPass" class="input" type="password" autocomplete="new-password"></div>' })) return;
+      var pass = document.getElementById('bkPass').value; if (pass.length < 12) { toast('Use at least 12 characters', 'error'); return; }
       var r = await act('export_e2ee_backup', { passphrase: pass }); if (r.ok) { saveFile('kyoko-backup.enc.json', r.vault || r); toast('Backup created', 'success'); } else toast(r.error || 'Backup failed', 'error');
     },
     clearSearches: async function () { if (!await dialog({ title: 'Clear search history?', danger: true, confirm: 'Clear' })) return; var r = await act('clear_search_history'); toast(r.ok ? 'Search history cleared' : (r.error || 'Failed'), r.ok ? 'success' : 'error'); },
