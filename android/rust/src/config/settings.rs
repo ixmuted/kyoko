@@ -117,6 +117,10 @@ pub struct AppSettings {
     pub disable_dht_anon: bool,
     pub disable_lpd_pex_anon: bool,
     pub doh_enabled: bool,
+    #[serde(default)]
+    pub allow_lan_indexers: bool,
+    #[serde(default)]
+    pub allow_loopback_indexers: bool,
     pub ip_blocklist_enabled: bool,
     pub disk_cache_mb: u32,
     pub file_allocation: String,
@@ -204,6 +208,8 @@ impl Default for AppSettings {
             disable_dht_anon: true,
             disable_lpd_pex_anon: true,
             doh_enabled: false,
+            allow_lan_indexers: false,
+            allow_loopback_indexers: false,
             ip_blocklist_enabled: false,
             disk_cache_mb: 64,
             file_allocation: "trunc".to_string(),
@@ -454,7 +460,8 @@ pub fn parse_size_limit_bytes(raw: &str) -> u64 {
                 b'G' => 1024 * 1024 * 1024,
                 _ => 1024 * 1024 * 1024 * 1024,
             };
-            return n.saturating_mul(mult);
+            const MAX_SIZE_LIMIT_BYTES: u64 = 100 * 1024 * 1024 * 1024 * 1024; // 100 TB ceiling
+            return n.saturating_mul(mult).min(MAX_SIZE_LIMIT_BYTES);
         }
     }
     0

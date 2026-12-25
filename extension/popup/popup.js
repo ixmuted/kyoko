@@ -67,16 +67,93 @@ const state = {
 };
 
 let toastTimer = null;
+function kyokoErrorCode(msg, explicit) {
+  if (explicit && /^KY-\d{4}$/.test(String(explicit))) return String(explicit);
+  var s = String(msg || '').toLowerCase();
+  // 5xxx Updater & Integrity
+  if (/untrusted update url/.test(s)) return 'KY-5001';
+  if (/missing sha-?256/.test(s)) return 'KY-5002';
+  if (/checksum.*fail|sha-?256.*fail/.test(s)) return 'KY-5003';
+  if (/overlay/.test(s)) return 'KY-5004';
+  if (/in-app updates are disabled|colab/.test(s)) return 'KY-5005';
+  if (/battery/.test(s)) return 'KY-5006';
+  // 1xxx SSRF, Proxy & Network
+  if (/own port/.test(s)) return 'KY-1012';
+  if (/cross-host redirect/.test(s)) return 'KY-1014';
+  if (/too many redirects|redirect missing|invalid redirect/.test(s)) return 'KY-1015';
+  if (/only http:\/\/ and https:\/\//.test(s)) return 'KY-1016';
+  if (/metadata|internal hostname/.test(s)) return 'KY-1013';
+  if (/localhost hostname|loopback/.test(s)) return 'KY-1011';
+  if (/ssrf|non-public|\.local hostname/.test(s)) return 'KY-1010';
+  if (/kill.?switch/.test(s)) return 'KY-1020';
+  if (/socks|pysocks|tor /.test(s)) return 'KY-1022';
+  if (/proxy/.test(s)) return 'KY-1021';
+  if (/returned http \d{3}/.test(s)) return 'KY-1030';
+  if (/daemon/.test(s)) return 'KY-1004';
+  if (/no internet|offline/.test(s)) return 'KY-1001';
+  if (/timed? out|timeout/.test(s)) return 'KY-1002';
+  if (/resolve|dns|unreachable|failed to fetch|network/.test(s)) return 'KY-1003';
+  // 2xxx Auth & Limits
+  if (/too many failed|locked out|wait \d+s/.test(s)) return 'KY-2002';
+  if (/origin|csrf|host header/.test(s)) return 'KY-2003';
+  if (/handshake|pairing|pair/.test(s)) return 'KY-2004';
+  if (/extension token|master token|scope/.test(s)) return 'KY-2005';
+  if (/unauthor|invalid.*token|401|403|forbidden/.test(s)) return 'KY-2001';
+  if (/daily search/.test(s)) return 'KY-2011';
+  if (/search rate limit/.test(s)) return 'KY-2010';
+  if (/active queue limit/.test(s)) return 'KY-2013';
+  if (/too many (files|items) in one batch/.test(s)) return 'KY-2014';
+  if (/too large|exceeds|safety limit|64 mb|2 gb|length limit/.test(s)) return 'KY-2015';
+  if (/rate limit|too many requests|429/.test(s)) return 'KY-2012';
+  // 3xxx Security Shield, Storage & Validation
+  if (/decryption failed|passphrase|vault/.test(s)) return 'KY-3024';
+  if (/zip.?bomb|symlink|traversal/.test(s)) return 'KY-3023';
+  if (/blocked opening.*unsafe executable/.test(s)) return 'KY-3022';
+  if (/strict protection blocked/.test(s)) return 'KY-3021';
+  if (/malware|disguised|lure|security shield|suspicious executable/.test(s)) return 'KY-3020';
+  if (/outside allowed|must be inside/.test(s)) return 'KY-3014';
+  if (/max.*storage limit|storage limit/.test(s)) return 'KY-3011';
+  if (/daily data/.test(s)) return 'KY-3012';
+  if (/not enough storage|low storage|disk|space/.test(s)) return 'KY-3010';
+  if (/not found|moved or deleted|no existing files/.test(s)) return 'KY-3013';
+  if (/rename|permission|read-only|cannot write/.test(s)) return 'KY-3015';
+  if (/provide at least|enter a url|empty url|select a local/.test(s)) return 'KY-3001';
+  if (/magnet|infohash/.test(s)) return 'KY-3002';
+  if (/invalid.*torrent|corrupt/.test(s)) return 'KY-3003';
+  if (/invalid (value|theme|url)|24-hour time/.test(s)) return 'KY-3004';
+  // 4xxx Engine, Search, WebRTC & ZIP
+  if (/too many (items|paths) selected for zip/.test(s)) return 'KY-4007';
+  if (/zip/.test(s)) return 'KY-4006';
+  if (/webrtc|webtorrent/.test(s)) return 'KY-4008';
+  if (/custom search|rss/.test(s)) return 'KY-4009';
+  if (/no app can open/.test(s)) return 'KY-4010';
+  if (/initializing|not ready/.test(s)) return 'KY-4001';
+  if (/handle not found|job not found/.test(s)) return 'KY-4002';
+  if (/pause|resume|recheck|force start/.test(s)) return 'KY-4003';
+  if (/torrent creation|publish/.test(s)) return 'KY-4004';
+  if (/tracker|reannounce/.test(s)) return 'KY-4005';
+  return 'KY-9000';
+}
+
 function showToast(msg, kind) {
-  const el = $("toast"), ico = $("toastIco");
+  const el = $("toast"), ico = $("toastIco"), codeEl = $("toastCode"), closeBtn = $("toastClose");
   el.classList.remove("is-ok", "is-err");
+  el.setAttribute("role", kind === "err" ? "alert" : "status");
   if (kind === "ok") { el.classList.add("is-ok"); Icons.mountIcon(ico, "check-circle", 14); }
   else if (kind === "err") { el.classList.add("is-err"); Icons.mountIcon(ico, "alert-circle", 14); }
   else ico.textContent = "";
+  if (codeEl) {
+    if (kind === "err") { codeEl.textContent = kyokoErrorCode(msg); codeEl.hidden = false; }
+    else { codeEl.textContent = ""; codeEl.hidden = true; }
+  }
+  if (closeBtn) {
+    closeBtn.hidden = kind !== "err";
+    closeBtn.onclick = () => { clearTimeout(toastTimer); el.classList.remove("is-show"); };
+  }
   $("toastMsg").textContent = msg;
   el.classList.add("is-show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("is-show"), 2400);
+  toastTimer = setTimeout(() => el.classList.remove("is-show"), kind === "err" ? 6500 : 2400);
 }
 
 function friendlyError(err, fallback) {
@@ -429,7 +506,93 @@ async function standaloneSearch(query, opts = {}) {
     throw new Error(navigator.onLine === false ? "No internet connection." : "Public torrent indexes are unreachable right now.");
   }
 
-  if (sMode === "min" && sVal > 0) merged = merged.filter((x) => (x.seeders || 0) >= sVal);
+  // Offline WebRTC mode: scrape public WebTorrent WSS trackers so we only surface
+  // WebRTC-compatible torrents (active WSS peers or Archive.org webseeds).
+  const WSS_TRACKERS = [
+    "wss://tracker.openwebtorrent.com",
+    "wss://tracker.btorrent.xyz",
+    "wss://tracker.webtorrent.dev",
+  ];
+  const hex40ToBin = (hex) => {
+    let out = "";
+    for (let i = 0; i < 40; i += 2) out += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16));
+    return out;
+  };
+  const scrapeWss = (hashes) => new Promise((resolve) => {
+    if (!hashes.length || typeof WebSocket === "undefined") { resolve({}); return; }
+    let settled = false;
+    const counts = Object.create(null);
+    const done = () => { if (!settled) { settled = true; resolve(counts); } };
+    const timer = setTimeout(done, 2600);
+    let openSockets = 0;
+    for (const tr of WSS_TRACKERS.slice(0, 2)) {
+      try {
+        const ws = new WebSocket(tr);
+        openSockets += 1;
+        ws.addEventListener("open", () => {
+          try {
+            ws.send(JSON.stringify({ action: "scrape", info_hash: hashes.slice(0, 50).map(hex40ToBin) }));
+          } catch (_e) {}
+        });
+        ws.addEventListener("message", (ev) => {
+          try {
+            const msg = JSON.parse(String(ev.data || "{}"));
+            const files = msg && msg.files;
+            if (files && typeof files === "object") {
+              for (const [k, v] of Object.entries(files)) {
+                let hex = "";
+                for (let i = 0; i < k.length; i += 1) hex += k.charCodeAt(i).toString(16).padStart(2, "0");
+                if (hex.length === 40 && v && typeof v === "object") {
+                  const prev = counts[hex] || { complete: 0, incomplete: 0 };
+                  counts[hex] = {
+                    complete: Math.max(prev.complete, Number(v.complete) || 0),
+                    incomplete: Math.max(prev.incomplete, Number(v.incomplete) || 0),
+                  };
+                }
+              }
+            }
+          } catch (_e) {}
+          try { ws.close(); } catch (_e) {}
+        });
+        const finishOne = () => {
+          openSockets -= 1;
+          if (openSockets <= 0) { clearTimeout(timer); done(); }
+        };
+        ws.addEventListener("close", finishOne);
+        ws.addEventListener("error", finishOne);
+      } catch (_e) {}
+    }
+    if (openSockets <= 0) { clearTimeout(timer); done(); }
+  });
+
+  const candidateHashes = merged
+    .map((x) => String(x.info_hash || "").toLowerCase())
+    .filter((h) => /^[0-9a-f]{40}$/.test(h));
+  const wssCounts = await scrapeWss(candidateHashes);
+  const trQuery = WSS_TRACKERS.map((t) => `&tr=${encodeURIComponent(t)}`).join("");
+  const wrFiltered = [];
+  for (const item of merged) {
+    const h = String(item.info_hash || "").toLowerCase();
+    const stat = h ? wssCounts[h] : null;
+    const hasWssPeers = !!(stat && (stat.complete > 0 || stat.incomplete > 0));
+    const isWebSeed = String(item.source || "").toLowerCase().includes("archive");
+    if (!hasWssPeers && !isWebSeed) continue;
+    const copy = { ...item, webrtc_only: true };
+    if (hasWssPeers) {
+      copy.seeders = stat.complete;
+      copy.leechers = stat.incomplete;
+      copy.source = `${item.source || "WebRTC"} · WebRTC`;
+    } else {
+      copy.source = `${item.source || "Archive"} · WebSeed`;
+    }
+    if (copy.magnet && /^magnet:\?/i.test(copy.magnet) && !/wss%3A/i.test(copy.magnet)) {
+      copy.magnet += trQuery;
+    }
+    wrFiltered.push(copy);
+  }
+  merged = wrFiltered;
+
+  if (sMode === "min") merged = merged.filter((x) => (x.seeders || 0) >= (sVal > 0 ? sVal : 1));
   else if (sMode === "max" && sVal > 0) merged = merged.filter((x) => (x.seeders || 0) <= sVal);
 
   const sorters = {
@@ -441,7 +604,7 @@ async function standaloneSearch(query, opts = {}) {
     name: (a, b) => String(a.name || "").localeCompare(String(b.name || "")),
   };
   merged.sort(sorters[sortBy] || sorters.seeders);
-  return { ok: true, results: merged.slice(0, 60), has_more: false };
+  return { ok: true, results: merged.slice(0, 60), has_more: false, webrtc_only: true };
 }
 
 const sysLightMq = window.matchMedia("(prefers-color-scheme: light)");
@@ -456,9 +619,22 @@ function applyTheme(mode) {
   });
 }
 
+function normalizeEngineMode(val) {
+  const m = String(val || "auto").toLowerCase();
+  return (m === "normal" || m === "webtorrent") ? m : "auto";
+}
+
 function renderModeUI() {
   const foot = $("footMode");
-  if (foot) foot.textContent = state.online ? "Auto · Local" : "Auto · WebRTC";
+  if (!foot) return;
+  if (!state.online) {
+    foot.textContent = "WebRTC · Offline";
+    return;
+  }
+  const m = normalizeEngineMode(state.engineMode);
+  if (m === "normal") foot.textContent = "Normal";
+  else if (m === "webtorrent") foot.textContent = "WebRTC";
+  else foot.textContent = "Auto · Local";
 }
 
 function syncOnlineUi() {
@@ -532,8 +708,14 @@ async function saveWebRtcFiles(it) {
 function renderQueue() {
   const wrap = $("queueList");
   wrap.textContent = "";
-  const activeLocal = state.localItems.filter((it) => { const s = String(it.status || "").toLowerCase(); return s !== "complete" && s !== "completed" && s !== "finished" && s !== "removed"; });
-  const combined = [...activeLocal.map((it) => ({ ...it, _src: "local" })), ...state.webrtcQueue.map((it) => ({ ...it, _src: "webrtc" }))];
+  const activeLocal = state.online
+    ? state.localItems.filter((it) => { const s = String(it.status || "").toLowerCase(); return s !== "complete" && s !== "completed" && s !== "finished" && s !== "removed"; })
+    : [];
+  const showWr = !state.online || state.engineMode === "webtorrent";
+  const combined = [
+    ...activeLocal.map((it) => ({ ...it, _src: "local" })),
+    ...(showWr ? state.webrtcQueue.map((it) => ({ ...it, _src: "webrtc" })) : []),
+  ];
   $("queueCount").textContent = String(combined.length);
 
   if (!combined.length) {
@@ -659,6 +841,10 @@ async function pollHub() {
       state.pairFailCount = 0;
       state.pairBackoffUntil = 0;
       state.localItems = Array.isArray(st.jobs) ? st.jobs : [];
+      if (st.settings && st.settings.torrent_engine_mode) {
+        state.engineMode = normalizeEngineMode(st.settings.torrent_engine_mode);
+        chrome.storage.local.set({ engineMode: state.engineMode }).catch(() => {});
+      }
       $("footDl").textContent = fmtSpeed(st.agg_dl ?? st.total_dl ?? 0);
       $("footUl").textContent = fmtSpeed(st.agg_ul ?? st.total_ul ?? 0);
     } catch (_e) {
@@ -670,6 +856,10 @@ async function pollHub() {
         try {
           const st = await HubAPI.poll();
           state.online = true; state.localItems = Array.isArray(st.jobs) ? st.jobs : [];
+          if (st.settings && st.settings.torrent_engine_mode) {
+            state.engineMode = normalizeEngineMode(st.settings.torrent_engine_mode);
+            chrome.storage.local.set({ engineMode: state.engineMode }).catch(() => {});
+          }
           $("footDl").textContent = fmtSpeed(st.agg_dl ?? st.total_dl ?? 0);
           $("footUl").textContent = fmtSpeed(st.agg_ul ?? st.total_ul ?? 0);
         } catch (_e2) {}
@@ -959,11 +1149,11 @@ async function init() {
     }
   });
 
-  const stored = await chrome.storage.local.get(["port", "token", "autoIntercept", "theme", "webrtcQueue"]);
+  const stored = await chrome.storage.local.get(["port", "token", "autoIntercept", "theme", "webrtcQueue", "engineMode"]);
   state.port = normalizePort(stored.port);
   state.token = String(stored.token || "").trim();
   state.autoIntercept = Boolean(stored.autoIntercept);
-  state.engineMode = "auto";
+  state.engineMode = normalizeEngineMode(stored.engineMode);
   state.theme = String(stored.theme || "system");
   state.webrtcQueue = Array.isArray(stored.webrtcQueue) ? stored.webrtcQueue : [];
 
@@ -990,6 +1180,11 @@ async function init() {
       }
       if (changes.theme && changes.theme.newValue) {
         applyTheme(String(changes.theme.newValue));
+      }
+      if (changes.engineMode && changes.engineMode.newValue) {
+        state.engineMode = normalizeEngineMode(changes.engineMode.newValue);
+        renderModeUI();
+        queueChanged = true;
       }
       if (changes.webrtcQueue) {
         state.webrtcQueue = Array.isArray(changes.webrtcQueue.newValue) ? changes.webrtcQueue.newValue : [];
@@ -1035,6 +1230,13 @@ async function init() {
   $("btnToggleToken").addEventListener("click", () => { tokVis = !tokVis; $("cfgToken").type = tokVis ? "text" : "password"; Icons.mountIcon($("btnToggleToken"), tokVis ? "eye-off" : "eye", 14); });
   $("cfgPort").addEventListener("input", syncConnSaveVisibility);
   $("cfgToken").addEventListener("input", syncConnSaveVisibility);
+  if ($("btnCancelCfg")) {
+    $("btnCancelCfg").addEventListener("click", () => {
+      $("cfgPort").value = String(state.port);
+      $("cfgToken").value = state.token;
+      syncConnSaveVisibility();
+    });
+  }
   $("btnSaveCfg").addEventListener("click", async () => {
     const rawPort = Number($("cfgPort").value);
     if (!Number.isInteger(rawPort) || rawPort < 1024 || rawPort > 65535) {

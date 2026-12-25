@@ -1,5 +1,5 @@
 use crate::config::CustomSearchSource;
-use crate::search::custom::fetch_custom_url;
+use crate::search::custom::fetch_custom_url_with_policy;
 use crate::search::indexers::{run_indexer, SearchResultItem};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -87,6 +87,7 @@ pub async fn execute_search(
     page_size: u32,
     custom_sources: &[CustomSearchSource],
     safe_search: bool,
+    custom_policy: crate::security::SsrfPolicy,
 ) -> SearchResponse {
     let q = query.trim();
     if q.is_empty() {
@@ -103,7 +104,7 @@ pub async fn execute_search(
 
     if let Some(cid) = source.strip_prefix("custom:") {
         if let Some(cs) = custom_sources.iter().find(|c| c.id == cid || c.url == cid) {
-            return match fetch_custom_url(&cs.url, q).await {
+            return match fetch_custom_url_with_policy(&cs.url, q, custom_policy).await {
                 Ok(mut items) => {
                     sort_and_filter(&mut items, sort_by, min_seeders, safe_search);
                     paginate(items, page, page_size)

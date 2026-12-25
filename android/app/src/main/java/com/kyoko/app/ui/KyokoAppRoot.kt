@@ -883,12 +883,11 @@ fun KyokoAppRoot(
                         else Result.failure(IllegalStateException(resp.error ?: "Custom URL error"))
                     },
                     onAddResultMagnet = { item ->
-                        scope.launch {
-                            val free = snapshot.vmFree
-                            if (free > 0L && item.sizeBytes > free) {
-                                showToast("Not enough storage (${com.kyoko.app.util.Formatters.formatBytes(free)} free)", true)
-                                return@launch
-                            }
+                        val free = snapshot.vmFree
+                        if (free > 0L && item.sizeBytes > free) {
+                            showToast("Not enough storage (${com.kyoko.app.util.Formatters.formatBytes(free)} free)", true)
+                            false
+                        } else {
                             if (free in 1L..(512L * 1024L * 1024L)) {
                                 showToast("Low storage: ${com.kyoko.app.util.Formatters.formatBytes(free)} free", true)
                             }
@@ -897,6 +896,7 @@ fun KyokoAppRoot(
                                 if (res.ok) "Added to queue" else (res.error ?: "Failed to add"),
                                 !res.ok,
                             )
+                            res.ok
                         }
                     },
                     onCopyMagnet = { mag ->

@@ -95,6 +95,9 @@
               </div>
             </div>
             <div id="connSaveRow" class="set-row acts" hidden>
+              <button id="btnCancelCfg" class="btn sm" type="button">
+                <span>Cancel</span>
+              </button>
               <button id="btnSaveCfg" class="btn btn-primary sm" type="button">
                 <span data-ico="check" data-ico-size="14"></span>
                 <span>Save</span>
@@ -157,7 +160,9 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite">
     <span id="toastIco" class="toast-ico"></span>
-    <span id="toastMsg"></span>
+    <span id="toastCode" class="toast-code" hidden></span>
+  <span id="toastMsg"></span>
+  <button id="toastClose" class="toast-close" type="button" aria-label="Dismiss" hidden>&times;</button>
   </div>
 
   <script src="../lib/icons.js"></script>

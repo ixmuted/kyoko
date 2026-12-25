@@ -1393,7 +1393,15 @@ class JobsBatchMixin:
         ks_err = check_proxy_kill_switch(self.settings)
         if ks_err:
             return ks_err
+        from app.core.guards import MAX_ACTIVE_JOBS, MAX_BATCH_FILES, MAX_TEXTAREA_CHARS, MAX_TORRENT_FILE_BYTES
         uploaded_files = uploaded_files or []
+        if len(str(raw_text or "")) > MAX_TEXTAREA_CHARS * 4:
+            return {"ok": False, "error": "Input batch is too large."}
+        if len(uploaded_files) > MAX_BATCH_FILES:
+            return {"ok": False, "error": f"Too many files in one batch (max {MAX_BATCH_FILES})."}
+        with self.lock:
+            if len(self.jobs) >= MAX_ACTIVE_JOBS:
+                return {"ok": False, "error": f"Active queue limit reached ({MAX_ACTIVE_JOBS} transfers). Remove finished items first."}
         parsed_text, invalid_tokens = parse_batch_text_inputs(raw_text, allow_local_paths=bool(allow_local_paths))
 
         items = list(parsed_text)
@@ -1403,7 +1411,13 @@ class JobsBatchMixin:
                 raw_b64 = uf.get("b64") or uf.get("content_b64") or ""
                 if "," in raw_b64:
                     raw_b64 = raw_b64.split(",", 1)[1]
+                if len(raw_b64) > (MAX_TORRENT_FILE_BYTES * 4 // 3) + 64:
+                    invalid_tokens.append(uf.get("name", "oversized.torrent"))
+                    continue
                 raw_bytes = base64.b64decode(raw_b64)
+                if len(raw_bytes) > MAX_TORRENT_FILE_BYTES:
+                    invalid_tokens.append(uf.get("name", "oversized.torrent"))
+                    continue
                 key = f"file:{hashlib.sha256(raw_bytes).hexdigest()}"
                 if key not in seen_batch:
                     seen_batch.add(key)
@@ -3073,6 +3087,20 @@ class HistoryUploadsMixin:
                 src_path = up_root
         if not src_path:
             return {"ok": False, "error": "Select a local file/folder or drop files to package."}
+        if not upload_batch and not uploaded_files:
+            real_src = os.path.realpath(os.path.abspath(src_path))
+            allowed_ct_roots = [
+                os.path.realpath(os.path.abspath(r))
+                for r in (
+                    self.settings.get("download_dir", CONFIG["WORK_DIR"]),
+                    CONFIG["WORK_DIR"],
+                    CONFIG.get("UPLOADS_DIR") or os.path.join(CONFIG["STATE_DIR"], "uploads"),
+                )
+                if r
+            ]
+            if not any(real_src == r or real_src.startswith(r + os.sep) for r in allowed_ct_roots):
+                return {"ok": False, "error": "Target path must be inside your downloads or uploads directory."}
+            src_path = real_src
 
         tr_list = filter_tracker_urls(re.split(r"[\r\n,]+", str(trackers or "")))
         if not tr_list:
@@ -3423,11 +3451,15 @@ class RssSecurityMixin:
             try:
                 from app.core.security import open_safe_external_url
                 from app.core.guards import is_safe_xml
+                bports = {int(p) for p in (self.settings.get("lan_port"), os.environ.get("KYOKO_PORT"), 8000) if str(p or "").isdigit() and int(p) > 0}
                 with open_safe_external_url(
                     feed["url"],
                     headers={"User-Agent": "KYOKO-RSS/1.0"},
                     timeout=8,
                     proxy=effective_proxy_url(self.settings),
+                    allow_lan=bool(self.settings.get("allow_lan_indexers", False)),
+                    allow_loopback=bool(self.settings.get("allow_loopback_indexers", False)),
+                    blocked_ports=bports,
                 ) as resp:
                     xml_bytes = resp.read(2 * 1024 * 1024)
                 if not is_safe_xml(xml_bytes):
@@ -3511,13 +3543,17 @@ class RssSecurityMixin:
         return collected
 
     def zip_items(self, paths=None, job_ids=None, history_ids=None, archive_name="kyoko_bundle.zip", force_zip=False):
+        from app.core.guards import MAX_ZIP_FILES
         targets = self._collect_paths_for_zip(paths=paths, job_ids=job_ids, history_ids=history_ids)
         if not targets:
             return {"ok": False, "error": "No existing files found on disk for the selected items."}
+        if len(targets) > MAX_ZIP_FILES:
+            return {"ok": False, "error": f"Too many items selected for zip (max {MAX_ZIP_FILES})."}
         roots = [
             self.settings.get("download_dir", CONFIG["WORK_DIR"]),
             CONFIG["WORK_DIR"],
-            CONFIG["STATE_DIR"],
+            CONFIG.get("UPLOADS_DIR") or os.path.join(CONFIG["STATE_DIR"], "uploads"),
+            os.path.join(CONFIG["STATE_DIR"], "created"),
         ]
         zip_mode = "always_zip" if force_zip else str(self.settings.get("save_device_zip_mode", "multi_only")).lower()
         comp_lvl = str(self.settings.get("zip_compression_level", "store")).lower()

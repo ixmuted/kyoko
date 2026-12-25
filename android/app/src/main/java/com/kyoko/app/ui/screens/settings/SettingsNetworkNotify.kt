@@ -459,7 +459,7 @@ fun SettingsNetworkPage(
         if (advancedMode) {
         M3ESectionLabel("Network Privacy & Anonymity")
         M3ECardGroup {
-            val privCount = 7
+            val privCount = 9
             val hasProxy = settings.proxyUrl.isNotBlank() || settings.torSocks5Proxy.isNotBlank()
             M3EToggleRow(
                 title = "Anonymous mode (strict)",
@@ -547,6 +547,24 @@ fun SettingsNetworkPage(
                 onCheckedChange = { onUpdate(settings.copy(dohEnabled = it), false) },
                 icon = KyokoIconName.Lock,
                 index = 6,
+                count = privCount,
+            )
+            M3EToggleRow(
+                title = "Allow LAN custom indexers",
+                subtitle = "Let custom search/RSS URLs reach private LAN servers (e.g. Jackett/Prowlarr). Still blocks metadata & redirects",
+                checked = settings.allowLanIndexers,
+                onCheckedChange = { onUpdate(settings.copy(allowLanIndexers = it), false) },
+                icon = KyokoIconName.Network,
+                index = 7,
+                count = privCount,
+            )
+            M3EToggleRow(
+                title = "Allow localhost custom indexers",
+                subtitle = "Let custom search/RSS URLs reach 127.0.0.1 / localhost. Only enable for local indexers",
+                checked = settings.allowLoopbackIndexers,
+                onCheckedChange = { onUpdate(settings.copy(allowLoopbackIndexers = it), false) },
+                icon = KyokoIconName.ShieldAlert,
+                index = 8,
                 count = privCount,
             )
         }

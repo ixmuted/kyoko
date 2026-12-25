@@ -80,6 +80,8 @@ data class AppSettingsUi(
     val disableDhtAnon: Boolean = true,
     val disableLpdPexAnon: Boolean = true,
     val dohEnabled: Boolean = false,
+    val allowLanIndexers: Boolean = false,
+    val allowLoopbackIndexers: Boolean = false,
     val ipBlocklistEnabled: Boolean = false,
     val diskCacheMb: Int = 64,
     val fileAllocation: String = "trunc",

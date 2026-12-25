@@ -26,18 +26,6 @@ def _drawers_html():
             <button type="button" class="ky-seg-btn" data-seeds-mode="min">Min</button>
             <button type="button" class="ky-seg-btn" data-seeds-mode="max">Max</button>
           </div>
-          <div class="sr-seed-range hidden" id="sSeedRangeWrap" style="padding:6px 4px 2px">
-            <select id="sSeedRangeMenu" class="sm" aria-label="Seeders limit value" style="width:100%">
-              <option value="5">5</option>
-              <option value="10">10</option>
-              <option value="25" selected>25</option>
-              <option value="50">50</option>
-              <option value="100">100</option>
-              <option value="250">250</option>
-              <option value="500">500</option>
-              <option value="1000">1000</option>
-            </select>
-          </div>
           <div class="ky-menu-sep"></div>
           <button type="button" class="ky-kebab-item" role="menuitem" data-skebab="clear-cache">{icon("refresh", 20)}<span class="ky-item-label">Clear cached searches</span></button>
           <button type="button" class="ky-kebab-item is-danger" role="menuitem" data-skebab="clear-history">{icon("trash", 20)}<span class="ky-item-label">Clear search history</span></button>
@@ -94,7 +82,6 @@ def _drawers_html():
         <option value="name">Sort: Name (A-Z)</option>
       </select>
       <input type="hidden" id="sSeedersMode" value="auto">
-      <input type="hidden" id="sSeeders" value="25">
       <button class="sr-tool-btn" id="sUrlBtn" type="button" title="Search a custom index or RSS feed">{icon("link", 14)}<span>Custom URL</span></button>
     </div>
     <div class="shist-wrap" id="sHistWrap" hidden>

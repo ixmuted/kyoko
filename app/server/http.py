@@ -56,6 +56,8 @@ class KyokoHttpServer:
         self._lock = threading.Lock()
         self._rate_api = defaultdict(deque)
         self._rate_search = defaultdict(deque)
+        self._rate_api_day = {}
+        self._rate_search_day = {}
         self._rate_pair = defaultdict(deque)
         self._sec_log = deque(maxlen=250)
         self._auth_fails = defaultdict(deque)
@@ -390,12 +392,20 @@ class KyokoHttpServer:
         return False
 
     def _check_rate(self, client_ip, is_search=False):
+        from app.core.guards import (
+            MAX_API_PER_DAY,
+            MAX_API_PER_MIN,
+            MAX_SEARCH_PER_DAY,
+            MAX_SEARCH_PER_MIN,
+        )
         s = self._get_settings()
-        limit = int(s.get("search_rate_limit", 1000) if is_search else s.get("api_rate_limit", 5000))
-        if limit <= 0:
-            return True, 0
+        soft = int(s.get("search_rate_limit", 1000) if is_search else s.get("api_rate_limit", 5000))
+        hard_min = MAX_SEARCH_PER_MIN if is_search else MAX_API_PER_MIN
+        hard_day = MAX_SEARCH_PER_DAY if is_search else MAX_API_PER_DAY
+        limit = min(soft, hard_min) if soft > 0 else hard_min
         now = time.time()
         window = 60.0
+        day_key = int(now // 86400)
         with self._lock:
             self._prune_ip_maps_locked(now)
             bucket = self._rate_search[client_ip] if is_search else self._rate_api[client_ip]
@@ -404,7 +414,18 @@ class KyokoHttpServer:
             if len(bucket) >= limit:
                 retry = max(1, int(window - (now - bucket[0])))
                 return False, retry
+            day_map = self._rate_search_day if is_search else self._rate_api_day
+            if len(day_map) > _MAX_TRACKED_IPS:
+                day_map.clear()
+            rec = day_map.get(client_ip)
+            if not rec or rec[0] != day_key:
+                rec = [day_key, 0]
+                day_map[client_ip] = rec
+            if rec[1] >= hard_day:
+                retry = max(1, int(((day_key + 1) * 86400) - now))
+                return False, retry
             bucket.append(now)
+            rec[1] += 1
         return True, 0
 
     def _check_auth_lockout(self, client_ip):

@@ -1,6 +1,6 @@
 use crate::config::HistoryItem;
 use crate::engine::{safe_job_file_path, KyokoEngine};
-use crate::search::custom::fetch_custom_url;
+use crate::search::custom::fetch_custom_url_with_policy;
 use crate::util::build_canonical_magnet;
 use regex::RegexBuilder;
 use std::path::{Path, PathBuf};
@@ -506,7 +506,11 @@ pub async fn poll_rss_list(core: &KyokoEngine, feeds: Vec<crate::config::RssFeed
         if !feed.enabled || feed.url.trim().is_empty() {
             continue;
         }
-        let Ok(items) = fetch_custom_url(&feed.url, "").await else {
+        let rss_policy = crate::security::SsrfPolicy {
+                        allow_lan: cfg.allow_lan_indexers,
+                        allow_loopback: cfg.allow_loopback_indexers,
+                    };
+                    let Ok(items) = fetch_custom_url_with_policy(&feed.url, "", rss_policy).await else {
             continue;
         };
         let rx = if feed.filter_regex.trim().is_empty() {

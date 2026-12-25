@@ -5,7 +5,7 @@
 <h1 align="center">KYOKO</h1>
 
 <p align="center">
-  High-speed, local-first torrent workstation powered by <strong>libtorrent</strong> with automatic <strong>aria2c</strong> fallback.<br>
+  High-speed, local-first BitTorrent workstation powered by <strong>libtorrent</strong> with automatic <strong>aria2c</strong> fallback.<br>
   Built for Web, Windows, Linux, and Google Colab.
 </p>
 

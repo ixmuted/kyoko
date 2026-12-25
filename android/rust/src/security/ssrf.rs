@@ -46,13 +46,24 @@ pub fn is_non_public_ip(ip: IpAddr) -> bool {
                 let _ = embedded;
                 return true;
             }
-            // 64:ff9b::/96 (NAT64 well-known prefix)
-            let nat64_wk = seg[0] == 0x0064
+            // 64:ff9b::/96 (RFC 6052 NAT64 well-known prefix, used by IPv6-only 5G/LTE networks):
+            // allow when embedded IPv4 is public; block when embedded IPv4 is private/loopback/metadata.
+            if seg[0] == 0x0064
                 && seg[1] == 0xff9b
                 && seg[2] == 0
                 && seg[3] == 0
                 && seg[4] == 0
-                && seg[5] == 0;
+                && seg[5] == 0
+            {
+                let embedded = Ipv4Addr::new(
+                    (seg[6] >> 8) as u8,
+                    (seg[6] & 0xff) as u8,
+                    (seg[7] >> 8) as u8,
+                    (seg[7] & 0xff) as u8,
+                );
+                return is_non_public_ip(IpAddr::V4(embedded));
+            }
+            let nat64_wk = false;
             // 64:ff9b:1::/48 (NAT64 local-use)
             let nat64_local = seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2] == 0x0001;
             // 100::/64 (discard-only)
@@ -134,6 +145,169 @@ pub fn normalize_host_for_check(raw_host: &str) -> String {
         .trim_matches(|c| c == '[' || c == ']')
         .trim_end_matches('.')
         .to_ascii_lowercase()
+}
+
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SsrfPolicy {
+    pub allow_lan: bool,
+    pub allow_loopback: bool,
+}
+
+fn is_rfc1918_or_ula(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, _, _] = v4.octets();
+            a == 10 || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168)
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_rfc1918_or_ula(IpAddr::V4(v4));
+            }
+            let segs = v6.segments();
+            // Exclude AWS IMDSv2 fd00:ec2::/32 even when allow_lan is enabled
+            if segs[0] == 0xfd00 && segs[1] == 0x0ec2 {
+                return false;
+            }
+            (segs[0] & 0xfe00) == 0xfc00
+        }
+    }
+}
+
+fn is_loopback_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback(),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                v4.is_loopback()
+            } else {
+                v6.is_loopback()
+            }
+        }
+    }
+}
+
+fn is_always_blocked_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, _, _] = v4.octets();
+            v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || (a == 100 && (64..=127).contains(&b)) // CGNAT
+                || (a == 198 && (b == 18 || b == 19))    // benchmark
+                || a >= 240
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_always_blocked_ip(IpAddr::V4(v4));
+            }
+            let segs = v6.segments();
+            if segs[0] == 0x0064 && segs[1] == 0xff9b && segs[2] == 0 && segs[3] == 0 && segs[4] == 0 && segs[5] == 0 {
+                let v4 = Ipv4Addr::new(
+                    (segs[6] >> 8) as u8,
+                    (segs[6] & 0xff) as u8,
+                    (segs[7] >> 8) as u8,
+                    (segs[7] & 0xff) as u8,
+                );
+                return is_always_blocked_ip(IpAddr::V4(v4));
+            }
+            v6.is_unspecified()
+                || v6.is_multicast()
+                || (segs[0] & 0xffc0) == 0xfe80 // link-local
+                || (segs[0] == 0xfd00 && segs[1] == 0x0ec2) // AWS IMDSv2
+        }
+    }
+}
+
+pub fn is_ip_allowed_for_policy(ip: IpAddr, policy: SsrfPolicy) -> bool {
+    if is_always_blocked_ip(ip) {
+        return false;
+    }
+    if is_loopback_ip(ip) {
+        return policy.allow_loopback;
+    }
+    if is_rfc1918_or_ula(ip) {
+        return policy.allow_lan;
+    }
+    !is_non_public_ip(ip)
+}
+
+pub fn validate_external_url_with_policy(raw_url: &str, policy: SsrfPolicy) -> Result<Url, String> {
+    let mut s = raw_url.trim().to_string();
+    if s.is_empty() {
+        return Err("Empty URL.".to_string());
+    }
+    if has_disallowed_scheme_prefix(&s) {
+        return Err("Only http:// and https:// URLs are allowed.".to_string());
+    }
+    if !s.contains("://") {
+        s = format!("https://{s}");
+    }
+    let parsed = Url::parse(&s).map_err(|e| format!("Invalid URL: {e}"))?;
+    let scheme = parsed.scheme().to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return Err("Only http:// and https:// URLs are allowed.".to_string());
+    }
+    let host = normalize_host_for_check(parsed.host_str().unwrap_or(""));
+    if host.is_empty() || host.ends_with(".internal") || host == "metadata.google.internal" || host == "metadata" || host == "instance-data" {
+        return Err("Blocked internal/metadata hostname (SSRF protection).".to_string());
+    }
+    let is_loop_host = host == "localhost" || host == "localhost.localdomain" || host.ends_with(".localhost");
+    let is_mdns_host = host.ends_with(".local");
+    if is_loop_host && !policy.allow_loopback {
+        return Err("Blocked localhost hostname (SSRF protection).".to_string());
+    }
+    if is_mdns_host && !policy.allow_lan {
+        return Err("Blocked .local hostname (SSRF protection).".to_string());
+    }
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        if !is_ip_allowed_for_policy(ip, policy) {
+            return Err(format!("Blocked non-public IP ({ip}) by SSRF guard."));
+        }
+    }
+    Ok(parsed)
+}
+
+pub fn validate_and_resolve_external_url_with_policy(
+    raw_url: &str,
+    policy: SsrfPolicy,
+) -> Result<(String, String, Vec<SocketAddr>), String> {
+    let s = raw_url.trim();
+    if s.is_empty() {
+        return Err("Empty URL.".to_string());
+    }
+    if s.as_bytes()
+        .get(..8)
+        .is_some_and(|b| b.eq_ignore_ascii_case(b"magnet:?"))
+    {
+        return Ok((s.to_string(), String::new(), Vec::new()));
+    }
+    let parsed = validate_external_url_with_policy(s, policy)?;
+    let host = normalize_host_for_check(parsed.host_str().unwrap_or(""));
+    let port = parsed.port_or_known_default().unwrap_or(443);
+    let resolved = if let Ok(ip) = host.parse::<IpAddr>() {
+        if !is_ip_allowed_for_policy(ip, policy) {
+            return Err(format!("Blocked non-public IP ({ip}) by SSRF guard."));
+        }
+        vec![SocketAddr::new(ip, port)]
+    } else {
+        let addrs: Vec<_> = (host.as_str(), port)
+            .to_socket_addrs()
+            .map_err(|_| "Could not resolve hostname (SSRF protection).".to_string())?
+            .collect();
+        if addrs.is_empty() {
+            return Err("Could not resolve hostname (SSRF protection).".to_string());
+        }
+        for addr in &addrs {
+            if !is_ip_allowed_for_policy(addr.ip(), policy) {
+                return Err(format!("Blocked non-public IP ({}) by SSRF guard.", addr.ip()));
+            }
+        }
+        addrs
+    };
+    Ok((parsed.as_str().to_string(), host, resolved))
 }
 
 pub fn validate_external_url_no_dns(raw_url: &str) -> Result<Url, String> {
@@ -373,6 +547,123 @@ pub async fn fetch_url_text_hardened(
         timeout,
         user_agent,
         max_bytes,
+    )
+    .await?;
+    Ok(String::from_utf8(bytes)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+}
+
+
+pub async fn fetch_url_bytes_hardened_with_policy(
+    raw_url: &str,
+    active_proxy: &str,
+    force_remote_dns: bool,
+    timeout: Duration,
+    user_agent: &str,
+    max_bytes: usize,
+    policy: SsrfPolicy,
+) -> Result<Vec<u8>, String> {
+    if !policy.allow_lan && !policy.allow_loopback {
+        return fetch_url_bytes_hardened(raw_url, active_proxy, force_remote_dns, timeout, user_agent, max_bytes).await;
+    }
+    const MAX_HOPS: usize = 5;
+    let eff_proxy = coerce_proxy_for_privacy(active_proxy, force_remote_dns);
+    let mut current_url = raw_url.trim().to_string();
+    let mut initial_origin: Option<(String, u16)> = None;
+    let mut started_local = false;
+
+    for hop in 0..=MAX_HOPS {
+        let hop_policy = if hop == 0 || started_local { policy } else { SsrfPolicy::default() };
+        let mut builder = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(timeout)
+            .user_agent(user_agent);
+
+        let parsed_for_join: Url;
+        let send_url: String;
+        let hop_host: String;
+        let hop_port: u16;
+
+        if !eff_proxy.is_empty() && !started_local && hop > 0 {
+            let parsed = validate_external_url_with_policy(&current_url, hop_policy)?;
+            let px = reqwest::Proxy::all(&eff_proxy)
+                .map_err(|e| format!("Invalid proxy configuration (fail-closed): {e}"))?;
+            builder = builder.proxy(px);
+            hop_host = normalize_host_for_check(parsed.host_str().unwrap_or(""));
+            hop_port = parsed.port_or_known_default().unwrap_or(443);
+            send_url = parsed.as_str().to_string();
+            parsed_for_join = parsed;
+        } else {
+            let candidate = current_url.clone();
+            let (safe, host, addrs) = tokio::task::spawn_blocking(move || {
+                validate_and_resolve_external_url_with_policy(&candidate, hop_policy)
+            })
+            .await
+            .map_err(|e| format!("Resolver task failed: {e}"))??;
+            if safe.as_bytes().get(..8).is_some_and(|b| b.eq_ignore_ascii_case(b"magnet:?")) {
+                return Err("Only http:// and https:// URLs can be fetched.".to_string());
+            }
+            parsed_for_join = Url::parse(&safe).map_err(|e| format!("Invalid URL: {e}"))?;
+            hop_host = host.clone();
+            hop_port = parsed_for_join.port_or_known_default().unwrap_or(443);
+            let is_local_now = addrs.iter().any(|a| is_non_public_ip(a.ip()));
+            if hop == 0 {
+                initial_origin = Some((hop_host.clone(), hop_port));
+                started_local = is_local_now;
+            } else if started_local && initial_origin.as_ref() != Some(&(hop_host.clone(), hop_port)) {
+                return Err("Blocked cross-host redirect from local/LAN custom indexer (SSRF protection).".to_string());
+            }
+            if !started_local && !eff_proxy.is_empty() {
+                let px = reqwest::Proxy::all(&eff_proxy)
+                    .map_err(|e| format!("Invalid proxy configuration (fail-closed): {e}"))?;
+                builder = builder.proxy(px);
+            } else if !host.is_empty() && !addrs.is_empty() {
+                builder = builder.resolve_to_addrs(&host, &addrs);
+            }
+            send_url = safe;
+        }
+
+        let client = builder.build().map_err(|e| format!("Network client error: {e}"))?;
+        let mut resp = client.get(&send_url).send().await.map_err(|e| format!("Fetch failed: {e}"))?;
+
+        if resp.status().is_redirection() {
+            if hop >= MAX_HOPS {
+                return Err("Too many redirects (SSRF guard).".to_string());
+            }
+            let loc = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .ok_or_else(|| "Redirect missing Location header.".to_string())?;
+            let next = parsed_for_join.join(loc.trim()).map_err(|e| format!("Invalid redirect URL: {e}"))?;
+            current_url = next.as_str().to_string();
+            continue;
+        }
+        if !resp.status().is_success() {
+            return Err(format!("Source returned HTTP {}", resp.status().as_u16()));
+        }
+        return read_body_limited(&mut resp, max_bytes).await;
+    }
+    Err("Too many redirects (SSRF guard).".to_string())
+}
+
+pub async fn fetch_url_text_hardened_with_policy(
+    raw_url: &str,
+    active_proxy: &str,
+    force_remote_dns: bool,
+    timeout: Duration,
+    user_agent: &str,
+    max_bytes: usize,
+    policy: SsrfPolicy,
+) -> Result<String, String> {
+    let bytes = fetch_url_bytes_hardened_with_policy(
+        raw_url,
+        active_proxy,
+        force_remote_dns,
+        timeout,
+        user_agent,
+        max_bytes,
+        policy,
     )
     .await?;
     Ok(String::from_utf8(bytes)

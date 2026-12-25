@@ -405,6 +405,11 @@ if (chrome.notifications && chrome.notifications.onClicked) {
 }
 
 async function queueWebRtc(uriText) {
+  const MAX_WEBRTC_QUEUE = 100;
+  const MAX_URI_LEN = 16384;
+  if (typeof uriText === "string" && uriText.length > MAX_URI_LEN) {
+    return { ok: false, error: "Magnet or URI exceeds safety length limit." };
+  }
   if (!isValidTorrentInput(uriText)) {
     return { ok: false, error: "Invalid magnet or torrent URL." };
   }
@@ -427,7 +432,7 @@ async function queueWebRtc(uriText) {
       if (h) return x.info_hash !== h;
       return x.magnet !== magnet;
     }),
-  ].slice(0, 40);
+  ].slice(0, MAX_WEBRTC_QUEUE);
   await chrome.storage.local.set({ webrtcQueue: next });
   if (/^[0-9a-f]{40}$/.test(h) && await ensureOffscreen()) {
     chrome.runtime.sendMessage({ type: "OFFSCREEN_ANNOUNCE", hash: h, magnet }).catch(() => {});
@@ -523,8 +528,14 @@ async function refreshBadge() {
     if (res.status === 401 || res.status === 403) { await autoPair(cfg.port); return; }
     if (!res.ok) return;
     const st = await res.json();
-    if (st.settings && st.settings.theme) {
-      await chrome.storage.local.set({ theme: String(st.settings.theme).toLowerCase() });
+    if (st.settings) {
+      const patch = {};
+      if (st.settings.theme) patch.theme = String(st.settings.theme).toLowerCase();
+      if (st.settings.torrent_engine_mode) {
+        const em = String(st.settings.torrent_engine_mode).toLowerCase();
+        patch.engineMode = (em === "normal" || em === "webtorrent") ? em : "auto";
+      }
+      if (Object.keys(patch).length) await chrome.storage.local.set(patch);
     }
     const jobs = Array.isArray(st.jobs) ? st.jobs : [];
     const s = st.settings || {};
@@ -597,7 +608,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           return;
         }
         const timeoutMs = Math.max(2000, Math.min(20000, Number(msg.timeoutMs) || 6000));
-        const res = await signedLocalPost(msg.path, msg.payload || {}, cfg.port, cfg.token, timeoutMs);
+        let res = await signedLocalPost(msg.path, msg.payload || {}, cfg.port, cfg.token, timeoutMs);
+        if (res.status === 401 || res.status === 403) {
+          const repaired = await autoPair(cfg.port);
+          if (repaired && repaired.ok && repaired.token) {
+            res = await signedLocalPost(msg.path, msg.payload || {}, repaired.port || cfg.port, repaired.token, timeoutMs);
+          }
+        }
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.ok === false) {
           sendResponse({ ok: false, status: res.status, error: data.error || `Hub error (${res.status})` });

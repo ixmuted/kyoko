@@ -744,8 +744,7 @@ class SearchCoreMixin:
                 try:
                     u = str(entry.get("url") or "").replace("{query}", enc).replace("{q}", enc)
                     src_name = str(entry.get("name") or "Custom")
-                    req = urllib.request.Request(u, headers=ua)
-                    with _urlopen_proxied(req, timeout=3.8) as r:
+                    with open_safe_external_url(u, headers=ua, timeout=3.8, proxy=(_SEARCH_NET_CFG.get("proxy") or None), **self._custom_ssrf_kwargs()) as r:
                         raw = _read_text(r)
                     if raw.lstrip().startswith(("{", "[")):
                         parsed = json.loads(raw)
@@ -957,17 +956,28 @@ class SearchCoreMixin:
                     elif want_src not in it_src:
                         continue
                 seeds_val = int(it.get("seeders") or 0)
-                if s_mode == "min" and min_s > 0 and seeds_val < min_s:
-                    continue
-                if s_mode == "max" and max_s > 0 and seeds_val > max_s:
-                    continue
-                if s_mode == "auto" and min_s > 0 and seeds_val < min_s:
+                if s_mode == "min":
+                    eff_min = min_s if min_s > 0 else 1
+                    if seeds_val < eff_min:
+                        continue
+                elif s_mode == "max":
+                    if max_s > 0 and seeds_val > max_s:
+                        continue
+                elif s_mode == "auto" and min_s > 0 and seeds_val < min_s:
                     continue
                 if q and not match(it.get("name") or ""):
                     continue
                 if bool(getattr(self, "settings", {}).get("safe_search", False)) and is_unsafe_or_inappropriate_result(it):
                     continue
                 out.append(it)
+            if s_mode == "max" and max_s == 0 and min_s == 0 and out:
+                seeded_vals = sorted((int(x.get("seeders") or 0) for x in out if int(x.get("seeders") or 0) > 0), reverse=True)
+                if seeded_vals:
+                    top_idx = max(0, min(len(seeded_vals) - 1, len(seeded_vals) // 3))
+                    dyn_floor = max(1, min(seeded_vals[0], max(10, seeded_vals[top_idx]) if seeded_vals[0] >= 10 else seeded_vals[top_idx]))
+                    hi = [x for x in out if int(x.get("seeders") or 0) >= dyn_floor]
+                    if hi:
+                        out = hi
             sb = str(sort_by or "seeders").lower()
             if sb == "size":
                 out.sort(key=lambda x: (int(x.get("size") or 0), int(x.get("seeders") or 0)), reverse=True)
@@ -1111,12 +1121,27 @@ class SearchCoreMixin:
         results.sort(key=lambda r: r.get("seeders", 0), reverse=True)
         return {"ok": True, "results": results[:30]}
 
+    def _custom_ssrf_kwargs(self):
+        bports = set()
+        for raw_p in (self.settings.get("lan_port"), os.environ.get("KYOKO_PORT"), 8000):
+            try:
+                pv = int(raw_p or 0)
+                if pv > 0:
+                    bports.add(pv)
+            except (TypeError, ValueError):
+                pass
+        return {
+            "allow_lan": bool(self.settings.get("allow_lan_indexers", False)),
+            "allow_loopback": bool(self.settings.get("allow_loopback_indexers", False)),
+            "blocked_ports": bports,
+        }
+
     def add_custom_search_url(self, name, url):
         nm = str(name or "").strip()[:60]
         u = str(url or "").strip()
         if not nm or not u or ("{query}" not in u and "{q}" not in u) or not u.startswith(("http://", "https://")):
             return {"ok": False, "error": "Provide a name and an http(s) URL containing {query}."}
-        ok_u, _, err_u = validate_safe_external_url(u.replace("{query}", "test").replace("{q}", "test"))
+        ok_u, _, err_u = validate_safe_external_url(u.replace("{query}", "test").replace("{q}", "test"), **self._custom_ssrf_kwargs())
         if not ok_u:
             return {"ok": False, "error": err_u or "Blocked custom search URL (SSRF protection)."}
         cur = list(self.settings.get("custom_search_urls") or [])
@@ -1218,7 +1243,7 @@ class SearchCustomMixin:
                 "total": 1,
             }
 
-        ok_url, clean_url, err = validate_safe_external_url(raw_url)
+        ok_url, clean_url, err = validate_safe_external_url(raw_url, **self._custom_ssrf_kwargs())
         if not ok_url:
             return {"ok": False, "error": err, "results": []}
 

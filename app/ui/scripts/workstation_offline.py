@@ -108,11 +108,11 @@ def apply_workstation_patches(dash_js):
         js = js.replace(old_custom, new_custom, 1)
 
     # 5. Allow queuing magnets and .torrent files while offline; show clean Added to queue toast
-    old_add_text = "  async function addText(text, extra) {\n    var pref = getEnginePref(), useWr = (pref === 'webtorrent' || pref === 'both' || !!S.webtorrent_enabled);"
+    old_add_text = "  async function addText(text, extra) {\n    var pref = getEnginePref(), useWr = (pref === 'webtorrent');"
     new_add_text = (
         "  async function addText(text, extra) {\n"
         "    if (navigator.onLine === false) { toast('Added to queue'); }\n"
-        "    var pref = getEnginePref(), useWr = (pref === 'webtorrent' || pref === 'both' || !!S.webtorrent_enabled);"
+        "    var pref = getEnginePref(), useWr = (pref === 'webtorrent');"
     )
     if old_add_text in js:
         js = js.replace(old_add_text, new_add_text, 1)

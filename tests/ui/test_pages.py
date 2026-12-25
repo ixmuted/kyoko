@@ -75,7 +75,9 @@ class TestUiPages(unittest.TestCase):
         self.assertIn("Switch to Advanced settings", html)
         self.assertIn("btnAddSound", html)
         self.assertIn("btnTestSound", html)
-        self.assertIn("addWebRtc", html)
+        self.assertIn("torrent_engine_mode", html)
+        self.assertNotIn("addWebRtc", html)
+        self.assertNotIn('value="both"', html)
         self.assertIn("settingsSearchPopover", html)
         self.assertIn("Shortcuts", html)
 

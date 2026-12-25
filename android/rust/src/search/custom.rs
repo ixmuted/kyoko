@@ -302,17 +302,26 @@ pub fn extract_torrents_from_feed_or_html(
     items
 }
 
-pub async fn fetch_custom_url(url: &str, filter_q: &str) -> Result<Vec<SearchResultItem>, String> {
+pub async fn fetch_custom_url_with_policy(
+    url: &str,
+    filter_q: &str,
+    policy: crate::security::SsrfPolicy,
+) -> Result<Vec<SearchResultItem>, String> {
     let active_px = crate::search::indexers::current_search_proxy();
     let remote_dns = crate::search::indexers::is_search_remote_dns();
-    let body = crate::security::fetch_url_text_hardened(
+    let body = crate::security::fetch_url_text_hardened_with_policy(
         url,
         &active_px,
         remote_dns,
         Duration::from_secs(12),
         "Kyoko/1.2",
         MAX_FEED_BODY_BYTES,
+        policy,
     )
     .await?;
     Ok(extract_torrents_from_feed_or_html(&body, "Custom", "Custom", filter_q))
+}
+
+pub async fn fetch_custom_url(url: &str, filter_q: &str) -> Result<Vec<SearchResultItem>, String> {
+    fetch_custom_url_with_policy(url, filter_q, crate::security::SsrfPolicy::default()).await
 }

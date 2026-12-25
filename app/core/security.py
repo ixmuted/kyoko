@@ -699,8 +699,48 @@ def _is_non_public_ip(ip):
     from app.core.guards import is_non_public_ip
     return is_non_public_ip(ip)
 
-def validate_safe_external_url(url):
-    """Block file://, localhost, loopback, cloud metadata, and RFC1918/special IPs."""
+_LAN_NETS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("fc00::/7"),
+)
+_ALWAYS_BLOCKED_NETS = (
+    ipaddress.ip_network("169.254.0.0/16"),  # link-local & cloud metadata
+    ipaddress.ip_network("100.64.0.0/10"),   # CGNAT
+    ipaddress.ip_network("0.0.0.0/8"),       # unspecified
+    ipaddress.ip_network("198.18.0.0/15"),   # benchmark
+    ipaddress.ip_network("224.0.0.0/4"),     # multicast
+    ipaddress.ip_network("240.0.0.0/4"),     # reserved / broadcast
+    ipaddress.ip_network("fe80::/10"),       # IPv6 link-local
+    ipaddress.ip_network("ff00::/8"),        # IPv6 multicast
+    ipaddress.ip_network("fd00:ec2::/32"),   # AWS IMDSv2 IPv6
+)
+
+def _unwrap_ip(ip):
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return ip.ipv4_mapped
+        if ip in ipaddress.ip_network("64:ff9b::/96"):
+            return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return ip
+
+def _is_ip_allowed_for_policy(ip, allow_lan=False, allow_loopback=False):
+    """Strict per-class SSRF check. Cloud metadata, link-local, CGNAT, and multicast are ALWAYS blocked."""
+    uip = _unwrap_ip(ip)
+    if uip.is_unspecified or uip.is_multicast or uip.is_link_local:
+        return False
+    for net in _ALWAYS_BLOCKED_NETS:
+        if uip.version == net.version and uip in net:
+            return False
+    if uip.is_loopback:
+        return bool(allow_loopback)
+    if any(uip.version == net.version and uip in net for net in _LAN_NETS):
+        return bool(allow_lan)
+    return not _is_non_public_ip(uip)
+
+def validate_safe_external_url(url, allow_lan=False, allow_loopback=False, blocked_ports=None):
+    """Block file://, metadata, and non-public IPs unless explicitly scoped to LAN/loopback custom indexers."""
     raw = str(url or "").strip()
     if raw.lower().startswith("magnet:?"):
         return True, raw, ""
@@ -710,52 +750,60 @@ def validate_safe_external_url(url):
     if parsed.scheme.lower() not in ("http", "https"):
         return False, "", "Only http:// and https:// URLs are allowed."
     host = (parsed.hostname or "").strip().lower().rstrip(".")
-    if (
-        not host
-        or host in ("localhost", "localhost.localdomain")
-        or host.endswith(".local")
-        or host.endswith(".internal")
-        or host.endswith(".localhost")
-    ):
-        return False, "", "Blocked local/internal hostname (SSRF protection)."
+    port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+    if not host or host.endswith(".internal") or host in ("metadata.google.internal", "metadata", "instance-data"):
+        return False, "", "Blocked internal/metadata hostname (SSRF protection)."
+    is_loopback_host = host in ("localhost", "localhost.localdomain") or host.endswith(".localhost")
+    is_mdns_host = host.endswith(".local")
+    if is_loopback_host and not allow_loopback:
+        return False, "", "Blocked localhost hostname (SSRF protection)."
+    if is_mdns_host and not allow_lan:
+        return False, "", "Blocked .local hostname (SSRF protection)."
+    bports = {int(p) for p in (blocked_ports or ()) if p}
     try:
         packed = socket.inet_aton(host)
         ip = ipaddress.IPv4Address(packed)
-        if _is_non_public_ip(ip):
+        if not _is_ip_allowed_for_policy(ip, allow_lan=allow_lan, allow_loopback=allow_loopback):
             return False, "", f"Blocked non-public IP address ({ip}) by SSRF guard."
+        if _unwrap_ip(ip).is_loopback and port in bports:
+            return False, "", "Blocked loopback request targeting Kyoko's own port (SSRF protection)."
     except OSError:
         pass
     try:
-        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme.lower() == "https" else 80), proto=socket.IPPROTO_TCP)
+        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
         if not infos:
             return False, "", "Could not resolve hostname (SSRF protection)."
         for info in infos:
             ip = ipaddress.ip_address(info[4][0])
-            if _is_non_public_ip(ip):
+            if not _is_ip_allowed_for_policy(ip, allow_lan=allow_lan, allow_loopback=allow_loopback):
                 return False, "", f"Blocked non-public IP address ({ip}) by SSRF guard."
+            if _unwrap_ip(ip).is_loopback and port in bports:
+                return False, "", "Blocked loopback request targeting Kyoko's own port (SSRF protection)."
     except socket.gaierror:
         try:
             ip = ipaddress.ip_address(host)
-            if _is_non_public_ip(ip):
+            if not _is_ip_allowed_for_policy(ip, allow_lan=allow_lan, allow_loopback=allow_loopback):
                 return False, "", f"Blocked non-public IP ({ip}) by SSRF guard."
+            if _unwrap_ip(ip).is_loopback and port in bports:
+                return False, "", "Blocked loopback request targeting Kyoko's own port (SSRF protection)."
         except ValueError:
             return False, "", "Could not resolve hostname (SSRF protection)."
     except Exception as e:
         return False, "", f"Invalid URL: {e}"
     return True, raw, ""
 
-def _resolve_pinned_public_ip(host, port):
-    """Resolve host and return (ip_str, family) only if ALL returned addresses are public."""
+def _resolve_pinned_public_ip(host, port, allow_lan=False, allow_loopback=False):
+    """Resolve host and return (ip_str, family) only if ALL returned addresses match the SSRF policy."""
     infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
     if not infos:
         raise OSError("Could not resolve hostname.")
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
-        if _is_non_public_ip(ip):
+        if not _is_ip_allowed_for_policy(ip, allow_lan=allow_lan, allow_loopback=allow_loopback):
             raise ValueError(f"Blocked non-public IP address ({ip}) by SSRF guard.")
     return infos[0][4][0], infos[0][0]
 
-def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5, proxy=None):
+def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5, proxy=None, allow_lan=False, allow_loopback=False, blocked_ports=None):
     """Fetch an external HTTP(S) URL with DNS-rebinding IP pinning, per-hop redirect checks, and per-request SOCKS/HTTP proxy support."""
     import http.client
     import ssl
@@ -778,8 +826,17 @@ def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5, proxy
                 raise urllib.error.URLError("SOCKS proxy requires PySocks (fail-closed).")
         proxy_parsed = p
 
+    initial_origin = None
+    started_local = False
     for hop in range(max_redirects + 1):
-        ok, clean, err = validate_safe_external_url(current_url)
+        hop_lan = allow_lan if (hop == 0 or started_local) else False
+        hop_loop = allow_loopback if (hop == 0 or started_local) else False
+        ok, clean, err = validate_safe_external_url(
+            current_url,
+            allow_lan=hop_lan,
+            allow_loopback=hop_loop,
+            blocked_ports=blocked_ports,
+        )
         if not ok:
             raise urllib.error.URLError(err or "Blocked URL")
 
@@ -787,6 +844,15 @@ def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5, proxy
         scheme = parsed.scheme.lower()
         host = (parsed.hostname or "").strip().lower().rstrip(".")
         port = parsed.port or (443 if scheme == "https" else 80)
+        if hop == 0:
+            initial_origin = (host, port)
+            try:
+                _p_ip, _ = _resolve_pinned_public_ip(host, port, allow_lan=hop_lan, allow_loopback=hop_loop)
+                started_local = _is_non_public_ip(ipaddress.ip_address(_p_ip))
+            except Exception:
+                started_local = False
+        elif started_local and (host, port) != initial_origin:
+            raise urllib.error.URLError("Blocked cross-host redirect from local/LAN custom indexer (SSRF protection).")
         target = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
 
         hdrs = dict(req_headers)
@@ -847,7 +913,7 @@ def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5, proxy
                     conn = _SocksHTTPConnection(host, port, timeout=timeout)
             else:
                 try:
-                    pinned_ip, _fam = _resolve_pinned_public_ip(host, port)
+                    pinned_ip, _fam = _resolve_pinned_public_ip(host, port, allow_lan=hop_lan, allow_loopback=hop_loop)
                 except ValueError as ve:
                     raise urllib.error.URLError(str(ve))
                 except Exception as e:

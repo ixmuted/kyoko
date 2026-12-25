@@ -239,3 +239,7 @@ body { width: 392px; height: 580px; background: var(--bg-canvas); color: var(--i
 .toast-ico { display: inline-flex; }
 .toast.is-ok .toast-ico { color: var(--status-ok); }
 .toast.is-err .toast-ico { color: var(--status-danger); }
+
+.toast-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 5px; background: rgba(239,68,68,.18); color: #f87171; flex-shrink: 0; }
+.toast-close { background: transparent; border: none; color: inherit; opacity: .75; cursor: pointer; font-size: 15px; line-height: 1; padding: 0 2px; margin-left: auto; flex-shrink: 0; }
+.toast-close:hover { opacity: 1; }

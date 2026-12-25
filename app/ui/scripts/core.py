@@ -123,6 +123,73 @@ CORE_JS_PART1 = r"""
 
   /* ---------- Toasts ---------- */
   var _MOB_NOISY_RX = /^(paused all|resumed all|moved up|moved down|force start|recheck started|selection updated|trackers added|renamed|source removed|custom source saved|engine mode:|updated local engine mode:|drive auto-sync|cached searches cleared|search history cleared|notifications allowed|no magnet uri|preparing download|scanning|checking feeds|opening github release|opening release download)/i;
+  window.kyokoErrorCode = function (msg, explicit) {
+    if (explicit && /^KY-\d{4}$/.test(String(explicit))) return String(explicit);
+    var s = String(msg || '').toLowerCase();
+    // 5xxx Updater & Integrity
+    if (/untrusted update url/.test(s)) return 'KY-5001';
+    if (/missing sha-?256/.test(s)) return 'KY-5002';
+    if (/checksum.*fail|sha-?256.*fail/.test(s)) return 'KY-5003';
+    if (/overlay/.test(s)) return 'KY-5004';
+    if (/in-app updates are disabled|colab/.test(s)) return 'KY-5005';
+    if (/battery/.test(s)) return 'KY-5006';
+    // 1xxx SSRF, Proxy & Network
+    if (/own port/.test(s)) return 'KY-1012';
+    if (/cross-host redirect/.test(s)) return 'KY-1014';
+    if (/too many redirects|redirect missing|invalid redirect/.test(s)) return 'KY-1015';
+    if (/only http:\/\/ and https:\/\//.test(s)) return 'KY-1016';
+    if (/metadata|internal hostname/.test(s)) return 'KY-1013';
+    if (/localhost hostname|loopback/.test(s)) return 'KY-1011';
+    if (/ssrf|non-public|\.local hostname/.test(s)) return 'KY-1010';
+    if (/kill.?switch/.test(s)) return 'KY-1020';
+    if (/socks|pysocks|tor /.test(s)) return 'KY-1022';
+    if (/proxy/.test(s)) return 'KY-1021';
+    if (/returned http \d{3}/.test(s)) return 'KY-1030';
+    if (/daemon/.test(s)) return 'KY-1004';
+    if (/no internet|offline/.test(s)) return 'KY-1001';
+    if (/timed? out|timeout/.test(s)) return 'KY-1002';
+    if (/resolve|dns|unreachable|failed to fetch|network/.test(s)) return 'KY-1003';
+    // 2xxx Auth & Limits
+    if (/too many failed|locked out|wait \d+s/.test(s)) return 'KY-2002';
+    if (/origin|csrf|host header/.test(s)) return 'KY-2003';
+    if (/handshake|pairing|pair/.test(s)) return 'KY-2004';
+    if (/extension token|master token|scope/.test(s)) return 'KY-2005';
+    if (/unauthor|invalid.*token|401|403|forbidden/.test(s)) return 'KY-2001';
+    if (/daily search/.test(s)) return 'KY-2011';
+    if (/search rate limit/.test(s)) return 'KY-2010';
+    if (/active queue limit/.test(s)) return 'KY-2013';
+    if (/too many (files|items) in one batch/.test(s)) return 'KY-2014';
+    if (/too large|exceeds|safety limit|64 mb|2 gb|length limit/.test(s)) return 'KY-2015';
+    if (/rate limit|too many requests|429/.test(s)) return 'KY-2012';
+    // 3xxx Security Shield, Storage & Validation
+    if (/decryption failed|passphrase|vault/.test(s)) return 'KY-3024';
+    if (/zip.?bomb|symlink|traversal/.test(s)) return 'KY-3023';
+    if (/blocked opening.*unsafe executable/.test(s)) return 'KY-3022';
+    if (/strict protection blocked/.test(s)) return 'KY-3021';
+    if (/malware|disguised|lure|security shield|suspicious executable/.test(s)) return 'KY-3020';
+    if (/outside allowed|must be inside/.test(s)) return 'KY-3014';
+    if (/max.*storage limit|storage limit/.test(s)) return 'KY-3011';
+    if (/daily data/.test(s)) return 'KY-3012';
+    if (/not enough storage|low storage|disk|space/.test(s)) return 'KY-3010';
+    if (/not found|moved or deleted|no existing files/.test(s)) return 'KY-3013';
+    if (/rename|permission|read-only|cannot write/.test(s)) return 'KY-3015';
+    if (/provide at least|enter a url|empty url|select a local/.test(s)) return 'KY-3001';
+    if (/magnet|infohash/.test(s)) return 'KY-3002';
+    if (/invalid.*torrent|corrupt/.test(s)) return 'KY-3003';
+    if (/invalid (value|theme|url)|24-hour time/.test(s)) return 'KY-3004';
+    // 4xxx Engine, Search, WebRTC & ZIP
+    if (/too many (items|paths) selected for zip/.test(s)) return 'KY-4007';
+    if (/zip/.test(s)) return 'KY-4006';
+    if (/webrtc|webtorrent/.test(s)) return 'KY-4008';
+    if (/custom search|rss/.test(s)) return 'KY-4009';
+    if (/no app can open/.test(s)) return 'KY-4010';
+    if (/initializing|not ready/.test(s)) return 'KY-4001';
+    if (/handle not found|job not found/.test(s)) return 'KY-4002';
+    if (/pause|resume|recheck|force start/.test(s)) return 'KY-4003';
+    if (/torrent creation|publish/.test(s)) return 'KY-4004';
+    if (/tracker|reannounce/.test(s)) return 'KY-4005';
+    return 'KY-9000';
+  };
   window.toast = function (msg, kind, opts) {
     if (kind === true) kind = 'error';
     kind = kind || 'info';
@@ -139,7 +206,8 @@ CORE_JS_PART1 = r"""
     var el = document.createElement('div');
     el.className = 'toast ' + kind + (isMob ? ' toast-mobile' : '');
     el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-    el.innerHTML = '<span class="toast-icon">' + I(kind === 'error' ? 'triangle-alert' : (kind === 'success' ? 'circle-check' : 'info'), 15) + '</span><span class="toast-text"></span><button type="button" class="toast-close" aria-label="Dismiss">' + I('x', 14) + '</button>';
+    var codeHtml = kind === 'error' ? '<span class="toast-code">' + window.kyokoErrorCode(text, opts.code) + '</span>' : '';
+    el.innerHTML = '<span class="toast-icon">' + I(kind === 'error' ? 'triangle-alert' : (kind === 'success' ? 'circle-check' : 'info'), 15) + '</span>' + codeHtml + '<span class="toast-text"></span><button type="button" class="toast-close" aria-label="Dismiss">' + I('x', 14) + '</button>';
     el.querySelector('.toast-text').textContent = text;
     var dead = false;
     function kill() {

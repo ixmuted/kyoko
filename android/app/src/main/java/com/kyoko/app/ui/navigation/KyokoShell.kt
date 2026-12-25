@@ -162,6 +162,75 @@ fun KyokoShell(
 }
 
 @Composable
+private fun kyokoErrorCode(msg: String): String {
+    val s = msg.lowercase()
+    return when {
+        // 5xxx Updater & Integrity
+        "untrusted update url" in s -> "KY-5001"
+        "missing sha-256" in s || "missing sha256" in s -> "KY-5002"
+        ("checksum" in s || "sha-256" in s || "sha256" in s) && "fail" in s -> "KY-5003"
+        "overlay" in s -> "KY-5004"
+        "in-app updates are disabled" in s || "colab" in s -> "KY-5005"
+        "battery" in s -> "KY-5006"
+        // 1xxx SSRF, Proxy & Network
+        "own port" in s -> "KY-1012"
+        "cross-host redirect" in s -> "KY-1014"
+        "too many redirects" in s || "redirect missing" in s || "invalid redirect" in s -> "KY-1015"
+        "only http:// and https://" in s -> "KY-1016"
+        "metadata" in s || "internal hostname" in s -> "KY-1013"
+        "localhost hostname" in s || "loopback" in s -> "KY-1011"
+        "ssrf" in s || "non-public" in s || ".local hostname" in s -> "KY-1010"
+        "kill-switch" in s || "kill switch" in s -> "KY-1020"
+        "socks" in s || "tor " in s -> "KY-1022"
+        "proxy" in s -> "KY-1021"
+        "returned http " in s -> "KY-1030"
+        "daemon" in s -> "KY-1004"
+        "no internet" in s || "offline" in s -> "KY-1001"
+        "timed out" in s || "timeout" in s -> "KY-1002"
+        "resolve" in s || "dns" in s || "unreachable" in s || "network" in s -> "KY-1003"
+        // 2xxx Auth & Limits
+        "too many failed" in s || "locked out" in s -> "KY-2002"
+        "origin" in s || "csrf" in s -> "KY-2003"
+        "handshake" in s || "pairing" in s -> "KY-2004"
+        "extension token" in s || "master token" in s -> "KY-2005"
+        "unauthor" in s || "invalid token" in s || "forbidden" in s -> "KY-2001"
+        "daily search" in s -> "KY-2011"
+        "search rate limit" in s -> "KY-2010"
+        "active queue limit" in s -> "KY-2013"
+        "too many torrent files" in s || "too many items in one batch" in s -> "KY-2014"
+        "too large" in s || "exceeds" in s || "safety limit" in s || "64 mb" in s -> "KY-2015"
+        "rate limit" in s || "too many requests" in s -> "KY-2012"
+        // 3xxx Security Shield, Storage & Validation
+        "decryption failed" in s || "passphrase" in s || "vault" in s -> "KY-3024"
+        "zip-bomb" in s || "symlink" in s || "traversal" in s -> "KY-3023"
+        "blocked opening" in s && "unsafe executable" in s -> "KY-3022"
+        "strict protection blocked" in s -> "KY-3021"
+        "malware" in s || "disguised" in s || "security shield" in s || "suspicious executable" in s -> "KY-3020"
+        "outside allowed" in s || "must be inside" in s -> "KY-3014"
+        "storage limit" in s -> "KY-3011"
+        "daily data" in s -> "KY-3012"
+        "not enough storage" in s || "low storage" in s || "disk" in s || "space" in s -> "KY-3010"
+        "not found" in s || "moved or deleted" in s || "no existing files" in s -> "KY-3013"
+        "rename" in s || "permission" in s || "cannot write" in s -> "KY-3015"
+        "provide at least" in s || "enter a url" in s || "empty url" in s -> "KY-3001"
+        "magnet" in s || "infohash" in s -> "KY-3002"
+        "invalid torrent" in s || "corrupt" in s -> "KY-3003"
+        "invalid value" in s || "invalid url" in s || "invalid theme" in s -> "KY-3004"
+        // 4xxx Engine, Search, WebRTC & ZIP
+        "too many paths selected for zip" in s || "too many items selected for zip" in s -> "KY-4007"
+        "zip" in s -> "KY-4006"
+        "webrtc" in s || "webtorrent" in s -> "KY-4008"
+        "custom search" in s || "rss" in s -> "KY-4009"
+        "no app can open" in s -> "KY-4010"
+        "initializing" in s || "not ready" in s -> "KY-4001"
+        "handle not found" in s || "job not found" in s -> "KY-4002"
+        "pause" in s || "resume" in s || "recheck" in s || "force start" in s -> "KY-4003"
+        "torrent creation" in s || "publish" in s -> "KY-4004"
+        "tracker" in s || "reannounce" in s -> "KY-4005"
+        else -> "KY-9000"
+    }
+}
+
 fun KyokoToastBanner(
     toast: ToastMessage,
     onDismiss: () -> Unit,
@@ -169,7 +238,9 @@ fun KyokoToastBanner(
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
     Box(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -177,7 +248,7 @@ fun KyokoToastBanner(
                 .clip(KyokoShapes.Pill)
                 .background(if (toast.isError) palette.statusDangerSoft else palette.popoverBg)
                 .clickable(onClick = onDismiss)
-                .padding(horizontal = 18.dp, vertical = 11.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         ) {
@@ -186,14 +257,44 @@ fun KyokoToastBanner(
                 size = 15.dp,
                 tint = if (toast.isError) palette.statusDanger else palette.statusOk,
             )
+            if (toast.isError) {
+                Box(
+                    modifier = Modifier
+                        .clip(KyokoShapes.Pill)
+                        .background(palette.statusDanger.copy(alpha = 0.14f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = kyokoErrorCode(toast.text),
+                        style = typo.labelSmall,
+                        color = palette.statusDanger,
+                        maxLines = 1,
+                    )
+                }
+            }
             Text(
                 text = toast.text,
                 style = typo.bodyMedium,
                 color = if (toast.isError) palette.statusDanger else palette.inkPrimary,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Start,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            if (toast.isError) {
+                Box(
+                    modifier = Modifier
+                        .clip(KyokoShapes.Pill)
+                        .clickable(onClick = onDismiss)
+                        .padding(4.dp),
+                ) {
+                    KyokoIcon(
+                        icon = KyokoIconName.X,
+                        size = 14.dp,
+                        tint = palette.statusDanger,
+                    )
+                }
+            }
         }
     }
 }

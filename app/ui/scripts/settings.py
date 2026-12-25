@@ -581,9 +581,11 @@ SETTINGS_JS = r"""
   function cssEsc(v) { return (window.CSS && CSS.escape) ? CSS.escape(String(v || '')) : String(v || '').replace(/["\\\]\[]/g, '\\$&'); }
   function isPhone() { return window.matchMedia && window.matchMedia('(max-width: 899px)').matches; }
   var cats = [], rules = [], serverSettings = {}, activeCat = 'general';
-  var MODE_LABELS = { auto: 'Auto', normal: 'Normal', webtorrent: 'WebRTC', both: 'Both' };
+  var MODE_LABELS = { auto: 'Auto', normal: 'Normal', webtorrent: 'WebRTC' };
   var DANGEROUS = {
     lan_enabled: { on: true, msg: 'Exposing Kyoko on your LAN allows other devices on your network to reach the UI and API.' },
+    allow_lan_indexers: { on: true, msg: 'Allows your custom search/RSS URLs to query private LAN IPs (10.x / 172.16.x / 192.168.x). Cloud metadata, link-local, and public-to-LAN redirects remain strictly blocked.' },
+    allow_loopback_indexers: { on: true, msg: 'Allows your custom search/RSS URLs to query localhost (127.0.0.1 / ::1), excluding Kyoko\'s own port. Only enable if you run Jackett/Prowlarr locally.' },
     allow_overwrite: { on: true, msg: 'Allowing overwrites can replace existing files in your download folder without warning.' },
     strict_origin_guard: { on: false, msg: 'Disabling strict origin checks weakens CSRF protection.' },
     csp_strict: { on: false, msg: 'Disabling strict CSP relaxes script and resource restrictions.' },

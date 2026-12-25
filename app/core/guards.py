@@ -29,6 +29,19 @@ MAX_TORRENT_FILE_BYTES = 64 * 1024 * 1024
 MAX_TEXTAREA_CHARS = 65536
 MAX_BATCH_IDS = 500
 MAX_PAGE_NUM = 100000
+MAX_SPEED_BPS = 5 * 1024 * 1024 * 1024
+MAX_LIBTORRENT_RATE_BPS = 2_000_000_000
+MAX_ACTIVE_JOBS = 500
+MAX_SIZE_LIMIT_BYTES = 100 * 1024 * 1024 * 1024 * 1024
+MAX_ZIP_FILES = 10000
+MAX_ZIP_TOTAL_BYTES = 64 * 1024 * 1024 * 1024
+MAX_SEARCH_PER_MIN = 2000
+MAX_SEARCH_PER_DAY = 50000
+MAX_API_PER_MIN = 10000
+MAX_API_PER_DAY = 500000
+MAX_RSS_FEEDS = 200
+MAX_SEARCH_HISTORY = 5000
+MAX_UPLOADS_HISTORY = 5000
 
 _CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _BIDI_RE = re.compile(r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
@@ -54,18 +67,24 @@ _NON_PUBLIC_NETS = (
     ipaddress.ip_network("203.0.113.0/24"),
     ipaddress.ip_network("240.0.0.0/4"),
     ipaddress.ip_network("::/96"),
-    ipaddress.ip_network("64:ff9b::/96"),
     ipaddress.ip_network("64:ff9b:1::/48"),
     ipaddress.ip_network("2002::/16"),
     ipaddress.ip_network("2001:0000::/32"),
     ipaddress.ip_network("fec0::/10"),
 )
 
+_NAT64_WK_NET = ipaddress.ip_network("64:ff9b::/96")
+
 def is_non_public_ip(ip):
     """Return True if an IPv4/IPv6 address (incl. mapped/CGNAT/special ranges) is non-public."""
     mapped = getattr(ip, "ipv4_mapped", None)
     if mapped is not None:
         ip = mapped
+    elif ip.version == 6 and ip in _NAT64_WK_NET:
+        # RFC 6052 Well-Known NAT64 prefix (used by IPv6-only 5G/LTE networks):
+        # allow if embedded IPv4 is public; block if embedded IPv4 is private/loopback/metadata.
+        embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+        return is_non_public_ip(embedded)
     if (
         ip.is_private
         or ip.is_loopback

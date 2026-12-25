@@ -175,7 +175,12 @@ pub fn parse_speed_bytes(raw: &str) -> Option<u64> {
     if val < 0.0 || !val.is_finite() {
         return None;
     }
-    Some((val * (mult as f64)) as u64)
+    const MAX_SPEED_BPS: u64 = 5 * 1024 * 1024 * 1024; // 5 GB/s hard anti-overflow ceiling
+    let bps = val * (mult as f64);
+    if !bps.is_finite() || bps >= (MAX_SPEED_BPS as f64) {
+        return Some(MAX_SPEED_BPS);
+    }
+    Some(bps as u64)
 }
 
 pub fn format_eta(seconds: Option<u64>) -> String {

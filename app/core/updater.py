@@ -511,11 +511,26 @@ def check_update(force=False):
         msg = str(((cm.get("commit") or {}).get("message") or "")).strip()
         same = bool(valid_local and _SHA_RE.match(remote_sha) and (remote_sha.startswith(local_sha) or local_sha.startswith(remote_sha)))
         has_upd = bool(remote_sha and not same)
+        delta_count = 0
+        if has_upd and valid_local:
+            try:
+                diff = _fetch_compare_diff(local_sha, remote_sha)
+                if diff is not None:
+                    to_fetch, to_delete = _partition_diff_files(
+                        diff["files"],
+                        lambda fn: fn.startswith("app/") or fn in ("main.py", "requirements.txt"),
+                    )
+                    delta_count = len(to_fetch) + len(to_delete)
+                    if delta_count == 0:
+                        has_upd = False
+            except Exception:
+                pass
         info.update({
             "latest": short_r or APP_VERSION,
             "tag": "main",
             "update_channel": "commit",
             "update_mode": "git" if info["is_git"] else ("delta" if valid_local else "full"),
+            "delta_files": delta_count,
             "current_commit": short_l,
             "latest_commit": short_r,
             "latest_commit_full": remote_sha,
@@ -988,6 +1003,38 @@ def _apply_source_zip_update(on_before_exit=None):
         if tmp_dir:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
+
+def _write_overlay_manifest(ov_root, commit_sha=""):
+    """Write SHA-256 manifest of all files under ov_root/app for fail-closed launcher verification."""
+    ov_app = os.path.join(ov_root, "app")
+    ov_real = os.path.realpath(ov_root)
+    files = {}
+    for root, dirs, names in os.walk(ov_app):
+        dirs[:] = [d for d in sorted(dirs) if d != "__pycache__" and not os.path.islink(os.path.join(root, d))]
+        for name in sorted(names):
+            fp = os.path.join(root, name)
+            if os.path.islink(fp) or not os.path.isfile(fp):
+                continue
+            if os.path.commonpath([ov_real, os.path.realpath(fp)]) != ov_real:
+                continue
+            rel = os.path.relpath(fp, ov_root).replace("\\", "/")
+            h = hashlib.sha256()
+            with open(fp, "rb") as rf:
+                for chunk in iter(lambda: rf.read(65536), b""):
+                    h.update(chunk)
+            files[rel] = h.hexdigest().lower()
+    payload = {"version": 1, "commit": str(commit_sha or ""), "files": files}
+    manifest_path = os.path.join(ov_root, "overlay_manifest.json")
+    tmp_path = manifest_path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, sort_keys=True)
+    try:
+        os.chmod(tmp_path, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp_path, manifest_path)
+    return manifest_path
+
 def _try_overlay_delta_update(plat, status, on_before_exit=None):
     """Apply changed-files-only app/ overlay update for frozen Windows/Linux binaries.
 
@@ -1057,6 +1104,7 @@ def _try_overlay_delta_update(plat, status, on_before_exit=None):
                 shutil.rmtree(ov_app, onerror=_handle_remove_readonly)
             shutil.copytree(bundled, ov_app)
         _apply_staged_changes(tmp_dir, ov_root, to_fetch, to_delete)
+        _write_overlay_manifest(ov_root, final_sha)
         _save_local_commit(final_sha, target_dir=ov_root)
         if fp:
             try:

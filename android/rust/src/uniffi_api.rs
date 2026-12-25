@@ -47,6 +47,45 @@ fn is_path_within_roots(target: &Path, roots: &[PathBuf]) -> bool {
     false
 }
 
+fn check_search_rate_limit() -> Result<(), String> {
+    use std::collections::VecDeque;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    const MAX_SEARCH_PER_MIN: usize = 1_000;
+    const MAX_SEARCH_PER_DAY: usize = 50_000;
+    static STATE: OnceLock<Mutex<(VecDeque<u64>, u64, usize)>> = OnceLock::new();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let day = now / 86_400;
+    let m = STATE.get_or_init(|| Mutex::new((VecDeque::new(), day, 0)));
+    if let Ok(mut guard) = m.lock() {
+        let (ref mut min_q, ref mut cur_day, ref mut day_cnt) = *guard;
+        while let Some(&ts) = min_q.front() {
+            if now.saturating_sub(ts) >= 60 {
+                min_q.pop_front();
+            } else {
+                break;
+            }
+        }
+        if *cur_day != day {
+            *cur_day = day;
+            *day_cnt = 0;
+        }
+        if min_q.len() >= MAX_SEARCH_PER_MIN {
+            return Err("Search rate limit reached. Wait a moment and try again.".to_string());
+        }
+        if *day_cnt >= MAX_SEARCH_PER_DAY {
+            return Err("Daily search safety limit reached.".to_string());
+        }
+        min_q.push_back(now);
+        *day_cnt += 1;
+    }
+    Ok(())
+}
+
 fn safe_download_roots(cfg: &AppSettings, default_dl: &str, state_dir: &Path) -> Vec<PathBuf> {
     let canon_state = std::fs::canonicalize(state_dir).unwrap_or_else(|_| state_dir.to_path_buf());
     let mut roots = Vec::new();
@@ -298,6 +337,16 @@ impl KyokoCore {
     }
 
     pub fn zip_paths(&self, paths: Vec<String>, archive_name: String) -> ZipBundleResult {
+        if paths.len() > 10_000 {
+            return ZipBundleResult {
+                ok: false,
+                error: Some("Too many paths selected for zip (max 10,000).".to_string()),
+                zip_path: String::new(),
+                filename: String::new(),
+                files_count: 0,
+                size: 0,
+            };
+        }
         let cfg = self.engine.settings.read().clone();
         let roots = safe_download_roots(&cfg, &self.engine.default_download_dir, &self.engine.state_dir);
         let tmp_dir = self.engine.state_dir.join("tmp_zips");
@@ -313,9 +362,30 @@ impl KyokoCore {
         page: u32,
         page_size: u32,
     ) -> SearchResponse {
-        let (custom, safe_search) = {
+        if let Err(err) = check_search_rate_limit() {
+            return SearchResponse {
+                ok: false,
+                error: Some(err),
+                results: Vec::new(),
+                total: 0,
+                page: 1,
+                total_pages: 1,
+                more_available: false,
+            };
+        }
+        let query: String = query.chars().take(512).collect();
+        let page = page.clamp(1, 10_000);
+        let page_size = page_size.clamp(1, 100);
+        let (custom, safe_search, custom_policy) = {
             let s = self.engine.settings.read();
-            (s.custom_search_urls.clone(), s.safe_search)
+            (
+                s.custom_search_urls.clone(),
+                s.safe_search,
+                crate::security::SsrfPolicy {
+                    allow_lan: s.allow_lan_indexers,
+                    allow_loopback: s.allow_loopback_indexers,
+                },
+            )
         };
         self.engine.runtime.block_on(execute_search(
             &query,
@@ -326,6 +396,7 @@ impl KyokoCore {
             page_size,
             &custom,
             safe_search,
+            custom_policy,
         ))
     }
 
@@ -336,7 +407,17 @@ impl KyokoCore {
         name: String,
         save_source: bool,
     ) -> SearchResponse {
-        let res = self.engine.runtime.block_on(fetch_custom_url(&url, &query));
+        let policy = {
+            let s = self.engine.settings.read();
+            crate::security::SsrfPolicy {
+                allow_lan: s.allow_lan_indexers,
+                allow_loopback: s.allow_loopback_indexers,
+            }
+        };
+        let res = self
+            .engine
+            .runtime
+            .block_on(crate::search::custom::fetch_custom_url_with_policy(&url, &query, policy));
         match res {
             Ok(items) => {
                 if save_source {
@@ -398,6 +479,9 @@ impl KyokoCore {
         }
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
         let mut hist = self.engine.search_history.write();
+        if hist.len() >= 5_000 {
+            hist.truncate(4_999);
+        }
         hist.retain(|h| !h.query.eq_ignore_ascii_case(&clean));
         hist.insert(0, SearchHistoryEntry { query: clean, ts: now });
         if hist.len() > 25 {

@@ -112,10 +112,10 @@ pub fn shared_client() -> Option<reqwest::Client> {
     }
     let has_proxy = !eff_proxy.is_empty();
     let mut b = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(6))
-        .timeout(Duration::from_secs(10))
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(14))
         .pool_max_idle_per_host(8)
-        .user_agent("Kyoko/1.2 (+https://github.com/ixmuted/kyoko)")
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() >= 5 {
                 return attempt.error("Too many redirects (SSRF guard).");
@@ -322,19 +322,51 @@ async fn search_torrentscsv(c: &reqwest::Client, q: &str) -> Result<Vec<SearchRe
 }
 
 async fn search_bitsearch(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
-    let url = format!("https://bitsearch.eu/api/v1/search?q={}&sort=seeders&limit=100", urlencoding::encode(q));
-    let mut resp = c.get(url).send().await.map_err(|e| format!("BitSearch: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("BitSearch returned HTTP {}", resp.status().as_u16()));
-    }
-    let v = read_json_limited(&mut resp, "BitSearch").await?;
+    let enc = urlencoding::encode(q);
     let mut out = Vec::new();
-    let Some(arr) = v.get("results").and_then(|x| x.as_array()) else {
-        return Ok(out);
-    };
-    for t in arr.iter().take(100) {
-        let title = t.get("title").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-        let ih = t.get("infohash").and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
+    let mut last_err: Option<String> = None;
+    for page in 1u32..=2 {
+        let url = format!("https://bitsearch.eu/api/v1/search?q={enc}&sort=seeders&limit=100&page={page}");
+        let mut resp = match c.get(&url).header("Accept", "application/json").send().await {
+            Ok(r) => r,
+            Err(e) => {
+                last_err = Some(format!("BitSearch: {e}"));
+                break;
+            }
+        };
+        if !resp.status().is_success() {
+            last_err = Some(format!("BitSearch returned HTTP {}", resp.status().as_u16()));
+            break;
+        }
+        let v = match read_json_limited(&mut resp, "BitSearch").await {
+            Ok(val) => val,
+            Err(e) => {
+                last_err = Some(e);
+                break;
+            }
+        };
+        let arr_opt = v.get("results").and_then(|x| x.as_array()).or_else(|| v.as_array());
+        let Some(arr) = arr_opt else {
+            break;
+        };
+        if arr.is_empty() {
+            break;
+        }
+        for t in arr.iter().take(100) {
+            let title = t
+                .get("title")
+                .or_else(|| t.get("name"))
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let ih = t
+                .get("infohash")
+                .or_else(|| t.get("info_hash"))
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_lowercase();
         let mag = t
             .get("magnet")
             .and_then(|x| x.as_str())
@@ -361,9 +393,18 @@ async fn search_bitsearch(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResu
             size_bytes,
             seeders: u32::try_from(t.get("seeders").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
             leechers: u32::try_from(t.get("leechers").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
-            source: "BitSearch".to_string(),
-            category: "General".to_string(),
-        });
+                source: "BitSearch".to_string(),
+                category: "General".to_string(),
+            });
+        }
+        if arr.len() < 40 {
+            break;
+        }
+    }
+    if out.is_empty() {
+        if let Some(err) = last_err {
+            return Err(err);
+        }
     }
     Ok(out)
 }

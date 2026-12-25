@@ -26,12 +26,10 @@ class _OverlayAppFinder:
         return PathFinder.find_spec(fullname, list(path) if path is not None else [self.root], target)
 
 def _verify_overlay_manifest(ov_root):
-    """If overlay_manifest.json is present, verify SHA-256 digests of every listed file."""
+    """Fail-closed SHA-256 verification of overlay_manifest.json and all files under ov_root/app."""
     manifest_path = os.path.join(ov_root, "overlay_manifest.json")
-    if os.path.islink(manifest_path):
+    if os.path.islink(manifest_path) or not os.path.isfile(manifest_path):
         return False
-    if not os.path.isfile(manifest_path):
-        return True
     try:
         with open(manifest_path, "r", encoding="utf-8") as fh:
             manifest = json.load(fh)
@@ -39,11 +37,12 @@ def _verify_overlay_manifest(ov_root):
         if not isinstance(files, dict) or not files:
             return False
         ov_real = os.path.realpath(ov_root)
+        expected_map = {}
         for rel, expected in files.items():
             if not isinstance(rel, str) or not isinstance(expected, str):
                 return False
             rel_norm = rel.replace("\\", "/").lstrip("/")
-            if not rel_norm or ".." in rel_norm.split("/"):
+            if not rel_norm or ".." in rel_norm.split("/") or not rel_norm.startswith("app/"):
                 return False
             fp = os.path.join(ov_root, *rel_norm.split("/"))
             if os.path.islink(fp) or not os.path.isfile(fp):
@@ -56,10 +55,26 @@ def _verify_overlay_manifest(ov_root):
                     h.update(chunk)
             if h.hexdigest().lower() != expected.strip().lower():
                 return False
+            expected_map[rel_norm] = True
+        # Reject any unlisted or symlinked files injected into ov_root/app
+        ov_app = os.path.join(ov_root, "app")
+        if os.path.islink(ov_app) or not os.path.isdir(ov_app):
+            return False
+        for root, dirs, names in os.walk(ov_app):
+            for d in list(dirs):
+                if os.path.islink(os.path.join(root, d)):
+                    return False
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for name in names:
+                fp = os.path.join(root, name)
+                if os.path.islink(fp):
+                    return False
+                rel = os.path.relpath(fp, ov_root).replace("\\", "/")
+                if rel not in expected_map:
+                    return False
         return True
     except Exception:
         return False
-
 def _bootstrap_app_overlay():
     if not getattr(sys, "frozen", False):
         return None, ""

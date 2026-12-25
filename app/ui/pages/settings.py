@@ -8,7 +8,7 @@ E = html_lib.escape
 COLAB_ONLY = frozenset({"auto_drive"})
 
 COLAB_UNSUPPORTED = frozenset({
-    "lan_enabled", "lan_allowed_ips", "lan_port", "bt_port",
+    "lan_enabled", "lan_allowed_ips", "lan_port", "bt_port", "allow_lan_indexers", "allow_loopback_indexers",
     "enable_lpd", "enable_dht6", "net_interface", "notify_browser_desktop",
     "keep_running_in_background", "notify_badge",
 })
@@ -124,10 +124,8 @@ SECTIONS = [
                     ("auto", "Auto"),
                     ("normal", "Normal"),
                     ("webtorrent", "WebRTC"),
-                    ("both", "Both"),
                 ]
             }),
-            ("webtorrent_enabled", "switch", "Prefer WebRTC / Browser Hub", "Enable in-browser WebTorrent peers alongside local hub.", {"id": "addWebRtc"}),
             ("file_allocation", "select", "File allocation", "How disk space is reserved on start.", {
                 "options": [("none", "None"), ("prealloc", "Preallocate"), ("trunc", "Truncate"), ("falloc", "fallocate")],
                 "restart": True, "adv": True,
@@ -222,6 +220,8 @@ SECTIONS = [
             ("doh_enabled", "switch", "DNS-over-HTTPS for search", "Resolves torrent search indexer domains over encrypted HTTPS DNS.", {"adv": True}),
             ("ip_blocklist_enabled", "switch", "Peer IP blocklist filter", "Blocks bogon, link-local, and multicast peer ranges in libtorrent.", {"restart": True, "adv": True}),
             ("lan_enabled", "switch", "Allow LAN network access", "Off keeps Kyoko bound to 127.0.0.1 only.", {"restart": True, "adv": True}),
+            ("allow_lan_indexers", "switch", "Allow LAN custom indexers", "Let custom search/RSS URLs reach private LAN servers (e.g. Jackett/Prowlarr). Still blocks cloud metadata and public-to-LAN redirects.", {"adv": True}),
+            ("allow_loopback_indexers", "switch", "Allow localhost custom indexers", "Let custom search/RSS URLs reach 127.0.0.1 / localhost (excluding Kyoko's own port). Only enable for local indexers.", {"adv": True}),
             ("lan_tls", "switch", "Encrypt LAN access (self-signed HTTPS)", "Generates a local TLS certificate in state storage for LAN mode.", {"restart": True, "adv": True}),
             ("lan_allowed_ips", "mono", "Allowed LAN addresses", "Comma-separated IPs or CIDRs.", {"ph": "192.168.1.0/24", "restart": True, "adv": True}),
             ("lan_port", "num", "Network port", "Listening port after restart (1024–65535).", {"min": 1024, "max": 65535, "restart": True, "adv": True}),
@@ -278,7 +278,6 @@ ROW_ICONS = {
     "rss_poll_minutes": "rss",
     "engine_backend": "cpu",
     "torrent_engine_mode": "sliders",
-    "webtorrent_enabled": "globe",
     "file_allocation": "hard-drive",
     "max_connections_per_server": "network",
     "split_count": "layers",
@@ -332,6 +331,8 @@ ROW_ICONS = {
     "safe_search": "globe",
     "dedupe_downloads": "filter",
     "lan_enabled": "network",
+    "allow_lan_indexers": "network",
+    "allow_loopback_indexers": "network",
     "lan_allowed_ips": "shield",
     "lan_port": "port-forward",
     "strict_origin_guard": "shield-check",
@@ -453,7 +454,7 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
     )
 
 def _render_engine_table(s, port):
-    mode_map = {"auto": "Auto", "normal": "Normal", "webtorrent": "WebRTC", "both": "Both"}
+    mode_map = {"auto": "Auto", "normal": "Normal", "webtorrent": "WebRTC"}
     mode_lbl = mode_map.get(str(s.get("torrent_engine_mode") or "auto"), "Auto")
     host = "0.0.0.0 (LAN)" if s.get("lan_enabled") and not IN_COLAB else "127.0.0.1 (Loopback)"
     return (

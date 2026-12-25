@@ -103,7 +103,7 @@ def build_tui_layout(st, *, selected_idx=0, active_tab="all", show_inspector=Fal
 
     alt_on = bool(st.get("alt_speed_enabled"))
     mode = str((st.get("settings") or {}).get("torrent_engine_mode", "auto")).lower()
-    mode_lbl = {"auto": "Auto", "normal": "Normal", "webtorrent": "WebRTC", "both": "Normal + WebRTC"}.get(mode, "Auto")
+    mode_lbl = {"auto": "Auto", "normal": "Normal", "webtorrent": "WebRTC"}.get(mode, "Auto")
     speed_str = "Alt-Speed ON" if alt_on else ("Unlimited" if st.get("speed_limit", "0") == "0" else f"Cap {st.get('speed_limit', '0')}/s")
     hub_str = web_url or (f"http://127.0.0.1:{api_port}/dashboard" if api_port else "Terminal mode")
 
@@ -616,7 +616,7 @@ def _run_plain_repl(manager, api_port, api_token, web_url=None):
         print(f"  Token:       {tok_preview}  (run /pair to show full token)", flush=True)
     print(
         "  Commands: /add <uri>, /search <q>, /more, /prev, /pick <#>, /copy <#>, /web (or w), "
-        "/status, /pause <id|all>, /resume <id|all>, /remove <id>, /mode <auto|normal|webtorrent|both>, /alt, /clear, /pair, /quit",
+        "/status, /pause <id|all>, /resume <id|all>, /remove <id>, /mode <auto|normal|webtorrent>, /alt, /clear, /pair, /quit",
         flush=True,
     )
 
@@ -706,11 +706,11 @@ def _handle_slash_command(manager, raw, open_prompt, state, web_url, api_port, a
         res = manager.add_batch(raw_text=arg)
         state["notice"] = res.get("warning") or res.get("error") or "Added to queue"
     elif verb == "mode":
-        if arg in ("auto", "normal", "webtorrent", "both"):
+        if arg in ("auto", "normal", "webtorrent"):
             manager.update_settings({"torrent_engine_mode": arg})
             state["notice"] = f"Engine mode set to {arg}."
         else:
-            state["notice"] = "Usage: /mode <auto|normal|webtorrent|both>"
+            state["notice"] = "Usage: /mode <auto|normal|webtorrent>"
     elif verb == "pause":
         res = manager.pause_all() if arg in ("", "all") else manager.pause_job(arg)
         state["notice"] = "Paused." if res.get("ok") else (res.get("error") or "Pause failed.")

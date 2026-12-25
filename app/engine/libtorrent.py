@@ -305,9 +305,13 @@ def _parse_speed_bytes(val):
     m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([KMG])?", s)
     if not m:
         return 0
+    from app.core.guards import MAX_LIBTORRENT_RATE_BPS
     num = float(m.group(1))
     mult = {"K": 1024, "M": 1024 * 1024, "G": 1024 * 1024 * 1024}.get(m.group(2) or "", 1)
-    return int(num * mult)
+    bps = int(num * mult)
+    if bps <= 0:
+        return 0
+    return min(bps, MAX_LIBTORRENT_RATE_BPS)
 
 
 def _btih_from_handle(h):
@@ -405,6 +409,7 @@ def build_speed_settings_pack(cfg):
         "max_allowed_in_request_queue": 2000,
         "download_rate_limit": dl_lim,
         "upload_rate_limit": ul_lim,
+        "rate_limit_ip_overhead": False,
         "allow_multiple_connections_per_ip": False,
         "rate_limit_ip_overhead": True,
         "rate_limit_utp": True,

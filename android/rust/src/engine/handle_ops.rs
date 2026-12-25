@@ -75,7 +75,26 @@ impl KyokoEngine {
             );
         }
 
+        const MAX_ACTIVE_JOBS: usize = 500;
+        const MAX_BATCH_ITEMS: usize = 200;
+        const MAX_RAW_BATCH_BYTES: usize = 256 * 1024;
+        const MAX_TORRENT_BYTES: usize = 64 * 1024 * 1024;
+        if raw_text.len() > MAX_RAW_BATCH_BYTES {
+            return ActionResult::fail("Input batch is too large.");
+        }
+        if torrent_bytes_list.len() > MAX_BATCH_ITEMS {
+            return ActionResult::fail("Too many torrent files in one batch (max 200).");
+        }
+        if torrent_bytes_list.iter().any(|b| b.len() > MAX_TORRENT_BYTES) {
+            return ActionResult::fail("A .torrent file exceeds the 64 MB safety limit.");
+        }
+        if self.jobs.read().len() >= MAX_ACTIVE_JOBS {
+            return ActionResult::fail("Active queue limit reached (500 transfers). Clear finished items first.");
+        }
         let inputs = parse_batch_inputs(&raw_text);
+        if inputs.len() > MAX_BATCH_ITEMS {
+            return ActionResult::fail("Too many items in one batch (max 200).");
+        }
         let mut added = 0u32;
         let mut skipped = 0u32;
         let mut last_err: Option<String> = None;

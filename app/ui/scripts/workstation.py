@@ -409,7 +409,7 @@ DASH_JS_QUEUE = r"""
       }
       fails = 0; connState = 'live';
       if (r.settings) { K.settings = S = r.settings; }
-      el('webrtcBanner').classList.toggle('hidden', getEnginePref() !== 'webtorrent');
+      el('webrtcBanner').classList.add('hidden');
       apply(r);
     } finally {
       _pollBusy = false;
@@ -1133,10 +1133,9 @@ DASH_JS_SEARCH = r"""
     if (src.indexOf('custom:') === 0) { el('sUrl').value = src.slice(7); return runCustom(); }
     var reqPage = Math.max(1, Number(p) || 1); sPage = reqPage;
     var sMode = (el('sSeedersMode') && el('sSeedersMode').value) || 'auto';
-    var sRange = Number((el('sSeeders') && el('sSeeders').value) || 0);
-    var minSeeds = sMode === 'min' ? sRange : 0;
-    var maxSeeds = sMode === 'max' ? sRange : 0;
-    var seedCacheTag = sMode + ':' + sRange;
+    var minSeeds = 0;
+    var maxSeeds = 0;
+    var seedCacheTag = sMode;
     var baseKey = sQueryBaseKey(q, src, sort, seedCacheTag);
     var ck = sCacheKey(q, src, sort, seedCacheTag, reqPage);
     if (opts && opts.force) { delete sMemPages[baseKey]; }
@@ -1230,7 +1229,7 @@ DASH_JS_DRAWERS = r"""
     return { ok: true, added: parts.length };
   }
   async function addText(text, extra) {
-    var pref = getEnginePref(), useWr = (pref === 'webtorrent' || pref === 'both' || !!S.webtorrent_enabled);
+    var pref = getEnginePref(), useWr = (pref === 'webtorrent');
     if (pref === 'webtorrent') return addWebRtcItems(text);
     if (connState === 'offline') {
       if (pref === 'normal') { toast('Local terminal engine is offline (Normal mode)', 'error'); return { ok: false }; }
@@ -1241,7 +1240,6 @@ DASH_JS_DRAWERS = r"""
       if (pref === 'normal') { toast('Local terminal engine is offline', 'error'); return r; }
       return addWebRtcItems(text);
     }
-    if (pref === 'both' || (useWr && pref !== 'normal' && pref !== 'auto')) addWebRtcItems(text);
     if (r.state) apply(r.state);
     if (r.ok) {
       if (S.sequential && st && !st.sequential) await act('set_sequential', { enabled: true });
@@ -1644,12 +1642,8 @@ DASH_JS_DRAWERS = r"""
   });
   if (el('sHistClearAll')) el('sHistClearAll').addEventListener('click', clearAllSHist);
   function syncSeedersModeUi() {
-    var modeSel = el('sSeedersMode'), valSel = el('sSeeders'), rangeWrap = el('sSeedRangeWrap'), rangeMenu = el('sSeedRangeMenu');
+    var modeSel = el('sSeedersMode');
     var mode = (modeSel && modeSel.value) || 'auto';
-    var showRange = (mode === 'min' || mode === 'max');
-    if (valSel) valSel.classList.toggle('hidden', !showRange);
-    if (rangeWrap) rangeWrap.classList.toggle('hidden', !showRange);
-    if (rangeMenu && valSel && rangeMenu.value !== valSel.value) rangeMenu.value = valSel.value;
     var seg = el('sSeedSeg');
     if (seg) seg.querySelectorAll('[data-seeds-mode]').forEach(function (b) {
       b.classList.toggle('is-active', b.getAttribute('data-seeds-mode') === mode);

@@ -124,6 +124,8 @@ DEFAULT_SETTINGS = {
     "disable_lpd_pex_anon": True,
     "disable_dht_anon": True,
     "doh_enabled": False,
+    "allow_lan_indexers": False,
+    "allow_loopback_indexers": False,
     "ephemeral_mode": False,
     "card_detail_level": "balanced",
     "show_saved_path_on_cards": False,

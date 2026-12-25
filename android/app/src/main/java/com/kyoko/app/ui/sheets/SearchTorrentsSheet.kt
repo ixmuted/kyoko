@@ -122,7 +122,7 @@ fun SearchTorrentsSheet(
     onDismiss: () -> Unit,
     onExecuteSearch: suspend (query: String, source: String, sortBy: String, minSeeders: Int, page: Int) -> Result<Triple<List<SearchResultUi>, Int, Int>>,
     onSearchCustomUrl: suspend (url: String, query: String, name: String, saveSource: Boolean) -> Result<List<SearchResultUi>>,
-    onAddResultMagnet: (SearchResultUi) -> Unit,
+    onAddResultMagnet: suspend (SearchResultUi) -> Boolean,
     onCopyMagnet: (String) -> Unit,
     onRecordSearchHistory: (String) -> Unit = {},
 ) {
@@ -152,6 +152,7 @@ fun SearchTorrentsSheet(
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var searchGen by remember { mutableIntStateOf(0) }
     var addedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var addingKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sourceMenuOpen by remember { mutableStateOf(false) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var seedsMenuOpen by remember { mutableStateOf(false) }
@@ -177,14 +178,21 @@ fun SearchTorrentsSheet(
         }
     }
 
-    val displayResults = remember(results, sortBy, seedersMode, seedersValue, typeFilter) {
-        val filtered = results.filter {
-            val okSeeds = when (seedersMode) {
-                "min" -> it.seeders >= seedersValue
-                "max" -> it.seeders <= seedersValue
-                else -> true
+    val displayResults = remember(results, sortBy, seedersMode, typeFilter) {
+        val typeMatched = results.filter { matchesTypeFilter(it, typeFilter) }
+        val filtered = when (seedersMode) {
+            "min" -> typeMatched.filter { it.seeders >= 1 }
+            "max" -> {
+                val seeded = typeMatched.map { it.seeders }.filter { it > 0 }.sortedDescending()
+                if (seeded.isEmpty()) typeMatched
+                else {
+                    val topIdx = (seeded.size / 3).coerceIn(0, seeded.lastIndex)
+                    val floor = if (seeded.first() >= 10) maxOf(10, seeded[topIdx]) else seeded[topIdx]
+                    val hi = typeMatched.filter { it.seeders >= floor.coerceAtLeast(1) }
+                    if (hi.isNotEmpty()) hi else typeMatched
+                }
             }
-            okSeeds && matchesTypeFilter(it, typeFilter)
+            else -> typeMatched
         }
         when (sortBy) {
             "size" -> filtered.sortedWith(compareByDescending<SearchResultUi> { it.sizeBytes }.thenByDescending { it.seeders })
@@ -458,8 +466,8 @@ fun SearchTorrentsSheet(
 
                         Box(modifier = Modifier.weight(1f)) {
                             val seedsChipLabel = when (seedersMode) {
-                                "min" -> "Min $seedersValue"
-                                "max" -> "Max $seedersValue"
+                                "min" -> "Min"
+                                "max" -> "Max"
                                 else -> "Auto"
                             }
                             EqualChip(
@@ -490,7 +498,7 @@ fun SearchTorrentsSheet(
                                             selected = seedersMode == "min",
                                             onClick = {
                                                 seedersMode = "min"
-                                                if (query.isNotBlank()) runSearch(1, forceSeeds = seedersValue)
+                                                if (query.isNotBlank()) runSearch(1, forceSeeds = 1)
                                             },
                                         ),
                                     )
@@ -505,24 +513,6 @@ fun SearchTorrentsSheet(
                                             },
                                         ),
                                     )
-                                    if (seedersMode == "min" || seedersMode == "max") {
-                                        SeedersRangePresets.forEachIndexed { idx, threshold ->
-                                            add(
-                                                KyokoMenuItem(
-                                                    id = "seeds_val_$threshold",
-                                                    label = if (seedersMode == "min") "≥ $threshold seeds" else "≤ $threshold seeds",
-                                                    selected = seedersValue == threshold,
-                                                    dividerBefore = idx == 0,
-                                                    onClick = {
-                                                        seedersValue = threshold
-                                                        if (query.isNotBlank()) {
-                                                            runSearch(1, forceSeeds = if (seedersMode == "min") threshold else 0)
-                                                        }
-                                                    },
-                                                ),
-                                            )
-                                        }
-                                    }
                                 },
                             )
                         }
@@ -683,8 +673,22 @@ fun SearchTorrentsSheet(
                                                 indication = null,
                                             ) {
                                                 if (!isAdded) {
-                                                    addedKeys = addedKeys + itemKey
-                                                    onAddResultMagnet(item)
+                                                    if (itemKey !in addingKeys) {
+                                                        addingKeys = addingKeys + itemKey
+                                                        scope.launch {
+                                                            val ok = try {
+                                                                onAddResultMagnet(item)
+                                                            } catch (_: Throwable) {
+                                                                false
+                                                            }
+                                                            addingKeys = addingKeys - itemKey
+                                                            if (ok) {
+                                                                addedKeys = addedKeys + itemKey
+                                                            } else {
+                                                                addedKeys = addedKeys - itemKey
+                                                            }
+                                                        }
+                                                    }
                                                 } else {
                                                     onCopyMagnet(item.magnet)
                                                 }

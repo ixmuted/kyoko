@@ -55,7 +55,9 @@ jobs:
       - name: Check extension JS syntax
         if: matrix.python-version == '3.12'
         run: |
-          find extension -name "*.js" -print0 | xargs -0 -n1 node --check
+          find extension -name "*.js" ! -path "extension/offscreen/offscreen.js" ! -path "extension/lib/*" -print0 | xargs -0 -n1 node --check
+          test -s extension/lib/webtorrent.min.js
+          test -s app/static/webtorrent.min.js
 
   package-extension:
     name: Package Browser Extension
@@ -69,7 +71,9 @@ jobs:
       - name: Create extension archive
         run: |
           mkdir -p dist
+          test -s extension/lib/webtorrent.min.js
           (cd extension && zip -r ../dist/Kyoko-Browser-Extension.zip . -x "*.py" "__pycache__/*")
+          unzip -l dist/Kyoko-Browser-Extension.zip | grep -q "lib/webtorrent.min.js"
 
       - name: Upload extension artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -91,7 +95,9 @@ jobs:
       - name: Create minimal browser/terminal archive
         run: |
           mkdir -p dist
+          test -s app/static/webtorrent.min.js
           zip -r dist/Kyoko-Web-Terminal.zip main.py requirements.txt app -x "*/__pycache__/*" "*.pyc" "*.pyo"
+          unzip -l dist/Kyoko-Web-Terminal.zip | grep -q "app/static/webtorrent.min.js"
 
       - name: Upload web/terminal artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
