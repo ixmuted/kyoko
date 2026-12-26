@@ -81,16 +81,9 @@ fn doh_http_client() -> Option<reqwest::Client> {
         .clone()
 }
 
-async fn doh_resolve_host_addrs(host: &str) -> Vec<IpAddr> {
-    let clean = host.trim();
-    if !is_search_doh_enabled() || clean.is_empty() || !current_search_proxy().is_empty() {
-        return Vec::new();
-    }
-    let Some(client) = doh_http_client() else {
-        return Vec::new();
-    };
+async fn doh_query_type(client: &reqwest::Client, clean: &str, qtype: &str, want_type: u64) -> Vec<IpAddr> {
     let url = format!(
-        "https://1.1.1.1/dns-query?name={}&type=A",
+        "https://1.1.1.1/dns-query?name={}&type={qtype}",
         urlencoding::encode(clean)
     );
     let Ok(mut resp) = client
@@ -115,7 +108,7 @@ async fn doh_resolve_host_addrs(host: &str) -> Vec<IpAddr> {
     };
     let mut addrs = Vec::new();
     for ans in answers {
-        if ans.get("type").and_then(|v| v.as_u64()) == Some(1) {
+        if ans.get("type").and_then(|v| v.as_u64()) == Some(want_type) {
             if let Some(ip_str) = ans.get("data").and_then(|v| v.as_str()) {
                 if let Ok(ip) = ip_str.parse::<IpAddr>() {
                     if !is_explicit_private_ip(ip) && !addrs.contains(&ip) {
@@ -126,6 +119,26 @@ async fn doh_resolve_host_addrs(host: &str) -> Vec<IpAddr> {
         }
     }
     addrs
+}
+
+async fn doh_resolve_host_addrs(host: &str) -> Vec<IpAddr> {
+    let clean = host.trim();
+    if !is_search_doh_enabled() || clean.is_empty() || !current_search_proxy().is_empty() {
+        return Vec::new();
+    }
+    let Some(client) = doh_http_client() else {
+        return Vec::new();
+    };
+    let (mut v6, v4) = tokio::join!(
+        doh_query_type(&client, clean, "AAAA", 28),
+        doh_query_type(&client, clean, "A", 1)
+    );
+    for ip in v4 {
+        if !v6.contains(&ip) {
+            v6.push(ip);
+        }
+    }
+    v6
 }
 
 pub async fn doh_resolve_host(host: &str) -> Option<IpAddr> {

@@ -6,6 +6,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -31,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -114,6 +117,7 @@ private fun formatIndexerLabel(raw: String): String = when (raw.lowercase()) {
 private data class SearchBodySnapshot(
     val state: String,
     val filter: String,
+    val page: Int,
     val items: List<SearchResultUi>,
     val errText: String,
 )
@@ -601,10 +605,11 @@ fun SearchTorrentsSheet(
                         displayResults.isEmpty() -> "empty"
                         else -> "results"
                     }
-                    val bodySnapshot = remember(bodyState, typeFilter, displayResults, errorMsg) {
+                    val bodySnapshot = remember(bodyState, typeFilter, page, displayResults, errorMsg) {
                         SearchBodySnapshot(
                             state = bodyState,
                             filter = typeFilter,
+                            page = page,
                             items = displayResults,
                             errText = errorMsg.orEmpty(),
                         )
@@ -612,7 +617,11 @@ fun SearchTorrentsSheet(
                     AnimatedContent(
                         targetState = bodySnapshot,
                         contentKey = { snap ->
-                            if (snap.state == "results") "results:${snap.filter}" else snap.state
+                            if (snap.state == "results") {
+                                "results:${snap.filter}:${snap.page}:${snap.items.size}:${snap.items.firstOrNull()?.magnet?.hashCode() ?: 0}"
+                            } else {
+                                snap.state
+                            }
                         },
                         transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(100)) },
                         label = "searchBody",
@@ -628,6 +637,9 @@ fun SearchTorrentsSheet(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 val errCode = com.kyoko.app.ui.navigation.kyokoErrorCode(snap.errText)
+                                val sepIdx = snap.errText.indexOf(" — ")
+                                val headline = if (sepIdx > 0) snap.errText.substring(0, sepIdx).trim() else snap.errText.trim()
+                                val detail = if (sepIdx > 0) snap.errText.substring(sepIdx + 3).trim() else ""
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -636,62 +648,62 @@ fun SearchTorrentsSheet(
                                         .background(palette.bgSurface)
                                         .border(
                                             1.dp,
-                                            palette.statusDanger.copy(alpha = 0.25f),
+                                            palette.statusDanger.copy(alpha = 0.24f),
                                             RoundedCornerShape(22.dp),
                                         )
-                                        .padding(horizontal = 22.dp, vertical = 24.dp),
+                                        .padding(horizontal = 20.dp, vertical = 22.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(CircleShape)
-                                            .background(palette.statusDangerSoft),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        KyokoIcon(
-                                            icon = KyokoIconName.ShieldAlert,
-                                            size = 20.dp,
-                                            tint = palette.statusDanger,
-                                        )
-                                    }
-                                    Spacer(Modifier.height(12.dp))
-                                    Box(
+                                    Row(
                                         modifier = Modifier
                                             .clip(KyokoShapes.Pill)
                                             .background(palette.statusDangerSoft)
+                                            .border(0.5.dp, palette.statusDanger.copy(alpha = 0.28f), KyokoShapes.Pill)
                                             .padding(horizontal = 10.dp, vertical = 4.dp),
-                                        contentAlignment = Alignment.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(palette.statusDanger),
+                                        )
                                         Text(
                                             text = errCode,
-                                            style = typo.monoCode,
+                                            style = typo.monoCode.copy(fontWeight = FontWeight.SemiBold),
                                             color = palette.statusDanger,
                                             maxLines = 1,
                                         )
                                     }
-                                    if (snap.errText.isNotBlank()) {
-                                        val sepIdx = snap.errText.indexOf(" — ")
-                                        val headline = if (sepIdx > 0) snap.errText.substring(0, sepIdx) else snap.errText
-                                        val detail = if (sepIdx > 0) snap.errText.substring(sepIdx + 3).trim() else ""
-                                        Spacer(Modifier.height(10.dp))
+                                    if (headline.isNotBlank()) {
+                                        Spacer(Modifier.height(12.dp))
                                         Text(
                                             text = headline,
-                                            style = typo.caption,
-                                            color = palette.inkSecondary,
+                                            style = typo.bodyMedium,
+                                            color = palette.inkPrimary,
                                             textAlign = TextAlign.Center,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        if (detail.isNotEmpty()) {
-                                            Spacer(Modifier.height(6.dp))
+                                    }
+                                    if (detail.isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(palette.bgCanvas)
+                                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                        ) {
                                             Text(
                                                 text = detail,
-                                                style = typo.caption,
+                                                style = typo.monoCode,
                                                 color = palette.inkMuted,
                                                 textAlign = TextAlign.Center,
                                                 maxLines = 3,
                                                 overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.fillMaxWidth(),
                                             )
                                         }
                                     }
@@ -745,12 +757,19 @@ fun SearchTorrentsSheet(
                                 ) { _, item ->
                                     val itemKey = item.infoHash.ifBlank { item.magnet }
                                     val isAdded = itemKey in addedKeys
+                                    val isAdding = itemKey in addingKeys
+                                    val btnState = when {
+                                        isAdded -> "added"
+                                        isAdding -> "adding"
+                                        else -> "idle"
+                                    }
                                     val risky = isSuspiciousResult(item.name)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(14.dp))
                                             .clickable(
+                                                enabled = !isAdding,
                                                 interactionSource = remember { MutableInteractionSource() },
                                                 indication = null,
                                             ) {
@@ -830,19 +849,44 @@ fun SearchTorrentsSheet(
                                                 )
                                             }
 
-                                            AnimatedContent(targetState = isAdded, label = "addGlyph") { added ->
+                                            AnimatedContent(
+                                                targetState = btnState,
+                                                transitionSpec = {
+                                                    (fadeIn(tween(140)) + scaleIn(tween(160), initialScale = 0.78f)) togetherWith
+                                                        (fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.78f))
+                                                },
+                                                label = "addGlyph",
+                                            ) { state ->
                                                 Box(
                                                     modifier = Modifier
                                                         .size(32.dp)
                                                         .clip(CircleShape)
-                                                        .background(if (added) palette.statusOkSoft else palette.circleButton),
+                                                        .background(
+                                                            when (state) {
+                                                                "added" -> palette.statusOkSoft
+                                                                "adding" -> palette.accentTint
+                                                                else -> palette.circleButton
+                                                            },
+                                                        ),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
-                                                    KyokoIcon(
-                                                        icon = if (added) KyokoIconName.Check else KyokoIconName.Plus,
-                                                        size = 15.dp,
-                                                        tint = if (added) palette.statusOk else palette.inkPrimary,
-                                                    )
+                                                    when (state) {
+                                                        "adding" -> CircularProgressIndicator(
+                                                            modifier = Modifier.size(15.dp),
+                                                            strokeWidth = 2.dp,
+                                                            color = palette.accent,
+                                                        )
+                                                        "added" -> KyokoIcon(
+                                                            icon = KyokoIconName.Check,
+                                                            size = 15.dp,
+                                                            tint = palette.statusOk,
+                                                        )
+                                                        else -> KyokoIcon(
+                                                            icon = KyokoIconName.Plus,
+                                                            size = 15.dp,
+                                                            tint = palette.inkPrimary,
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }

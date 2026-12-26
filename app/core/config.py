@@ -36,7 +36,7 @@ DEFAULT_SETTINGS = {
     "max_parallel": 4,
     "dl_limit": "0",
     "ul_limit": "0",
-    "dl_ul_limit": "64K",
+    "dl_ul_limit": "0",
     "max_storage_limit": "0",
     "daily_data_limit": "0",
     "min_battery_percent": 0,

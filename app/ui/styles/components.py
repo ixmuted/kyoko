@@ -257,6 +257,9 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .sr-title { font-size: 14px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
 .sr-meta { margin-top: 3px; font-size: 12.5px; color: var(--ink-muted); }
 .sr-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+.sr-acts .btn.is-adding { opacity: 0.85; cursor: progress; }
+.sr-acts .btn.is-adding .sr-add-spin { width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; animation: kSrSpin 680ms linear infinite; }
+.sr-acts .btn.is-added { transition: background-color 180ms var(--ease), color 180ms var(--ease), border-color 180ms var(--ease); }
 .shist-wrap { display: flex; flex-direction: column; gap: 8px; }
 .shist-head { display: flex; align-items: center; justify-content: space-between; }
 .shist-label { font-size: 12px; font-weight: 500; color: var(--ink-muted); }

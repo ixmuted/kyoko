@@ -1,6 +1,7 @@
 package com.kyoko.app.ui.navigation
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -10,6 +11,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,12 +19,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
@@ -34,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.engine.ToastMessage
@@ -251,62 +257,95 @@ fun KyokoToastBanner(
     ) {
         if (toast.isError) {
             val code = kyokoErrorCode(toast.text)
-            Row(
+            val sepIdx = toast.text.indexOf(" — ")
+            val headline = if (sepIdx > 0) toast.text.substring(0, sepIdx).trim() else toast.text.trim()
+            val detail = if (sepIdx > 0) toast.text.substring(sepIdx + 3).trim() else ""
+            val hasDetail = detail.isNotEmpty()
+            Column(
                 modifier = Modifier
-                    .widthIn(max = 460.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp)
+                    .animateContentSize(animationSpec = tween(durationMillis = 180))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(palette.popoverBg)
-                    .border(1.dp, palette.statusDanger.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-                    .clickable { expanded = !expanded }
-                    .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .border(1.dp, palette.statusDanger.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
+                    .clickable(enabled = hasDetail) { expanded = !expanded }
+                    .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(KyokoShapes.Pill)
-                        .background(palette.statusDangerSoft)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     Row(
+                        modifier = Modifier
+                            .clip(KyokoShapes.Pill)
+                            .background(palette.statusDangerSoft)
+                            .border(0.5.dp, palette.statusDanger.copy(alpha = 0.28f), KyokoShapes.Pill)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        KyokoIcon(
-                            icon = KyokoIconName.CircleX,
-                            size = 13.dp,
-                            tint = palette.statusDanger,
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(palette.statusDanger),
                         )
                         Text(
                             text = code,
-                            style = typo.monoCode,
+                            style = typo.monoCode.copy(fontWeight = FontWeight.SemiBold),
                             color = palette.statusDanger,
                             maxLines = 1,
                         )
                     }
-                }
-                Text(
-                    text = toast.text,
-                    style = typo.caption,
-                    color = palette.inkPrimary,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Start,
-                    maxLines = if (expanded) 4 else 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(KyokoShapes.Pill)
-                        .clickable(onClick = onDismiss)
-                        .padding(6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    KyokoIcon(
-                        icon = KyokoIconName.X,
-                        size = 14.dp,
-                        tint = palette.inkMuted,
+                    Text(
+                        text = headline,
+                        style = typo.caption.copy(fontWeight = FontWeight.Medium),
+                        color = palette.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    if (hasDetail) {
+                        KyokoIcon(
+                            icon = if (expanded) KyokoIconName.ChevronUp else KyokoIconName.ChevronDown,
+                            size = 13.dp,
+                            tint = palette.inkMuted,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        KyokoIcon(
+                            icon = KyokoIconName.X,
+                            size = 13.dp,
+                            tint = palette.inkMuted,
+                        )
+                    }
+                }
+                if (expanded && hasDetail) {
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 6.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.bgSurface)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = detail,
+                            style = typo.monoCode,
+                            color = palette.inkSecondary,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         } else {

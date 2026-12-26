@@ -1517,18 +1517,29 @@ DASH_JS_DRAWERS = r"""
     if (t.dataset.tab) { tab = t.dataset.tab; page = 1; $$('[data-tab]').forEach(function (b) { var on = b.dataset.tab === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); }); renderQueue(); return; }
     if (t.dataset.srCopy) { if (el('sInput') && el('sInput').value.trim()) commitSHist(el('sInput').value); copyText(t.dataset.srCopy).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); return; }
     if (t.dataset.addIdx != null) {
+      if (t.disabled || t.classList.contains('is-adding') || t.classList.contains('is-added')) return;
       var item = searchItems[Number(t.dataset.addIdx)];
       if (!item || !item.magnet) { toast('Missing magnet link', 'error'); return; }
+      var origHtml = t.innerHTML;
       recordSessionViewed([item]);
       if (el('sInput') && el('sInput').value.trim()) commitSHist(el('sInput').value);
       t.disabled = true; t.classList.add('is-adding');
+      t.innerHTML = '<span class="sr-add-spin" aria-hidden="true"></span><span>Adding…</span>';
       addText(item.magnet).then(function (r) {
         t.classList.remove('is-adding');
-        if (r.ok) {
+        if (r && r.ok) {
           added[_itemDedupeKey(item)] = 1;
           t.classList.remove('btn-primary'); t.classList.add('is-added');
           t.innerHTML = I('check', 14) + '<span>Added</span>';
-        } else t.disabled = false;
+        } else {
+          t.disabled = false;
+          t.innerHTML = origHtml;
+        }
+      }).catch(function () {
+        t.classList.remove('is-adding');
+        t.disabled = false;
+        t.innerHTML = origHtml;
+        toast('Failed to add transfer', 'error');
       });
     }
   });

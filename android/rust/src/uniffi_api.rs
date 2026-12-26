@@ -217,7 +217,8 @@ impl KyokoCore {
         def.sanitize(&self.engine.default_download_dir);
         let _ = save_settings_file(&self.engine.state_dir, &def);
         let anon = def.anonymous_mode || def.privacy_mask_ip;
-        crate::search::indexers::set_search_proxy(&def.effective_proxy_url());
+        let eff_proxy = crate::security::coerce_proxy_for_privacy(&def.effective_proxy_url(), anon);
+        crate::search::indexers::set_search_proxy(&eff_proxy);
         crate::search::indexers::set_search_remote_dns(anon);
         crate::search::indexers::set_search_doh(def.doh_enabled);
         *self.engine.settings.write() = def.clone();

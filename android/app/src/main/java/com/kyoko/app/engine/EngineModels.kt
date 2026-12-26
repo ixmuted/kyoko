@@ -52,7 +52,7 @@ data class AppSettingsUi(
     val rssPollMinutes: Int = 15,
     val dlLimit: String = "0",
     val ulLimit: String = "0",
-    val dlUlLimit: String = "64K",
+    val dlUlLimit: String = "0",
     val maxStorageLimit: String = "0",
     val dailyDataLimit: String = "0",
     val minBatteryPercent: Int = 5,
