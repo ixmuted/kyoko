@@ -865,5 +865,16 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn("SettingsValidators.normalizeCategoryName", dl_src)
         self.assertNotIn('onNotifyToast("Category name must be', dl_src)
 
+    def test_ext_pair_challenge_uses_post_and_syncs_engine_mode(self):
+        routes_src = Path("app/server/routes.py").read_text(encoding="utf-8")
+        sw_src = Path("extension/background/service_worker.js").read_text(encoding="utf-8")
+        pop_src = Path("extension/popup/popup.js").read_text(encoding="utf-8")
+
+        self.assertIn('if step == "challenge":', routes_src)
+        self.assertIn('body: JSON.stringify({ step: "challenge" })', sw_src)
+        self.assertIn('normalizeEngineMode((bundle && bundle.torrent_engine_mode) || stored.engineMode)', sw_src)
+        self.assertIn('const st = await HubAPI.poll();', pop_src)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1086,8 +1086,15 @@ async function runSearch(page = 1) {
   if (!state.online) {
     await trySilentAutoPair(true);
     try {
-      await HubAPI.poll();
+      const st = await HubAPI.poll();
       state.online = true;
+      if (st && st.settings && typeof st.settings.torrent_engine_mode === "string") {
+        const daemonMode = normalizeEngineMode(st.settings.torrent_engine_mode);
+        if (daemonMode !== state.engineMode) {
+          state.engineMode = daemonMode;
+          chrome.storage.local.set({ engineMode: daemonMode }).catch(() => {});
+        }
+      }
       renderModeUI();
     } catch (_e) {
       state.online = false;

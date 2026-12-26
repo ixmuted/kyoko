@@ -275,11 +275,20 @@ async function autoPair(preferredPort) {
   for (const port of ports) {
     for (const host of ["127.0.0.1", "localhost"]) {
       try {
-        const chRes = await fetchWithTimeout(`http://${host}:${port}/api/ext_pair?step=challenge`, {
-          method: "GET",
+        // Use POST so Chrome MV3 service workers always attach the Origin header (omitted on privileged GET).
+        let chRes = await fetchWithTimeout(`http://${host}:${port}/api/ext_pair`, {
+          method: "POST",
           cache: "no-store",
-          headers: { "X-Kyoko-Ext": "1" },
+          headers: { "Content-Type": "application/json", "X-Kyoko-Ext": "1" },
+          body: JSON.stringify({ step: "challenge" }),
         }, 2500);
+        if (chRes.status === 400) {
+          chRes = await fetchWithTimeout(`http://${host}:${port}/api/ext_pair?step=challenge`, {
+            method: "GET",
+            cache: "no-store",
+            headers: { "X-Kyoko-Ext": "1" },
+          }, 2500);
+        }
         if (!chRes.ok) continue;
         const ch = await chRes.json();
         if (
@@ -370,7 +379,7 @@ async function autoPair(preferredPort) {
         await savePopKey(popKey);
 
         const stored = await chrome.storage.local.get(["engineMode"]);
-        const engineMode = normalizeEngineMode(stored.engineMode);
+        const engineMode = normalizeEngineMode((bundle && bundle.torrent_engine_mode) || stored.engineMode);
         await chrome.storage.local.set({ port: finalPort, token: rawTok, engineMode });
         return { ok: true, port: finalPort, token: rawTok, engineMode };
       } catch (_e) {

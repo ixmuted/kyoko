@@ -99,7 +99,23 @@ def build_handler_class(server_ref_obj):
             except Exception:
                 self._send_json({"ok": False, "error": "Invalid handshake payload."}, code=400)
                 return
-            if not isinstance(body, dict) or body.get("step") != "verify":
+            step = str(body.get("step") or "").strip().lower() if isinstance(body, dict) else ""
+            if step == "challenge":
+                try:
+                    ch = self.server_ref.create_ext_challenge(origin=origin, client_ip=cip)
+                except RuntimeError as crypto_exc:
+                    self._send_json({"ok": False, "error": str(crypto_exc)}, code=503)
+                    return
+                self._send_json({
+                    "ok": True,
+                    "step": "challenge",
+                    "app": "KYOKO",
+                    "port": self.server_ref.port,
+                    "alg": "ECDH-P256+HKDF-SHA256+AES-256-GCM",
+                    **ch,
+                }, code=200)
+                return
+            if step != "verify":
                 self._send_json({"ok": False, "error": "Invalid handshake step."}, code=400)
                 return
             try:
