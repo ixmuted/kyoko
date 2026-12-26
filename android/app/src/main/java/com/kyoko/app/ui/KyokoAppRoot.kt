@@ -224,7 +224,7 @@ fun KyokoAppRoot(
         val msg = if (flagged.size == 1) {
             val j = flagged.first()
             val reason = j.malwareReason.ifBlank { "This transfer was flagged as potentially dangerous." }
-            "${reason} Resume "${Formatters.truncateName(j.name)}" anyway? Only continue if you trust this source."
+            "${reason} Resume \"${Formatters.truncateName(j.name)}\" anyway? Only continue if you trust this source."
         } else {
             "${flagged.size} paused transfers were flagged for potential malware. Resume anyway? Only continue if you trust these sources."
         }
