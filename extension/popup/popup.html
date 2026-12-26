@@ -78,33 +78,39 @@
           <div class="set-rows">
             <div class="set-row">
               <div class="set-row-main">
-                <label class="set-label" for="cfgPort">Local port</label>
-                <span class="set-desc">Loopback port for main.py</span>
+                <label class="set-label" for="cfgPort">Local RPC</label>
+                <span class="set-desc">Port or URL (e.g. 6888 or 127.0.0.1:6888)</span>
               </div>
-              <input id="cfgPort" class="input mono port-input" type="number" min="1024" max="65535" value="6888" aria-label="Local port">
+              <input id="cfgPort" class="input mono rpc-input" type="text" inputmode="url" value="6888" placeholder="6888 or http://127.0.0.1:6888" autocomplete="off" spellcheck="false" aria-label="Local RPC endpoint">
             </div>
             <div class="set-row col">
-              <div class="set-row-main" style="display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px">
-                <div>
+              <div class="tok-head">
+                <div class="tok-info">
                   <span class="set-label">RPC auth token</span>
                   <span id="tokStatus" class="set-desc">Not paired</span>
                 </div>
-                <div style="display:flex;gap:6px;flex:none">
-                  <button id="btnRepairTok" class="btn sm" type="button">Re-pair</button>
-                  <button id="btnManualTok" class="btn sm" type="button">Set</button>
+                <div class="tok-actions">
+                  <button id="btnRepairTok" class="btn sm btn-subtle" type="button" title="Auto-pair with local Kyoko daemon">
+                    <span data-ico="refresh-cw" data-ico-size="13"></span>
+                    <span>Re-pair</span>
+                  </button>
+                  <button id="btnManualTok" class="btn sm btn-accent-soft" type="button" title="Enter RPC token manually">
+                    <span data-ico="key" data-ico-size="13"></span>
+                    <span>Set</span>
+                  </button>
                 </div>
               </div>
               <div id="tokEditWrap" class="tok-wrap" hidden>
-                <input id="cfgToken" class="input mono" type="password" placeholder="Paste new RPC token…" autocomplete="off" aria-label="RPC auth token">
+                <input id="cfgToken" class="input mono" type="password" placeholder="Paste RPC token from Kyoko Settings…" autocomplete="off" spellcheck="false" aria-label="RPC auth token">
               </div>
             </div>
             <div id="connSaveRow" class="set-row acts" hidden>
-              <button id="btnCancelCfg" class="btn sm" type="button">
+              <button id="btnCancelCfg" class="btn sm btn-subtle" type="button">
                 <span>Cancel</span>
               </button>
               <button id="btnSaveCfg" class="btn btn-primary sm" type="button">
                 <span data-ico="check" data-ico-size="14"></span>
-                <span>Save</span>
+                <span>Save &amp; Connect</span>
               </button>
             </div>
           </div>
