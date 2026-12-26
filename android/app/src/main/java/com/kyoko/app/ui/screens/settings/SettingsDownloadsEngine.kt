@@ -266,6 +266,7 @@ fun SettingsStorageEnginePage(
         }
 
         M3ESectionLabel("Queue")
+        val queueCardCount = if (advancedMode) 7 else 5
         M3ECardGroup {
             M3EToggleRow(
                 title = "Sequential download",
@@ -274,7 +275,7 @@ fun SettingsStorageEnginePage(
                 onCheckedChange = { onUpdate(settings.copy(sequential = it), false) },
                 icon = KyokoIconName.ArrowUpDown,
                 index = 0,
-                count = if (advancedMode) 6 else 4,
+                count = queueCardCount,
             )
             M3EToggleRow(
                 title = "First & last pieces first",
@@ -283,7 +284,7 @@ fun SettingsStorageEnginePage(
                 onCheckedChange = { onUpdate(settings.copy(firstLastPiece = it), false) },
                 icon = KyokoIconName.Play,
                 index = 1,
-                count = if (advancedMode) 6 else 4,
+                count = queueCardCount,
             )
             M3EToggleRow(
                 title = "Start paused",
@@ -292,11 +293,20 @@ fun SettingsStorageEnginePage(
                 onCheckedChange = { onUpdate(settings.copy(startPaused = it), false) },
                 icon = KyokoIconName.Pause,
                 index = 2,
-                count = if (advancedMode) 6 else 4,
+                count = queueCardCount,
+            )
+            M3EToggleRow(
+                title = "Auto-recheck missing files",
+                subtitle = "Detect deleted or cleared files and re-download missing parts",
+                checked = settings.autoRecheckMissing,
+                onCheckedChange = { onUpdate(settings.copy(autoRecheckMissing = it), false) },
+                icon = KyokoIconName.Refresh,
+                index = 3,
+                count = queueCardCount,
             )
             M3ESegmentedItem(
-                index = 3,
-                count = if (advancedMode) 6 else 4,
+                index = 4,
+                count = queueCardCount,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -329,7 +339,7 @@ fun SettingsStorageEnginePage(
             }
 
             if (advancedMode) {
-                M3ESegmentedItem(index = 4, count = 6) {
+                M3ESegmentedItem(index = 5, count = queueCardCount) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("ZIP compression", style = typo.cardTitle, color = palette.inkPrimary)
                         val zipModes = listOf("store", "fast", "best")
@@ -341,7 +351,7 @@ fun SettingsStorageEnginePage(
                         )
                     }
                 }
-                M3ESegmentedItem(index = 5, count = 6) {
+                M3ESegmentedItem(index = 6, count = queueCardCount) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

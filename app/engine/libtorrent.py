@@ -455,6 +455,8 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         self._http_fallback = None
         self._http_gids = set()
         self._pex_enabled = True
+        self.auto_recheck_missing = True
+        self._missing_recheck_gids = set()
         self._last_missing_scan_ts = {}
         self._last_recheck_ts = {}
         self._last_resume_save_ts = {}
@@ -468,6 +470,7 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         if speed_limit is not None:
             cfg["dl_limit"] = str(speed_limit)
         self._settings = cfg
+        self.auto_recheck_missing = bool(cfg.get("auto_recheck_missing", True))
 
         anon = bool(cfg.get("anonymous_mode", False)) or bool(cfg.get("privacy_mask_ip", False))
         self._pex_enabled = bool(cfg.get("enable_pex", True)) and not (anon and bool(cfg.get("disable_lpd_pex_anon", True)))
@@ -764,6 +767,8 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         return "checking" in name
 
     def _check_missing_files_and_recheck(self, gid, handle, files, is_checking, force=False):
+        if not getattr(self, "auto_recheck_missing", True):
+            return False
         if is_checking or not files or not hasattr(handle, "force_recheck"):
             return False
         now = time.time()
@@ -797,7 +802,13 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         if missing and (force or (now - self._last_recheck_ts.get(gid, 0.0) >= 10.0)):
             self._last_recheck_ts[gid] = now
             try:
+                if hasattr(handle, "clear_error"):
+                    try:
+                        handle.clear_error()
+                    except Exception:
+                        pass
                 handle.force_recheck()
+                self._missing_recheck_gids.add(gid)
                 return True
             except Exception:
                 return False
@@ -839,10 +850,15 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
                 pass
         files = self._get_files(gid)
         missing_detected = False
-        if has_meta and not is_checking and done > 0:
-            missing_detected = self._check_missing_files_and_recheck(gid, handle, files, is_checking)
-            if missing_detected:
-                is_checking = True
+        if is_checking:
+            missing_detected = gid in self._missing_recheck_gids
+        else:
+            if has_meta and done > 0:
+                missing_detected = self._check_missing_files_and_recheck(gid, handle, files, is_checking)
+                if missing_detected:
+                    is_checking = True
+            if not is_checking:
+                self._missing_recheck_gids.discard(gid)
         now = time.time()
         if has_meta and not is_checking and (now - self._last_resume_save_ts.get(gid, 0.0) >= 30.0):
             self._last_resume_save_ts[gid] = now

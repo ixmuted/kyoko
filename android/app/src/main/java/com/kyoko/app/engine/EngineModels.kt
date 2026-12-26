@@ -43,6 +43,7 @@ data class AppSettingsUi(
     val sequential: Boolean = false,
     val startPaused: Boolean = false,
     val firstLastPiece: Boolean = false,
+    val autoRecheckMissing: Boolean = true,
     val maxParallel: Int = 4,
     val saveDeviceZipMode: String = "multi_only",
     val zipCompressionLevel: String = "store",

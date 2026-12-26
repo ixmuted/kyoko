@@ -769,7 +769,7 @@ impl KyokoEngine {
                         .unwrap_or(0);
                     let is_initializing = matches!(st.state, librqbit::TorrentStatsState::Initializing { .. });
 
-                    if !is_initializing && done_bytes > 0 && st.error.is_none() {
+                    if cfg.auto_recheck_missing && !is_initializing && done_bytes > 0 && st.error.is_none() {
                         let should_scan = scan_map
                             .lock()
                             .map(|mut m| {

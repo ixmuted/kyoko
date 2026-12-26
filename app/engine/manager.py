@@ -609,6 +609,8 @@ class SettingsQueueMixin:
                 s["sequential"] = bool(patch["sequential"])
             if "first_last_piece" in patch:
                 s["first_last_piece"] = bool(patch["first_last_piece"])
+            if "auto_recheck_missing" in patch:
+                s["auto_recheck_missing"] = bool(patch["auto_recheck_missing"])
             if "auto_drive" in patch:
                 s["auto_drive"] = bool(patch["auto_drive"]) if IN_COLAB else False
             if "seed_ratio" in patch:
@@ -751,7 +753,7 @@ class SettingsQueueMixin:
                 "anonymous_mode", "privacy_mask_ip", "privacy_kill_switch",
                 "disable_dht_anon", "disable_lpd_pex_anon", "doh_enabled", "ip_blocklist_enabled",
                 "dl_limit", "ul_limit", "dl_ul_limit", "alt_dl_limit", "alt_ul_limit",
-                "alt_speed_enabled", "sequential", "first_last_piece", "auto_drive",
+                "alt_speed_enabled", "sequential", "first_last_piece", "auto_recheck_missing", "auto_drive",
                 "seed_ratio", "seed_time", "bt_port", "max_peers",
                 "enable_dht", "enable_pex", "enable_lpd", "require_crypto",
                 "proxy_url", "tor_socks5_proxy", "net_interface",
@@ -939,6 +941,8 @@ class SettingsQueueMixin:
             self.engine.rpc("aria2.changeGlobalOption", [global_opts])
         except Exception:
             pass
+        if hasattr(self.engine, "auto_recheck_missing"):
+            self.engine.auto_recheck_missing = bool(self.settings.get("auto_recheck_missing", True))
         self._apply_active_speed_limits()
         try:
             self._check_battery_power_guard(force=True)
@@ -2555,8 +2559,11 @@ class MonitorMixin:
                             self.session_dl_bytes = int(getattr(self, "session_dl_bytes", 0)) + (done_b - prev_done_b)
                         job["_last_done_b"] = done_b
                     missing_files_now = bool(st.get("missing_files_detected"))
-                    if missing_files_now:
+                    if missing_files_now and not job.get("_missing_logged"):
+                        job["_missing_logged"] = True
                         self._log("warn", f"Missing file(s) detected for {job.get('name', jid)} — rechecking and re-downloading missing parts.")
+                    if not is_checking_now and job.get("_missing_logged"):
+                        job["_missing_logged"] = False
                     if is_checking_now:
                         job["dl_speed"] = 0
                         job["eta"] = None
@@ -2593,7 +2600,7 @@ class MonitorMixin:
                         job["status"] = "downloading"
                         job["indeterminate"] = False
                         job["note"] = (
-                            "Missing file(s) detected — rechecking & re-downloading missing parts."
+                            f"Missing file(s) detected — rechecking & re-downloading ({job['pct']:.0f}%)..."
                             if missing_files_now
                             else f"Verifying existing files on disk ({job['pct']:.0f}%)..."
                         )

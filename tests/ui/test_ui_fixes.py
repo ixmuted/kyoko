@@ -941,6 +941,8 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         import tempfile, os
         from app.engine.libtorrent import LibtorrentEngine
         eng = object.__new__(LibtorrentEngine)
+        eng.auto_recheck_missing = True
+        eng._missing_recheck_gids = set()
         eng._last_missing_scan_ts = {}
         eng._last_recheck_ts = {}
         rechecked = []
@@ -966,6 +968,64 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn("self.reverify_job_from_disk(", rs_sess)
         self.assertIn("sess.delete(tid.into(), false)", rs_ops)
         self.assertIn("overwrite: true,", rs_ops)
+
+
+    def test_auto_recheck_missing_setting_and_behavior(self):
+        # 1. Default ON on Python/Web backend and appears in Downloads settings
+        self.assertTrue(cfg.DEFAULT_SETTINGS.get("auto_recheck_missing"))
+        mgr = _DummyManager()
+        mgr.settings["auto_recheck_missing"] = True
+        html = render_settings_page(mgr, 6888, "tok")
+        self.assertIn("Auto-recheck missing files", html)
+        self.assertIn('data-key="auto_recheck_missing"', html)
+
+        # 2. Functional test: disabled skips recheck; enabled clears error, rechecks, and tracks gid
+        import tempfile, os
+        from app.engine.libtorrent import LibtorrentEngine
+        eng = object.__new__(LibtorrentEngine)
+        eng.auto_recheck_missing = False
+        eng._missing_recheck_gids = set()
+        eng._last_missing_scan_ts = {}
+        eng._last_recheck_ts = {}
+        events = []
+
+        class _FakeHandle:
+            def clear_error(self):
+                events.append("clear_error")
+            def force_recheck(self):
+                events.append("force_recheck")
+
+        with tempfile.TemporaryDirectory() as td:
+            fpath = os.path.join(td, "ep01.mkv")
+            files = [{"path": fpath, "length": "4096", "completedLength": "1600", "selected": "true"}]
+            # Setting OFF -> does nothing even when file is deleted
+            self.assertFalse(eng._check_missing_files_and_recheck("g40", _FakeHandle(), files, False, force=True))
+            self.assertEqual(events, [])
+            # Setting ON -> clears error, calls force_recheck, and marks gid for persistent recheck status
+            eng.auto_recheck_missing = True
+            self.assertTrue(eng._check_missing_files_and_recheck("g40", _FakeHandle(), files, False, force=True))
+            self.assertEqual(events, ["clear_error", "force_recheck"])
+            self.assertIn("g40", eng._missing_recheck_gids)
+
+        # 3. Manager live progress note during missing-file recheck
+        mgr_src = Path("app/engine/manager.py").read_text(encoding="utf-8")
+        self.assertIn("Missing file(s) detected — rechecking & re-downloading ({job['pct']:.0f}%)...", mgr_src)
+        self.assertIn('if "auto_recheck_missing" in patch:', mgr_src)
+
+        # 4. Android parity: Rust default true + session gate + Kotlin model/repo/Downloads UI
+        rs_cfg = Path("android/rust/src/config/settings.rs").read_text(encoding="utf-8")
+        rs_sess = Path("android/rust/src/engine/session.rs").read_text(encoding="utf-8")
+        models_kt = Path("android/app/src/main/java/com/kyoko/app/engine/EngineModels.kt").read_text(encoding="utf-8")
+        repo_kt = Path("android/app/src/main/java/com/kyoko/app/engine/KyokoRepository.kt").read_text(encoding="utf-8")
+        dl_kt = Path("android/app/src/main/java/com/kyoko/app/ui/screens/settings/SettingsDownloadsEngine.kt").read_text(encoding="utf-8")
+
+        self.assertIn("pub auto_recheck_missing: bool,", rs_cfg)
+        self.assertIn("auto_recheck_missing: true,", rs_cfg)
+        self.assertIn("if cfg.auto_recheck_missing && !is_initializing && done_bytes > 0", rs_sess)
+        self.assertIn("val autoRecheckMissing: Boolean = true,", models_kt)
+        self.assertIn("autoRecheckMissing = autoRecheckMissing,", repo_kt)
+        self.assertIn('title = "Auto-recheck missing files"', dl_kt)
+        self.assertIn("settings.copy(autoRecheckMissing = it)", dl_kt)
 
 
 if __name__ == "__main__":

@@ -94,6 +94,7 @@ SECTIONS = [
             ("max_storage_limit", "mono", "Maximum storage limit", "Cap disk space for downloads (0 = Off). e.g. 10G, 50G, 1T.", {"ph": "0", "presets": [("10G", "10G"), ("25G", "25G"), ("50G", "50G"), ("100G", "100G"), ("0", "Off")]}),
             ("sequential", "switch", "Sequential download by default", "Fetch pieces in order so media can play early.", {}),
             ("start_paused", "switch", "Start new transfers paused", "Queue new transfers without starting them immediately.", {}),
+            ("auto_recheck_missing", "switch", "Auto-recheck missing files", "Detect deleted or cleared download files, recheck disk, and re-download missing parts.", {}),
             ("max_parallel", "num", "Parallel downloads", "Maximum concurrent active transfers (1–16).", {"min": 1, "max": 16, "placeholder": "3"}),
             ("save_device_zip_mode", "select", "ZIP archive behavior", "Single files stream directly unless set to Always ZIP.", {
                 "options": [("multi_only", "ZIP multi-file only"), ("always_zip", "Always ZIP"), ("never_zip", "Never ZIP")]
@@ -268,6 +269,7 @@ ROW_ICONS = {
     "show_save_to_device_btn": "download",
     "sequential": "layers",
     "start_paused": "pause",
+    "auto_recheck_missing": "refresh-cw",
     "max_parallel": "gauge",
     "save_device_zip_mode": "file-archive",
     "first_last_piece": "zap",

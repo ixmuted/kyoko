@@ -51,6 +51,7 @@ DEFAULT_SETTINGS = {
     "sequential": False,
     "start_paused": False,
     "first_last_piece": False,
+    "auto_recheck_missing": True,
     "auto_drive": False,
     "keep_running_in_background": True,
     "seed_ratio": 0.0,

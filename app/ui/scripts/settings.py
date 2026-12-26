@@ -74,7 +74,7 @@ SETTINGS_GUARDS_JS = r"""
   ];
   var WEBRTC_LOCAL_ONLY_KEYS = [
     'engine_backend', 'bt_max_open_files', 'connect_timeout', 'user_agent',
-    'sequential', 'max_parallel', 'first_last_piece', 'seed_ratio', 'seed_time', 'max_storage_limit',
+    'sequential', 'max_parallel', 'first_last_piece', 'auto_recheck_missing', 'seed_ratio', 'seed_time', 'max_storage_limit',
     'dl_limit', 'ul_limit', 'dl_ul_limit', 'daily_data_limit', 'min_battery_percent', 'battery_saver_on_battery',
     'alt_speed_enabled', 'alt_dl_limit', 'alt_ul_limit', 'alt_schedule_enabled', 'alt_schedule_start', 'alt_schedule_end',
     'bt_port', 'max_peers', 'enable_dht', 'enable_dht6', 'enable_pex', 'enable_lpd',
