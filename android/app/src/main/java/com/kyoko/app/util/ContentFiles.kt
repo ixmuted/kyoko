@@ -82,18 +82,30 @@ object ContentFiles {
     fun hasAnyFile(root: File?): Boolean = listFiles(root).isNotEmpty()
 
     /**
-     * Walks up from [deletedFile]'s parent and deletes any now-empty directories, stopping
-     * strictly before any directory listed in [protectedRoots].
+     * Walks up from [deletedFile]'s parent and deletes any strictly empty directories.
+     * Stops before any directory in [protectedRoots], EXCEPT that an empty default
+     * `Download/Kyoko` (or `Downloads/Kyoko`) folder itself is also removed once 100% empty
+     * (never if any other file or subfolder remains, and never removing `Download` itself).
      */
     fun pruneEmptyParentDir(deletedFile: File, protectedRoots: Collection<String>) {
         val stopSet = protectedRoots.filter { it.isNotBlank() }.map { canonical(File(it)) }.toSet()
         var parent = deletedFile.parentFile
         var depth = 0
-        while (parent != null && depth < 8) {
+        while (parent != null && depth < 10) {
             depth++
             if (isSymlink(parent) || !parent.exists() || !parent.isDirectory) break
             val canon = canonical(parent)
-            if (canon in stopSet || stopSet.any { it.startsWith("$canon/") } || canon.count { it == '/' } < 2) break
+            if (canon.count { it == '/' } < 2) break
+            val isProtected = canon in stopSet || stopSet.any { it.startsWith("$canon/") }
+            if (isProtected) {
+                if (isEmptyPrunableKyokoDownloadDir(parent)) {
+                    val remaining = parent.listFiles()
+                    if (remaining != null && remaining.isEmpty()) {
+                        runCatching { parent.delete() }
+                    }
+                }
+                break
+            }
             val remaining = parent.listFiles()
             if (remaining != null && remaining.isEmpty()) {
                 val nextParent = parent.parentFile
@@ -105,9 +117,19 @@ object ContentFiles {
         }
     }
 
+    /** True only for a Kyoko-owned `.../Download/Kyoko` or `.../Downloads/Kyoko` folder. */
+    private fun isEmptyPrunableKyokoDownloadDir(dir: File): Boolean {
+        val name = dir.name
+        val parentName = dir.parentFile?.name ?: return false
+        return name.equals("Kyoko", ignoreCase = true) &&
+            (parentName.equals("Download", ignoreCase = true) || parentName.equals("Downloads", ignoreCase = true))
+    }
+
     /**
      * Deletes [target] unless it is, or contains, one of the [protectedRoots],
      * or is inside any of [forbiddenParents]. Never recurses through symlinks.
+     * After a successful delete, prunes any strictly empty parent folders (including
+     * an empty `Download/Kyoko` folder if no other files remain).
      */
     fun safeDelete(
         target: File?,
@@ -128,8 +150,15 @@ object ContentFiles {
         val blockedParent = forbiddenParents.filter { it.isNotBlank() }.map { canonical(File(it)) }
             .any { it == path || path.startsWith("$it/") || it.startsWith("$path/") }
         if (blockedProtected || blockedParent || path.count { it == '/' } < 2) return false
-        if (targetIsLink) return runCatching { target.delete() }.getOrDefault(false)
-        return deleteNoFollow(target)
+        val deleted = if (targetIsLink) {
+            runCatching { target.delete() }.getOrDefault(false)
+        } else {
+            deleteNoFollow(target)
+        }
+        if (deleted) {
+            pruneEmptyParentDir(target, protectedRoots)
+        }
+        return deleted
     }
 
     private fun deleteNoFollow(file: File): Boolean {

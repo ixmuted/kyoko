@@ -12,7 +12,7 @@ use crate::util::{
 };
 use librqbit::{AddTorrent, AddTorrentOptions};
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const MAX_TORRENT_FILE_BYTES: usize = 20 * 1024 * 1024;
@@ -472,6 +472,11 @@ impl KyokoEngine {
             }
         }
 
+        if delete_files {
+            let dl_root = PathBuf::from(&self.settings.read().download_dir);
+            prune_empty_dirs_after_delete(Path::new(&jm.job_dir), &jm.name, &dl_root);
+        }
+
         self.jobs.write().retain(|j| j.id != job_id);
 
         if !jm.notified_complete {
@@ -762,4 +767,122 @@ impl KyokoEngine {
         res
     }
 
+}
+
+/// Returns true only for a Kyoko-owned `.../Download/Kyoko` or `.../Downloads/Kyoko` directory.
+fn is_prunable_kyoko_download_dir(dir: &Path) -> bool {
+    let name = dir.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    let parent_name = dir
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    name.eq_ignore_ascii_case("kyoko")
+        && (parent_name.eq_ignore_ascii_case("download")
+            || parent_name.eq_ignore_ascii_case("downloads"))
+}
+
+/// Recursively removes strictly empty subdirectories inside `dir` (never following symlinks,
+/// never deleting any folder that contains even a single file).
+fn remove_empty_subdirs(dir: &Path, depth: usize) {
+    if depth > 8 {
+        return;
+    }
+    let Ok(meta) = std::fs::symlink_metadata(dir) else {
+        return;
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if let Ok(m) = std::fs::symlink_metadata(&p) {
+            if !m.file_type().is_symlink() && m.is_dir() {
+                remove_empty_subdirs(&p, depth + 1);
+                let _ = std::fs::remove_dir(&p);
+            }
+        }
+    }
+}
+
+/// After deleting a transfer's files, prunes any strictly empty torrent folders and empty
+/// parent folders up to `download_root`. If `download_root` itself is `.../Download/Kyoko`
+/// (or `.../Downloads/Kyoko`) and is now 100% empty, removes it too — never touching any
+/// folder that holds another file or subfolder.
+pub(crate) fn prune_empty_dirs_after_delete(job_dir: &Path, name: &str, download_root: &Path) {
+    let root_canon = std::fs::canonicalize(download_root).unwrap_or_else(|_| download_root.to_path_buf());
+
+    // 1. Clean empty torrent subfolder inside job_dir (e.g. Downloads/Kyoko/<TorrentName>/...)
+    if !name.is_empty() && !name.contains('/') && !name.contains('\\') && name != "." && name != ".." {
+        let candidate = job_dir.join(name);
+        if candidate.is_dir() {
+            remove_empty_subdirs(&candidate, 0);
+            let _ = std::fs::remove_dir(&candidate);
+        }
+    }
+
+    // 2. Walk upward from job_dir deleting strictly empty directories up to download_root
+    let mut cur = Some(job_dir.to_path_buf());
+    for _ in 0..10 {
+        let Some(dir) = cur else { break };
+        let Ok(meta) = std::fs::symlink_metadata(&dir) else { break };
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            break;
+        }
+        let dir_canon = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
+        let is_root = dir_canon == root_canon;
+        if is_root {
+            if is_prunable_kyoko_download_dir(&dir) {
+                let _ = std::fs::remove_dir(&dir);
+            }
+            break;
+        }
+        // Only prune directories inside download_root
+        if !dir_canon.starts_with(&root_canon) {
+            break;
+        }
+        remove_empty_subdirs(&dir, 0);
+        if std::fs::remove_dir(&dir).is_err() {
+            break;
+        }
+        cur = dir.parent().map(Path::to_path_buf);
+    }
+}
+
+#[cfg(test)]
+mod delete_prune_tests {
+    use super::*;
+
+    #[test]
+    fn prunes_empty_torrent_and_kyoko_folder_but_keeps_non_empty() {
+        let base = std::env::temp_dir().join(format!(
+            "kyoko_prune_test_{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let dl_root = base.join("Download").join("Kyoko");
+        let movie_dir = dl_root.join("Movie").join("Sub");
+        std::fs::create_dir_all(&movie_dir).unwrap();
+
+        // Case 1: another file exists inside Download/Kyoko -> Movie/Sub removed, Kyoko kept!
+        let foreign = dl_root.join("my_notes.txt");
+        std::fs::write(&foreign, b"keep me").unwrap();
+        prune_empty_dirs_after_delete(&dl_root, "Movie", &dl_root);
+        assert!(!dl_root.join("Movie").exists());
+        assert!(dl_root.exists());
+        assert!(foreign.exists());
+
+        // Case 2: foreign file removed -> Download/Kyoko is now 100% empty -> Kyoko removed, Download kept!
+        std::fs::remove_file(&foreign).unwrap();
+        prune_empty_dirs_after_delete(&dl_root, "Movie", &dl_root);
+        assert!(!dl_root.exists());
+        assert!(base.join("Download").exists());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

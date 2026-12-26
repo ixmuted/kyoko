@@ -1,6 +1,7 @@
 use crate::config::{
     load_json_vec, load_logs, load_settings_file, AppSettings, HistoryItem, PersistedQueueEntry,
     SearchHistoryEntry, UploadRecord,
+};
 use crate::engine::{EngineSnapshot, JobSummary};
 use crate::security::{coerce_proxy_for_privacy, fetch_url_bytes_hardened};
 use crate::util::{is_magnet_uri, parse_speed_bytes, DEFAULT_TRACKERS};
@@ -8,6 +9,7 @@ use librqbit::limits::LimitsConfig;
 use librqbit::{
     AddTorrent, AddTorrentOptions, ConnectionOptions, DhtSessionConfig, ListenerMode,
     ListenerOptions, PeerConnectionOptions, Session, SessionOptions, SessionPersistenceConfig,
+};
 use parking_lot::RwLock;
 use std::collections::{HashSet, VecDeque};
 use std::net::SocketAddr;
