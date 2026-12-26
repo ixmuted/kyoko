@@ -636,10 +636,26 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         if str(opts.get("pause", "")).lower() == "true":
             self._pause_handle(handle)
 
+    @staticmethod
+    def _handle_is_valid(handle):
+        if handle is None:
+            return False
+        if hasattr(handle, "is_valid"):
+            try:
+                return bool(handle.is_valid())
+            except Exception:
+                return False
+        return True
+
+    @staticmethod
+    def _is_invalid_handle_err(exc):
+        low = str(exc or "").lower()
+        return "invalid torrent handle" in low or "libtorrent:20" in low
+
     def _pause_handle(self, handle):
         """Pause a libtorrent handle strictly so auto_managed cannot resume it into seeding."""
-        if not handle:
-            return
+        if not self._handle_is_valid(handle):
+            return False
         try:
             tf = getattr(self._lt, "torrent_flags", None)
             am = getattr(tf, "auto_managed", None) if tf is not None else None
@@ -647,10 +663,17 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
                 handle.unset_flags(am)
             elif hasattr(handle, "auto_managed"):
                 handle.auto_managed(False)
-        except Exception:
-            pass
+        except Exception as e:
+            if self._is_invalid_handle_err(e):
+                return False
         if hasattr(handle, "pause"):
-            handle.pause()
+            try:
+                handle.pause()
+            except Exception as e:
+                if self._is_invalid_handle_err(e):
+                    return False
+                raise
+        return True
 
     def _new_gid(self):
         return f"lt_{uuid.uuid4().hex[:12]}"
@@ -728,9 +751,18 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         with self._lock:
             handle = self._handles.get(gid)
             opts = self._meta_opts.get(gid, {})
-        if handle is None:
+        if not self._handle_is_valid(handle):
+            with self._lock:
+                self._handles.pop(gid, None)
             raise RuntimeError(f"GID {gid} is not found")
-        st = handle.status()
+        try:
+            st = handle.status()
+        except Exception as e:
+            if self._is_invalid_handle_err(e):
+                with self._lock:
+                    self._handles.pop(gid, None)
+                raise RuntimeError(f"GID {gid} is not found") from e
+            raise
         status = _state_to_aria2(st)
         has_meta = bool(getattr(st, "has_metadata", False))
         if not has_meta and hasattr(handle, "torrent_file"):
@@ -889,15 +921,24 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
             with self._lock:
                 h = self._handles.get(params[0])
             if h:
-                self._pause_handle(h)
-                self._save_resume(params[0], h)
+                if self._pause_handle(h):
+                    self._save_resume(params[0], h)
+                else:
+                    with self._lock:
+                        self._handles.pop(params[0], None)
             return params[0]
         if method == "aria2.forcePauseAll":
             with self._lock:
-                handles = list(self._handles.values())
+                handles = list(self._handles.items())
                 fb = self._http_fallback
-            for h in handles:
-                self._pause_handle(h)
+            stale = []
+            for gid_k, h in handles:
+                if not self._pause_handle(h):
+                    stale.append(gid_k)
+            if stale:
+                with self._lock:
+                    for gid_k in stale:
+                        self._handles.pop(gid_k, None)
             if self.session and hasattr(self.session, "pause"):
                 self.session.pause()
             if fb is not None:
@@ -909,8 +950,19 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         if method == "aria2.unpause":
             with self._lock:
                 h = self._handles.get(params[0])
-            if h and hasattr(h, "resume"):
-                h.resume()
+            if not self._handle_is_valid(h):
+                with self._lock:
+                    self._handles.pop(params[0], None)
+                raise RuntimeError(f"GID {params[0]} is not found")
+            if hasattr(h, "resume"):
+                try:
+                    h.resume()
+                except Exception as e:
+                    if self._is_invalid_handle_err(e):
+                        with self._lock:
+                            self._handles.pop(params[0], None)
+                        raise RuntimeError(f"GID {params[0]} is not found") from e
+                    raise
             return params[0]
         if method == "aria2.unpauseAll":
             with self._lock:
@@ -928,21 +980,28 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
             with self._lock:
                 h = self._handles.pop(gid, None)
                 self._meta_opts.pop(gid, None)
-            ih = _btih_from_handle(h) if h is not None else ""
-            if h and self.session and hasattr(self.session, "remove_torrent"):
+                ih = _btih_from_handle(h) if self._handle_is_valid(h) else ""
+                shared = False
+                if ih:
+                    for other_h in self._handles.values():
+                        if self._handle_is_valid(other_h) and _btih_from_handle(other_h) == ih:
+                            shared = True
+                            break
+            if not shared and self._handle_is_valid(h) and self.session and hasattr(self.session, "remove_torrent"):
                 try:
                     self.session.remove_torrent(h)
                 except Exception:
                     pass
-            for key in (gid, ih):
-                if not key:
-                    continue
-                rp = self._resume_path(key)
-                if rp and os.path.isfile(rp):
-                    try:
-                        os.remove(rp)
-                    except OSError:
-                        pass
+            if not shared:
+                for key in (gid, ih):
+                    if not key:
+                        continue
+                    rp = self._resume_path(key)
+                    if rp and os.path.isfile(rp):
+                        try:
+                            os.remove(rp)
+                        except OSError:
+                            pass
             return gid
         if method == "aria2.changePosition":
             return 0

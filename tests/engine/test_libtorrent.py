@@ -254,5 +254,38 @@ class TestLibtorrentEngine(unittest.TestCase):
             self.assertIn(k, rows)
             self.assertTrue(rows[k].get("adv", False))
 
+    def test_invalid_and_shared_handles_do_not_crash(self):
+        orig_state = CONFIG["STATE_DIR"]
+        with tempfile.TemporaryDirectory() as tmp:
+            CONFIG["STATE_DIR"] = tmp
+            try:
+                eng = LibtorrentEngine(lt_module=_make_fake_lt())
+                eng.start(settings={"max_parallel": 4})
+                ih = "a" * 40
+                gid1 = eng.rpc("aria2.addUri", [[f"magnet:?xt=urn:btih:{ih}"], {"dir": tmp}])
+                gid2 = eng.rpc("aria2.addUri", [[f"magnet:?xt=urn:btih:{ih}"], {"dir": tmp}])
+                # Removing one gid sharing the same infohash must not call session.remove_torrent
+                removed_before = len(getattr(eng.session, "removed", []))
+                eng.rpc("aria2.forceRemove", [gid1])
+                self.assertEqual(len(getattr(eng.session, "removed", [])), removed_before)
+                # Simulate an invalidated handle remaining in _handles (libtorrent:20)
+                h2 = eng._handles[gid2]
+                h2.is_valid = lambda: False
+                def _boom(*_a, **_kw):
+                    raise RuntimeError("invalid torrent handle used [libtorrent:20]")
+                h2.pause = _boom
+                h2.resume = _boom
+                h2.status = _boom
+                self.assertEqual(eng.rpc("aria2.forcePause", [gid2]), gid2)
+                self.assertNotIn(gid2, eng._handles)
+                eng._handles[gid2] = h2
+                with self.assertRaisesRegex(RuntimeError, "not found"):
+                    eng.rpc("aria2.unpause", [gid2])
+                eng._handles[gid2] = h2
+                with self.assertRaisesRegex(RuntimeError, "not found"):
+                    eng.rpc("aria2.tellStatus", [gid2])
+            finally:
+                CONFIG["STATE_DIR"] = orig_state
+
 if __name__ == "__main__":
     unittest.main()

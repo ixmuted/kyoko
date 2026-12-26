@@ -1749,7 +1749,8 @@ class JobsBatchMixin:
             if gid:
                 try: self.engine.rpc("aria2.forcePause", [gid])
                 except Exception as e:
-                    if "cannot be paused" not in str(e).lower() and "not found" not in str(e).lower(): raise
+                    low_err = str(e).lower()
+                    if "cannot be paused" not in low_err and "not found" not in low_err and "invalid torrent handle" not in low_err: raise
             with self.lock:
                 if job_id in self.jobs:
                     self.jobs[job_id].update(status="paused", dl_speed=0, ul_speed=0, indeterminate=False)
