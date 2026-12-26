@@ -399,10 +399,14 @@ async fn search_bitsearch(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResu
                     break;
                 }
                 Ok(r) => {
-                    last_err = Some(format!("BitSearch returned HTTP {}", r.status().as_u16()));
+                    if last_err.is_none() {
+                        last_err = Some(format!("BitSearch returned HTTP {}", r.status().as_u16()));
+                    }
                 }
                 Err(e) => {
-                    last_err = Some(format!("BitSearch: {}", format_reqwest_error(&e)));
+                    if last_err.is_none() {
+                        last_err = Some(format!("BitSearch: {}", format_reqwest_error(&e)));
+                    }
                 }
             }
         }
