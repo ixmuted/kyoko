@@ -332,7 +332,7 @@ class HistoryUploadsMixin:
         if not tr_list:
             tr_list = filter_tracker_urls(list(self.trackers[:16]) or list(CONFIG["FALLBACK_TRACKERS"][:12]))
         ws_list = filter_web_seeds(re.split(r"[\r\n,]+", str(web_seeds or "")))
-        out_dir = os.path.join(CONFIG["STATE_DIR"], "created")
+        out_dir = CONFIG.get("CREATED_DIR") or os.path.join(CONFIG["STATE_DIR"], "engine", "created")
         try:
             res = build_torrent_from_path(
                 src_path,
@@ -516,7 +516,7 @@ class HistoryUploadsMixin:
             "page_size": ps,
             "total_pages": total_pages,
             "uploads_dir": CONFIG.get("UPLOADS_DIR") or os.path.join(CONFIG["STATE_DIR"], "uploads"),
-            "torrents_dir": os.path.join(CONFIG["STATE_DIR"], "created"),
+            "torrents_dir": CONFIG.get("CREATED_DIR") or os.path.join(CONFIG["STATE_DIR"], "engine", "created"),
         }
 
     def delete_upload(self, upload_id, delete_file=True):

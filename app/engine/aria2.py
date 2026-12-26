@@ -207,11 +207,13 @@ class Aria2Engine:
         os.makedirs(CONFIG["WORK_DIR"], exist_ok=True)
         os.makedirs(CONFIG["STATE_DIR"], exist_ok=True)
 
-        dht_path = os.path.join(CONFIG["STATE_DIR"], "dht.dat")
-        dht6_path = os.path.join(CONFIG["STATE_DIR"], "dht6.dat")
-        log_path = os.path.join(CONFIG["STATE_DIR"], "aria2.log")
-        sess_path = CONFIG.get("SESSION_FILE") or os.path.join(CONFIG["STATE_DIR"], "aria2.session")
+        dht_path = CONFIG.get("DHT_FILE") or os.path.join(CONFIG["STATE_DIR"], "engine", "sessions", "dht.dat")
+        dht6_path = CONFIG.get("DHT6_FILE") or os.path.join(CONFIG["STATE_DIR"], "engine", "sessions", "dht6.dat")
+        log_path = CONFIG.get("ARIA2_LOG_FILE") or os.path.join(CONFIG["STATE_DIR"], "logs", "aria2.log")
+        sess_path = CONFIG.get("SESSION_FILE") or os.path.join(CONFIG["STATE_DIR"], "engine", "sessions", "aria2.session")
         for fp in (log_path, dht_path, dht6_path, sess_path):
+            if fp:
+                os.makedirs(os.path.dirname(fp), mode=0o700, exist_ok=True)
             if fp and os.path.exists(fp):
                 _chmod_private(fp)
         aria2_bin = resolve_aria2_binary() or "aria2c"

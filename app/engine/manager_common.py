@@ -138,12 +138,21 @@ def _is_strict_child(path, parent_dir):
 
 
 def _is_safe_torrent_store_path(path):
-    """Return True only if path is a non-symlink file strictly inside STATE_DIR/{created,created_torrents,torrents}."""
+    """Return True only if path is a non-symlink file strictly inside trusted STATE_DIR torrent stores."""
     if not path or os.path.islink(path):
         return False
     state_real = os.path.realpath(CONFIG["STATE_DIR"])
-    for sub in ("created", "created_torrents", "torrents"):
-        base = os.path.realpath(os.path.join(state_real, sub))
+    candidates = [
+        CONFIG.get("CREATED_DIR"),
+        CONFIG.get("TORRENTS_DIR"),
+        os.path.join(state_real, "created"),
+        os.path.join(state_real, "created_torrents"),
+        os.path.join(state_real, "torrents"),
+    ]
+    for c in candidates:
+        if not c:
+            continue
+        base = os.path.realpath(c)
         if _is_strict_child(path, base):
             return True
     return False

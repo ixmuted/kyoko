@@ -201,8 +201,8 @@ class RssSecurityMixin:
         roots = [
             self.settings.get("download_dir", CONFIG["WORK_DIR"]),
             CONFIG["WORK_DIR"],
-            CONFIG.get("UPLOADS_DIR") or os.path.join(CONFIG["STATE_DIR"], "uploads"),
-            os.path.join(CONFIG["STATE_DIR"], "created"),
+            CONFIG.get("UPLOADS_DIR") or os.path.join(CONFIG["STATE_DIR"], "cache", "uploads"),
+            CONFIG.get("CREATED_DIR") or os.path.join(CONFIG["STATE_DIR"], "engine", "created"),
         ]
         zip_mode = "always_zip" if force_zip else str(self.settings.get("save_device_zip_mode", "multi_only")).lower()
         comp_lvl = str(self.settings.get("zip_compression_level", "store")).lower()

@@ -162,7 +162,7 @@ class JobsBatchMixin:
                         payload = clean_u
                     gid = self.engine.rpc("aria2.addUri", [[payload], opts])
                 else:
-                    tdir = os.path.join(CONFIG["STATE_DIR"], "torrents")
+                    tdir = CONFIG.get("TORRENTS_DIR") or os.path.join(CONFIG["STATE_DIR"], "engine", "torrents")
                     os.makedirs(tdir, exist_ok=True)
                     torrent_path = os.path.join(tdir, f"job_{job_id}.torrent")
                     with open(torrent_path, "wb") as _tf: _tf.write(payload)

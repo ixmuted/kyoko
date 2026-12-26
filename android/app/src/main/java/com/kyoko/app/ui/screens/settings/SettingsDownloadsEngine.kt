@@ -25,13 +25,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +60,32 @@ import com.kyoko.app.ui.components.M3ETextField
 import com.kyoko.app.ui.components.M3EToggleRow
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
+import com.kyoko.app.util.MediaExportHelper
+import com.kyoko.app.util.PermissionHelper
+import com.kyoko.app.util.StorageRoots
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private fun dirSizeBytes(root: File?, maxFiles: Int = 5_000): Long {
+    if (root == null || !root.exists()) return 0L
+    if (root.isFile) return root.length()
+    var total = 0L
+    var seen = 0
+    val stack = ArrayDeque<File>()
+    stack.addLast(root)
+    while (stack.isNotEmpty() && seen < maxFiles) {
+        val dir = stack.removeLast()
+        val children = dir.listFiles() ?: continue
+        for (c in children) {
+            if (seen >= maxFiles) break
+            seen++
+            if (c.isDirectory) stack.addLast(c) else if (c.isFile) total += c.length()
+        }
+    }
+    return total
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -72,6 +103,44 @@ fun SettingsStorageEnginePage(
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var appDataAndCacheBytes by remember { mutableLongStateOf(0L) }
+    var cacheOnlyBytes by remember { mutableLongStateOf(0L) }
+    var otherKyokoDownloadsBytes by remember { mutableLongStateOf(0L) }
+    var cacheScanRev by remember { mutableIntStateOf(0) }
+    var clearingCache by remember { mutableStateOf(false) }
+
+    LaunchedEffect(settings.downloadDir, storageUsed, cacheScanRev) {
+        withContext(Dispatchers.IO) {
+            val stateDir = File(context.filesDir, "kyoko_state")
+            val stagingDir = File(context.filesDir, "upload_staging")
+            val cacheDir = context.cacheDir
+            val extCacheDir = context.externalCacheDir
+            val tmpZipDirs = listOfNotNull(
+                File(context.filesDir, "kyoko_state/tmp_zips"),
+                File(context.filesDir, "tmp_zips"),
+                File(context.cacheDir, "tmp_zips"),
+                extCacheDir?.let { File(it, "tmp_zips") },
+            )
+            val cacheSize = dirSizeBytes(cacheDir) + dirSizeBytes(extCacheDir) +
+                tmpZipDirs.filter { !it.absolutePath.startsWith(cacheDir.absolutePath) && (extCacheDir == null || !it.absolutePath.startsWith(extCacheDir.absolutePath)) }
+                    .sumOf { dirSizeBytes(it) }
+            val dataSize = dirSizeBytes(stateDir) + dirSizeBytes(stagingDir)
+            val activeCanon = runCatching { File(settings.downloadDir).canonicalPath }.getOrDefault(settings.downloadDir).trimEnd('/')
+            val publicDir = StorageRoots.publicDownloadDir()
+            val privateDir = StorageRoots.privateDownloadDir(context)
+            val otherDirs = listOf(publicDir, privateDir).filter { d ->
+                val c = runCatching { d.canonicalPath }.getOrDefault(d.absolutePath).trimEnd('/')
+                c != activeCanon && d.exists()
+            }
+            val otherSize = otherDirs.sumOf { dirSizeBytes(it) }
+            cacheOnlyBytes = cacheSize
+            appDataAndCacheBytes = dataSize + dirSizeBytes(cacheDir) + dirSizeBytes(extCacheDir)
+            otherKyokoDownloadsBytes = otherSize
+        }
+    }
 
     var pendingRemoval by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     pendingRemoval?.let { (label, remove) ->
@@ -108,78 +177,128 @@ fun SettingsStorageEnginePage(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         M3ESectionLabel("Storage")
-        val storageCardCount = if (BuildConfig.PLAY_BUILD) 3 else 4
-        val totalPool = (storageUsed + vmFree).coerceAtLeast(1L)
-        val rawFraction = if (storageUsed <= 0L) 0f else (storageUsed.toFloat() / totalPool.toFloat()).coerceIn(0.02f, 1f)
+        val storageCardCount = if (BuildConfig.PLAY_BUILD) 4 else 5
+        val maxLimitBytes = remember(settings.maxStorageLimit) {
+            SettingsValidators.parseSizeLimitBytes(settings.maxStorageLimit)
+        }
+        val totalKyokoBytes = storageUsed + otherKyokoDownloadsBytes + appDataAndCacheBytes
+        val useLimitRing = maxLimitBytes > 0L
+        val ringNumerator = if (useLimitRing) storageUsed else totalKyokoBytes
+        val ringDenominator = if (useLimitRing) maxLimitBytes else (totalKyokoBytes + vmFree).coerceAtLeast(1L)
+        val rawFraction = if (ringNumerator <= 0L) 0f else (ringNumerator.toFloat() / ringDenominator.toFloat()).coerceIn(0.02f, 1f)
         val animatedSweep by animateFloatAsState(
             targetValue = rawFraction * 360f,
             animationSpec = tween(durationMillis = 520),
             label = "storageRingSweep",
         )
-        val pctLabel = if (storageUsed <= 0L) "0%" else "${((storageUsed.toDouble() / totalPool.toDouble()) * 100.0).toInt().coerceIn(1, 100)}%"
+        val pctLabel = if (ringNumerator <= 0L) "0%" else "${((ringNumerator.toDouble() / ringDenominator.toDouble()) * 100.0).toInt().coerceIn(1, 100)}%"
+        val pctCaption = if (useLimitRing) {
+            "of ${Formatters.formatStorageSize(maxLimitBytes)} limit"
+        } else {
+            "of available space"
+        }
         M3ECardGroup {
             M3ESegmentedItem(index = 0, count = storageCardCount) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Box(
-                        modifier = Modifier.size(64.dp),
-                        contentAlignment = Alignment.Center,
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        val ringTrack = palette.bgSurface2
-                        val ringFill = when {
-                            rawFraction >= 0.85f -> palette.statusDanger
-                            rawFraction >= 0.65f -> palette.statusWarn
-                            else -> palette.accent
-                        }
-                        Canvas(modifier = Modifier.size(64.dp)) {
-                            val strokeW = 7.dp.toPx()
-                            val inset = strokeW / 2f
-                            val arcSize = Size(size.width - strokeW, size.height - strokeW)
-                            drawArc(
-                                color = ringTrack,
-                                startAngle = 0f,
-                                sweepAngle = 360f,
-                                useCenter = false,
-                                topLeft = Offset(inset, inset),
-                                size = arcSize,
-                                style = Stroke(width = strokeW, cap = StrokeCap.Round),
-                            )
-                            if (animatedSweep > 0.5f) {
+                        Box(
+                            modifier = Modifier.size(64.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val ringTrack = palette.bgSurface2
+                            val ringFill = when {
+                                rawFraction >= 0.85f -> palette.statusDanger
+                                rawFraction >= 0.65f -> palette.statusWarn
+                                else -> palette.accent
+                            }
+                            Canvas(modifier = Modifier.size(64.dp)) {
+                                val strokeW = 7.dp.toPx()
+                                val inset = strokeW / 2f
+                                val arcSize = Size(size.width - strokeW, size.height - strokeW)
                                 drawArc(
-                                    color = ringFill,
-                                    startAngle = -90f,
-                                    sweepAngle = animatedSweep,
+                                    color = ringTrack,
+                                    startAngle = 0f,
+                                    sweepAngle = 360f,
                                     useCenter = false,
                                     topLeft = Offset(inset, inset),
                                     size = arcSize,
                                     style = Stroke(width = strokeW, cap = StrokeCap.Round),
                                 )
+                                if (animatedSweep > 0.5f) {
+                                    drawArc(
+                                        color = ringFill,
+                                        startAngle = -90f,
+                                        sweepAngle = animatedSweep,
+                                        useCenter = false,
+                                        topLeft = Offset(inset, inset),
+                                        size = arcSize,
+                                        style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = pctLabel,
+                                style = typo.monoMetric.copy(fontWeight = FontWeight.SemiBold),
+                                color = palette.inkPrimary,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = "Kyoko Storage",
+                                style = typo.cardTitle,
+                                color = palette.inkPrimary,
+                            )
+                            Text(
+                                text = "${Formatters.formatStorageSize(storageUsed)} downloads ($pctCaption)",
+                                style = typo.bodyMedium,
+                                color = palette.accent,
+                            )
+                            Text(
+                                text = "App data & cache: ${Formatters.formatStorageSize(appDataAndCacheBytes)} • Free: ${Formatters.formatBytes(vmFree)}",
+                                style = typo.caption,
+                                color = palette.inkMuted,
+                            )
+                            if (otherKyokoDownloadsBytes > 0L) {
+                                Text(
+                                    text = "+ ${Formatters.formatStorageSize(otherKyokoDownloadsBytes)} in previous Kyoko folder",
+                                    style = typo.caption,
+                                    color = palette.statusWarn,
+                                )
                             }
                         }
-                        Text(
-                            text = pctLabel,
-                            style = typo.monoMetric.copy(fontWeight = FontWeight.SemiBold),
-                            color = palette.inkPrimary,
-                        )
                     }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            text = "Kyoko Storage",
-                            style = typo.cardTitle,
-                            color = palette.inkPrimary,
-                        )
-                        Text(
-                            text = "${Formatters.formatStorageSize(storageUsed)} occupied",
-                            style = typo.bodyMedium,
-                            color = palette.accent,
-                        )
-                        Text(
-                            text = "${Formatters.formatBytes(vmFree)} available on device",
+                            text = "Cache: ${Formatters.formatStorageSize(cacheOnlyBytes)} (safe to clear, keeps downloads)",
                             style = typo.caption,
                             color = palette.inkMuted,
+                            modifier = Modifier.weight(1f),
+                        )
+                        M3EPillButton(
+                            text = if (clearingCache) "Clearing…" else "Clear cache",
+                            compact = true,
+                            enabled = !clearingCache && cacheOnlyBytes > 0L,
+                            onClick = {
+                                clearingCache = true
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        MediaExportHelper.cleanupTempStorage(context, maxAgeMs = 0L)
+                                        context.cacheDir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+                                        context.externalCacheDir?.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+                                    }
+                                    clearingCache = false
+                                    cacheScanRev++
+                                    onNotifyToast("Cleared temporary cache", false)
+                                }
+                            },
                         )
                     }
                 }
@@ -231,11 +350,57 @@ fun SettingsStorageEnginePage(
                     )
                 }
             }
+            M3ESegmentedItem(index = 2, count = storageCardCount) {
+                val publicDir = remember { StorageRoots.publicDownloadDir().absolutePath }
+                val privateDir = remember(context) { StorageRoots.privateDownloadDir(context).absolutePath }
+                val curDir = settings.downloadDir.trimEnd('/')
+                val folderModeIdx = when {
+                    curDir.equals(publicDir.trimEnd('/'), ignoreCase = true) -> 0
+                    curDir.equals(privateDir.trimEnd('/'), ignoreCase = true) || curDir.isBlank() -> 1
+                    else -> 2
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Download visibility", style = typo.cardTitle, color = palette.inkPrimary)
+                    Text(
+                        when (folderModeIdx) {
+                            0 -> "Public (Downloads/Kyoko) — visible in your Files app and Gallery."
+                            1 -> "Private — kept inside Kyoko's app folder, hidden from other apps."
+                            else -> "Custom folder selected."
+                        },
+                        style = typo.caption,
+                        color = palette.inkMuted,
+                    )
+                    M3ESegmentedControl(
+                        options = listOf("Public", "Private", "Custom"),
+                        selectedIndex = folderModeIdx,
+                        onSelect = { idx ->
+                            when (idx) {
+                                0 -> {
+                                    val resolved = PermissionHelper.defaultPublicDownloadDir(context)
+                                    if (resolved.absolutePath.trimEnd('/').equals(publicDir.trimEnd('/'), ignoreCase = true)) {
+                                        onUpdate(settings.copy(downloadDir = publicDir), false)
+                                        onNotifyToast("Switched to public Downloads/Kyoko", false)
+                                    } else {
+                                        onNotifyToast("Grant All files access below to download directly into public Downloads/Kyoko", true)
+                                        if (!BuildConfig.PLAY_BUILD) onRequestAllFilesAccess()
+                                    }
+                                }
+                                1 -> {
+                                    File(privateDir).mkdirs()
+                                    onUpdate(settings.copy(downloadDir = privateDir), false)
+                                    onNotifyToast("Switched to private app folder", false)
+                                }
+                                else -> onPickDownloadFolder()
+                            }
+                        },
+                    )
+                }
+            }
             M3EActionTile(
                 title = "Download folder",
                 subtitle = settings.downloadDir.ifBlank { "App downloads folder" },
                 icon = KyokoIconName.FolderOpen,
-                index = 2,
+                index = 3,
                 count = storageCardCount,
                 onClick = onPickDownloadFolder,
             )
@@ -243,7 +408,7 @@ fun SettingsStorageEnginePage(
                 title = if (hasAllFilesAccess) "All files access granted" else "Grant all files access",
                 subtitle = if (hasAllFilesAccess) "Ready to save directly to public folders" else "Optional for saving to shared Download folders",
                 icon = if (hasAllFilesAccess) KyokoIconName.ShieldCheck else KyokoIconName.ShieldAlert,
-                index = 3,
+                index = 4,
                 count = storageCardCount,
                 onClick = onRequestAllFilesAccess,
             )

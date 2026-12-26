@@ -207,7 +207,7 @@ class TestLibtorrentEngine(unittest.TestCase):
 
                 eng.rpc("aria2.forcePause", [gid])
                 self.assertEqual(eng.rpc("aria2.tellStatus", [gid])["status"], "paused")
-                self.assertTrue(os.path.isfile(os.path.join(tmp, "fastresume", f"{gid}.fastresume")))
+                self.assertTrue(os.path.isfile(os.path.join(tmp, "engine", "fastresume", f"{gid}.fastresume")))
 
                 eng.rpc("aria2.unpause", [gid])
                 self.assertEqual(eng.rpc("aria2.tellStatus", [gid])["status"], "active")
@@ -221,7 +221,7 @@ class TestLibtorrentEngine(unittest.TestCase):
 
                 eng.rpc("aria2.forceRemove", [gid])
                 eng.stop()
-                self.assertTrue(os.path.isfile(os.path.join(tmp, "lt_session.state")))
+                self.assertTrue(os.path.isfile(os.path.join(tmp, "engine", "sessions", "lt_session.state")))
             finally:
                 CONFIG["STATE_DIR"] = orig_state
 
@@ -235,7 +235,7 @@ class TestLibtorrentEngine(unittest.TestCase):
                 ih = "a" * 40
                 gid = eng.rpc("aria2.addUri", [[f"magnet:?xt=urn:btih:{ih}"], {"dir": tmp}])
                 eng.rpc("aria2.forcePause", [gid])
-                self.assertTrue(os.path.isfile(os.path.join(tmp, "fastresume", f"{ih}.fastresume")))
+                self.assertTrue(os.path.isfile(os.path.join(tmp, "engine", "fastresume", f"{ih}.fastresume")))
 
                 eng2 = LibtorrentEngine(lt_module=_make_fake_lt())
                 eng2.start(settings={"max_parallel": 4})

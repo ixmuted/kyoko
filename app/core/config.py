@@ -161,26 +161,90 @@ DEFAULT_SETTINGS = {
     "user_agent": "KYOKO/2.0",
 }
 
+def _build_state_paths(state_dir):
+    """Return the organized subfolder layout under STATE_DIR."""
+    s = state_dir
+    return {
+        "STATE_DIR": s,
+        # Root (everyday user-facing config)
+        "SETTINGS_FILE": os.path.join(s, "settings.json"),
+        "SHORTCUTS_FILE": os.path.join(s, "shortcuts.json"),
+        # Data & library records
+        "QUEUE_FILE": os.path.join(s, "data", "queue.json"),
+        "HISTORY_FILE": os.path.join(s, "data", "history.json"),
+        "UPLOADS_FILE": os.path.join(s, "data", "uploads.json"),
+        "DAILY_USAGE_FILE": os.path.join(s, "data", "usage", "daily_usage.json"),
+        "SEARCH_HISTORY_FILE": os.path.join(s, "data", "search", "search_history.json"),
+        # Engine internals
+        "SESSION_FILE": os.path.join(s, "engine", "sessions", "aria2.session"),
+        "LT_SESSION_FILE": os.path.join(s, "engine", "sessions", "lt_session.state"),
+        "DHT_FILE": os.path.join(s, "engine", "sessions", "dht.dat"),
+        "DHT6_FILE": os.path.join(s, "engine", "sessions", "dht6.dat"),
+        "FASTRESUME_DIR": os.path.join(s, "engine", "fastresume"),
+        "TORRENTS_DIR": os.path.join(s, "engine", "torrents"),
+        "CREATED_DIR": os.path.join(s, "engine", "created"),
+        # Security keys & audit log
+        "AUTH_TOKEN_FILE": os.path.join(s, "security", "keys", "auth_token"),
+        "RSA_PRIVATE_FILE": os.path.join(s, "security", "keys", "rsa_2048_private.pem"),
+        "RSA_PUBLIC_FILE": os.path.join(s, "security", "keys", "rsa_2048_public.pem"),
+        "AES_KEY_FILE": os.path.join(s, "security", "keys", ".kyoko_aes256.key"),
+        "SECURITY_LOG_FILE": os.path.join(s, "security", "logs", "security.log"),
+        # Runtime logs
+        "ARIA2_LOG_FILE": os.path.join(s, "logs", "aria2.log"),
+        # Temporary caches & staged uploads
+        "TMP_ZIPS_DIR": os.path.join(s, "cache", "tmp_zips"),
+        "UPLOADS_DIR": os.path.join(s, "cache", "uploads"),
+    }
+
+
+_LEGACY_STATE_MAP = (
+    ("queue.json", ("data", "queue.json")),
+    ("history.json", ("data", "history.json")),
+    ("uploads.json", ("data", "uploads.json")),
+    ("daily_usage.json", ("data", "usage", "daily_usage.json")),
+    ("search_history.json", ("data", "search", "search_history.json")),
+    ("aria2.session", ("engine", "sessions", "aria2.session")),
+    ("lt_session.state", ("engine", "sessions", "lt_session.state")),
+    ("dht.dat", ("engine", "sessions", "dht.dat")),
+    ("dht6.dat", ("engine", "sessions", "dht6.dat")),
+    ("fastresume", ("engine", "fastresume")),
+    ("torrents", ("engine", "torrents")),
+    ("created", ("engine", "created")),
+    ("auth_token", ("security", "keys", "auth_token")),
+    ("rsa_2048_private.pem", ("security", "keys", "rsa_2048_private.pem")),
+    ("rsa_2048_public.pem", ("security", "keys", "rsa_2048_public.pem")),
+    (".kyoko_aes256.key", ("security", "keys", ".kyoko_aes256.key")),
+    ("security.log", ("security", "logs", "security.log")),
+    ("aria2.log", ("logs", "aria2.log")),
+    ("tmp_zips", ("cache", "tmp_zips")),
+    ("uploads", ("cache", "uploads")),
+)
+
+
+def migrate_legacy_state_layout(state_dir=None):
+    """Safely move legacy flat files in STATE_DIR into the v1.3 organized subfolders."""
+    import shutil as _shutil
+
+    sdir = state_dir or CONFIG["STATE_DIR"]
+    if not sdir or not os.path.isdir(sdir):
+        return
+    for old_name, new_parts in _LEGACY_STATE_MAP:
+        old_path = os.path.join(sdir, old_name)
+        new_path = os.path.join(sdir, *new_parts)
+        if not os.path.exists(old_path) or os.path.exists(new_path):
+            continue
+        try:
+            parent = os.path.dirname(new_path)
+            os.makedirs(parent, mode=0o700, exist_ok=True)
+            _shutil.move(old_path, new_path)
+        except OSError:
+            pass
+
+
 CONFIG = {
     "APP_NAME": "KYOKO",
     "WORK_DIR": DEFAULT_WORK_DIR,
-    "STATE_DIR": STATE_DIR,
-    "SETTINGS_FILE": os.path.join(STATE_DIR, "settings.json"),
-    "QUEUE_FILE": os.path.join(STATE_DIR, "queue.json"),
-    "HISTORY_FILE": os.path.join(STATE_DIR, "history.json"),
-    "SECURITY_LOG_FILE": os.path.join(STATE_DIR, "security.log"),
-    "AUTH_TOKEN_FILE": os.path.join(STATE_DIR, "auth_token"),
-    "RSA_PRIVATE_FILE": os.path.join(STATE_DIR, "rsa_2048_private.pem"),
-    "RSA_PUBLIC_FILE": os.path.join(STATE_DIR, "rsa_2048_public.pem"),
-    "SHORTCUTS_FILE": os.path.join(STATE_DIR, "shortcuts.json"),
-    "SEARCH_HISTORY_FILE": os.path.join(STATE_DIR, "search_history.json"),
-    "TMP_ZIPS_DIR": os.path.join(STATE_DIR, "tmp_zips"),
-    "UPLOADS_FILE": os.path.join(STATE_DIR, "uploads.json"),
-    "UPLOADS_DIR": os.path.join(STATE_DIR, "uploads"),
-    "TORRENTS_DIR": os.path.join(STATE_DIR, "torrents"),
-    "CREATED_DIR": os.path.join(STATE_DIR, "created"),
-    "FASTRESUME_DIR": os.path.join(STATE_DIR, "fastresume"),
-    "SESSION_FILE": os.path.join(STATE_DIR, "aria2.session"),
+    **_build_state_paths(STATE_DIR),
     "DRIVE_MOUNT": "/content/drive",
     "DRIVE_SUBDIR": "MyDrive/KYOKO",
     "DEFAULT_PORT": 6888,
@@ -253,6 +317,28 @@ def _ensure_state_dir():
         os.chmod(sdir, 0o700)
     except OSError:
         pass
+    migrate_legacy_state_layout(sdir)
+    for sub in (
+        "data",
+        os.path.join("data", "usage"),
+        os.path.join("data", "search"),
+        "engine",
+        os.path.join("engine", "sessions"),
+        os.path.join("engine", "fastresume"),
+        os.path.join("engine", "torrents"),
+        os.path.join("engine", "created"),
+        "security",
+        os.path.join("security", "keys"),
+        os.path.join("security", "logs"),
+        "logs",
+        "cache",
+        os.path.join("cache", "tmp_zips"),
+        os.path.join("cache", "uploads"),
+    ):
+        try:
+            os.makedirs(os.path.join(sdir, sub), mode=0o700, exist_ok=True)
+        except OSError:
+            pass
 
 def load_settings():
     """Load persisted KYOKO settings merged over defaults."""
@@ -426,23 +512,8 @@ def configure_paths(work_dir=None, state_dir=None):
         DEFAULT_SETTINGS["download_dir"] = w
     if state_dir:
         s = os.path.abspath(os.path.expanduser(str(state_dir)))
-        CONFIG["STATE_DIR"] = s
-        CONFIG["SETTINGS_FILE"] = os.path.join(s, "settings.json")
-        CONFIG["QUEUE_FILE"] = os.path.join(s, "queue.json")
-        CONFIG["HISTORY_FILE"] = os.path.join(s, "history.json")
-        CONFIG["SECURITY_LOG_FILE"] = os.path.join(s, "security.log")
-        CONFIG["AUTH_TOKEN_FILE"] = os.path.join(s, "auth_token")
-        CONFIG["RSA_PRIVATE_FILE"] = os.path.join(s, "rsa_2048_private.pem")
-        CONFIG["RSA_PUBLIC_FILE"] = os.path.join(s, "rsa_2048_public.pem")
-        CONFIG["SHORTCUTS_FILE"] = os.path.join(s, "shortcuts.json")
-        CONFIG["SEARCH_HISTORY_FILE"] = os.path.join(s, "search_history.json")
-        CONFIG["TMP_ZIPS_DIR"] = os.path.join(s, "tmp_zips")
-        CONFIG["UPLOADS_FILE"] = os.path.join(s, "uploads.json")
-        CONFIG["UPLOADS_DIR"] = os.path.join(s, "uploads")
-        CONFIG["TORRENTS_DIR"] = os.path.join(s, "torrents")
-        CONFIG["CREATED_DIR"] = os.path.join(s, "created")
-        CONFIG["FASTRESUME_DIR"] = os.path.join(s, "fastresume")
-        CONFIG["SESSION_FILE"] = os.path.join(s, "aria2.session")
+        CONFIG.update(_build_state_paths(s))
+        migrate_legacy_state_layout(s)
 
 import os
 import re

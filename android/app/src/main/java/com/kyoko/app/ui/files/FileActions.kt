@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,8 +51,15 @@ data class SaveRequest(
 class FileActionsState(private val scope: CoroutineScope) {
     /** key -> progress; below zero means indeterminate. Read by the cards to draw their loader. */
     val busy = mutableStateMapOf<String, Float>()
+    /** Bumped after every move/delete so open sheets and library cards re-check disk immediately. */
+    var revision by mutableIntStateOf(0)
+        private set
     var saveRequest by mutableStateOf<SaveRequest?>(null)
         private set
+
+    fun notifyChanged() {
+        revision++
+    }
 
     fun requestSave(request: SaveRequest) {
         if (request.key !in busy) saveRequest = request
@@ -114,21 +122,67 @@ fun FileActionsHost(
     var moving by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<SaveRequest?>(null) }
 
-    fun finish(target: Uri?) {
-        val request = picking
-        picking = null
-        if (target == null || request == null) return
-        val move = moving
+    /** If [root] is a folder containing exactly one real file, unwrap it so the unrestricted single-file picker can be used. */
+    fun effectiveTarget(root: File): File {
+        if (root.isFile) return root
+        val files = ContentFiles.listFiles(root)
+        return if (files.size == 1) files[0] else root
+    }
+
+    fun runDirectToDownloads(request: SaveRequest, move: Boolean) {
+        state.clearSaveRequest()
         state.busy[request.key] = 0f
         scope.launch {
             try {
                 val report: (Float) -> Unit = { state.busy[request.key] = it }
                 if (move) {
-                    if (request.root.isFile) {
+                    request.releaseSource()
+                }
+                val removed = withContext(Dispatchers.IO) {
+                    FileTransfer.saveToDownloads(
+                        context = context,
+                        root = request.root,
+                        move = move,
+                        protectedRoots = protectedRoots(),
+                        onProgress = report,
+                    )
+                }
+                if (move) {
+                    onToast(
+                        if (removed) "Moved ${request.title} to Downloads and freed space"
+                        else "Saved to Downloads, but some originals could not be deleted",
+                        !removed,
+                    )
+                } else {
+                    onToast("Saved a copy of ${request.title} to Downloads", false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onToast(e.message ?: "Could not save to Downloads", true)
+            } finally {
+                state.busy.remove(request.key)
+                if (move) state.notifyChanged()
+            }
+        }
+    }
+
+    fun finish(target: Uri?) {
+        val request = picking
+        picking = null
+        if (target == null || request == null) return
+        val move = moving
+        val effective = effectiveTarget(request.root)
+        state.busy[request.key] = 0f
+        scope.launch {
+            try {
+                val report: (Float) -> Unit = { state.busy[request.key] = it }
+                if (move) {
+                    if (effective.isFile) {
                         withContext(Dispatchers.IO) {
                             FileTransfer.copyToDocument(
                                 context = context,
-                                source = request.root,
+                                source = effective,
                                 target = target,
                                 requireVerifiedIdentity = true,
                                 onProgress = report,
@@ -136,9 +190,15 @@ fun FileActionsHost(
                         }
                         request.releaseSource()
                         val removed = withContext(Dispatchers.IO) {
-                            ContentFiles.safeDelete(request.root, protectedRoots()).also {
-                                MediaExportHelper.scan(context, listOf(request.root.absolutePath))
+                            val ok = ContentFiles.safeDelete(effective, protectedRoots())
+                            if (ok) {
+                                MediaExportHelper.scan(context, listOf(effective.absolutePath))
+                                ContentFiles.pruneEmptyParentDir(effective, protectedRoots())
+                                if (request.root.isDirectory && request.root.exists() && !ContentFiles.hasAnyFile(request.root)) {
+                                    ContentFiles.safeDelete(request.root, protectedRoots())
+                                }
                             }
+                            ok
                         }
                         onToast(
                             if (removed) "Moved ${request.title} and freed space"
@@ -163,10 +223,10 @@ fun FileActionsHost(
                     }
                 } else {
                     withContext(Dispatchers.IO) {
-                        if (request.root.isFile) {
+                        if (effective.isFile) {
                             FileTransfer.copyToDocument(
                                 context = context,
-                                source = request.root,
+                                source = effective,
                                 target = target,
                                 requireVerifiedIdentity = false,
                                 onProgress = report,
@@ -183,6 +243,7 @@ fun FileActionsHost(
                 onToast(e.message ?: "Could not save the file", true)
             } finally {
                 state.busy.remove(request.key)
+                if (move) state.notifyChanged()
             }
         }
     }
@@ -242,15 +303,16 @@ fun FileActionsHost(
         moving = move
         picking = request
         state.clearSaveRequest()
+        val effective = effectiveTarget(request.root)
         runCatching {
-            if (request.root.isFile) {
+            if (effective.isFile) {
                 val mime = MimeTypeMap.getSingleton()
-                    .getMimeTypeFromExtension(request.root.extension.lowercase()) ?: "application/octet-stream"
+                    .getMimeTypeFromExtension(effective.extension.lowercase()) ?: "application/octet-stream"
                 pickDocument.launch(
                     Intent(Intent.ACTION_CREATE_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
                         .setType(mime)
-                        .putExtra(Intent.EXTRA_TITLE, request.root.name),
+                        .putExtra(Intent.EXTRA_TITLE, effective.name),
                 )
             } else {
                 pickTree.launch(null)
@@ -262,6 +324,7 @@ fun FileActionsHost(
     }
 
     val request = state.saveRequest ?: return
+    val isMultiFileFolder = remember(request) { !effectiveTarget(request.root).isFile }
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
     Dialog(onDismissRequest = { state.clearSaveRequest() }) {
@@ -276,23 +339,42 @@ fun FileActionsHost(
         ) {
             Text("Save to…", style = typo.sheetTitle, color = palette.inkPrimary)
             Text(
-                "Move saves to your chosen folder and safely deletes Kyoko's original copy once verified so no extra storage is used.",
+                "Move saves to your destination and deletes Kyoko's original copy once verified so no duplicate is left behind.",
                 style = typo.body,
                 color = palette.inkSecondary,
             )
             M3EPillButton(
-                text = "Move & free space",
+                text = "Move to Downloads",
                 icon = KyokoIconName.Save,
                 primary = true,
+                onClick = { runDirectToDownloads(request, move = true) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            M3EPillButton(
+                text = "Copy to Downloads",
+                icon = KyokoIconName.Copy,
+                onClick = { runDirectToDownloads(request, move = false) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            M3EPillButton(
+                text = "Move to custom folder…",
+                icon = KyokoIconName.FolderOpen,
                 onClick = { launch(request, move = true) },
                 modifier = Modifier.fillMaxWidth(),
             )
             M3EPillButton(
-                text = "Keep a copy",
-                icon = KyokoIconName.Copy,
+                text = "Copy to custom folder…",
+                icon = KyokoIconName.FolderOpen,
                 onClick = { launch(request, move = false) },
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (isMultiFileFolder) {
+                Text(
+                    "Note: Android's custom folder picker requires picking or creating a subfolder instead of the top-level Downloads folder.",
+                    style = typo.caption,
+                    color = palette.inkMuted,
+                )
+            }
             M3EPillButton(text = "Cancel", onClick = { state.clearSaveRequest() }, modifier = Modifier.fillMaxWidth())
         }
     }

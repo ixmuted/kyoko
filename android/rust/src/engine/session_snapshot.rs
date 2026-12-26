@@ -1,0 +1,403 @@
+use crate::config::{
+    load_json_vec, load_logs, load_settings_file, AppSettings, HistoryItem, PersistedQueueEntry,
+    SearchHistoryEntry, UploadRecord,
+use crate::engine::{EngineSnapshot, JobSummary};
+use crate::security::{coerce_proxy_for_privacy, fetch_url_bytes_hardened};
+use crate::util::{is_magnet_uri, parse_speed_bytes, DEFAULT_TRACKERS};
+use librqbit::limits::LimitsConfig;
+use librqbit::{
+    AddTorrent, AddTorrentOptions, ConnectionOptions, DhtSessionConfig, ListenerMode,
+    ListenerOptions, PeerConnectionOptions, Session, SessionOptions, SessionPersistenceConfig,
+use parking_lot::RwLock;
+use std::collections::{HashSet, VecDeque};
+use std::net::SocketAddr;
+use std::num::NonZeroU32;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use super::session::*;
+
+impl KyokoEngine {
+    pub fn build_snapshot(&self) -> EngineSnapshot {
+        let cfg = self.settings.read().clone();
+        let sess_guard = self.session.read();
+        let sess_opt = sess_guard.as_ref();
+
+        let mut agg_dl = 0u64;
+        let mut agg_ul = 0u64;
+        let mut active_cnt = 0u32;
+        let mut queued_cnt = 0u32;
+        let mut done_cnt = 0u32;
+        let mut paused_cnt = 0u32;
+        let mut error_cnt = 0u32;
+        let mut session_bytes = 0u64;
+        let mut summaries = Vec::new();
+
+        let mut missing_reverify_ids: Vec<String> = Vec::new();
+        static LAST_MISSING_SCAN: OnceLock<
+            std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
+        > = OnceLock::new();
+        let scan_map = LAST_MISSING_SCAN.get_or_init(|| std::sync::Mutex::new(Default::default()));
+        let now_inst = std::time::Instant::now();
+
+        let jobs_snap = self.jobs.read().clone();
+        for jm in &jobs_snap {
+            let mut status = if jm.user_paused || jm.paused_by_battery { "paused" } else { "queued" }.to_string();
+            let mut name = jm.name.clone();
+            let mut done_bytes = 0u64;
+            let mut total_bytes = 0u64;
+            let mut dl_speed = 0u64;
+            let mut ul_speed = 0u64;
+            let mut peers = 0u32;
+            let mut seeders = 0u32;
+            let mut eta_seconds = None;
+            let mut note = jm.last_note.clone();
+            let mut file_count = 0u32;
+            let mut uploaded_bytes = 0u64;
+
+            if let (Some(sess), Some(tid)) = (sess_opt, jm.rqbit_id) {
+                if let Some(mgr) = sess.get(tid.into()) {
+                    if !jm.manual_name {
+                        if let Some(real_name) = mgr.name() {
+                            if !real_name.is_empty()
+                                && (name.is_empty() || name.eq_ignore_ascii_case(&jm.info_hash))
+                            {
+                                name = real_name;
+                            }
+                        }
+                    }
+                    let st = mgr.stats();
+                    done_bytes = st.progress_bytes;
+                    total_bytes = st.total_bytes;
+                    uploaded_bytes = st.uploaded_bytes;
+                    file_count = mgr
+                        .with_metadata(|m| m.file_infos.len() as u32)
+                        .unwrap_or(0);
+                    let is_initializing = matches!(st.state, librqbit::TorrentStatsState::Initializing { .. });
+
+                    if cfg.auto_recheck_missing && !is_initializing && done_bytes > 0 && st.error.is_none() {
+                        let should_scan = scan_map
+                            .lock()
+                            .map(|mut m| {
+                                let due = m
+                                    .get(&jm.id)
+                                    .map(|t| now_inst.duration_since(*t) >= Duration::from_secs(6))
+                                    .unwrap_or(true);
+                                if due {
+                                    m.insert(jm.id.clone(), now_inst);
+                                }
+                                due
+                            })
+                            .unwrap_or(false);
+                        if should_scan {
+                            let selected = mgr.only_files();
+                            let out_dir = mgr.output_folder().to_path_buf();
+                            let missing = mgr
+                                .with_metadata(|m| {
+                                    m.file_infos.iter().enumerate().any(|(idx, fi)| {
+                                        let is_sel = selected
+                                            .as_ref()
+                                            .map(|v| v.contains(&idx))
+                                            .unwrap_or(true);
+                                        if !is_sel {
+                                            return false;
+                                        }
+                                        let prog = st.file_progress.get(idx).copied().unwrap_or(0);
+                                        if prog == 0 {
+                                            return false;
+                                        }
+                                        let Some(full_path) =
+                                            safe_job_file_path(&out_dir, &fi.relative_filename)
+                                        else {
+                                            return false;
+                                        };
+                                        match std::fs::metadata(&full_path) {
+                                            Ok(md) => fi.len > 0 && md.len() == 0,
+                                            Err(_) => true,
+                                        }
+                                    })
+                                })
+                                .unwrap_or(false);
+                            if missing {
+                                missing_reverify_ids.push(jm.id.clone());
+                                note = "Missing file(s) detected — rechecking & re-downloading missing parts.".to_string();
+                            }
+                        }
+                    }
+
+                    if let Some(err) = st.error {
+                        status = "error".to_string();
+                        note = err;
+                    } else if st.finished {
+                        if matches!(st.state, librqbit::TorrentStatsState::Paused) {
+                            let is_seed_job = jm.is_upload_owned || jm.manual_seed_override;
+                            status = if is_seed_job {
+                                "paused".to_string()
+                            } else {
+                                "complete".to_string()
+                            };
+                        } else {
+                            status = "seeding".to_string();
+                            if let Some(live) = st.live {
+                                ul_speed = live.upload_speed.as_bytes();
+                                peers = live.snapshot.peer_stats.live;
+                                seeders = live.snapshot.peer_stats.live_seeders;
+                            }
+                        }
+                    } else {
+                        match st.state {
+                            librqbit::TorrentStatsState::Initializing { paused } => {
+                                status = if paused || jm.user_paused || jm.paused_by_battery {
+                                    "paused"
+                                } else {
+                                    "resolving"
+                                }
+                                .to_string();
+                                if done_bytes > 0 && note.is_empty() {
+                                    note = "Verifying existing files on disk...".to_string();
+                                }
+                            }
+                            librqbit::TorrentStatsState::Paused => {
+                                status = "paused".to_string();
+                            }
+                            librqbit::TorrentStatsState::Live => {
+                                status = "downloading".to_string();
+                                if let Some(live) = st.live {
+                                    dl_speed = live.download_speed.as_bytes();
+                                    ul_speed = live.upload_speed.as_bytes();
+                                    peers = live.snapshot.peer_stats.live;
+                                    seeders = live.snapshot.peer_stats.live_seeders;
+                                    if dl_speed > 0 && total_bytes > done_bytes {
+                                        eta_seconds = Some((total_bytes - done_bytes) / dl_speed);
+                                    }
+                                }
+                            }
+                            librqbit::TorrentStatsState::Error => {
+                                status = "error".to_string();
+                            }
+                        }
+                    }
+                }
+            }
+
+            let pct = if total_bytes > 0 {
+                ((done_bytes as f64 / total_bytes as f64) * 100.0).clamp(0.0, 100.0)
+            } else if status == "complete" || status == "seeding" {
+                100.0
+            } else {
+                0.0
+            };
+            let ratio = if done_bytes > 0 {
+                uploaded_bytes as f64 / done_bytes as f64
+            } else {
+                0.0
+            };
+            session_bytes = session_bytes.saturating_add(done_bytes);
+
+            match status.as_str() {
+                "downloading" | "resolving" => {
+                    active_cnt += 1;
+                    agg_dl = agg_dl.saturating_add(dl_speed);
+                    agg_ul = agg_ul.saturating_add(ul_speed);
+                }
+                "queued" => queued_cnt += 1,
+                "complete" | "seeding" => {
+                    done_cnt += 1;
+                    agg_ul = agg_ul.saturating_add(ul_speed);
+                }
+                "paused" => paused_cnt += 1,
+                "error" => error_cnt += 1,
+                _ => {}
+            }
+
+            summaries.push(JobSummary {
+                id: jm.id.clone(),
+                name,
+                category: jm.category.clone(),
+                status,
+                done_bytes,
+                total_bytes,
+                pct,
+                dl_speed,
+                ul_speed,
+                dl_limit: jm.dl_limit.clone(),
+                ul_limit: jm.ul_limit.clone(),
+                sequential: jm.sequential,
+                super_seeding: jm.super_seeding,
+                peers,
+                seeders,
+                ratio,
+                eta_seconds,
+                info_hash: jm.info_hash.clone(),
+                magnet: crate::util::build_canonical_magnet(&jm.info_hash, &jm.name, &[]),
+                job_dir: jm.job_dir.clone(),
+                malware_detected: jm.malware_detected,
+                malware_reason: jm.malware_reason.clone(),
+                note,
+                file_count,
+                created_at: jm.created_at,
+            });
+        }
+
+        let dl_path = Path::new(&cfg.download_dir);
+        let vm_free = crate::engine::stats::free_disk_bytes(dl_path);
+        let storage_used = self.storage_used_cache.load(Ordering::Relaxed);
+        let anon = cfg.anonymous_mode || cfg.privacy_mask_ip;
+        let proxied_or_anon = anon || !cfg.effective_proxy_url().is_empty();
+
+        let snap = EngineSnapshot {
+            work_dir: cfg.download_dir.clone(),
+            max_parallel: cfg.max_parallel,
+            speed_limit: if cfg.alt_speed_enabled {
+                cfg.alt_dl_limit.clone()
+            } else {
+                cfg.dl_limit.clone()
+            },
+            ul_limit: if cfg.alt_speed_enabled {
+                cfg.alt_ul_limit.clone()
+            } else {
+                cfg.ul_limit.clone()
+            },
+            alt_speed_enabled: cfg.alt_speed_enabled,
+            battery_saver_active: self.battery_saver.load(Ordering::Relaxed),
+            metered_active: self.metered_net.load(Ordering::Relaxed),
+            sequential: cfg.sequential,
+            tracker_count: filtered_default_trackers(proxied_or_anon).len() as u32,
+            vm_free,
+            storage_used,
+            storage_limit_bytes: crate::config::parse_size_limit_bytes(&cfg.max_storage_limit),
+            daily_data_used: self.daily_data_used.load(Ordering::Relaxed),
+            daily_data_limit_bytes: crate::config::parse_size_limit_bytes(&cfg.daily_data_limit),
+            low_battery_paused: self.paused_by_battery.load(Ordering::Relaxed),
+            history_count: self.history.read().len() as u32,
+            agg_dl,
+            agg_ul,
+            peak_dl: self.peak_dl.load(Ordering::Relaxed),
+            session_bytes,
+            active_cnt,
+            queued_cnt,
+            done_cnt,
+            paused_cnt,
+            error_cnt,
+            sparkline: self.dl_sparkline.read().iter().copied().collect(),
+            ul_sparkline: self.ul_sparkline.read().iter().copied().collect(),
+            jobs: summaries,
+            settings: cfg,
+        };
+        drop(sess_guard);
+        for id in missing_reverify_ids {
+            let _ = self.reverify_job_from_disk(
+                &id,
+                Some("Missing file(s) detected — rechecking & re-downloading missing parts."),
+            );
+        }
+        snap
+    }
+
+    pub fn is_low_battery(&self, cfg: &AppSettings) -> bool {
+        let threshold = cfg.min_battery_percent;
+        threshold > 0
+            && !self.battery_charging.load(Ordering::Relaxed)
+            && self.battery_level.load(Ordering::Relaxed) <= threshold
+    }
+
+    pub fn reconcile_battery_pause(&self) {
+        let cfg = self.settings.read().clone();
+        let clamped = self.battery_level.load(Ordering::Relaxed);
+        let threshold = cfg.min_battery_percent;
+        let should_pause = self.is_low_battery(&cfg);
+        let was_paused = self.paused_by_battery.load(Ordering::Relaxed);
+
+        if should_pause {
+            self.paused_by_battery.store(true, Ordering::Relaxed);
+            let note = format!("Paused: low battery ({clamped}% \u{2264} {threshold}%)");
+            let ids: Vec<usize> = {
+                let mut jobs = self.jobs.write();
+                let mut out = Vec::new();
+                for j in jobs.iter_mut() {
+                    if !j.user_paused && !j.battery_override && !j.malware_detected {
+                        j.paused_by_battery = true;
+                        j.last_note = note.clone();
+                        if let Some(tid) = j.rqbit_id {
+                            out.push(tid);
+                        }
+                    }
+                }
+                out
+            };
+            if !was_paused || !ids.is_empty() {
+                if !was_paused {
+                    self.log(
+                        "warn",
+                        &format!("Battery at {clamped}% (<= {threshold}%) — pausing active transfers."),
+                    );
+                }
+                if let Some(sess) = self.session.read().clone() {
+                    for rq_id in ids {
+                        if let Some(h) = sess.get(rq_id.into()) {
+                            if !matches!(h.stats().state, librqbit::TorrentStatsState::Paused) {
+                                let _ = self.runtime.block_on(sess.pause(&h));
+                            }
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+        // Battery recovered, plugged in, or threshold disabled.
+        self.paused_by_battery.store(false, Ordering::Relaxed);
+        let ids_to_resume: Vec<usize> = {
+            let mut jobs = self.jobs.write();
+            let mut out = Vec::new();
+            for j in jobs.iter_mut() {
+                j.battery_override = false;
+                if j.paused_by_battery && !j.user_paused && !j.malware_detected {
+                    j.paused_by_battery = false;
+                    if j.last_note.starts_with("Paused: low battery")
+                        || j.last_note.starts_with("Queued (paused): low battery")
+                    {
+                        j.last_note.clear();
+                    }
+                    if let Some(tid) = j.rqbit_id {
+                        out.push(tid);
+                    }
+                }
+            }
+            out
+        };
+        if !was_paused && ids_to_resume.is_empty() {
+            return;
+        }
+        if self.kill_switch_tripped.load(Ordering::Relaxed)
+            || is_kill_switch_blocking_unproxied(&cfg)
+        {
+            self.log(
+                "warn",
+                "Battery recovered, but Proxy Kill-Switch keeps transfers paused.",
+            );
+            return;
+        }
+        if !ids_to_resume.is_empty() {
+            self.log(
+                "info",
+                &format!("Battery recovered ({clamped}%) — resuming queued transfers."),
+            );
+            if let Some(sess) = self.session.read().clone() {
+                for rq_id in ids_to_resume {
+                    if let Some(h) = sess.get(rq_id.into()) {
+                        let _ = self.runtime.block_on(sess.unpause(&h));
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn set_battery_state(&self, level: u32, charging: bool) {
+        self.battery_level.store(level.min(100), Ordering::Relaxed);
+        self.battery_charging.store(charging, Ordering::Relaxed);
+        self.reconcile_battery_pause();
+    }
+}

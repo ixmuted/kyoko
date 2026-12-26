@@ -62,6 +62,7 @@ class SettingsQueueMixin:
                         "zip_path": j.get("zip_path"),
                         "created_at": j.get("created_at", now),
                     })
+            os.makedirs(os.path.dirname(CONFIG["QUEUE_FILE"]), mode=0o700, exist_ok=True)
             atomic_write_json(CONFIG["QUEUE_FILE"], data)
             _chmod_private(CONFIG["QUEUE_FILE"])
         except Exception:

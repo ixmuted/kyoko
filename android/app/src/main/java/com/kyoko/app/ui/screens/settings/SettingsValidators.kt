@@ -26,6 +26,18 @@ internal object SettingsValidators {
         return if (total in minBytes..maxBytes) cleaned else null
     }
 
+    fun parseSizeLimitBytes(raw: String): Long {
+        val norm = normalizeSizeLimit(raw) ?: return 0L
+        if (norm == "0") return 0L
+        val num = norm.dropLast(1).toLongOrNull() ?: return 0L
+        val mult = when (norm.last()) {
+            'M' -> 1024L * 1024L
+            'G' -> 1024L * 1024L * 1024L
+            else -> 1024L * 1024L * 1024L * 1024L
+        }
+        return try { Math.multiplyExact(num, mult) } catch (_: ArithmeticException) { 0L }
+    }
+
     fun parseBatteryThreshold(raw: String): Int? {
         val cleaned = raw.trim().trimEnd('%').trim()
         if (cleaned.equals("off", ignoreCase = true) || cleaned == "0") return 0

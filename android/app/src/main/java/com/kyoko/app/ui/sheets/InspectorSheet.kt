@@ -110,6 +110,7 @@ fun InspectorSheet(
     queueIndex: Int = -1,
     queueSize: Int = 0,
     onRequestRemove: (() -> Unit)? = null,
+    fileActionsRevision: Int = 0,
     fileMenu: ((FileUi, List<FileUi>) -> List<KyokoMenuItem>)? = null,
 ) {
     val palette = KyokoTheme.palette
@@ -138,7 +139,7 @@ fun InspectorSheet(
         currentPage = InspectorPage.MENU
     }
 
-    LaunchedEffect(visible, job?.id) {
+    LaunchedEffect(visible, job?.id, fileActionsRevision) {
         if (visible && job != null) {
             val loaded = onLoadDetails(job.id)
             details = loaded
@@ -424,10 +425,10 @@ fun InspectorSheet(
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
-                                var readyFiles by remember(files) { mutableStateOf<List<FileUi>>(emptyList()) }
-                                LaunchedEffect(files) {
+                                var readyFiles by remember(files, fileActionsRevision) { mutableStateOf<List<FileUi>>(emptyList()) }
+                                LaunchedEffect(files, fileActionsRevision) {
                                     readyFiles = withContext(Dispatchers.IO) {
-                                        files.filter { it.full.isNotBlank() && it.pct >= 100.0 && java.io.File(it.full).exists() }
+                                        files.filter { it.full.isNotBlank() && it.pct >= 100.0 && java.io.File(it.full).isFile }
                                     }
                                 }
                                 M3EPillButton(

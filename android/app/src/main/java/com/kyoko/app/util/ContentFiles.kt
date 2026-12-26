@@ -78,6 +78,33 @@ object ContentFiles {
         return results
     }
 
+    /** True only when [root] contains at least one real non-hidden file (not an empty directory). */
+    fun hasAnyFile(root: File?): Boolean = listFiles(root).isNotEmpty()
+
+    /**
+     * Walks up from [deletedFile]'s parent and deletes any now-empty directories, stopping
+     * strictly before any directory listed in [protectedRoots].
+     */
+    fun pruneEmptyParentDir(deletedFile: File, protectedRoots: Collection<String>) {
+        val stopSet = protectedRoots.filter { it.isNotBlank() }.map { canonical(File(it)) }.toSet()
+        var parent = deletedFile.parentFile
+        var depth = 0
+        while (parent != null && depth < 8) {
+            depth++
+            if (isSymlink(parent) || !parent.exists() || !parent.isDirectory) break
+            val canon = canonical(parent)
+            if (canon in stopSet || stopSet.any { it.startsWith("$canon/") } || canon.count { it == '/' } < 2) break
+            val remaining = parent.listFiles()
+            if (remaining != null && remaining.isEmpty()) {
+                val nextParent = parent.parentFile
+                if (!runCatching { parent.delete() }.getOrDefault(false)) break
+                parent = nextParent
+            } else {
+                break
+            }
+        }
+    }
+
     /**
      * Deletes [target] unless it is, or contains, one of the [protectedRoots],
      * or is inside any of [forbiddenParents]. Never recurses through symlinks.

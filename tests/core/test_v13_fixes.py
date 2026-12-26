@@ -95,6 +95,52 @@ class TestV13Fixes(unittest.TestCase):
         self.assertEqual(applied[0]["mixed_mode_algorithm"], 0)
         self.assertEqual(applied[0]["choking_algorithm"], 0)
 
+    def test_state_layout_subfolders_and_migration(self):
+        from app.core import config as cfg_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            # Simulate a legacy flat .kyoko/ directory
+            legacy_files = {
+                "settings.json": '{"theme": "dark"}',
+                "shortcuts.json": '[]',
+                "queue.json": '[{"gid": "1"}]',
+                "history.json": '[]',
+                "daily_usage.json": '{}',
+                "search_history.json": '[]',
+                "aria2.session": "session-data",
+                "lt_session.state": "lt-state",
+                "auth_token": "secret-token",
+                "security.log": "log-line\n",
+                "aria2.log": "aria2-line\n",
+            }
+            for name, body in legacy_files.items():
+                with open(os.path.join(tmp, name), "w", encoding="utf-8") as fh:
+                    fh.write(body)
+            os.makedirs(os.path.join(tmp, "fastresume"), exist_ok=True)
+            with open(os.path.join(tmp, "fastresume", "abc.fastresume"), "wb") as fh:
+                fh.write(b"fr")
+
+            cfg_mod.migrate_legacy_state_layout(tmp)
+            paths = cfg_mod._build_state_paths(tmp)
+
+            # Root files stay at root
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "settings.json")))
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "shortcuts.json")))
+            # Nested files migrated into organized subfolders
+            self.assertTrue(os.path.isfile(paths["QUEUE_FILE"]))
+            self.assertTrue(os.path.isfile(paths["HISTORY_FILE"]))
+            self.assertTrue(os.path.isfile(paths["DAILY_USAGE_FILE"]))
+            self.assertTrue(os.path.isfile(paths["SEARCH_HISTORY_FILE"]))
+            self.assertTrue(os.path.isfile(paths["SESSION_FILE"]))
+            self.assertTrue(os.path.isfile(paths["LT_SESSION_FILE"]))
+            self.assertTrue(os.path.isfile(paths["AUTH_TOKEN_FILE"]))
+            self.assertTrue(os.path.isfile(paths["SECURITY_LOG_FILE"]))
+            self.assertTrue(os.path.isfile(paths["ARIA2_LOG_FILE"]))
+            self.assertTrue(os.path.isfile(os.path.join(paths["FASTRESUME_DIR"], "abc.fastresume")))
+            # Legacy flat copies are moved, not left behind
+            self.assertFalse(os.path.exists(os.path.join(tmp, "queue.json")))
+            self.assertFalse(os.path.exists(os.path.join(tmp, "auth_token")))
+            self.assertFalse(os.path.exists(os.path.join(tmp, "aria2.session")))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.theme.KyokoShapes
@@ -50,7 +51,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-data class FilesTarget(val title: String, val root: File)
+data class FilesTarget(
+    val title: String,
+    val root: File,
+    val releaseSource: suspend () -> Unit = {},
+)
 
 @Composable
 fun KebabButton(items: () -> List<KyokoMenuItem>, modifier: Modifier = Modifier) {
@@ -93,10 +98,16 @@ fun FilesSheet(
     onToast: (String, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var files by remember(target) { mutableStateOf<List<File>?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var pendingDelete by remember { mutableStateOf<File?>(null) }
+    // Lock to compact (< half) height ONLY when the sheet was opened already empty;
+    // if files existed at open time and were deleted inside this sheet, keep current height until next open.
+    val openedEmpty = remember(target) {
+        target != null && !ContentFiles.hasAnyFile(target.root)
+    }
 
     fun openSafely(file: File) {
         scope.launch {
@@ -109,18 +120,29 @@ fun FilesSheet(
         }
     }
 
-    LaunchedEffect(target, reload, actions.busy.size) {
+    LaunchedEffect(target, reload, actions.busy.size, actions.revision) {
         val root = target?.root ?: return@LaunchedEffect
         files = withContext(Dispatchers.IO) { ContentFiles.listFiles(root) }
     }
 
-    KyokoSnapBottomSheet(visible = target != null, initialDetent = SheetSnapDetent.LARGE, onDismiss = onDismiss) { _, _ ->
+    val emptyCompactHeightPx = with(density) { 210.dp.toPx() }
+    KyokoSnapBottomSheet(
+        visible = target != null,
+        initialDetent = if (openedEmpty) SheetSnapDetent.HALF else SheetSnapDetent.LARGE,
+        minDetent = SheetSnapDetent.HALF,
+        maxDetent = if (openedEmpty) SheetSnapDetent.HALF else SheetSnapDetent.FULL,
+        targetHeightPx = if (openedEmpty) emptyCompactHeightPx else null,
+        onDismiss = onDismiss,
+    ) { _, _ ->
         val current = target ?: return@KyokoSnapBottomSheet
         val palette = KyokoTheme.palette
         val typo = KyokoTheme.typo
         val list = files
         Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text("Files", style = typo.sheetTitle, color = palette.inkPrimary)
                 Text(current.title, style = typo.caption, color = palette.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -169,7 +191,7 @@ fun FilesSheet(
                                                 openSafely(file)
                                             },
                                             KyokoMenuItem("save", "Save to…", KyokoIconName.Save) {
-                                                actions.requestSave(SaveRequest(key, file.name, file))
+                                                actions.requestSave(SaveRequest(key, file.name, file, current.releaseSource))
                                             },
                                             KyokoMenuItem("share", "Share", KyokoIconName.UploadDrop) {
                                                 if (!MediaExportHelper.shareFileOrFolder(context, key)) onToast("Cannot share this file", true)
@@ -198,12 +220,17 @@ fun FilesSheet(
             onConfirm = {
                 pendingDelete = null
                 actions.runBusy(listOf(file.absolutePath)) {
+                    target?.releaseSource?.invoke()
                     val ok = withContext(Dispatchers.IO) {
-                        ContentFiles.safeDelete(file, protectedRoots()).also {
-                            MediaExportHelper.scan(context, listOf(file.absolutePath))
+                        ContentFiles.safeDelete(file, protectedRoots()).also { deleted ->
+                            if (deleted) {
+                                MediaExportHelper.scan(context, listOf(file.absolutePath))
+                                ContentFiles.pruneEmptyParentDir(file, protectedRoots())
+                            }
                         }
                     }
                     reload++
+                    actions.notifyChanged()
                     onToast(if (ok) "Deleted ${file.name}" else "Could not delete ${file.name}", !ok)
                 }
             },

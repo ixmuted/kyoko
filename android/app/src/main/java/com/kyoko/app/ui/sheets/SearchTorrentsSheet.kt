@@ -71,65 +71,6 @@ import com.kyoko.app.ui.navigation.ClaudeSearchTopBar
 import com.kyoko.app.util.Formatters
 import kotlinx.coroutines.launch
 
-private val BuiltinIndexers = listOf(
-    "all" to "All Sources",
-    "apibay" to "APIBay",
-    "knaben" to "Knaben",
-    "torrentscsv" to "Torrents-CSV",
-    "bitsearch" to "BitSearch",
-    "solidtorrents" to "SolidTorrents",
-    "yts" to "YTS Movies",
-    "nyaa" to "Nyaa",
-    "archive" to "Archive.org",
-    "eztv" to "EZTV",
-    "subsplease" to "SubsPlease",
-    "tokyotosho" to "TokyoTosho",
-    "distrowatch" to "DistroWatch",
-    "linuxtracker" to "LinuxTracker",
-)
-
-private val SeedersRangePresets = listOf(5, 10, 25, 50, 100, 250, 500, 1000)
-
-private val SuspiciousPatterns = Regex(
-    """\.(exe|scr|bat|cmd|ps1|psm1|vbs|vbe|msi|msp|com|pif|hta|apk|apks|xapk|apkm|jar|js|jse|wsf|wsh|dll|reg|chm|cpl|scf|lnk|url|desktop|iso|img|dmg|appimage|deb|rpm|sh|elf|dex|py|rb|pl|php)$|\.(mp4|mkv|avi|pdf|jpg|jpeg|png|zip|mp3|flac|doc|docx)\.(exe|apk|scr|bat|cmd|ps1|vbs|msi|hta|jar|js|sh|lnk|iso)$""",
-    RegexOption.IGNORE_CASE,
-)
-
-private fun isSuspiciousResult(name: String): Boolean =
-    SuspiciousPatterns.containsMatchIn(name.trim().trimEnd { it.isWhitespace() || it == '.' })
-
-private fun formatIndexerLabel(raw: String): String = when (raw.lowercase()) {
-    "apibay" -> "APIBay"
-    "archive" -> "Archive.org"
-    "torrentscsv" -> "Torrents-CSV"
-    "solidtorrents" -> "SolidTorrents"
-    "yts" -> "YTS Movies"
-    "subsplease" -> "SubsPlease"
-    "tokyotosho" -> "TokyoTosho"
-    "distrowatch" -> "DistroWatch"
-    "linuxtracker" -> "LinuxTracker"
-    "knaben" -> "Knaben"
-    "bitsearch" -> "BitSearch"
-    "nyaa" -> "Nyaa"
-    "eztv" -> "EZTV"
-    else -> raw
-}
-
-private data class CachedSearchPage(
-    val items: List<SearchResultUi>,
-    val total: Int,
-    val totalPages: Int,
-    val moreAvailable: Boolean,
-)
-
-private data class SearchBodySnapshot(
-    val state: String,
-    val filter: String,
-    val page: Int,
-    val items: List<SearchResultUi>,
-    val errText: String,
-)
-
 @Composable
 fun SearchTorrentsSheet(
     visible: Boolean,
@@ -978,38 +919,3 @@ fun SearchTorrentsSheet(
     }
 }
 
-@Composable
-private fun EqualChip(
-    label: String,
-    active: Boolean,
-    icon: KyokoIconName,
-    onClick: () -> Unit,
-) {
-    val palette = KyokoTheme.palette
-    val typo = KyokoTheme.typo
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(36.dp)
-            .clip(KyokoShapes.Pill)
-            .background(if (active) palette.accentTint else palette.bgSurface)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-    ) {
-        Text(
-            text = label,
-            style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
-            color = if (active) palette.accent else palette.inkPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        KyokoIcon(icon, size = 12.dp, tint = if (active) palette.accent else palette.inkSecondary)
-    }
-}

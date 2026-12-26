@@ -603,7 +603,8 @@
       ]);
       return;
     }
-    var canSave = S.show_save_to_device_btn !== 'never' && (j.status === 'complete' || (j.files && j.files.length));
+    var hasDiskFiles = !j.files_missing && (j.status === 'complete' || (j.files && j.files.length));
+    var canSave = S.show_save_to_device_btn !== 'never' && hasDiskFiles;
     KMenu.open(btn, [
       { label: 'Transfer details', icon: 'sliders-horizontal', onClick: function () { openInspector(id); } },
       { label: 'Open folder', icon: 'folder', hidden: !!(K.inColab), onClick: function () { openFolder(id); } },

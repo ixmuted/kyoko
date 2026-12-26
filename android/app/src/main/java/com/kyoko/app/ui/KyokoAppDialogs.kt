@@ -1,0 +1,770 @@
+package com.kyoko.app.ui
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import com.kyoko.app.engine.EngineSnapshotUi
+import com.kyoko.app.engine.EngineStatsUi
+import com.kyoko.app.engine.FileUi
+import com.kyoko.app.engine.HistoryItemUi
+import com.kyoko.app.engine.JobDetailsUi
+import com.kyoko.app.engine.JobUi
+import com.kyoko.app.engine.KyokoEngineClient
+import com.kyoko.app.engine.QrMatrixUi
+import com.kyoko.app.engine.SearchResultUi
+import com.kyoko.app.engine.UploadRecordUi
+import com.kyoko.app.ui.components.KyokoConfirmDialog
+import com.kyoko.app.ui.components.KyokoMenuItem
+import com.kyoko.app.ui.components.QrCodeDialog
+import com.kyoko.app.ui.files.FileActionsState
+import com.kyoko.app.ui.files.FilesTarget
+import com.kyoko.app.ui.files.SaveRequest
+import com.kyoko.app.ui.files.openFile
+import com.kyoko.app.ui.icons.KyokoIconName
+import com.kyoko.app.ui.screens.library.ClearRangeDialog
+import com.kyoko.app.ui.screens.library.LibraryDetailSheet
+import com.kyoko.app.ui.screens.library.LibraryHandlers
+import com.kyoko.app.ui.screens.library.RenameHistoryDialog
+import com.kyoko.app.ui.screens.settings.UpdatesDialog
+import com.kyoko.app.ui.screens.upload.UploadDetailSheet
+import com.kyoko.app.ui.sheets.AddTransferDialog
+import com.kyoko.app.ui.sheets.EngineStatusDialog
+import com.kyoko.app.ui.sheets.InspectorSheet
+import com.kyoko.app.ui.sheets.SearchTorrentsSheet
+import com.kyoko.app.util.ContentFiles
+import com.kyoko.app.util.Formatters
+import com.kyoko.app.util.MediaExportHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+@Composable
+internal fun KyokoInspectorOverlay(
+    context: Context,
+    scope: CoroutineScope,
+    client: KyokoEngineClient,
+    snapshot: EngineSnapshotUi,
+    actions: FileActionsState,
+    inspectJobId: String?,
+    offlineInspect: HistoryItemUi?,
+    zipBusy: Boolean,
+    onSetZipBusy: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    onRequestHistoryDelete: (HistoryItemUi) -> Unit,
+    contentOf: (String, String) -> File?,
+    liveJobFor: (String) -> JobUi?,
+    runWithMalwareConfirm: (List<JobUi>, () -> Unit) -> Unit,
+    runWithBatteryConfirm: (() -> Unit) -> Unit,
+    onShowQr: (String, String) -> Unit,
+    showToast: (String, Boolean) -> Unit,
+) {
+    val inspectedJob: JobUi? = inspectJobId?.let { id -> snapshot.jobs.find { it.id == id } }
+    val offlineEntry = offlineInspect
+    val offlineJob = if (inspectedJob == null) offlineEntry?.toOfflineJob() else null
+    val shownJob = inspectedJob ?: offlineJob
+    val activeQueueJobs = snapshot.jobs.filter {
+        it.status.lowercase() !in setOf("complete", "completed", "seeding", "uploaded", "removed")
+    }
+    val inspectedQueueIdx = shownJob?.let { sj -> activeQueueJobs.indexOfFirst { it.id == sj.id } } ?: -1
+
+    InspectorSheet(
+        visible = shownJob != null,
+        job = shownJob,
+        offline = offlineJob != null,
+        queueIndex = inspectedQueueIdx,
+        queueSize = activeQueueJobs.size,
+        onDismiss = onDismiss,
+        onLoadDetails = { id ->
+            if (offlineJob != null && offlineJob.id == id && offlineEntry != null) {
+                val root = contentOf(offlineEntry.jobDir, offlineEntry.name)
+                withContext(Dispatchers.IO) { offlineEntry.toOfflineDetails(offlineJob, ContentFiles.listFiles(root)) }
+            } else {
+                client.getJobDetails(id)
+            }
+        },
+        onRequestRemove = offlineEntry?.takeIf { offlineJob != null }?.let { entry ->
+            { onRequestHistoryDelete(entry) }
+        },
+        fileActionsRevision = actions.revision,
+        fileMenu = { file, _ ->
+            val target = File(file.full)
+            val ready = file.pct >= 99.9 && target.isFile
+            val jobInfoHash = shownJob?.infoHash.orEmpty()
+            val jobIdAtOpen = inspectedJob?.id
+            listOf(
+                KyokoMenuItem("open", if (ready) "Open" else "Finish download first", KyokoIconName.FolderOpen, enabled = ready) {
+                    scope.launch {
+                        val blocked = withContext(Dispatchers.IO) { MediaExportHelper.isBlockedExecutable(target) }
+                        if (blocked) {
+                            showToast("Blocked opening potentially unsafe executable file", true)
+                        } else if (!openFile(context, target)) {
+                            showToast("No app can open this file", true)
+                        }
+                    }
+                },
+                KyokoMenuItem("save", "Save to…", KyokoIconName.Save, enabled = ready) {
+                    actions.requestSave(
+                        SaveRequest(target.absolutePath, target.name, target) {
+                            val liveId = liveJobFor(jobInfoHash)?.id ?: jobIdAtOpen
+                            liveId?.let { client.pauseJob(it) }
+                        },
+                    )
+                },
+                KyokoMenuItem("share", "Share", KyokoIconName.UploadDrop, enabled = ready) {
+                    MediaExportHelper.shareFileOrFolder(context, target.absolutePath)
+                },
+            )
+        },
+        onLoadEngineStats = { client.getEngineStats() },
+        onScanSecurity = { id -> client.scanJobSecurity(id) },
+        onTogglePause = { job ->
+            val isPaused = job.status.equals("paused", ignoreCase = true)
+            if (isPaused) {
+                runWithMalwareConfirm(listOf(job)) {
+                    runWithBatteryConfirm {
+                        scope.launch {
+                            val res = client.resumeJob(job.id)
+                            if (!res.ok && res.error != null) showToast(res.error, true)
+                        }
+                    }
+                }
+            } else {
+                scope.launch {
+                    val res = client.pauseJob(job.id)
+                    if (!res.ok && res.error != null) showToast(res.error, true)
+                }
+            }
+        },
+        onRemove = { id, del ->
+            actions.runBusy(listOf(id)) {
+                delay(350)
+                val res = client.removeJob(id, del)
+                showToast(res.message ?: res.error ?: "Removed", !res.ok)
+            }
+        },
+        onMoveQueue = { id, dir ->
+            scope.launch {
+                val res = client.moveJob(id, dir)
+                showToast(res.message ?: res.error ?: "Queue updated", !res.ok)
+            }
+        },
+        onForceStart = { id ->
+            val targetJobs = snapshot.jobs.filter { it.id == id }
+            runWithMalwareConfirm(targetJobs) {
+                runWithBatteryConfirm {
+                    scope.launch {
+                        val res = client.forceStart(id)
+                        showToast(res.message ?: res.error ?: "Force started", !res.ok)
+                    }
+                }
+            }
+        },
+        onRecheck = { id ->
+            scope.launch {
+                val res = client.recheck(id)
+                showToast(res.message ?: res.error ?: "Rechecking...", !res.ok)
+            }
+        },
+        onForceReannounce = { id ->
+            scope.launch {
+                val res = client.forceReannounce(id)
+                showToast(res.message ?: res.error ?: "Reannounced", !res.ok)
+            }
+        },
+        onToggleSuperSeeding = { id ->
+            scope.launch {
+                val res = client.toggleSuperSeeding(id)
+                showToast(res.message ?: res.error ?: "Super-seeding updated", !res.ok)
+            }
+        },
+        onSelectFiles = { id, indices ->
+            scope.launch {
+                val res = client.selectFiles(id, indices)
+                showToast(res.message ?: res.error ?: "File filter updated", !res.ok)
+            }
+        },
+        onZipAndExport = { paths, archive ->
+            if (zipBusy) {
+                showToast("Already creating a ZIP archive…", false)
+            } else {
+                onSetZipBusy(true)
+                scope.launch {
+                    try {
+                        val z = client.zipPaths(paths, archive)
+                        if (z.ok && z.zipPath.isNotBlank()) {
+                            actions.requestSaveZip(File(z.zipPath), z.filename)
+                        } else {
+                            showToast(z.error ?: "ZIP creation failed", true)
+                        }
+                    } finally {
+                        onSetZipBusy(false)
+                    }
+                }
+            }
+        },
+        onAddTrackers = { id, raw ->
+            scope.launch {
+                val res = client.addTrackers(id, raw)
+                showToast(res.message ?: res.error ?: "Tracker update", !res.ok)
+            }
+        },
+        onShowQr = onShowQr,
+        onNotifyToast = { showToast(it, false) },
+    )
+}
+
+@Composable
+internal fun KyokoAppConfirmDialogs(
+    context: Context,
+    scope: CoroutineScope,
+    client: KyokoEngineClient,
+    actions: FileActionsState,
+    minBatteryPercent: Int,
+    protectedRoots: () -> List<String>,
+    contentOf: (String, String) -> File?,
+    liveJobFor: (String) -> JobUi?,
+    pendingHistoryDelete: List<HistoryItemUi>?,
+    onDismissHistoryDelete: () -> Unit,
+    onHistoryDeleted: (List<HistoryItemUi>, List<UploadRecordUi>?) -> Unit,
+    pendingTorrentImport: Pair<String, ByteArray>?,
+    onDismissPendingTorrent: () -> Unit,
+    onConfirmPendingTorrent: (ByteArray) -> Unit,
+    pendingUploadDelete: List<UploadRecordUi>?,
+    onDismissUploadDelete: () -> Unit,
+    onUploadsDeleted: (List<UploadRecordUi>) -> Unit,
+    pendingJobRemove: List<String>?,
+    onDismissJobRemove: () -> Unit,
+    onJobsRemoved: () -> Unit,
+    confirmClearFinished: Boolean,
+    onDismissClearFinished: () -> Unit,
+    pendingBatteryConfirm: Pair<Int, () -> Unit>?,
+    onDismissBatteryConfirm: () -> Unit,
+    pendingMalwareConfirm: Pair<String, () -> Unit>?,
+    onDismissMalwareConfirm: () -> Unit,
+    qrModalState: Triple<String, String, QrMatrixUi>?,
+    onDismissQr: () -> Unit,
+    showToast: (String, Boolean) -> Unit,
+) {
+    pendingHistoryDelete?.takeIf { it.isNotEmpty() }?.let { doomed ->
+        val anyFiles = doomed.any { contentOf(it.jobDir, it.name) != null }
+        KyokoConfirmDialog(
+            title = if (doomed.size == 1) "Delete this entry?" else "Delete ${doomed.size} entries?",
+            body = if (doomed.size == 1) {
+                "\"${Formatters.truncateName(doomed.first().name)}\" leaves your library and stops seeding."
+            } else {
+                "They leave your library and stop seeding."
+            },
+            confirmLabel = "Delete",
+            danger = true,
+            checkboxLabel = when {
+                !anyFiles -> null
+                doomed.any { it.category == "Uploads" } -> "Also delete the files, including your own originals"
+                else -> "Also delete downloaded files"
+            },
+            onDismiss = onDismissHistoryDelete,
+            onConfirm = { deleteFiles ->
+                onDismissHistoryDelete()
+                actions.runBusy(doomed.map { it.id }) {
+                    var failed = 0
+                    doomed.forEach { entry ->
+                        val root = contentOf(entry.jobDir, entry.name)
+                        liveJobFor(entry.infoHash)?.let { client.removeJob(it.id, deleteFiles) }
+                        if (deleteFiles && root != null) {
+                            val ok = withContext(Dispatchers.IO) {
+                                MediaExportHelper.deleteExported(context, root)
+                                ContentFiles.safeDelete(root, protectedRoots()).also {
+                                    MediaExportHelper.scan(context, listOf(root.absolutePath))
+                                }
+                            }
+                            if (!ok) failed++
+                        }
+                    }
+                    val ids = doomed.map { it.id }.toSet()
+                    val hashes = doomed.map { it.infoHash.lowercase() }.filter { it.isNotBlank() }.toSet()
+                    val matching = client.listHistory()
+                        .filter { it.id in ids || it.infoHash.lowercase() in hashes }
+                        .map { it.id }
+                    delay(350)
+                    client.deleteHistoryItems(matching)
+                    var updatedUploads: List<UploadRecordUi>? = null
+                    if (deleteFiles && hashes.isNotEmpty()) {
+                        val danglingUploadIds = client.listUploads()
+                            .filter { it.infoHash.lowercase() in hashes }
+                            .map { it.id }
+                        if (danglingUploadIds.isNotEmpty()) {
+                            client.removeUploads(danglingUploadIds)
+                            updatedUploads = client.listUploads()
+                        }
+                    }
+                    onHistoryDeleted(client.listHistory(), updatedUploads)
+                    showToast(if (failed == 0) "Deleted" else "Some files could not be deleted", failed > 0)
+                }
+            },
+        )
+    }
+
+    pendingTorrentImport?.let { (torrentName, torrentBytes) ->
+        KyokoConfirmDialog(
+            title = "Add torrent file?",
+            body = "Import \"${Formatters.truncateName(torrentName)}\" (${Formatters.formatBytes(torrentBytes.size.toLong())}) to your queue?",
+            confirmLabel = "Add",
+            onDismiss = onDismissPendingTorrent,
+            onConfirm = { onConfirmPendingTorrent(torrentBytes) },
+        )
+    }
+
+    pendingUploadDelete?.takeIf { it.isNotEmpty() }?.let { doomed ->
+        KyokoConfirmDialog(
+            title = if (doomed.size == 1) "Remove published torrent?" else "Remove ${doomed.size} published torrents?",
+            body = "Seeding stops and the entry is removed. Your source files stay unless you tick the box.",
+            confirmLabel = "Remove",
+            danger = true,
+            checkboxLabel = "Also delete the original source files",
+            onDismiss = onDismissUploadDelete,
+            onConfirm = { deleteFiles ->
+                onDismissUploadDelete()
+                actions.runBusy(doomed.map { it.id }) {
+                    doomed.forEach { record ->
+                        liveJobFor(record.infoHash)?.let { client.removeJob(it.id, false) }
+                        if (deleteFiles) {
+                            withContext(Dispatchers.IO) {
+                                val target = File(record.targetPath)
+                                MediaExportHelper.deleteExported(context, target)
+                                ContentFiles.safeDelete(target, protectedRoots())
+                            }
+                        }
+                    }
+                    delay(350)
+                    val res = client.removeUploads(doomed.map { it.id })
+                    onUploadsDeleted(client.listUploads())
+                    showToast(res.message ?: res.error ?: "Removed", !res.ok)
+                }
+            },
+        )
+    }
+
+    pendingJobRemove?.takeIf { it.isNotEmpty() }?.let { ids ->
+        KyokoConfirmDialog(
+            title = if (ids.size == 1) "Remove transfer?" else "Remove ${ids.size} transfers?",
+            body = "They are removed from your queue.",
+            confirmLabel = "Remove",
+            danger = true,
+            checkboxLabel = "Also delete downloaded files from storage",
+            onDismiss = onDismissJobRemove,
+            onConfirm = { deleteFiles ->
+                onDismissJobRemove()
+                onJobsRemoved()
+                actions.runBusy(ids) {
+                    delay(350)
+                    val res = client.bulkAction("remove", ids, deleteFiles = deleteFiles)
+                    showToast(res.message ?: res.error ?: "Removed", !res.ok)
+                }
+            },
+        )
+    }
+
+    if (confirmClearFinished) {
+        KyokoConfirmDialog(
+            title = "Clear finished?",
+            body = "Finished transfers leave the queue. Downloaded files are kept.",
+            confirmLabel = "Clear",
+            onDismiss = onDismissClearFinished,
+            onConfirm = {
+                onDismissClearFinished()
+                scope.launch {
+                    val res = client.clearFinished()
+                    showToast(res.message ?: "Cleared finished", !res.ok)
+                }
+            },
+        )
+    }
+
+    pendingBatteryConfirm?.let { (pct, proceed) ->
+        KyokoConfirmDialog(
+            title = "Low battery ($pct%)",
+            body = "Battery is at or below your ${minBatteryPercent}% limit. Start anyway?",
+            confirmLabel = "Start anyway",
+            onDismiss = onDismissBatteryConfirm,
+            onConfirm = {
+                onDismissBatteryConfirm()
+                proceed()
+            },
+        )
+    }
+
+    pendingMalwareConfirm?.let { (reason, proceed) ->
+        KyokoConfirmDialog(
+            title = "Malware detected",
+            body = reason,
+            confirmLabel = "Resume anyway",
+            danger = true,
+            onDismiss = onDismissMalwareConfirm,
+            onConfirm = {
+                onDismissMalwareConfirm()
+                proceed()
+            },
+        )
+    }
+
+    qrModalState?.let { (title, magnet, matrix) ->
+        QrCodeDialog(
+            title = title,
+            magnet = magnet,
+            qr = matrix,
+            onDismiss = onDismissQr,
+            onCopied = { showToast("Magnet URI copied", false) },
+        )
+    }
+}
+
+internal fun HistoryItemUi.toOfflineJob() = JobUi(
+    id = "offline_$id",
+    name = name,
+    category = category,
+    status = status,
+    doneBytes = doneBytes,
+    totalBytes = totalBytes,
+    pct = if (totalBytes > 0) doneBytes * 100.0 / totalBytes else 0.0,
+    dlSpeed = 0L,
+    ulSpeed = 0L,
+    dlLimit = "0",
+    ulLimit = "0",
+    sequential = false,
+    superSeeding = false,
+    peers = 0,
+    seeders = 0,
+    ratio = 0.0,
+    etaSeconds = null,
+    infoHash = infoHash,
+    magnet = magnet,
+    jobDir = jobDir,
+    note = note,
+    fileCount = 0,
+    createdAt = addedAt,
+)
+
+internal fun HistoryItemUi.toOfflineDetails(job: JobUi, files: List<File>) = JobDetailsUi(
+    ok = true,
+    id = job.id,
+    name = name,
+    status = status,
+    category = category,
+    infoHash = infoHash,
+    magnet = magnet,
+    jobDir = jobDir,
+    files = files.mapIndexed { index, file ->
+        FileUi(
+            index = index,
+            rel = file.absolutePath.removePrefix(jobDir.trimEnd('/') + "/"),
+            full = file.absolutePath,
+            size = file.length(),
+            done = file.length(),
+            pct = 100.0,
+            selected = true,
+        )
+    },
+)
+
+@Composable
+internal fun KyokoSecondarySheetsOverlay(
+    context: Context,
+    scope: CoroutineScope,
+    client: KyokoEngineClient,
+    snapshot: EngineSnapshotUi,
+    actions: FileActionsState,
+    appVersion: String,
+    isOffline: Boolean,
+    showSearchSheet: Boolean,
+    onDismissSearchSheet: () -> Unit,
+    initialSearchResults: List<SearchResultUi>,
+    initialSearchQuery: String,
+    libraryDetail: HistoryItemUi?,
+    onDismissLibraryDetail: () -> Unit,
+    libraryHandlers: LibraryHandlers,
+    pendingHistoryRename: HistoryItemUi?,
+    onDismissHistoryRename: () -> Unit,
+    onHistoryRefreshed: (List<HistoryItemUi>) -> Unit,
+    inspectUpload: UploadRecordUi?,
+    onDismissInspectUpload: () -> Unit,
+    onShareFileOrFolder: (String) -> Unit,
+    onRequestUploadDeleteById: (String) -> Unit,
+    showAddDialog: Boolean,
+    addDialogText: String,
+    onDismissAddDialog: () -> Unit,
+    onPickTorrentFiles: () -> Unit,
+    showEngineStatsDialog: Boolean,
+    engineStatsSnapshot: EngineStatsUi?,
+    engineStatsRefreshing: Boolean,
+    onDismissEngineStats: () -> Unit,
+    onRefreshEngineStats: () -> Unit,
+    showClearRangeDialog: Boolean,
+    onDismissClearRange: () -> Unit,
+    showUpdatesDialog: Boolean,
+    onDismissUpdates: () -> Unit,
+    contentOf: (String, String) -> File?,
+    liveJobFor: (String) -> JobUi?,
+    onShowQr: (String, String) -> Unit,
+    showToast: (String, Boolean) -> Unit,
+) {
+    val settings = snapshot.settings
+    SearchTorrentsSheet(
+        visible = showSearchSheet,
+        isOffline = isOffline,
+        defaultSource = settings.searchSourceDefault,
+        defaultMinSeeders = settings.minSeedersDefault,
+        customSources = settings.customSearchUrls,
+        initialResults = initialSearchResults,
+        initialQuery = initialSearchQuery,
+        onDismiss = onDismissSearchSheet,
+        onExecuteSearch = { q, src, sort, seeds, page ->
+            val resp = client.searchTorrents(q, src, sort, seeds, page)
+            if (resp.ok) Result.success(resp)
+            else Result.failure(IllegalStateException(resp.error ?: "Search error"))
+        },
+        onRecordSearchHistory = { q ->
+            if (!settings.ephemeralMode) {
+                scope.launch { client.addSearchHistory(q) }
+            }
+        },
+        onSearchCustomUrl = { url, q, name, save ->
+            val resp = client.searchCustomUrl(url, q, name, save)
+            if (resp.ok) Result.success(resp.results)
+            else Result.failure(IllegalStateException(resp.error ?: "Custom URL error"))
+        },
+        onAddResultMagnet = { item ->
+            val free = snapshot.vmFree
+            if (free > 0L && item.sizeBytes > free) {
+                showToast("Not enough storage (${Formatters.formatBytes(free)} free)", true)
+                false
+            } else {
+                if (free in 1L..(512L * 1024L * 1024L)) {
+                    showToast("Low storage: ${Formatters.formatBytes(free)} free", true)
+                }
+                val res = client.addBatch(item.magnet, category = item.category.takeIf { it.isNotBlank() && it != "Default" } ?: "")
+                showToast(
+                    if (res.ok) "Added to queue" else (res.error ?: "Failed to add"),
+                    !res.ok,
+                )
+                res.ok
+            }
+        },
+        onCopyMagnet = { mag ->
+            MediaExportHelper.copySensitiveToClipboard(context, "Magnet URI", mag)
+            showToast("Magnet URI copied", false)
+        },
+    )
+
+    val detailEntry = libraryDetail
+    val detailLive = detailEntry?.let { liveJobFor(it.infoHash) }
+    val _detailRev = actions.revision
+    val detailHasFiles = detailEntry != null && ContentFiles.hasAnyFile(contentOf(detailEntry.jobDir, detailEntry.name))
+    LibraryDetailSheet(
+        item = detailEntry,
+        hasFiles = detailHasFiles,
+        isLive = detailLive != null,
+        isSeeding = detailLive?.status.equals("seeding", ignoreCase = true) && detailHasFiles,
+        handlers = libraryHandlers,
+        onDismiss = onDismissLibraryDetail,
+    )
+
+    pendingHistoryRename?.let { target ->
+        RenameHistoryDialog(
+            item = target,
+            onDismiss = onDismissHistoryRename,
+            onConfirm = { newName ->
+                onDismissHistoryRename()
+                scope.launch {
+                    val res = client.renameHistoryEntry(target.id, newName)
+                    if (res.ok) {
+                        onHistoryRefreshed(client.listHistory())
+                        showToast("Renamed", false)
+                    } else {
+                        showToast(res.error ?: "Could not rename entry", true)
+                    }
+                }
+            },
+        )
+    }
+
+    val uploadSeedingActive = inspectUpload?.let { up ->
+        snapshot.jobs.any {
+            it.infoHash.equals(up.infoHash, ignoreCase = true) && it.status.equals("seeding", ignoreCase = true)
+        }
+    } ?: false
+    UploadDetailSheet(
+        record = inspectUpload,
+        isSeeding = uploadSeedingActive,
+        onToggleSeeding = { hash, enable ->
+            scope.launch {
+                val res = client.setSeedingForHash(hash, enable)
+                val finalRes = if (!res.ok && !enable) {
+                    val live = liveJobFor(hash)
+                    if (live != null) client.pauseJob(live.id) else res
+                } else res
+                showToast(finalRes.message ?: finalRes.error ?: "Updated seeding", !finalRes.ok)
+            }
+        },
+        onDismiss = onDismissInspectUpload,
+        onShowQr = onShowQr,
+        onShareTorrentFile = onShareFileOrFolder,
+        onDeleteRecord = onRequestUploadDeleteById,
+        onCopied = { showToast("Magnet URI copied", false) },
+    )
+
+    AddTransferDialog(
+        visible = showAddDialog,
+        categories = settings.categories,
+        initialText = addDialogText,
+        defaultStartPaused = settings.startPaused,
+        onDismiss = onDismissAddDialog,
+        onPickTorrentFiles = onPickTorrentFiles,
+        onSubmit = { raw, cat, paused ->
+            scope.launch {
+                val free = snapshot.vmFree
+                if (free in 1L..(512L * 1024L * 1024L)) {
+                    showToast("Low storage: ${Formatters.formatBytes(free)} free", true)
+                }
+                val res = client.addBatch(raw, emptyList(), cat, paused)
+                val toastMsg = if (res.ok && isOffline) {
+                    "Added to queue"
+                } else {
+                    res.message ?: res.error ?: "Processed input"
+                }
+                showToast(toastMsg, !res.ok)
+            }
+        },
+    )
+
+    EngineStatusDialog(
+        visible = showEngineStatsDialog,
+        stats = engineStatsSnapshot,
+        refreshing = engineStatsRefreshing,
+        onDismiss = onDismissEngineStats,
+        onRefresh = onRefreshEngineStats,
+    )
+
+    ClearRangeDialog(
+        visible = showClearRangeDialog,
+        onDismiss = onDismissClearRange,
+        onClearRange = { hours ->
+            scope.launch {
+                val res = client.deleteHistoryRange(hours)
+                onHistoryRefreshed(client.listHistory())
+                showToast(res.message ?: "Cleared history", !res.ok)
+            }
+        },
+    )
+
+    UpdatesDialog(
+        visible = showUpdatesDialog,
+        currentVersion = appVersion,
+        onDismiss = onDismissUpdates,
+    )
+}
+
+internal fun buildLibraryHandlers(
+    context: Context,
+    scope: CoroutineScope,
+    client: KyokoEngineClient,
+    actions: FileActionsState,
+    playItem: (HistoryItemUi) -> Unit,
+    contentOf: (String, String) -> File?,
+    liveJobFor: (String) -> JobUi?,
+    onOpenFiles: (FilesTarget) -> Unit,
+    onOpenQr: (String, String) -> Unit,
+    onRename: (HistoryItemUi) -> Unit,
+    onInspectLive: (String) -> Unit,
+    onInspectOffline: (HistoryItemUi) -> Unit,
+    onDelete: (HistoryItemUi) -> Unit,
+    onSwitchToWorkstation: () -> Unit,
+    showToast: (String, Boolean) -> Unit,
+): LibraryHandlers = LibraryHandlers(
+    play = playItem,
+    files = { item ->
+        val root = contentOf(item.jobDir, item.name)
+        if (root == null) {
+            showToast("Files were moved or deleted", true)
+        } else {
+            onOpenFiles(
+                FilesTarget(item.name, root) {
+                    val live = liveJobFor(item.infoHash)
+                    if (live != null) {
+                        val remaining = ContentFiles.listFiles(root)
+                        if (remaining.size <= 1) {
+                            client.removeJob(live.id, false)
+                        } else {
+                            client.pauseJob(live.id)
+                        }
+                    }
+                },
+            )
+        }
+    },
+    save = { item ->
+        val root = contentOf(item.jobDir, item.name)
+        if (root == null || !ContentFiles.hasAnyFile(root)) {
+            showToast("Files were moved or deleted", true)
+        } else {
+            actions.requestSave(
+                SaveRequest(item.id, item.name, root) {
+                    liveJobFor(item.infoHash)?.let { client.removeJob(it.id, false) }
+                },
+            )
+        }
+    },
+    share = { item ->
+        val root = contentOf(item.jobDir, item.name)
+        if (root == null || !ContentFiles.hasAnyFile(root) || !MediaExportHelper.shareFileOrFolder(context, root.absolutePath)) {
+            showToast("Nothing to share", true)
+        }
+    },
+    seed = { item ->
+        scope.launch {
+            val live = liveJobFor(item.infoHash)
+            val enable = !(live?.status?.equals("seeding", ignoreCase = true) == true)
+            val r = client.setSeedingForHash(item.infoHash, enable)
+            val res = if (!r.ok && !enable && live != null) client.pauseJob(live.id) else r
+            showToast(res.message ?: res.error ?: "Updated", !res.ok)
+        }
+    },
+    redownload = { item ->
+        scope.launch {
+            val magnet = item.magnet.ifBlank {
+                if (item.infoHash.isNotBlank()) "magnet:?xt=urn:btih:${item.infoHash}" else ""
+            }
+            if (magnet.isBlank()) {
+                showToast("No magnet link saved for this transfer", true)
+                return@launch
+            }
+            liveJobFor(item.infoHash)?.let { stale ->
+                client.removeJob(stale.id, false)
+            }
+            val cat = item.category.takeIf { it.isNotBlank() && it != "Default" } ?: ""
+            val res = client.addBatch(magnet, category = cat)
+            if (res.ok) {
+                onSwitchToWorkstation()
+                showToast("Added to Workstation", false)
+            } else {
+                showToast(res.error ?: "Could not add transfer", true)
+            }
+        }
+    },
+    copyMagnet = { item ->
+        MediaExportHelper.copySensitiveToClipboard(context, "Magnet URI", item.magnet)
+        showToast("Magnet URI copied", false)
+    },
+    copyInfoHash = { item ->
+        MediaExportHelper.copySensitiveToClipboard(context, "InfoHash", item.infoHash)
+        showToast("InfoHash copied", false)
+    },
+    shareMagnet = { item -> MediaExportHelper.shareText(context, item.magnet) },
+    qr = { item -> onOpenQr(item.name, item.magnet) },
+    rename = onRename,
+    details = { item ->
+        val live = liveJobFor(item.infoHash)
+        if (live != null) onInspectLive(live.id) else onInspectOffline(item)
+    },
+    delete = onDelete,
+)

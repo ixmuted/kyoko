@@ -329,7 +329,7 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         # 4. Battery rows stay rendered (data-battery-only) for browser getBattery() fallback on laptops, and Android has malware confirmation
         self.assertIn('data-setting-row="min_battery_percent"', s_html)
         self.assertIn('navigator.getBattery', s_html)
-        kt = Path("android/app/src/main/java/com/kyoko/app/ui/KyokoAppRoot.kt").read_text(encoding="utf-8")
+        kt = Path("android/app/src/main/java/com/kyoko/app/ui/KyokoAppRoot.kt").read_text(encoding="utf-8") + "\n" + Path("android/app/src/main/java/com/kyoko/app/ui/KyokoAppDialogs.kt").read_text(encoding="utf-8")
         self.assertIn("pendingMalwareConfirm", kt)
         self.assertIn("runWithMalwareConfirm", kt)
         self.assertIn('title = "Malware detected"', kt)
@@ -869,7 +869,7 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
     def test_ext_pair_challenge_uses_post_and_syncs_engine_mode(self):
         routes_src = Path("app/server/routes.py").read_text(encoding="utf-8")
         sw_src = Path("extension/background/service_worker.js").read_text(encoding="utf-8")
-        pop_src = Path("extension/popup/popup.js").read_text(encoding="utf-8")
+        pop_src = Path("extension/popup/popup_search.js").read_text(encoding="utf-8") + "\n" + Path("extension/popup/popup.js").read_text(encoding="utf-8")
 
         self.assertIn('if step == "challenge":', routes_src)
         self.assertIn('body: JSON.stringify({ step: "challenge" })', sw_src)
@@ -918,7 +918,7 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
 
         # Android parity: StatsGrid session DL/UL + TransferRow persistence note
         models_kt = Path("android/app/src/main/java/com/kyoko/app/engine/EngineModels.kt").read_text(encoding="utf-8")
-        repo_kt = Path("android/app/src/main/java/com/kyoko/app/engine/KyokoRepository.kt").read_text(encoding="utf-8")
+        repo_kt = Path("android/app/src/main/java/com/kyoko/app/engine/KyokoRepository.kt").read_text(encoding="utf-8") + "\n" + Path("android/app/src/main/java/com/kyoko/app/engine/KyokoRepositoryMappers.kt").read_text(encoding="utf-8")
         grid_kt = Path("android/app/src/main/java/com/kyoko/app/ui/screens/workstation/StatsGrid.kt").read_text(encoding="utf-8")
         row_kt = Path("android/app/src/main/java/com/kyoko/app/ui/screens/workstation/TransferRow.kt").read_text(encoding="utf-8")
 
@@ -965,7 +965,7 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
             self.assertTrue(eng._check_missing_files_and_recheck("gid1", _FakeHandle(), files, False, force=True))
             self.assertEqual(len(rechecked), 1)
 
-        rs_sess = Path("android/rust/src/engine/session.rs").read_text(encoding="utf-8")
+        rs_sess = Path("android/rust/src/engine/session.rs").read_text(encoding="utf-8") + "\n" + Path("android/rust/src/engine/session_snapshot.rs").read_text(encoding="utf-8")
         rs_ops = Path("android/rust/src/engine/handle_ops.rs").read_text(encoding="utf-8")
         self.assertIn("missing_reverify_ids.push(jm.id.clone())", rs_sess)
         self.assertIn("self.reverify_job_from_disk(", rs_sess)
@@ -1017,9 +1017,9 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
 
         # 4. Android parity: Rust default true + session gate + Kotlin model/repo/Downloads UI
         rs_cfg = Path("android/rust/src/config/settings.rs").read_text(encoding="utf-8")
-        rs_sess = Path("android/rust/src/engine/session.rs").read_text(encoding="utf-8")
+        rs_sess = Path("android/rust/src/engine/session.rs").read_text(encoding="utf-8") + "\n" + Path("android/rust/src/engine/session_snapshot.rs").read_text(encoding="utf-8")
         models_kt = Path("android/app/src/main/java/com/kyoko/app/engine/EngineModels.kt").read_text(encoding="utf-8")
-        repo_kt = Path("android/app/src/main/java/com/kyoko/app/engine/KyokoRepository.kt").read_text(encoding="utf-8")
+        repo_kt = Path("android/app/src/main/java/com/kyoko/app/engine/KyokoRepository.kt").read_text(encoding="utf-8") + "\n" + Path("android/app/src/main/java/com/kyoko/app/engine/KyokoRepositoryMappers.kt").read_text(encoding="utf-8")
         dl_kt = Path("android/app/src/main/java/com/kyoko/app/ui/screens/settings/SettingsDownloadsEngine.kt").read_text(encoding="utf-8")
 
         self.assertIn("pub auto_recheck_missing: bool,", rs_cfg)
