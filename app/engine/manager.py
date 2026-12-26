@@ -466,7 +466,7 @@ class SettingsQueueMixin:
             custom_ul = str(job.get("ul_limit") or "0").strip().upper()
             if custom_ul and custom_ul != "0":
                 return custom_ul
-        return str(self.settings.get("dl_ul_limit", "0") or "0").strip().upper() or "0"
+        return str(self.settings.get("dl_ul_limit", "64K") or "0").strip().upper() or "0"
 
     def _apply_download_ul_limits(self):
         targets = []

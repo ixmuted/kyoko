@@ -154,7 +154,7 @@ SECTIONS = [
         "rows": [
             ("dl_limit", "mono", "Download speed limit", "0 means unlimited. Examples: 512K, 2M, 10M.", {"ph": "0"}),
             ("ul_limit", "mono", "Upload speed limit", "0 means unlimited. Examples: 512K, 2M.", {"ph": "0"}),
-            ("dl_ul_limit", "mono", "Upload limit while downloading", "Optional cap during downloads (0 = Off for full speed, min 1K).", {"ph": "0", "presets": [("32K", "32K"), ("64K", "64K"), ("128K", "128K"), ("256K", "256K"), ("0", "Off")]}),
+            ("dl_ul_limit", "mono", "Upload limit while downloading", "Caps upload during downloads to save data; published/seeding torrents stay unlimited (0 = Off, min 1K).", {"ph": "64K", "presets": [("32K", "32K"), ("64K", "64K"), ("128K", "128K"), ("256K", "256K"), ("0", "Off")]}),
             ("daily_data_limit", "mono", "Daily data limit", "Pauses at daily cap; resets at midnight (0 = Off).", {"ph": "0", "presets": [("2G", "2G"), ("5G", "5G"), ("10G", "10G"), ("25G", "25G"), ("0", "Off")]}),
             ("min_battery_percent", "mono", "Low-battery auto-pause (%)", "Pause when unplugged battery is low (0 = Off, max 20%).", {"ph": "0", "presets": [("0", "Off"), ("5", "5%"), ("10", "10%"), ("15", "15%"), ("20", "20%")]}),
             ("battery_saver_on_battery", "switch", "Power optimization", "Throttle transfer speeds to save power and battery.", {}),

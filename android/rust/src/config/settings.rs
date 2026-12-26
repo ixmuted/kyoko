@@ -180,7 +180,7 @@ impl Default for AppSettings {
             rss_poll_minutes: 15,
             dl_limit: "0".to_string(),
             ul_limit: "0".to_string(),
-            dl_ul_limit: "0".to_string(),
+            dl_ul_limit: "64K".to_string(),
             max_storage_limit: "0".to_string(),
             daily_data_limit: "0".to_string(),
             min_battery_percent: 5,
@@ -323,7 +323,7 @@ impl AppSettings {
         }
         self.dl_limit = sanitize_speed(&self.dl_limit, "0");
         self.ul_limit = sanitize_speed(&self.ul_limit, "0");
-        self.dl_ul_limit = sanitize_speed(&self.dl_ul_limit, "0");
+        self.dl_ul_limit = sanitize_speed(&self.dl_ul_limit, "64K");
         fn sanitize_size_limit(val: &str) -> String {
             let s = val.trim().to_ascii_uppercase();
             if s.is_empty() || s == "0" || s == "OFF" || s == "NONE" || s == "UNLIMITED" {

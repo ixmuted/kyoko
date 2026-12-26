@@ -559,8 +559,8 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         from app.ui.scripts.settings import SETTINGS_UPDATES_JS, SETTINGS_JS
         from app.ui.styles.pages import UI_CSS_PAGES
 
-        # 1. Default dl_ul_limit is 0 (Off) so BitTorrent tit-for-tat doesn't throttle downloads
-        self.assertEqual(DEFAULT_SETTINGS["dl_ul_limit"], "0")
+        # 1. Default dl_ul_limit is intentionally 64K to save user upload data during downloads
+        self.assertEqual(DEFAULT_SETTINGS["dl_ul_limit"], "64K")
 
         # 2. High-throughput libtorrent rate limiting avoids ACK/uTP starvation under upload caps
         pack = build_speed_settings_pack(DEFAULT_SETTINGS)
@@ -581,11 +581,9 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn(("ul", 64 * 1024), calls)
         self.assertIn(("ul", -1), calls)
 
-        # 4. Manager respects explicit dl_ul_limit on downloading jobs, NOT publishing/seeding jobs
+        # 4. Manager caps downloading jobs to dl_ul_limit, NOT publishing/seeding jobs
         mgr = ParallelTorrentManager.__new__(ParallelTorrentManager)
         mgr.settings = dict(DEFAULT_SETTINGS)
-        self.assertEqual(mgr._effective_download_ul_limit({"status": "downloading", "ul_limit": "0"}), "0")
-        mgr.settings["dl_ul_limit"] = "64K"
         self.assertEqual(mgr._effective_download_ul_limit({"status": "downloading", "ul_limit": "0"}), "64K")
         self.assertEqual(mgr._effective_download_ul_limit({"status": "seeding", "ul_limit": "0"}), "0")
         self.assertEqual(mgr._effective_download_ul_limit({"status": "downloading", "dedupe_key": "seed:abc", "ul_limit": "0"}), "0")

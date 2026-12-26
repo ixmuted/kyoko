@@ -637,21 +637,17 @@ fun SearchTorrentsSheet(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 val errCode = com.kyoko.app.ui.navigation.kyokoErrorCode(snap.errText)
-                                val sepIdx = snap.errText.indexOf(" — ")
-                                val headline = if (sepIdx > 0) snap.errText.substring(0, sepIdx).trim() else snap.errText.trim()
-                                val detail = if (sepIdx > 0) snap.errText.substring(sepIdx + 3).trim() else ""
                                 Column(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .widthIn(max = 360.dp)
+                                        .widthIn(max = 280.dp)
                                         .clip(RoundedCornerShape(22.dp))
                                         .background(palette.bgSurface)
                                         .border(
-                                            1.dp,
+                                            0.75.dp,
                                             palette.statusDanger.copy(alpha = 0.24f),
                                             RoundedCornerShape(22.dp),
                                         )
-                                        .padding(horizontal = 20.dp, vertical = 22.dp),
+                                        .padding(horizontal = 24.dp, vertical = 22.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Row(
@@ -659,13 +655,13 @@ fun SearchTorrentsSheet(
                                             .clip(KyokoShapes.Pill)
                                             .background(palette.statusDangerSoft)
                                             .border(0.5.dp, palette.statusDanger.copy(alpha = 0.28f), KyokoShapes.Pill)
-                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                            .padding(horizontal = 12.dp, vertical = 5.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(6.dp)
+                                                .size(7.dp)
                                                 .clip(CircleShape)
                                                 .background(palette.statusDanger),
                                         )
@@ -675,37 +671,6 @@ fun SearchTorrentsSheet(
                                             color = palette.statusDanger,
                                             maxLines = 1,
                                         )
-                                    }
-                                    if (headline.isNotBlank()) {
-                                        Spacer(Modifier.height(12.dp))
-                                        Text(
-                                            text = headline,
-                                            style = typo.bodyMedium,
-                                            color = palette.inkPrimary,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    if (detail.isNotEmpty()) {
-                                        Spacer(Modifier.height(8.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(palette.bgCanvas)
-                                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                                        ) {
-                                            Text(
-                                                text = detail,
-                                                style = typo.monoCode,
-                                                color = palette.inkMuted,
-                                                textAlign = TextAlign.Center,
-                                                maxLines = 3,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.fillMaxWidth(),
-                                            )
-                                        }
                                     }
                                     Spacer(Modifier.height(16.dp))
                                     M3EPillButton(
