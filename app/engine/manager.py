@@ -919,6 +919,10 @@ class SettingsQueueMixin:
         except Exception:
             pass
         self._apply_active_speed_limits()
+        try:
+            self._check_battery_power_guard(force=True)
+        except Exception:
+            pass
         return {"ok": True, "settings": _redact_settings_for_view(self.settings), "restart_needed": restart_needed}
 
     def set_max_parallel(self, count):
@@ -1026,12 +1030,21 @@ from app.engine.helpers import (
 )
 
 class JobsControlMixin:
-    def force_start_job(self, job_id):
+    def force_start_job(self, job_id, force_battery=False):
         """Force-start a queued or paused torrent, bypassing max_parallel."""
         from app.engine.helpers import check_proxy_kill_switch
         ks_err = check_proxy_kill_switch(self.settings)
         if ks_err:
             return ks_err
+        low_bat, pct, min_bat = self._low_battery_state()
+        if low_bat and not force_battery:
+            return {
+                "ok": False,
+                "needs_battery_confirm": True,
+                "battery_percent": pct,
+                "min_battery_percent": min_bat,
+                "error": f"Low battery ({pct}% <= {min_bat}%) — confirm to start anyway.",
+            }
         with self.lock:
             job = self.jobs.get(job_id)
             if not job:
@@ -1041,6 +1054,9 @@ class JobsControlMixin:
             gid = job.get("gid")
             jname = job.get("name", job_id)
             job["force_started"] = True
+            job["paused_by_battery"] = False
+            if low_bat:
+                job["battery_override"] = True
         if gid:
             try:
                 self.engine.rpc("aria2.unpause", [gid])
@@ -1456,6 +1472,10 @@ class JobsBatchMixin:
 
         hist_dedupe_map = collect_history_dedupe_map(load_history() or []) if dedupe_on else {}
 
+        low_bat, bat_pct, min_bat = self._low_battery_state()
+        bat_paused = bool(low_bat and not start_paused)
+        eff_paused = bool(start_paused or bat_paused)
+
         added = 0
         duplicates = []
         errors = []
@@ -1479,7 +1499,7 @@ class JobsBatchMixin:
                 opts["max-upload-limit"] = _dl_ul
             if seq_mode:
                 opts["bt-prioritize-piece"] = "head=5M,tail=5M"
-            if start_paused:
+            if eff_paused:
                 opts["pause"] = "true"
 
             torrent_path = ""
@@ -1518,7 +1538,9 @@ class JobsBatchMixin:
                 "name": label,
                 "category": clean_cat,
                 "tags": list(clean_tags),
-                "status": "paused" if start_paused else "resolving",
+                "status": "paused" if eff_paused else "resolving",
+                "paused_by_battery": bat_paused,
+                "battery_override": False,
                 "done_bytes": 0,
                 "total_bytes": 0,
                 "pct": 0.0,
@@ -1531,14 +1553,18 @@ class JobsBatchMixin:
                 "seeders": 0,
                 "ratio": 0.0,
                 "eta": None,
-                "indeterminate": not start_paused,
+                "indeterminate": not eff_paused,
                 "disk_checked": False,
                 "files": [],
                 "zip_path": None,
                 "zip_just_ready": False,
                 "drive_path": None,
-                "note": "Paused on add." if start_paused else "Connecting to DHT and trackers...",
-                "note_level": "warn" if start_paused else "info",
+                "note": (
+                    f"Queued (paused): low battery ({bat_pct}% <= {min_bat}%)"
+                    if bat_paused
+                    else ("Paused on add." if start_paused else "Connecting to DHT and trackers...")
+                ),
+                "note_level": "warn" if eff_paused else "info",
                 "io_cancel": threading.Event(),
                 "created_at": time.time(),
             }
@@ -1546,7 +1572,7 @@ class JobsBatchMixin:
                 self.jobs[job_id] = job
                 existing_keys[dkey] = label
             self._record_history(job, "added")
-            if kind == "uri" and not start_paused and payload.lower().startswith("magnet:?"):
+            if kind == "uri" and not eff_paused and payload.lower().startswith("magnet:?"):
                 pool = getattr(self, "io_pool", None)
                 if pool is not None:
                     try:
@@ -1560,6 +1586,8 @@ class JobsBatchMixin:
             self._wake_monitor()
 
         warn_parts = []
+        if added and bat_paused:
+            warn_parts.append(f"Queued paused (low battery {bat_pct}% <= {min_bat}%) — will start when charged.")
         if duplicates:
             warn_parts.append(f"Skipped {len(duplicates)} duplicate(s)")
         if invalid_tokens:
@@ -1571,6 +1599,7 @@ class JobsBatchMixin:
             "ok": added > 0,
             "added": added,
             "duplicates": len(duplicates),
+            "queued_paused_low_battery": bool(added and bat_paused),
             "warning": " | ".join(warn_parts) if warn_parts else None,
             "error": None if added > 0 else (" | ".join(warn_parts) or "Could not queue torrent."),
         }
@@ -1721,16 +1750,26 @@ class JobsBatchMixin:
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
-    def bulk_action(self, sub_action, job_ids, category=None, delete_files=True):
+    def bulk_action(self, sub_action, job_ids, category=None, delete_files=True, force_battery=False):
         ids = [str(i) for i in (job_ids or []) if i]
         if not ids:
             return {"ok": False, "error": "No transfers selected."}
+        if sub_action == "resume":
+            low_bat, pct, min_bat = self._low_battery_state()
+            if low_bat and not force_battery:
+                return {
+                    "ok": False,
+                    "needs_battery_confirm": True,
+                    "battery_percent": pct,
+                    "min_battery_percent": min_bat,
+                    "error": f"Low battery ({pct}% <= {min_bat}%) — confirm to start anyway.",
+                }
         done = 0
         for jid in ids:
             if sub_action == "pause":
                 if self.pause_job(jid).get("ok"): done += 1
             elif sub_action == "resume":
-                if self.resume_job(jid).get("ok"): done += 1
+                if self.resume_job(jid, force_battery=force_battery).get("ok"): done += 1
             elif sub_action == "remove":
                 if self.remove_job(jid, delete_files=delete_files).get("ok"): done += 1
             elif sub_action == "category" and category:
@@ -1742,7 +1781,10 @@ class JobsBatchMixin:
         with self.lock:
             job = self.jobs.get(job_id)
             if not job: return {"ok": False, "error": "Transfer not found."}
-            if job["status"] == "paused": return {"ok": True}
+            if job["status"] == "paused":
+                job["paused_by_battery"] = False
+                job["battery_override"] = False
+                return {"ok": True}
             if job["status"] in ("complete", "error"): return {"ok": False, "error": "Transfer cannot be paused."}
             gid = job.get("gid")
         try:
@@ -1753,19 +1795,28 @@ class JobsBatchMixin:
                     if "cannot be paused" not in low_err and "not found" not in low_err and "invalid torrent handle" not in low_err: raise
             with self.lock:
                 if job_id in self.jobs:
-                    self.jobs[job_id].update(status="paused", dl_speed=0, ul_speed=0, indeterminate=False)
+                    self.jobs[job_id].update(
+                        status="paused",
+                        paused_by_battery=False,
+                        battery_override=False,
+                        dl_speed=0,
+                        ul_speed=0,
+                        indeterminate=False,
+                    )
             self._persist_queue(force=True)
             return {"ok": True}
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
-    def resume_job(self, job_id):
-        if self._check_battery_power_guard(force=True):
-            st = getattr(self, "_battery_status", {}) or {}
-            min_bat = int(self.settings.get("min_battery_percent", 0) or 0)
+    def resume_job(self, job_id, force_battery=False):
+        low_bat, pct, min_bat = self._low_battery_state()
+        if low_bat and not force_battery:
             return {
                 "ok": False,
-                "error": f"Low battery ({st.get('percent')}% <= {min_bat}%) — plug in or charge above {min_bat}% to resume transfers.",
+                "needs_battery_confirm": True,
+                "battery_percent": pct,
+                "min_battery_percent": min_bat,
+                "error": f"Low battery ({pct}% <= {min_bat}%) — confirm to start anyway.",
             }
         with self.lock:
             job = self.jobs.get(job_id)
@@ -1786,13 +1837,25 @@ class JobsBatchMixin:
             new_gid = self.engine.rpc("aria2.addUri", [[src_uri], opts])
             with self.lock:
                 if job_id in self.jobs:
-                    self.jobs[job_id].update(gid=new_gid, status="resolving", error="", indeterminate=True)
+                    self.jobs[job_id].update(
+                        gid=new_gid,
+                        status="resolving",
+                        paused_by_battery=False,
+                        battery_override=bool(low_bat),
+                        error="",
+                        indeterminate=True,
+                    )
 
         def _unpause(g):
             self.engine.rpc("aria2.unpause", [g])
             with self.lock:
                 if job_id in self.jobs:
-                    self.jobs[job_id].update(status="downloading", error="")
+                    self.jobs[job_id].update(
+                        status="downloading",
+                        paused_by_battery=False,
+                        battery_override=bool(low_bat),
+                        error="",
+                    )
 
         try:
             if prev_status == "paused" and gid:
@@ -1818,19 +1881,39 @@ class JobsBatchMixin:
             with self.lock:
                 for j in self.jobs.values():
                     if j.get("status") in ("resolving", "downloading", "queued", "seeding"):
-                        j.update(status="paused", dl_speed=0, ul_speed=0, indeterminate=False)
+                        j.update(
+                            status="paused",
+                            paused_by_battery=False,
+                            battery_override=False,
+                            dl_speed=0,
+                            ul_speed=0,
+                            indeterminate=False,
+                        )
             self._persist_queue(force=True)
             self._wake_monitor()
             return {"ok": True}
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
-    def resume_all(self):
+    def resume_all(self, force_battery=False):
+        low_bat, pct, min_bat = self._low_battery_state()
+        if low_bat and not force_battery:
+            return {
+                "ok": False,
+                "needs_battery_confirm": True,
+                "battery_percent": pct,
+                "min_battery_percent": min_bat,
+                "error": f"Low battery ({pct}% <= {min_bat}%) — confirm to start anyway.",
+            }
         try:
             self.engine.rpc("aria2.unpauseAll")
             with self.lock:
                 for j in self.jobs.values():
-                    if j.get("status") == "paused": j["status"] = "downloading"
+                    if j.get("status") == "paused":
+                        j["status"] = "downloading"
+                        j["paused_by_battery"] = False
+                        if low_bat:
+                            j["battery_override"] = True
             self._persist_queue(force=True)
             self._wake_monitor()
             return {"ok": True}
@@ -1969,12 +2052,14 @@ class MonitorMixin:
                 except Exception:
                     pass
 
-    def _pause_all_active_for_guard(self, reason, level="warn"):
+    def _pause_all_active_for_guard(self, reason, level="warn", battery=False):
         with self.lock:
             targets = [
                 (jid, j.get("gid"))
                 for jid, j in self.jobs.items()
-                if j.get("gid") and j.get("status") in ("resolving", "downloading", "queued")
+                if j.get("gid")
+                and j.get("status") in ("resolving", "downloading", "queued")
+                and not (battery and j.get("battery_override"))
             ]
         for jid, gid in targets:
             try:
@@ -1985,6 +2070,8 @@ class MonitorMixin:
                 j = self.jobs.get(jid)
                 if j:
                     j["status"] = "paused"
+                    if battery:
+                        j["paused_by_battery"] = True
                     j["dl_speed"] = 0
                     j["ul_speed"] = 0
                     j["note"] = reason
@@ -2027,7 +2114,7 @@ class MonitorMixin:
             self._last_battery_check = now
             self._check_battery_power_guard()
 
-    def _check_battery_power_guard(self, force=False):
+    def _low_battery_state(self):
         from app.engine.helpers import get_system_battery_status
         st = get_system_battery_status()
         self._battery_status = st
@@ -2035,17 +2122,59 @@ class MonitorMixin:
         has_bat = bool(st.get("has_battery"))
         pct = st.get("percent")
         charging = bool(st.get("charging", True))
+        low = bool(has_bat and (not charging) and min_bat > 0 and pct is not None and pct <= min_bat)
+        return low, pct, min_bat
+
+    def _check_battery_power_guard(self, force=False):
+        low_bat, pct, min_bat = self._low_battery_state()
+        st = getattr(self, "_battery_status", {}) or {}
+        has_bat = bool(st.get("has_battery"))
         on_battery = bool(st.get("on_battery", False))
 
-        if has_bat and (not charging) and min_bat > 0 and pct is not None and pct <= min_bat:
+        if low_bat:
             self._low_battery_paused = True
             self._pause_all_active_for_guard(
                 f"Low battery ({pct}% <= {min_bat}%) — transfers paused to save power.",
                 "warn",
+                battery=True,
             )
             return True
 
+        was_bat_paused = bool(getattr(self, "_low_battery_paused", False))
         self._low_battery_paused = False
+        to_resume = []
+        with self.lock:
+            for jid, j in self.jobs.items():
+                j["battery_override"] = False
+                if j.get("paused_by_battery") and j.get("status") == "paused" and not j.get("malware_detected"):
+                    to_resume.append((jid, j.get("gid")))
+        if was_bat_paused or to_resume:
+            from app.engine.helpers import check_proxy_kill_switch
+            if check_proxy_kill_switch(self.settings):
+                if to_resume:
+                    self._log("warn", "Battery recovered, but Proxy Kill-Switch keeps transfers paused.")
+            elif to_resume:
+                resumed_n = 0
+                for jid, gid in to_resume:
+                    try:
+                        if gid:
+                            self.engine.rpc("aria2.unpause", [gid])
+                        with self.lock:
+                            j = self.jobs.get(jid)
+                            if j:
+                                j["status"] = "downloading"
+                                j["paused_by_battery"] = False
+                                if str(j.get("note") or "").startswith(("Low battery", "Queued (paused): low battery")):
+                                    j["note"] = "Resumed after charging."
+                                    j["note_level"] = "info"
+                        resumed_n += 1
+                    except Exception:
+                        pass
+                if resumed_n:
+                    self._log("info", f"Battery recovered ({pct}%) — resumed {resumed_n} queued transfer(s).")
+                    self._persist_queue(force=True)
+                    self._wake_monitor()
+
         want_throttle = bool(self.settings.get("battery_saver_on_battery")) and has_bat and on_battery
         was_throttled = bool(getattr(self, "_battery_saver_throttled", False))
         if want_throttle and not was_throttled:
@@ -2315,6 +2444,14 @@ class MonitorMixin:
                         else None
                     )
 
+                    is_checking_now = bool(st.get("is_checking"))
+                    missing_files_now = bool(st.get("missing_files_detected"))
+                    if missing_files_now:
+                        self._log("warn", f"Missing file(s) detected for {job.get('name', jid)} — rechecking and re-downloading missing parts.")
+                    if is_checking_now:
+                        job["dl_speed"] = 0
+                        job["eta"] = None
+
                     if is_seeding_now:
                         job["status"] = "seeding"
                         job["indeterminate"] = False
@@ -2343,6 +2480,15 @@ class MonitorMixin:
                             else:
                                 job["note"] = "Seeding to peers."
                             job["note_level"] = "ok"
+                    elif is_checking_now:
+                        job["status"] = "downloading"
+                        job["indeterminate"] = False
+                        job["note"] = (
+                            "Missing file(s) detected — rechecking & re-downloading missing parts."
+                            if missing_files_now
+                            else f"Verifying existing files on disk ({job['pct']:.0f}%)..."
+                        )
+                        job["note_level"] = "warn" if missing_files_now else "info"
                     elif status == "active":
                         job["status"] = "resolving" if is_metadata else "downloading"
                         job["indeterminate"] = is_metadata
@@ -2363,8 +2509,9 @@ class MonitorMixin:
                         else:
                             job["status"] = "paused"
                             job["indeterminate"] = False
-                            job["note"] = "Paused."
-                            job["note_level"] = "warn"
+                            if not job.get("paused_by_battery"):
+                                job["note"] = "Paused."
+                                job["note_level"] = "warn"
                     elif status == "error":
                         err_msg = st.get("errorMessage") or f"Code {st.get('errorCode', '?')}"
                         job["status"] = "error"
@@ -2374,7 +2521,9 @@ class MonitorMixin:
                         if prev_status != "error":
                             error_snap = dict(job)
                     elif status == "complete":
-                        if prev_status != "complete":
+                        if missing_files_now:
+                            job["status"] = "downloading"
+                        elif prev_status != "complete":
                             trigger_complete = True
                         else:
                             pause_completed_seed = True

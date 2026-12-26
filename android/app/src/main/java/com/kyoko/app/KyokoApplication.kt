@@ -47,6 +47,11 @@ class KyokoApplication : Application() {
     private var lastBatterySaver: Boolean? = null
     private var lastMetered: Boolean? = null
 
+    fun currentBatteryState(): Pair<Int, Boolean> {
+        val st = netObserver?.currentDetailedState()
+        return if (st != null) st.batteryLevel to st.isCharging else 100 to true
+    }
+
     suspend fun activeUploadPaths(): Set<String> {
         if (!isClientInitialized) return emptySet()
         return runCatching {

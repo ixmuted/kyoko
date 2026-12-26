@@ -455,6 +455,9 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         self._http_fallback = None
         self._http_gids = set()
         self._pex_enabled = True
+        self._last_missing_scan_ts = {}
+        self._last_recheck_ts = {}
+        self._last_resume_save_ts = {}
 
     def start(self, settings=None, max_parallel=None, speed_limit=None, log_fn=None):
         if self._lt is None:
@@ -747,6 +750,59 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
             self._meta_opts[gid] = dict(opts)
         return gid
 
+    def _is_checking_state(self, st):
+        states = getattr(st, "state", None)
+        ts = getattr(self._lt, "torrent_status", None)
+        if ts is not None:
+            chk_states = (
+                getattr(ts, "checking_files", -99),
+                getattr(ts, "checking_resume_data", -99),
+            )
+            if states in chk_states:
+                return True
+        name = str(states or "").lower()
+        return "checking" in name
+
+    def _check_missing_files_and_recheck(self, gid, handle, files, is_checking, force=False):
+        if is_checking or not files or not hasattr(handle, "force_recheck"):
+            return False
+        now = time.time()
+        if not force and (now - self._last_missing_scan_ts.get(gid, 0.0) < 5.0):
+            return False
+        self._last_missing_scan_ts[gid] = now
+        missing = False
+        for f in files:
+            if str(f.get("selected", "true")).lower() != "true":
+                continue
+            try:
+                comp = int(f.get("completedLength") or 0)
+                length = int(f.get("length") or 0)
+            except (TypeError, ValueError):
+                continue
+            if comp <= 0:
+                continue
+            fpath = f.get("path") or ""
+            if not fpath:
+                continue
+            if not os.path.exists(fpath):
+                missing = True
+                break
+            try:
+                if length > 0 and os.path.getsize(fpath) == 0:
+                    missing = True
+                    break
+            except OSError:
+                missing = True
+                break
+        if missing and (force or (now - self._last_recheck_ts.get(gid, 0.0) >= 10.0)):
+            self._last_recheck_ts[gid] = now
+            try:
+                handle.force_recheck()
+                return True
+            except Exception:
+                return False
+        return False
+
     def _tell_status(self, gid):
         with self._lock:
             handle = self._handles.get(gid)
@@ -764,6 +820,7 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
                 raise RuntimeError(f"GID {gid} is not found") from e
             raise
         status = _state_to_aria2(st)
+        is_checking = self._is_checking_state(st)
         has_meta = bool(getattr(st, "has_metadata", False))
         if not has_meta and hasattr(handle, "torrent_file"):
             try:
@@ -780,9 +837,21 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
                 bt["announceList"] = [[t["url"]] for t in (handle.trackers() or []) if isinstance(t, dict) and t.get("url")]
             except Exception:
                 pass
+        files = self._get_files(gid)
+        missing_detected = False
+        if has_meta and not is_checking and done > 0:
+            missing_detected = self._check_missing_files_and_recheck(gid, handle, files, is_checking)
+            if missing_detected:
+                is_checking = True
+        now = time.time()
+        if has_meta and not is_checking and (now - self._last_resume_save_ts.get(gid, 0.0) >= 30.0):
+            self._last_resume_save_ts[gid] = now
+            self._save_resume(gid, handle)
         return {
             "gid": gid,
             "status": status,
+            "is_checking": is_checking,
+            "missing_files_detected": missing_detected,
             "has_metadata": has_meta,
             "totalLength": str(total),
             "completedLength": str(done),
@@ -795,7 +864,7 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
             "infoHash": _btih_from_handle(handle),
             "errorMessage": str(getattr(st, "error", "") or ""),
             "bittorrent": bt,
-            "files": self._get_files(gid),
+            "files": files,
         }
 
     def _get_files(self, gid):
@@ -957,6 +1026,9 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
             if hasattr(h, "resume"):
                 try:
                     h.resume()
+                    self._check_missing_files_and_recheck(
+                        params[0], h, self._get_files(params[0]), False, force=True
+                    )
                 except Exception as e:
                     if self._is_invalid_handle_err(e):
                         with self._lock:

@@ -42,6 +42,8 @@ pub struct JobMeta {
     pub dl_limit: String,
     pub ul_limit: String,
     pub user_paused: bool,
+    pub paused_by_battery: bool,
+    pub battery_override: bool,
     pub created_at: i64,
     pub completed_at: i64,
     pub manual_seed_override: bool,
@@ -401,6 +403,8 @@ impl KyokoEngine {
                     dl_limit: prev.dl_limit,
                     ul_limit: prev.ul_limit,
                     user_paused: true,
+                    paused_by_battery: false,
+                    battery_override: false,
                     created_at: prev.created_at,
                     completed_at: prev.completed_at,
                     manual_seed_override: prev.manual_seed_override,
@@ -516,6 +520,12 @@ impl KyokoEngine {
                 .collect()
             });
 
+        let low_bat = self.is_low_battery(&cfg);
+        let bat_note = format!(
+            "Paused: low battery ({}% \u{2264} {}%)",
+            self.battery_level.load(Ordering::Relaxed),
+            cfg.min_battery_percent
+        );
         let mut new_jobs = Vec::new();
         for (tid, ih, opt_name, out_dir) in existing_torrents {
             let match_prev = restore_queue.iter().find(|q| q.info_hash == ih);
@@ -529,7 +539,8 @@ impl KyokoEngine {
                 .unwrap_or_default();
             let user_paused = mw_detected
                 || match_prev.map(|p| p.status == "paused").unwrap_or(false);
-            if mw_detected {
+            let bat_paused = low_bat && !user_paused && !mw_detected;
+            if mw_detected || bat_paused {
                 if let Some(h) = sess.get(tid.into()) {
                     let _ = self.runtime.block_on(sess.pause(&h));
                 }
@@ -572,6 +583,8 @@ impl KyokoEngine {
                     .map(|p| p.ul_limit.clone())
                     .unwrap_or_else(|| "0".to_string()),
                 user_paused,
+                paused_by_battery: bat_paused,
+                battery_override: false,
                 created_at: match_prev.map(|p| p.created_at).unwrap_or(now),
                 completed_at: match_prev.map(|p| p.completed_at).unwrap_or(0),
                 manual_seed_override: match_prev
@@ -587,6 +600,8 @@ impl KyokoEngine {
                 last_mw_scan: 0,
                 last_note: if mw_detected {
                     format!("Malware detected: {mw_reason}")
+                } else if bat_paused {
+                    bat_note.clone()
                 } else {
                     String::new()
                 },
@@ -609,7 +624,9 @@ impl KyokoEngine {
                         .as_bytes()
                         .get(..8)
                         .is_some_and(|b| b.eq_ignore_ascii_case(b"https://"));
-                let paused = prev.malware_detected || prev.status == "paused";
+                let user_paused = prev.malware_detected || prev.status == "paused";
+                let bat_paused = low_bat && !user_paused && !prev.malware_detected;
+                let paused = user_paused || bat_paused;
                 let add_opts = AddTorrentOptions {
                     paused,
                     overwrite: cfg.allow_overwrite,
@@ -662,7 +679,9 @@ impl KyokoEngine {
                             super_seeding: false,
                             dl_limit: prev.dl_limit,
                             ul_limit: prev.ul_limit,
-                            user_paused: paused,
+                            user_paused,
+                            paused_by_battery: bat_paused,
+                            battery_override: false,
                             created_at: prev.created_at,
                             completed_at: prev.completed_at,
                             manual_seed_override: prev.manual_seed_override,
@@ -672,6 +691,8 @@ impl KyokoEngine {
                             notified_error: false,
                             last_note: if prev.malware_detected {
                                 format!("Malware detected: {}", prev.malware_reason)
+                            } else if bat_paused {
+                                bat_note.clone()
                             } else {
                                 String::new()
                             },
@@ -686,6 +707,7 @@ impl KyokoEngine {
         }
 
         *self.jobs.write() = new_jobs;
+        self.reconcile_battery_pause();
         self.persist_queue();
         Ok(())
     }
@@ -705,9 +727,16 @@ impl KyokoEngine {
         let mut session_bytes = 0u64;
         let mut summaries = Vec::new();
 
+        let mut missing_reverify_ids: Vec<String> = Vec::new();
+        static LAST_MISSING_SCAN: OnceLock<
+            std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
+        > = OnceLock::new();
+        let scan_map = LAST_MISSING_SCAN.get_or_init(|| std::sync::Mutex::new(Default::default()));
+        let now_inst = std::time::Instant::now();
+
         let jobs_snap = self.jobs.read().clone();
         for jm in &jobs_snap {
-            let mut status = if jm.user_paused { "paused" } else { "queued" }.to_string();
+            let mut status = if jm.user_paused || jm.paused_by_battery { "paused" } else { "queued" }.to_string();
             let mut name = jm.name.clone();
             let mut done_bytes = 0u64;
             let mut total_bytes = 0u64;
@@ -738,6 +767,57 @@ impl KyokoEngine {
                     file_count = mgr
                         .with_metadata(|m| m.file_infos.len() as u32)
                         .unwrap_or(0);
+                    let is_initializing = matches!(st.state, librqbit::TorrentStatsState::Initializing { .. });
+
+                    if !is_initializing && done_bytes > 0 && st.error.is_none() {
+                        let should_scan = scan_map
+                            .lock()
+                            .map(|mut m| {
+                                let due = m
+                                    .get(&jm.id)
+                                    .map(|t| now_inst.duration_since(*t) >= Duration::from_secs(6))
+                                    .unwrap_or(true);
+                                if due {
+                                    m.insert(jm.id.clone(), now_inst);
+                                }
+                                due
+                            })
+                            .unwrap_or(false);
+                        if should_scan {
+                            let selected = mgr.only_files();
+                            let out_dir = mgr.output_folder().to_path_buf();
+                            let missing = mgr
+                                .with_metadata(|m| {
+                                    m.file_infos.iter().enumerate().any(|(idx, fi)| {
+                                        let is_sel = selected
+                                            .as_ref()
+                                            .map(|v| v.contains(&idx))
+                                            .unwrap_or(true);
+                                        if !is_sel {
+                                            return false;
+                                        }
+                                        let prog = st.file_progress.get(idx).copied().unwrap_or(0);
+                                        if prog == 0 {
+                                            return false;
+                                        }
+                                        let Some(full_path) =
+                                            safe_job_file_path(&out_dir, &fi.relative_filename)
+                                        else {
+                                            return false;
+                                        };
+                                        match std::fs::metadata(&full_path) {
+                                            Ok(md) => fi.len > 0 && md.len() == 0,
+                                            Err(_) => true,
+                                        }
+                                    })
+                                })
+                                .unwrap_or(false);
+                            if missing {
+                                missing_reverify_ids.push(jm.id.clone());
+                                note = "Missing file(s) detected — rechecking & re-downloading missing parts.".to_string();
+                            }
+                        }
+                    }
 
                     if let Some(err) = st.error {
                         status = "error".to_string();
@@ -761,12 +841,15 @@ impl KyokoEngine {
                     } else {
                         match st.state {
                             librqbit::TorrentStatsState::Initializing { paused } => {
-                                status = if paused || jm.user_paused {
+                                status = if paused || jm.user_paused || jm.paused_by_battery {
                                     "paused"
                                 } else {
                                     "resolving"
                                 }
                                 .to_string();
+                                if done_bytes > 0 && note.is_empty() {
+                                    note = "Verifying existing files on disk...".to_string();
+                                }
                             }
                             librqbit::TorrentStatsState::Paused => {
                                 status = "paused".to_string();
@@ -856,7 +939,7 @@ impl KyokoEngine {
         let anon = cfg.anonymous_mode || cfg.privacy_mask_ip;
         let proxied_or_anon = anon || !cfg.effective_proxy_url().is_empty();
 
-        EngineSnapshot {
+        let snap = EngineSnapshot {
             work_dir: cfg.download_dir.clone(),
             max_parallel: cfg.max_parallel,
             speed_limit: if cfg.alt_speed_enabled {
@@ -894,72 +977,119 @@ impl KyokoEngine {
             ul_sparkline: self.ul_sparkline.read().iter().copied().collect(),
             jobs: summaries,
             settings: cfg,
+        };
+        drop(sess_guard);
+        for id in missing_reverify_ids {
+            let _ = self.reverify_job_from_disk(
+                &id,
+                Some("Missing file(s) detected — rechecking & re-downloading missing parts."),
+            );
         }
+        snap
     }
 
-    pub fn set_battery_state(&self, level: u32, charging: bool) {
-        let clamped = level.min(100);
-        self.battery_level.store(clamped, Ordering::Relaxed);
-        self.battery_charging.store(charging, Ordering::Relaxed);
-        let cfg = self.settings.read().clone();
+    pub fn is_low_battery(&self, cfg: &AppSettings) -> bool {
         let threshold = cfg.min_battery_percent;
-        let should_pause = threshold > 0 && !charging && clamped <= threshold;
+        threshold > 0
+            && !self.battery_charging.load(Ordering::Relaxed)
+            && self.battery_level.load(Ordering::Relaxed) <= threshold
+    }
+
+    pub fn reconcile_battery_pause(&self) {
+        let cfg = self.settings.read().clone();
+        let clamped = self.battery_level.load(Ordering::Relaxed);
+        let threshold = cfg.min_battery_percent;
+        let should_pause = self.is_low_battery(&cfg);
         let was_paused = self.paused_by_battery.load(Ordering::Relaxed);
-        if should_pause && !was_paused {
+
+        if should_pause {
             self.paused_by_battery.store(true, Ordering::Relaxed);
-            self.log(
-                "warn",
-                &format!("Battery at {clamped}% (<= {threshold}%) — pausing all active transfers."),
-            );
-            let sess_opt = self.session.read().clone();
-            if let Some(sess) = sess_opt {
-                let ids: Vec<usize> = self
-                    .jobs
-                    .read()
-                    .iter()
-                    .filter_map(|j| if !j.user_paused { j.rqbit_id } else { None })
-                    .collect();
-                for rq_id in ids {
-                    if let Some(h) = sess.get(rq_id.into()) {
-                        let _ = self.runtime.block_on(sess.pause(&h));
+            let note = format!("Paused: low battery ({clamped}% \u{2264} {threshold}%)");
+            let ids: Vec<usize> = {
+                let mut jobs = self.jobs.write();
+                let mut out = Vec::new();
+                for j in jobs.iter_mut() {
+                    if !j.user_paused && !j.battery_override && !j.malware_detected {
+                        j.paused_by_battery = true;
+                        j.last_note = note.clone();
+                        if let Some(tid) = j.rqbit_id {
+                            out.push(tid);
+                        }
+                    }
+                }
+                out
+            };
+            if !was_paused || !ids.is_empty() {
+                if !was_paused {
+                    self.log(
+                        "warn",
+                        &format!("Battery at {clamped}% (<= {threshold}%) — pausing active transfers."),
+                    );
+                }
+                if let Some(sess) = self.session.read().clone() {
+                    for rq_id in ids {
+                        if let Some(h) = sess.get(rq_id.into()) {
+                            if !matches!(h.stats().state, librqbit::TorrentStatsState::Paused) {
+                                let _ = self.runtime.block_on(sess.pause(&h));
+                            }
+                        }
                     }
                 }
             }
-        } else if !should_pause && was_paused {
-            self.paused_by_battery.store(false, Ordering::Relaxed);
-            if self.kill_switch_tripped.load(Ordering::Relaxed)
-                || is_kill_switch_blocking_unproxied(&cfg)
-            {
-                self.log(
-                    "warn",
-                    "Battery recovered, but Proxy Kill-Switch keeps transfers paused.",
-                );
-                return;
+            return;
+        }
+
+        // Battery recovered, plugged in, or threshold disabled.
+        self.paused_by_battery.store(false, Ordering::Relaxed);
+        let ids_to_resume: Vec<usize> = {
+            let mut jobs = self.jobs.write();
+            let mut out = Vec::new();
+            for j in jobs.iter_mut() {
+                j.battery_override = false;
+                if j.paused_by_battery && !j.user_paused && !j.malware_detected {
+                    j.paused_by_battery = false;
+                    if j.last_note.starts_with("Paused: low battery")
+                        || j.last_note.starts_with("Queued (paused): low battery")
+                    {
+                        j.last_note.clear();
+                    }
+                    if let Some(tid) = j.rqbit_id {
+                        out.push(tid);
+                    }
+                }
             }
+            out
+        };
+        if !was_paused && ids_to_resume.is_empty() {
+            return;
+        }
+        if self.kill_switch_tripped.load(Ordering::Relaxed)
+            || is_kill_switch_blocking_unproxied(&cfg)
+        {
+            self.log(
+                "warn",
+                "Battery recovered, but Proxy Kill-Switch keeps transfers paused.",
+            );
+            return;
+        }
+        if !ids_to_resume.is_empty() {
             self.log(
                 "info",
-                &format!("Battery recovered ({clamped}%) — resuming transfers."),
+                &format!("Battery recovered ({clamped}%) — resuming queued transfers."),
             );
-            let sess_opt = self.session.read().clone();
-            if let Some(sess) = sess_opt {
-                let ids: Vec<usize> = self
-                    .jobs
-                    .read()
-                    .iter()
-                    .filter_map(|j| {
-                        if !j.user_paused && !j.malware_detected {
-                            j.rqbit_id
-                        } else {
-                            None
-                        }
-                    })
-                    .collect();
-                for rq_id in ids {
+            if let Some(sess) = self.session.read().clone() {
+                for rq_id in ids_to_resume {
                     if let Some(h) = sess.get(rq_id.into()) {
                         let _ = self.runtime.block_on(sess.unpause(&h));
                     }
                 }
             }
         }
+    }
+
+    pub fn set_battery_state(&self, level: u32, charging: bool) {
+        self.battery_level.store(level.min(100), Ordering::Relaxed);
+        self.battery_charging.store(charging, Ordering::Relaxed);
+        self.reconcile_battery_pause();
     }
 }

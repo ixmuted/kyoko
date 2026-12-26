@@ -160,7 +160,8 @@ span.set-section-title { font-size: 18px; }
 .speed-preset-ctl { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 340px; min-width: 0; }
 .speed-preset-ctl > .input { width: 100% !important; min-width: 0; box-sizing: border-box; }
 .speed-presets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: 100%; min-width: 0; }
-.speed-preset-btn { width: 100%; min-width: 0 !important; padding: 0 6px; height: 32px; justify-content: center; font-family: var(--font-mono); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.speed-preset-btn { width: 100%; min-width: 0 !important; padding: 0 6px; height: 32px; justify-content: center; font-family: var(--font-mono); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background-color 180ms cubic-bezier(.2,.8,.2,1), border-color 180ms cubic-bezier(.2,.8,.2,1), color 180ms cubic-bezier(.2,.8,.2,1), transform 120ms ease; }
+.speed-preset-btn:active { transform: scale(0.96); }
 .speed-preset-btn.active { border-color: var(--accent-brand); background: var(--accent-brand-soft); color: var(--accent-brand-ink); }
 .set-rows > div:last-child:not(.row) { padding-bottom: 22px; }
 .custom-sources-card > .row, .categories-card > .row { border-bottom: 0; padding-bottom: 10px; }

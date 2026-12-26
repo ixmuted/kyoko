@@ -44,12 +44,9 @@ import com.kyoko.app.ui.components.M3ETextField
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
 
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -62,9 +59,6 @@ private val PieceOptions = listOf(
     1_048_576L to "1M",
     4_194_304L to "4M",
 )
-
-private val EmphasizedDecelEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
-private val EmphasizedAccelEasing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
 
 @Composable
 fun CreateTorrentCard(
@@ -116,88 +110,90 @@ fun CreateTorrentCard(
     ) {
         Text("Create & Seed Torrent", style = typo.sectionTitle, color = palette.inkPrimary)
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            M3EPillButton(
-                text = "Pick folder",
-                icon = KyokoIconName.FolderOpen,
-                compact = true,
-                onClick = onPickFolder,
-                modifier = Modifier.weight(1f),
-            )
-            M3EPillButton(
-                text = "Pick file",
-                icon = KyokoIconName.File,
-                compact = true,
-                onClick = onPickFile,
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        AnimatedVisibility(
-            visible = pickedPath.isNotBlank(),
-            enter = fadeIn(tween(190, easing = EmphasizedDecelEasing)) +
-                scaleIn(initialScale = 0.96f, animationSpec = tween(210, easing = EmphasizedDecelEasing)) +
-                expandVertically(
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
-                    clip = true,
-                ),
-            exit = fadeOut(tween(130, easing = EmphasizedAccelEasing)) +
-                scaleOut(targetScale = 0.96f, animationSpec = tween(150, easing = EmphasizedAccelEasing)) +
-                shrinkVertically(
-                    animationSpec = tween(190, easing = EmphasizedAccelEasing),
-                    clip = true,
-                ),
-        ) {
-            val clearInteraction = remember { MutableInteractionSource() }
-            val clearPressed by clearInteraction.collectIsPressedAsState()
-            val clearScale by animateFloatAsState(
-                targetValue = if (clearPressed) 0.86f else 1f,
-                animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = Spring.DampingRatioMediumBouncy),
-                label = "clearPathScale",
-            )
-            val clearAlpha by animateFloatAsState(
-                targetValue = if (clearPressed) 0.65f else 1f,
-                animationSpec = tween(durationMillis = 100),
-                label = "clearPathAlpha",
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(palette.bgSurface2)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                KyokoIcon(KyokoIconName.Folder, size = 16.dp, tint = palette.brandPebble)
-                Text(
-                    cachedPath,
-                    style = typo.monoCode,
-                    color = palette.inkPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                M3EPillButton(
+                    text = "Pick folder",
+                    icon = KyokoIconName.FolderOpen,
+                    compact = true,
+                    onClick = onPickFolder,
                     modifier = Modifier.weight(1f),
                 )
-                if (!creating) {
-                    Box(
+                M3EPillButton(
+                    text = "Pick file",
+                    icon = KyokoIconName.File,
+                    compact = true,
+                    onClick = onPickFile,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            AnimatedVisibility(
+                visible = pickedPath.isNotBlank(),
+                enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                    expandVertically(
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
+                        clip = true,
+                    ),
+                exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                    shrinkVertically(
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        clip = true,
+                    ),
+            ) {
+                val clearInteraction = remember { MutableInteractionSource() }
+                val clearPressed by clearInteraction.collectIsPressedAsState()
+                val clearScale by animateFloatAsState(
+                    targetValue = if (clearPressed) 0.86f else 1f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = Spring.DampingRatioMediumBouncy),
+                    label = "clearPathScale",
+                )
+                val clearAlpha by animateFloatAsState(
+                    targetValue = if (clearPressed) 0.65f else 1f,
+                    animationSpec = tween(durationMillis = 100),
+                    label = "clearPathAlpha",
+                )
+                Box(modifier = Modifier.padding(top = 12.dp)) {
+                    Row(
                         modifier = Modifier
-                            .size(32.dp)
-                            .graphicsLayer {
-                                scaleX = clearScale
-                                scaleY = clearScale
-                                alpha = clearAlpha
-                            }
-                            .clip(KyokoShapes.Pill)
-                            .semantics { contentDescription = "Clear selected path" }
-                            .clickable(
-                                interactionSource = clearInteraction,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = onClearPath,
-                            ),
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(palette.bgSurface2)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        KyokoIcon(KyokoIconName.X, size = 15.dp, tint = palette.inkMuted)
+                        KyokoIcon(KyokoIconName.Folder, size = 16.dp, tint = palette.brandPebble)
+                        Text(
+                            cachedPath,
+                            style = typo.monoCode,
+                            color = palette.inkPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (!creating) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .graphicsLayer {
+                                        scaleX = clearScale
+                                        scaleY = clearScale
+                                        alpha = clearAlpha
+                                    }
+                                    .clip(KyokoShapes.Pill)
+                                    .semantics { contentDescription = "Clear selected path" }
+                                    .clickable(
+                                        interactionSource = clearInteraction,
+                                        indication = null,
+                                        role = Role.Button,
+                                        onClick = onClearPath,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                KyokoIcon(KyokoIconName.X, size = 15.dp, tint = palette.inkMuted)
+                            }
+                        }
                     }
                 }
             }

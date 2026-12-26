@@ -88,13 +88,13 @@ def dispatch_api(manager, endpoint, payload):
             if act == "pause":
                 res = manager.pause_job(jid)
             elif act == "resume":
-                res = manager.resume_job(jid)
+                res = manager.resume_job(jid, force_battery=bool(payload.get("force_battery", False)))
             elif act == "remove":
                 res = manager.remove_job(jid, delete_files=bool(payload.get("delete_files", False)))
             elif act == "pause_all":
                 res = manager.pause_all()
             elif act == "resume_all":
-                res = manager.resume_all()
+                res = manager.resume_all(force_battery=bool(payload.get("force_battery", False)))
             elif act == "clear_finished":
                 res = manager.clear_finished(delete_files=bool(payload.get("delete_files", False)))
             elif act == "set_parallel":
@@ -195,6 +195,7 @@ def dispatch_api(manager, endpoint, payload):
                     _cap_ids(payload.get("job_ids")),
                     category=payload.get("category"),
                     delete_files=bool(payload.get("delete_files", False)),
+                    force_battery=bool(payload.get("force_battery", False)),
                 )
             elif act == "reset_settings":
                 res = manager.reset_settings()
@@ -229,7 +230,7 @@ def dispatch_api(manager, endpoint, payload):
                 zp = manager.consume_zip_ready(jid)
                 res = {"ok": bool(zp), "path": zp}
             elif act == "force_start":
-                res = manager.force_start_job(jid)
+                res = manager.force_start_job(jid, force_battery=bool(payload.get("force_battery", False)))
             elif act == "rename":
                 res = manager.rename_job(jid, payload.get("name", ""))
             elif act == "toggle_job_sequential":

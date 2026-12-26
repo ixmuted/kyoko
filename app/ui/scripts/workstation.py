@@ -781,6 +781,15 @@ DASH_JS_QUEUE = r"""
     var r = await act(action, Object.assign({ job_id: id }, extra || {}));
     __qTapBusy = false;
     if (r.state) apply(r.state);
+    if (!r.ok && r.needs_battery_confirm && !(extra && extra.force_battery)) {
+      var okBat = await dialog({
+        title: 'Low battery (' + r.battery_percent + '%)',
+        text: 'Battery is at or below your ' + r.min_battery_percent + '% limit. Start anyway?',
+        confirm: 'Start anyway'
+      });
+      if (!okBat) return { ok: false, cancelled: true };
+      return run(action, id, Object.assign({}, extra || {}, { force_battery: true }));
+    }
     if (!r.ok && r.error) toast(r.error, 'error');
     return r;
   }

@@ -212,6 +212,19 @@ fun KyokoAppRoot(
     var pendingUploadDelete by remember { mutableStateOf<List<UploadRecordUi>?>(null) }
     var pendingJobRemove by remember { mutableStateOf<List<String>?>(null) }
     var confirmClearFinished by remember { mutableStateOf(false) }
+    var pendingBatteryConfirm by remember { mutableStateOf<Pair<Int, () -> Unit>?>(null) }
+
+    fun runWithBatteryConfirm(action: () -> Unit) {
+        val threshold = settings.minBatteryPercent
+        val (pct, charging) = (context.applicationContext as? com.kyoko.app.KyokoApplication)
+            ?.currentBatteryState() ?: (100 to true)
+        val isLow = threshold > 0 && !charging && pct <= threshold
+        if (isLow) {
+            pendingBatteryConfirm = pct to action
+        } else {
+            action()
+        }
+    }
 
     fun showToast(text: String, isError: Boolean = false) {
         toast = ToastMessage(text = text, isError = isError)
@@ -497,11 +510,20 @@ fun KyokoAppRoot(
                                     icon = if (anyActive) KyokoIconName.Pause else KyokoIconName.Play,
                                     contentDescription = if (anyActive) "Pause selected" else "Resume selected",
                                     onClick = {
-                                        scope.launch {
-                                            val action = if (anyActive) "pause" else "resume"
-                                            val res = client.bulkAction(action, ids)
-                                            selectedJobIds = emptySet()
-                                            if (!res.ok) showToast(res.error ?: "Unable to update", true)
+                                        if (anyActive) {
+                                            scope.launch {
+                                                val res = client.bulkAction("pause", ids)
+                                                selectedJobIds = emptySet()
+                                                if (!res.ok) showToast(res.error ?: "Unable to update", true)
+                                            }
+                                        } else {
+                                            runWithBatteryConfirm {
+                                                scope.launch {
+                                                    val res = client.bulkAction("resume", ids)
+                                                    selectedJobIds = emptySet()
+                                                    if (!res.ok) showToast(res.error ?: "Unable to update", true)
+                                                }
+                                            }
                                         }
                                     },
                                 ),
@@ -615,9 +637,11 @@ fun KyokoAppRoot(
                                 }
                             },
                             onResumeAll = {
-                                scope.launch {
-                                    val res = client.resumeAll()
-                                    if (!res.ok) showToast(res.error ?: "Unable to resume", true)
+                                runWithBatteryConfirm {
+                                    scope.launch {
+                                        val res = client.resumeAll()
+                                        if (!res.ok) showToast(res.error ?: "Unable to resume", true)
+                                    }
                                 }
                             },
                             onClearFinished = { confirmClearFinished = true },
@@ -707,10 +731,19 @@ fun KyokoAppRoot(
                             onOpenSearchSheet = { showSearchSheet = true },
                             onInspectJob = { inspectJobId = it.id },
                             onTogglePauseJob = { job ->
-                                scope.launch {
-                                    val isPaused = job.status.equals("paused", ignoreCase = true)
-                                    val res = if (isPaused) client.resumeJob(job.id) else client.pauseJob(job.id)
-                                    if (!res.ok && res.error != null) showToast(res.error, true)
+                                val isPaused = job.status.equals("paused", ignoreCase = true)
+                                if (isPaused) {
+                                    runWithBatteryConfirm {
+                                        scope.launch {
+                                            val res = client.resumeJob(job.id)
+                                            if (!res.ok && res.error != null) showToast(res.error, true)
+                                        }
+                                    }
+                                } else {
+                                    scope.launch {
+                                        val res = client.pauseJob(job.id)
+                                        if (!res.ok && res.error != null) showToast(res.error, true)
+                                    }
                                 }
                             },
                             greetingOverride = emptyGreetingOverride,
@@ -997,9 +1030,19 @@ fun KyokoAppRoot(
                     onLoadEngineStats = { client.getEngineStats() },
                     onScanSecurity = { id -> client.scanJobSecurity(id) },
                     onTogglePause = { job ->
-                        scope.launch {
-                            val isPaused = job.status.equals("paused", ignoreCase = true)
-                            if (isPaused) client.resumeJob(job.id) else client.pauseJob(job.id)
+                        val isPaused = job.status.equals("paused", ignoreCase = true)
+                        if (isPaused) {
+                            runWithBatteryConfirm {
+                                scope.launch {
+                                    val res = client.resumeJob(job.id)
+                                    if (!res.ok && res.error != null) showToast(res.error, true)
+                                }
+                            }
+                        } else {
+                            scope.launch {
+                                val res = client.pauseJob(job.id)
+                                if (!res.ok && res.error != null) showToast(res.error, true)
+                            }
                         }
                     },
                     onRemove = { id, del ->
@@ -1016,9 +1059,11 @@ fun KyokoAppRoot(
                         }
                     },
                     onForceStart = { id ->
-                        scope.launch {
-                            val res = client.forceStart(id)
-                            showToast(res.message ?: res.error ?: "Force started", !res.ok)
+                        runWithBatteryConfirm {
+                            scope.launch {
+                                val res = client.forceStart(id)
+                                showToast(res.message ?: res.error ?: "Force started", !res.ok)
+                            }
                         }
                     },
                     onRecheck = { id ->
@@ -1308,6 +1353,19 @@ fun KyokoAppRoot(
                                 val res = client.clearFinished()
                                 showToast(res.message ?: "Cleared finished", !res.ok)
                             }
+                        },
+                    )
+                }
+
+                pendingBatteryConfirm?.let { (pct, proceed) ->
+                    KyokoConfirmDialog(
+                        title = "Low battery ($pct%)",
+                        body = "Battery is at or below your ${settings.minBatteryPercent}% limit. Start anyway?",
+                        confirmLabel = "Start anyway",
+                        onDismiss = { pendingBatteryConfirm = null },
+                        onConfirm = {
+                            pendingBatteryConfirm = null
+                            proceed()
                         },
                     )
                 }

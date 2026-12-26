@@ -130,8 +130,11 @@ class PowerNetworkObserver(
                 val lvl = bi.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                 val scale = bi.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
                 val st = bi.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val plugged = bi.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
                 val pct = if (lvl >= 0) ((lvl * 100) / scale).coerceIn(0, 100) else 100
-                val chg = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+                val chg = st == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    st == BatteryManager.BATTERY_STATUS_FULL ||
+                    plugged != 0
                 pct to chg
             } else {
                 100 to true

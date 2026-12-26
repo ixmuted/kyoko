@@ -196,6 +196,7 @@ impl KyokoCore {
         crate::search::indexers::set_search_doh(next.doh_enabled);
         *self.engine.settings.write() = next;
         self.engine.apply_runtime_limits();
+        self.engine.reconcile_battery_pause();
 
         if restart_engine || session_changed {
             let queue = self.engine.snapshot_queue_entries();
@@ -223,6 +224,7 @@ impl KyokoCore {
         crate::search::indexers::set_search_doh(def.doh_enabled);
         *self.engine.settings.write() = def.clone();
         self.engine.apply_runtime_limits();
+        self.engine.reconcile_battery_pause();
 
         let queue = self.engine.snapshot_queue_entries();
         let previous = self.engine.session.write().take();
