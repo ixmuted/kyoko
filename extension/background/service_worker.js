@@ -229,7 +229,8 @@ function isLoopbackHttpOrigin(urlStr, expectedPort) {
 
 function normalizeEngineMode(val) {
   const m = String(val || "").toLowerCase();
-  return (m === "auto" || m === "local" || m === "webtorrent") ? m : "auto";
+  if (m === "local") return "normal";
+  return (m === "auto" || m === "normal" || m === "webtorrent") ? m : "auto";
 }
 
 async function getConfig() {

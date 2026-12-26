@@ -8,7 +8,7 @@ HISTORY_JS = r"""
 (function () {
   var el = function (id) { return document.getElementById(id); }, K = window.KYOKO;
   var ILL = __ILL_LIB__;
-  var hp = 1, hasMore = true, loadSeq = 0, hasLoadedOnce = false, q = '', statusFilter = 'all', items = [], seenIds = new Set(), loading = false, sel = new Set(), selecting = false;
+  var hp = 1, hasMore = true, loadSeq = 0, q = '', statusFilter = 'all', items = [], seenIds = new Set(), loading = false, sel = new Set(), selecting = false;
   var LIB_ST = {
     complete: ['Completed', 'ok', 'circle-check'],
     error: ['Failed', 'err', 'triangle-alert'],
@@ -219,10 +219,6 @@ HISTORY_JS = r"""
     loading = true;
     var nextPage = isReset ? 1 : (hp + 1);
     if (isReset) {
-      if (!hasLoadedOnce) {
-        el('libList').className = '';
-        el('libList').innerHTML = libSkelHtml(4);
-      }
       syncSentinel(false);
     } else {
       syncSentinel(true);
@@ -239,7 +235,6 @@ HISTORY_JS = r"""
       }
       return;
     }
-    hasLoadedOnce = true;
     var batch = r.items || [];
     if (isReset) {
       items = [];

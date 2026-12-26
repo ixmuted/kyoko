@@ -168,7 +168,8 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
 
     def test_library_date_comma_dot_plural_and_aligned_columns(self):
         html = render_history_page(_DummyManager(), 6888, "tok")
-        self.assertIn("if (!hasLoadedOnce)", html)
+        self.assertNotIn("el('libList').innerHTML = libSkelHtml", html)
+        self.assertIn("syncSentinel(true);", html)
         self.assertIn("if (tab.dataset.libStatus === statusFilter) return;", html)
         self.assertIn("return wk + ', ' + d.getDate() + ' ' + mo + yr;", html)
         self.assertIn("group-dot", html)
@@ -550,6 +551,9 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         lib_box = empty_lib_html.split('id="libList"', 1)[1].split('id="libSentinel"', 1)[0]
         self.assertNotIn("sr-skel", lib_box)
         self.assertIn("Your library is empty", lib_box)
+        from app.ui.pages.history import HISTORY_JS
+        self.assertNotIn("el('libList').innerHTML = libSkelHtml", HISTORY_JS)
+        self.assertIn("s.innerHTML = libSkelHtml(2);", HISTORY_JS)
 
     def test_download_upload_throttle_strict_libtorrent_and_restarting_ui(self):
         from app.core.config import DEFAULT_SETTINGS
