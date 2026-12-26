@@ -215,36 +215,20 @@ fun SettingsStorageEnginePage(
                             },
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val presets = listOf("10G" to "10G", "25G" to "25G", "50G" to "50G", "100G" to "100G", "0" to "Off")
-                        val cur = settings.maxStorageLimit.trim().uppercase()
-                        presets.forEach { (presetVal, presetLabel) ->
-                            val isSelected = cur == presetVal || (presetVal == "0" && (cur.isEmpty() || cur == "0"))
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(KyokoShapes.Pill)
-                                    .background(if (isSelected) palette.btnPrimaryBg else palette.bgSurface2)
-                                    .clickable {
-                                        maxStorageDraft = presetVal
-                                        onUpdate(settings.copy(maxStorageLimit = presetVal), false)
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 9.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = presetLabel,
-                                    style = typo.caption.copy(fontWeight = FontWeight.Medium),
-                                    color = if (isSelected) palette.btnPrimaryInk else palette.inkSecondary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        }
+                    val presets = listOf("10G" to "10G", "25G" to "25G", "50G" to "50G", "100G" to "100G", "0" to "Off")
+                    val cur = settings.maxStorageLimit.trim().uppercase()
+                    val selectedIdx = presets.indexOfFirst { (presetVal, _) ->
+                        cur == presetVal || (presetVal == "0" && (cur.isEmpty() || cur == "0"))
                     }
+                    M3ESegmentedControl(
+                        options = presets.map { it.second },
+                        selectedIndex = selectedIdx,
+                        onSelect = { idx ->
+                            val presetVal = presets[idx].first
+                            maxStorageDraft = presetVal
+                            onUpdate(settings.copy(maxStorageLimit = presetVal), false)
+                        },
+                    )
                 }
             }
             M3EActionTile(

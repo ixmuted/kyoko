@@ -15,8 +15,8 @@ android {
         applicationId = "com.kyoko.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12000
-        versionName = "1.2.0"
+        versionCode = 13000
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
@@ -57,7 +57,7 @@ android {
             dimension = "store"
             buildConfigField("boolean", "PLAY_BUILD", "true")
             // Play rejects a version code it has already seen, so each CI run gets a higher one.
-            versionCode = 12000 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
+            versionCode = 13000 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
         }
     }
 

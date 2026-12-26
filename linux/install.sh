@@ -76,7 +76,7 @@ cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
 Name=KYOKO
-Comment=BitTorrent Workstation v1.2
+Comment=BitTorrent Workstation v1.3
 Exec=$EXEC_CMD -- %u
 Terminal=false
 Categories=Network;FileTransfer;P2P;
@@ -93,4 +93,4 @@ if command -v xdg-mime >/dev/null 2>&1; then
 fi
 command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
 
-echo "[KYOKO v1.2] Installed desktop launcher at $DESKTOP_FILE"
+echo "[KYOKO v1.3] Installed desktop launcher at $DESKTOP_FILE"

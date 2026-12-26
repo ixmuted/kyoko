@@ -275,14 +275,32 @@ fn check_filename_indicators(
     None
 }
 
-/// Inspects the ZIP central directory (falling back to the first local header) to detect
-/// any encrypted entry without relying only on byte 6 at offset 0.
-fn is_encrypted_zip(path: &Path) -> bool {
+const ZIP_ARCHIVE_EXTS: &[&str] = &[".zip", ".apk", ".apks", ".xapk", ".apkm", ".jar"];
+
+const INNER_ARCHIVE_HIGH_EXTS: &[&str] = &[
+    ".exe", ".msi", ".msp", ".com", ".cpl", ".scr", ".pif", ".hta",
+    ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse",
+    ".wsf", ".wsh", ".lnk", ".reg", ".apk", ".apks", ".xapk", ".apkm",
+    ".dex", ".odex", ".jar",
+];
+
+struct ZipInspection {
+    encrypted: bool,
+    entries: Vec<String>,
+}
+
+/// Inspects the ZIP/APK central directory (falling back to the first local header) to detect
+/// encrypted entries and collect inner filenames without extracting anything.
+fn inspect_zip_central_directory(path: &Path) -> ZipInspection {
+    let mut out = ZipInspection {
+        encrypted: false,
+        entries: Vec::new(),
+    };
     let Ok(mut fh) = open_file_nofollow(path) else {
-        return false;
+        return out;
     };
     let Ok(len) = fh.metadata().map(|m| m.len()) else {
-        return false;
+        return out;
     };
     if len >= 22 {
         let tail_len = len.min(65_557);
@@ -316,14 +334,20 @@ fn is_encrypted_zip(path: &Path) -> bool {
                                         }
                                         let gp_flags = u16::from_le_bytes([cd[off + 8], cd[off + 9]]);
                                         if (gp_flags & 0x01) != 0 {
-                                            return true;
+                                            out.encrypted = true;
                                         }
                                         let fname_len = u16::from_le_bytes([cd[off + 28], cd[off + 29]]) as usize;
                                         let extra_len = u16::from_le_bytes([cd[off + 30], cd[off + 31]]) as usize;
                                         let comment_len = u16::from_le_bytes([cd[off + 32], cd[off + 33]]) as usize;
-                                        let next = off
-                                            .saturating_add(46)
-                                            .saturating_add(fname_len)
+                                        let name_start = off + 46;
+                                        let name_end = name_start.saturating_add(fname_len);
+                                        if name_end <= cd.len() && out.entries.len() < 500 {
+                                            let entry_name = String::from_utf8_lossy(&cd[name_start..name_end]).to_string();
+                                            if !entry_name.is_empty() && !entry_name.ends_with('/') {
+                                                out.entries.push(entry_name);
+                                            }
+                                        }
+                                        let next = name_end
                                             .saturating_add(extra_len)
                                             .saturating_add(comment_len);
                                         if next <= off {
@@ -332,7 +356,7 @@ fn is_encrypted_zip(path: &Path) -> bool {
                                         off = next;
                                         entries_seen += 1;
                                     }
-                                    return false;
+                                    return out;
                                 }
                             }
                         }
@@ -345,11 +369,11 @@ fn is_encrypted_zip(path: &Path) -> bool {
         let mut head = [0u8; 8];
         if let Ok(n) = fh.read(&mut head) {
             if n >= 8 && &head[..4] == b"PK\x03\x04" {
-                return (head[6] & 0x01) != 0;
+                out.encrypted = (head[6] & 0x01) != 0;
             }
         }
     }
-    false
+    out
 }
 
 pub fn scan_filenames_security(
@@ -413,22 +437,13 @@ fn scan_target_list(
             }
         }
 
-        if strict && last_ext == ".zip" && is_encrypted_zip(f) {
-            findings.push(SecurityFinding {
-                file: fname.clone(),
-                severity: "high".to_string(),
-                reason: "Password-protected ZIP archive detected (Strict mode)".to_string(),
-            });
-            if risk_rank("high") > risk_rank(highest) {
-                highest = "high";
-            }
-        }
-
+        let mut head_is_zip = false;
         if magic_scan {
             if let Ok(mut fh) = open_file_nofollow(f) {
                 let mut head = [0u8; 16];
                 if let Ok(n) = fh.read(&mut head) {
                     let slice = &head[..n];
+                    head_is_zip = slice.starts_with(b"PK\x03\x04");
                     for (sig, label, sev) in MAGIC_SIGS {
                         if slice.starts_with(sig) {
                             let is_disguised = BENIGN_MASK_EXTS.contains(&last_ext.as_str())
@@ -450,6 +465,75 @@ fn scan_target_list(
                             break;
                         }
                     }
+                }
+            }
+        }
+
+        let is_zip_like = ZIP_ARCHIVE_EXTS.contains(&last_ext.as_str()) || head_is_zip;
+        if is_zip_like {
+            let zip_info = inspect_zip_central_directory(f);
+            if strict && zip_info.encrypted {
+                findings.push(SecurityFinding {
+                    file: fname.clone(),
+                    severity: "high".to_string(),
+                    reason: "Password-protected ZIP archive detected (Strict mode)".to_string(),
+                });
+                if risk_rank("high") > risk_rank(highest) {
+                    highest = "high";
+                }
+            }
+            let mut inner_hits = 0usize;
+            for raw_inner in &zip_info.entries {
+                if inner_hits >= 5 {
+                    break;
+                }
+                let inner_norm = raw_inner.replace('\\', "/");
+                let inner_name = Path::new(&inner_norm)
+                    .file_name()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_else(|| inner_norm.clone());
+                let (inner_low, inner_ext, _) = extract_clean_exts(&inner_name);
+                let is_abs = inner_norm.starts_with('/')
+                    || (inner_norm.len() >= 2
+                        && inner_norm.as_bytes()[1] == b':'
+                        && inner_norm.as_bytes()[0].is_ascii_alphabetic());
+                if is_abs {
+                    findings.push(SecurityFinding {
+                        file: format!("{fname}!/{inner_name}"),
+                        severity: "high".to_string(),
+                        reason: format!("Archive contains absolute path entry ({inner_norm})"),
+                    });
+                    highest = "high";
+                    inner_hits += 1;
+                    continue;
+                }
+                if inner_low == "classes.dex" || inner_ext == ".dex" || inner_ext == ".odex" {
+                    findings.push(SecurityFinding {
+                        file: format!("{fname}!/{inner_name}"),
+                        severity: "high".to_string(),
+                        reason: format!("Archive contains Android Dalvik bytecode ({inner_name})"),
+                    });
+                    highest = "high";
+                    inner_hits += 1;
+                    continue;
+                }
+                if let Some((sev, reason)) = check_filename_indicators(raw_inner, &blocked, strict) {
+                    let eff_sev = if sev == "high"
+                        || INNER_ARCHIVE_HIGH_EXTS.contains(&inner_ext.as_str())
+                    {
+                        "high"
+                    } else {
+                        sev
+                    };
+                    findings.push(SecurityFinding {
+                        file: format!("{fname}!/{inner_name}"),
+                        severity: eff_sev.to_string(),
+                        reason: format!("Inside archive ({inner_name}): {reason}"),
+                    });
+                    if risk_rank(eff_sev) > risk_rank(highest) {
+                        highest = eff_sev;
+                    }
+                    inner_hits += 1;
                 }
             }
         }

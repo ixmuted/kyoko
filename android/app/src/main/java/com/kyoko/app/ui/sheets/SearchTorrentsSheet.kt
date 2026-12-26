@@ -153,6 +153,7 @@ fun SearchTorrentsSheet(
     val keyboardController = LocalSoftwareKeyboardController.current
 
     var query by remember(initialQuery) { mutableStateOf(initialQuery) }
+    var activeQuery by remember(initialQuery) { mutableStateOf(initialQuery.trim()) }
     var selectedSource by remember(defaultSource) {
         val valid = BuiltinIndexers.any { it.first == defaultSource } || defaultSource.startsWith("custom:")
         mutableStateOf(if (valid) defaultSource else "all")
@@ -288,9 +289,15 @@ fun SearchTorrentsSheet(
         forceSeeds: Int = minSeeders,
         forceSource: String = selectedSource,
         forceRefresh: Boolean = false,
+        useActiveQuery: Boolean = false,
     ) {
-        val clean = query.trim()
+        val clean = if (useActiveQuery) {
+            activeQuery.ifBlank { query.trim() }
+        } else {
+            query.trim()
+        }
         if (clean.isEmpty() && !(showCustomPanel && customUrl.isNotBlank())) return
+        if (clean.isNotEmpty()) activeQuery = clean
         dismissKeyboard()
         hasSearched = true
         errorMsg = null
@@ -479,7 +486,7 @@ fun SearchTorrentsSheet(
                                                 selected = selectedSource == id,
                                                 onClick = {
                                                     selectedSource = id
-                                                    if (query.isNotBlank()) runSearch(1, forceSource = id)
+                                                    if (activeQuery.isNotBlank() || query.isNotBlank()) runSearch(1, forceSource = id, useActiveQuery = true)
                                                 },
                                             ),
                                         )
@@ -495,7 +502,7 @@ fun SearchTorrentsSheet(
                                                 dividerBefore = idx == 0,
                                                 onClick = {
                                                     selectedSource = key
-                                                    if (query.isNotBlank()) runSearch(1, forceSource = key)
+                                                    if (activeQuery.isNotBlank() || query.isNotBlank()) runSearch(1, forceSource = key, useActiveQuery = true)
                                                 },
                                             ),
                                         )
@@ -567,7 +574,7 @@ fun SearchTorrentsSheet(
                                             selected = seedersMode == "auto",
                                             onClick = {
                                                 seedersMode = "auto"
-                                                if (query.isNotBlank()) runSearch(1, forceSeeds = 0)
+                                                if (activeQuery.isNotBlank() || query.isNotBlank()) runSearch(1, forceSeeds = 0, useActiveQuery = true)
                                             },
                                         ),
                                     )
@@ -578,7 +585,7 @@ fun SearchTorrentsSheet(
                                             selected = seedersMode == "min",
                                             onClick = {
                                                 seedersMode = "min"
-                                                if (query.isNotBlank()) runSearch(1, forceSeeds = 1)
+                                                if (activeQuery.isNotBlank() || query.isNotBlank()) runSearch(1, forceSeeds = 1, useActiveQuery = true)
                                             },
                                         ),
                                     )
@@ -589,7 +596,7 @@ fun SearchTorrentsSheet(
                                             selected = seedersMode == "max",
                                             onClick = {
                                                 seedersMode = "max"
-                                                if (query.isNotBlank()) runSearch(1, forceSeeds = 0)
+                                                if (activeQuery.isNotBlank() || query.isNotBlank()) runSearch(1, forceSeeds = 0, useActiveQuery = true)
                                             },
                                         ),
                                     )
@@ -745,8 +752,8 @@ fun SearchTorrentsSheet(
                                         text = "Retry",
                                         primary = true,
                                         compact = true,
-                                        enabled = query.isNotBlank(),
-                                        onClick = { runSearch(page, forceRefresh = page == 1) },
+                                        enabled = activeQuery.isNotBlank() || query.isNotBlank(),
+                                        onClick = { runSearch(page, forceRefresh = page == 1, useActiveQuery = true) },
                                     )
                                 }
                             }
@@ -948,14 +955,14 @@ fun SearchTorrentsSheet(
                                                     text = "Previous",
                                                     enabled = page > 1 && !loading,
                                                     compact = true,
-                                                    onClick = { runSearch(page - 1) },
+                                                    onClick = { runSearch(page - 1, useActiveQuery = true) },
                                                     modifier = Modifier.weight(1f),
                                                 )
                                                 M3EPillButton(
                                                     text = "Next",
                                                     enabled = (page < totalPages || moreAvailable) && !loading,
                                                     compact = true,
-                                                    onClick = { runSearch(page + 1) },
+                                                    onClick = { runSearch(page + 1, useActiveQuery = true) },
                                                     modifier = Modifier.weight(1f),
                                                 )
                                             }

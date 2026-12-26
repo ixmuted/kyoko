@@ -375,6 +375,7 @@ def build_speed_settings_pack(cfg):
         "peer_connect_timeout": 15,
         "request_queue_time": 3,
         "mixed_mode_algorithm": 0,
+        "choking_algorithm": 0,
         "max_peerlist_size": 4000,
         "active_downloads": max_par,
         "active_seeds": max(4, max_par),
@@ -616,7 +617,8 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
                     except Exception:
                         pass
         if "max-download-limit" in opts and hasattr(handle, "set_download_limit"):
-            handle.set_download_limit(_parse_speed_bytes(opts["max-download-limit"]))
+            _dl_lim = _parse_speed_bytes(opts["max-download-limit"])
+            handle.set_download_limit(_dl_lim if _dl_lim > 0 else -1)
         if "max-upload-limit" in opts and hasattr(handle, "set_upload_limit"):
             _ul_lim = _parse_speed_bytes(opts["max-upload-limit"])
             handle.set_upload_limit(_ul_lim if _ul_lim > 0 else -1)
@@ -988,6 +990,11 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
                 patch["download_rate_limit"] = _parse_speed_bytes(opts["max-overall-download-limit"])
             if "max-overall-upload-limit" in opts:
                 patch["upload_rate_limit"] = _parse_speed_bytes(opts["max-overall-upload-limit"])
+            if "download_rate_limit" in patch or "upload_rate_limit" in patch:
+                patch["rate_limit_ip_overhead"] = False
+                patch["rate_limit_utp"] = False
+                patch["mixed_mode_algorithm"] = 0
+                patch["choking_algorithm"] = 0
             if "max-concurrent-downloads" in opts:
                 patch["active_downloads"] = max(1, min(16, int(opts["max-concurrent-downloads"] or 4)))
             if "all-proxy" in opts:

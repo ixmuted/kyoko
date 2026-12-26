@@ -258,22 +258,26 @@ class TestWebSlimAndFixes(unittest.TestCase):
             self.assertTrue(any("--break-system-packages" in c for c in tried))
 
     def test_ui_update_fallback_category_x_and_sidebar_scroll(self):
-        settings_js = (REPO_ROOT / "app/ui/scripts/settings.py").read_text(encoding="utf-8")
+        from app.ui.scripts.settings import SETTINGS_GUARDS_JS, SETTINGS_JS, SETTINGS_UPDATES_JS
+        settings_js = SETTINGS_GUARDS_JS + "\n" + SETTINGS_UPDATES_JS + "\n" + SETTINGS_JS
         self.assertIn("fetch('/health'", settings_js)
         self.assertNotIn("fetch('/api/state'", settings_js)
         self.assertIn("window.close()", settings_js)
         self.assertIn("Update installed — please refresh this page.", settings_js)
         self.assertIn("var icoSz = phone ? 17 : 15;", settings_js)
 
-        base_css = (REPO_ROOT / "app/ui/styles/base.py").read_text(encoding="utf-8")
+        from app.ui.styles.base import UI_CSS_BASE
+        base_css = UI_CSS_BASE
         self.assertIn(".chip .x { display: inline-grid; place-items: center; width: 22px; height: 22px;", base_css)
         self.assertIn(".chip .x svg, .chip .x .ico { width: 15px; height: 15px; }", base_css)
 
-        core_js = (REPO_ROOT / "app/ui/scripts/core.py").read_text(encoding="utf-8")
+        from app.ui.scripts.core import CORE_JS
+        core_js = CORE_JS
         self.assertIn("window.scrollToRecentRow", core_js)
         self.assertIn("alreadyAtTop", core_js)
 
-        ws_js = (REPO_ROOT / "app/ui/scripts/workstation.py").read_text(encoding="utf-8")
+        from app.ui.scripts.workstation import DASH_JS
+        ws_js = DASH_JS
         self.assertIn("window.__kyFocusWorkstationRecent", ws_js)
 
         hist_js = (REPO_ROOT / "app/ui/pages/history.py").read_text(encoding="utf-8")

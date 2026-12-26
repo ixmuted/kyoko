@@ -1,6 +1,6 @@
 [package]
 name = "kyoko_core"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2024"
 description = "BitTorrent, metadata search, torrent creation, E2EE vault, and safety scanner engine for Kyoko Android"
 

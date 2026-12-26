@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kyoko"
-version = "1.2.0"
-description = "KYOKO v1.2 — Local-first BitTorrent Workstation for Web, PC, and Colab"
+version = "1.3.0"
+description = "KYOKO v1.3 — Local-first BitTorrent Workstation for Web, PC, and Colab"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

@@ -151,45 +151,26 @@ fun SettingsNetworkPage(
                             },
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val presets = listOf(
-                            "32K" to "32K",
-                            "64K" to "64K",
-                            "128K" to "128K",
-                            "256K" to "256K",
-                            "0" to "Off",
-                        )
-                        val cur = settings.dlUlLimit.trim().uppercase()
-                        presets.forEach { (presetVal, presetLabel) ->
-                            val isSelected = cur == presetVal.uppercase() || (presetVal == "0" && cur.isEmpty())
-                            androidx.compose.foundation.layout.Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(com.kyoko.app.theme.KyokoShapes.Pill)
-                                    .background(if (isSelected) palette.btnPrimaryBg else palette.bgSurface2)
-                                    .clickable {
-                                        dlUlDraft = presetVal
-                                        onUpdate(settings.copy(dlUlLimit = presetVal), false)
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 9.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = presetLabel,
-                                    style = typo.caption.copy(
-                                        fontSize = 12.sp,
-                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                    ),
-                                    color = if (isSelected) palette.btnPrimaryInk else palette.inkPrimary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        }
+                    val presets = listOf(
+                        "32K" to "32K",
+                        "64K" to "64K",
+                        "128K" to "128K",
+                        "256K" to "256K",
+                        "0" to "Off",
+                    )
+                    val cur = settings.dlUlLimit.trim().uppercase()
+                    val selectedIdx = presets.indexOfFirst { (presetVal, _) ->
+                        cur == presetVal.uppercase() || (presetVal == "0" && (cur.isEmpty() || cur == "0"))
                     }
+                    com.kyoko.app.ui.components.M3ESegmentedControl(
+                        options = presets.map { it.second },
+                        selectedIndex = selectedIdx,
+                        onSelect = { idx ->
+                            val presetVal = presets[idx].first
+                            dlUlDraft = presetVal
+                            onUpdate(settings.copy(dlUlLimit = presetVal), false)
+                        },
+                    )
                 }
             }
             if (advancedMode) {
@@ -380,36 +361,20 @@ fun SettingsNetworkPage(
                             },
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val presets = listOf("2G" to "2G", "5G" to "5G", "10G" to "10G", "25G" to "25G", "0" to "Off")
-                        val cur = settings.dailyDataLimit.trim().uppercase()
-                        presets.forEach { (presetVal, presetLabel) ->
-                            val isSelected = cur == presetVal || (presetVal == "0" && (cur.isEmpty() || cur == "0"))
-                            androidx.compose.foundation.layout.Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(com.kyoko.app.theme.KyokoShapes.Pill)
-                                    .background(if (isSelected) palette.btnPrimaryBg else palette.bgSurface2)
-                                    .clickable {
-                                        dailyDataDraft = presetVal
-                                        onUpdate(settings.copy(dailyDataLimit = presetVal), false)
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 9.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = presetLabel,
-                                    style = typo.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                                    color = if (isSelected) palette.btnPrimaryInk else palette.inkSecondary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        }
+                    val presets = listOf("2G" to "2G", "5G" to "5G", "10G" to "10G", "25G" to "25G", "0" to "Off")
+                    val cur = settings.dailyDataLimit.trim().uppercase()
+                    val selectedIdx = presets.indexOfFirst { (presetVal, _) ->
+                        cur == presetVal || (presetVal == "0" && (cur.isEmpty() || cur == "0"))
                     }
+                    com.kyoko.app.ui.components.M3ESegmentedControl(
+                        options = presets.map { it.second },
+                        selectedIndex = selectedIdx,
+                        onSelect = { idx ->
+                            val presetVal = presets[idx].first
+                            dailyDataDraft = presetVal
+                            onUpdate(settings.copy(dailyDataLimit = presetVal), false)
+                        },
+                    )
                 }
             }
             M3ESegmentedItem(index = 1, count = 2) {

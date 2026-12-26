@@ -385,17 +385,42 @@ _STATE_SECRET_NAMES = frozenset({
 })
 
 
-def _is_encrypted_zip(path):
+_ZIP_ARCHIVE_EXTENSIONS = frozenset({".zip", ".apk", ".apks", ".xapk", ".apkm", ".jar"})
+_INNER_ARCHIVE_HIGH_EXTS = frozenset({
+    ".exe", ".msi", ".msp", ".com", ".cpl", ".scr", ".pif", ".hta",
+    ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse",
+    ".wsf", ".wsh", ".lnk", ".reg", ".apk", ".apks", ".xapk", ".apkm",
+    ".dex", ".odex", ".jar",
+})
+
+
+def _inspect_zip_central_directory(path, max_entries=500):
+    """Read ZIP/APK Central Directory without extracting; return (is_encrypted, entry_names)."""
+    encrypted = False
+    entries = []
     try:
         with zipfile.ZipFile(path, "r") as zf:
-            return any(bool(info.flag_bits & 0x01) for info in zf.infolist())
+            for info in itertools.islice(zf.infolist(), max_entries):
+                if info.flag_bits & 0x01:
+                    encrypted = True
+                name = info.filename or ""
+                if name and not name.endswith("/"):
+                    entries.append(name)
+        return encrypted, entries
     except (zipfile.BadZipFile, OSError, ValueError):
         try:
             with open(path, "rb") as fh:
                 head = fh.read(8)
-            return len(head) >= 8 and head[:4] == b"PK\x03\x04" and bool(head[6] & 0x01)
+            if len(head) >= 8 and head[:4] == b"PK\x03\x04":
+                encrypted = bool(head[6] & 0x01)
         except OSError:
-            return False
+            pass
+        return encrypted, entries
+
+
+def _is_encrypted_zip(path):
+    encrypted, _ = _inspect_zip_central_directory(path)
+    return encrypted
 
 
 def _check_filename_indicators(fname, custom_blocked, strict=False, raw_name=None):
@@ -480,6 +505,7 @@ def scan_path_security(path, blocked_exts=None, magic_scan=True, strict=False, i
             if risk_rank[sev] > risk_rank[highest_risk]:
                 highest_risk = sev
 
+        head = b""
         if magic_scan:
             try:
                 with open(f, "rb") as fh:
@@ -503,14 +529,56 @@ def scan_path_security(path, blocked_exts=None, magic_scan=True, strict=False, i
             except OSError:
                 pass
 
-        if strict and last_ext == ".zip" and _is_encrypted_zip(f):
-            findings.append({
-                "file": f.name,
-                "severity": "high",
-                "reason": "Password-protected ZIP archive detected (Strict mode)",
-            })
-            if risk_rank["high"] > risk_rank[highest_risk]:
-                highest_risk = "high"
+        is_zip_like = last_ext in _ZIP_ARCHIVE_EXTENSIONS or head.startswith(b"PK\x03\x04")
+        if is_zip_like:
+            zip_encrypted, inner_entries = _inspect_zip_central_directory(f)
+            if strict and zip_encrypted:
+                findings.append({
+                    "file": f.name,
+                    "severity": "high",
+                    "reason": "Password-protected ZIP archive detected (Strict mode)",
+                })
+                if risk_rank["high"] > risk_rank[highest_risk]:
+                    highest_risk = "high"
+            inner_hits_added = 0
+            for raw_inner in inner_entries:
+                if inner_hits_added >= 5:
+                    break
+                inner_norm = str(raw_inner).replace("\\", "/")
+                inner_name = Path(inner_norm).name or inner_norm
+                inner_low = inner_name.lower().rstrip(" .")
+                inner_parts = [s.lower().rstrip(" .") for s in Path(inner_name.rstrip(" .")).suffixes]
+                inner_ext = inner_parts[-1] if inner_parts else ""
+                if inner_norm.startswith("/") or (len(inner_norm) >= 2 and inner_norm[1] == ":" and inner_norm[0].isalpha()):
+                    findings.append({
+                        "file": f"{f.name}!/{inner_name}",
+                        "severity": "high",
+                        "reason": f"Archive contains absolute path entry ({inner_norm})",
+                    })
+                    highest_risk = "high"
+                    inner_hits_added += 1
+                    continue
+                if inner_low == "classes.dex" or inner_ext in (".dex", ".odex"):
+                    findings.append({
+                        "file": f"{f.name}!/{inner_name}",
+                        "severity": "high",
+                        "reason": f"Archive contains Android Dalvik bytecode ({inner_name})",
+                    })
+                    highest_risk = "high"
+                    inner_hits_added += 1
+                    continue
+                inner_indicators = _check_filename_indicators(inner_name, custom_blocked, strict=strict, raw_name=raw_inner)
+                for sev, reason in inner_indicators:
+                    eff_sev = "high" if (sev == "high" or inner_ext in _INNER_ARCHIVE_HIGH_EXTS) else sev
+                    findings.append({
+                        "file": f"{f.name}!/{inner_name}",
+                        "severity": eff_sev,
+                        "reason": f"Inside archive ({inner_name}): {reason}",
+                    })
+                    if risk_rank[eff_sev] > risk_rank[highest_risk]:
+                        highest_risk = eff_sev
+                    inner_hits_added += 1
+                    break
 
     if include_hash:
         sha512 = compute_sha512(p)

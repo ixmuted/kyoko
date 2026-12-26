@@ -885,10 +885,12 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
 
 
     def test_session_dl_ul_kpis_and_persistence_notes(self):
+        from app.ui.scripts.workstation import DASH_JS
+        from app.ui.styles.pages import UI_CSS_PAGES, CSS_EXTRA, CSS_DOCS
         ws_page = Path("app/ui/pages/workstation.py").read_text(encoding="utf-8")
-        ws_js = Path("app/ui/scripts/workstation.py").read_text(encoding="utf-8")
-        pages_css = Path("app/ui/styles/pages.py").read_text(encoding="utf-8")
-        mgr = Path("app/engine/manager.py").read_text(encoding="utf-8")
+        ws_js = DASH_JS
+        pages_css = UI_CSS_PAGES + "\n" + CSS_EXTRA + "\n" + CSS_DOCS
+        mgr = "\n".join(p.read_text(encoding="utf-8") for p in sorted(Path("app/engine").glob("manager*.py")))
         lt = Path("app/engine/libtorrent.py").read_text(encoding="utf-8")
         fac = Path("app/engine/factory.py").read_text(encoding="utf-8")
 
@@ -931,7 +933,8 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
 
 
     def test_library_columns_fixed_width_and_missing_file_recheck(self):
-        pages_css = Path("app/ui/styles/pages.py").read_text(encoding="utf-8")
+        from app.ui.styles.pages import UI_CSS_PAGES, CSS_EXTRA, CSS_DOCS
+        pages_css = UI_CSS_PAGES + "\n" + CSS_EXTRA + "\n" + CSS_DOCS
         self.assertIn(".job-actions { display: flex; align-items: center; justify-content: flex-end; align-self: center; gap: 4px; flex: none; width: 98px;", pages_css)
         self.assertIn(".job-actions .icon-btn.sm { width: 30px; height: 30px; flex: none; }", pages_css)
         self.assertIn(".job-sel-size { flex: none; align-self: center; width: 84px;", pages_css)
@@ -1008,7 +1011,7 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
             self.assertIn("g40", eng._missing_recheck_gids)
 
         # 3. Manager live progress note during missing-file recheck
-        mgr_src = Path("app/engine/manager.py").read_text(encoding="utf-8")
+        mgr_src = "\n".join(p.read_text(encoding="utf-8") for p in sorted(Path("app/engine").glob("manager*.py")))
         self.assertIn("Missing file(s) detected — rechecking & re-downloading ({job['pct']:.0f}%)...", mgr_src)
         self.assertIn('if "auto_recheck_missing" in patch:', mgr_src)
 

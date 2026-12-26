@@ -39,4 +39,4 @@ python3 -m PyInstaller \
   linux/launcher.py
 
 chmod +x "linux/dist/kyoko-linux-x64"
-echo "[KYOKO v1.2] Done! Launch ./linux/dist/kyoko-linux-x64"
+echo "[KYOKO v1.3] Done! Launch ./linux/dist/kyoko-linux-x64"

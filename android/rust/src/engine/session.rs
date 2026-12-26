@@ -493,7 +493,7 @@ impl KyokoEngine {
             client_name_and_version: if anon {
                 None
             } else {
-                Some("Kyoko/1.2.0".to_string())
+                Some("Kyoko/1.3.0".to_string())
             },
             ..Default::default()
         };

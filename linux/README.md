@@ -1,4 +1,4 @@
-# KYOKO Linux Desktop (v1.2)
+# KYOKO Linux Desktop (v1.3)
 
 Runs KYOKO locally on Linux using libtorrent (with automatic aria2c fallback) inside a native WebKitGTK window.
 

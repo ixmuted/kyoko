@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.2.0-D97757?style=flat-square" alt="Version 1.2.0">
+  <img src="https://img.shields.io/badge/version-1.3.0-D97757?style=flat-square" alt="Version 1.3.0">
   <img src="https://img.shields.io/badge/python-3.9%2B-3776AB?style=flat-square" alt="Python 3.9+">
   <img src="https://img.shields.io/badge/platforms-Web%20%7C%20Windows%20%7C%20Linux%20%7C%20Colab-2F3136?style=flat-square" alt="Platforms">
   <img src="https://img.shields.io/badge/license-MIT-4C9A2A?style=flat-square" alt="MIT License">
@@ -103,7 +103,7 @@ For native Windows/Linux desktop installers, Android app builds, Google Colab, a
 ├── docs/                  # Setup, Feature & Settings Guide, Privacy Policy
 ├── tests/                 # Unit test suite (core, engine, server, ui)
 ├── .env.example           # Environment variable reference
-├── pyproject.toml         # Package metadata & dependencies (v1.2.0)
+├── pyproject.toml         # Package metadata & dependencies (v1.3.0)
 └── requirements.txt       # Python dependencies
 ```
 

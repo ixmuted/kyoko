@@ -332,6 +332,19 @@ def _clear_host_health():
         _HOST_HEALTH.clear()
 
 
+_MIRROR_POOL_LOCK = threading.Lock()
+_MIRROR_POOL = None
+
+
+def _get_mirror_pool():
+    global _MIRROR_POOL
+    if _MIRROR_POOL is None:
+        with _MIRROR_POOL_LOCK:
+            if _MIRROR_POOL is None:
+                _MIRROR_POOL = ThreadPoolExecutor(max_workers=12, thread_name_prefix="kyoko-mirror")
+    return _MIRROR_POOL
+
+
 def _race_mirrors(host_fn_pairs, timeout=3.8):
     """Race mirror fetchers in parallel; return first non-empty result (or first valid empty)."""
     healthy = [(h, fn) for h, fn in host_fn_pairs if not _host_is_cooling(h)]
@@ -347,37 +360,35 @@ def _race_mirrors(host_fn_pairs, timeout=3.8):
         except Exception:
             _record_host_fail(host)
             return []
-    ex = ThreadPoolExecutor(max_workers=len(candidates))
-    try:
-        fut_to_host = {ex.submit(fn): host for host, fn in candidates}
-        pending = set(fut_to_host.keys())
-        deadline = time.monotonic() + timeout
-        first_valid = None
-        while pending:
-            rem = deadline - time.monotonic()
-            if rem <= 0:
-                break
-            done, pending = _cf_wait(pending, timeout=max(0.05, rem), return_when=FIRST_COMPLETED)
-            if not done:
-                break
-            for fut in done:
-                host = fut_to_host[fut]
-                try:
-                    res = fut.result(timeout=0)
-                    _record_host_ok(host)
-                    if res:
-                        for p_fut in pending:
-                            p_fut.cancel()
-                        return res
-                    if first_valid is None:
-                        first_valid = []
-                except Exception:
-                    _record_host_fail(host)
-        for p_fut in pending:
-            p_fut.cancel()
-        return first_valid if first_valid is not None else []
-    finally:
-        ex.shutdown(wait=False, cancel_futures=True)
+    ex = _get_mirror_pool()
+    fut_to_host = {ex.submit(fn): host for host, fn in candidates}
+    pending = set(fut_to_host.keys())
+    deadline = time.monotonic() + timeout
+    first_valid = None
+    while pending:
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            break
+        done, pending = _cf_wait(pending, timeout=max(0.05, rem), return_when=FIRST_COMPLETED)
+        if not done:
+            break
+        for fut in done:
+            host = fut_to_host[fut]
+            try:
+                res = fut.result(timeout=0)
+                _record_host_ok(host)
+                if res:
+                    for p_fut in pending:
+                        p_fut.cancel()
+                    return res
+                if first_valid is None:
+                    first_valid = []
+            except Exception:
+                _record_host_fail(host)
+    for p_fut in pending:
+        _record_host_fail(fut_to_host[p_fut])
+        p_fut.cancel()
+    return first_valid if first_valid is not None else []
 
 
 def _fetch_json(url, ua, timeout=3.8):

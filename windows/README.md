@@ -1,4 +1,4 @@
-# KYOKO Windows Desktop (v1.2)
+# KYOKO Windows Desktop (v1.3)
 
 Runs KYOKO locally on Windows using libtorrent (with automatic aria2c fallback) inside a native Edge WebView2 window.
 
