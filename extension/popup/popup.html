@@ -88,10 +88,7 @@
                 <label class="set-label" for="cfgToken">RPC auth token</label>
               </div>
               <div class="tok-wrap">
-                <input id="cfgToken" class="input mono" type="password" placeholder="Auto-paired automatically" autocomplete="off" aria-label="RPC auth token">
-                <button id="btnToggleToken" class="icon-btn sm" type="button" title="Show or hide token" aria-label="Show or hide token">
-                  <span data-ico="eye" data-ico-size="14"></span>
-                </button>
+                <input id="cfgToken" class="input mono" type="password" placeholder="Auto-paired (hidden for security)" autocomplete="off" aria-label="RPC auth token">
               </div>
             </div>
             <div id="connSaveRow" class="set-row acts" hidden>
@@ -156,6 +153,17 @@
       </div>
       <span id="footMode" class="foot-mode">Auto</span>
     </footer>
+  </div>
+
+  <div id="confirmModal" class="confirm-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="confirm-modal">
+      <div id="confirmTitle" class="confirm-title">Remove transfer?</div>
+      <div id="confirmName" class="confirm-name"></div>
+      <div class="confirm-acts">
+        <button id="confirmCancel" type="button" class="btn sm">Cancel</button>
+        <button id="confirmOk" type="button" class="btn sm btn-danger">Delete</button>
+      </div>
+    </div>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite">

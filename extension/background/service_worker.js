@@ -480,7 +480,7 @@ async function signedLocalPost(path, payload, port, token, timeoutMs = 6000) {
 }
 
 async function sendToLocal(uriText, port, token) {
-  const res = await signedLocalPost("/api/add", { text: uriText, files: [] }, port, token, 6000);
+  const res = await signedLocalPost("/api/add", { text: uriText, files: [] }, port, token, 15000);
   return res.json().catch(() => ({ ok: false, error: `Local Hub returned HTTP ${res.status}` }));
 }
 
@@ -505,7 +505,13 @@ async function sendToKyoko(uriText) {
     }
     notify("KYOKO Error", (data && data.error) || "Could not add link.");
     return data || { ok: false, error: "Could not add link." };
-  } catch (_err) {
+  } catch (err) {
+    const cfgNow = await getConfig().catch(() => ({ engineMode: "auto" }));
+    if (cfgNow.engineMode === "normal") {
+      const msg = String((err && err.message) || "Local KYOKO daemon did not respond.");
+      notify("KYOKO Error", msg);
+      return { ok: false, error: msg };
+    }
     return queueWebRtc(cleanUri);
   }
 }

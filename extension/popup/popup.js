@@ -759,21 +759,7 @@ function renderQueue() {
       acts.appendChild(makeIconAction(paused ? "play" : "pause", paused ? "Resume" : "Pause", () => controlTransfer(it, paused ? "resume" : "pause")));
     }
     const mag = it.magnet || it.source_uri || buildMagnetFromHash(it.info_hash);
-    if (mag) acts.appendChild(makeIconAction("copy", "Copy magnet", (btn) => copyWithFeedback(mag, btn, "magnet")));
-
-    if (state.confirmRmId === rowId) {
-      const cbtn = mk("button", "btn-confirm-rm", "Confirm?");
-      cbtn.type = "button";
-      cbtn.addEventListener("click", (e) => { e.stopPropagation(); state.confirmRmId = null; clearTimeout(state.confirmRmTimer); removeTransfer(it); });
-      acts.appendChild(cbtn);
-    } else {
-      acts.appendChild(makeIconAction("trash", "Remove transfer", () => {
-        state.confirmRmId = rowId;
-        clearTimeout(state.confirmRmTimer);
-        state.confirmRmTimer = setTimeout(() => { state.confirmRmId = null; renderQueue(); }, 3000);
-        renderQueue();
-      }));
-    }
+    acts.appendChild(makeIconAction("more-vertical", "More actions", (btn) => openRowKebab(btn, it, mag)));
 
     top.append(icoBox, body, acts);
     const prog = mk("div", "progress"), bar = mk("div", `progress-bar ${sm.cls}`.trim());
@@ -872,11 +858,76 @@ async function pollHub() {
   }
 }
 
+let activeKebab = null;
+function closeRowKebab() {
+  if (activeKebab) { activeKebab.remove(); activeKebab = null; }
+}
+function openDeleteConfirm(it) {
+  const modal = $("confirmModal"), nameEl = $("confirmName"), okBtn = $("confirmOk"), cancelBtn = $("confirmCancel");
+  if (!modal || !okBtn || !cancelBtn) { removeTransfer(it); return; }
+  if (nameEl) nameEl.textContent = it.name || "Untitled transfer";
+  modal.hidden = false;
+  const close = () => { modal.hidden = true; okBtn.onclick = null; cancelBtn.onclick = null; modal.onclick = null; };
+  cancelBtn.onclick = close;
+  modal.onclick = (e) => { if (e.target === modal) close(); };
+  okBtn.onclick = () => { close(); removeTransfer(it); };
+}
+function openRowKebab(anchorBtn, it, mag) {
+  closeRowKebab();
+  const menu = mk("div", "kebab-menu");
+  menu.setAttribute("role", "menu");
+  if (mag) {
+    const cp = mk("button", "kebab-item");
+    cp.type = "button"; cp.setAttribute("role", "menuitem");
+    cp.append(Icons.iconEl("copy", 13), mk("span", "", "Copy magnet"));
+    cp.addEventListener("click", (e) => { e.stopPropagation(); closeRowKebab(); copyWithFeedback(mag, anchorBtn, "magnet"); });
+    menu.appendChild(cp);
+  }
+  const del = mk("button", "kebab-item danger");
+  del.type = "button"; del.setAttribute("role", "menuitem");
+  del.append(Icons.iconEl("trash", 13), mk("span", "", "Delete"));
+  del.addEventListener("click", (e) => { e.stopPropagation(); closeRowKebab(); openDeleteConfirm(it); });
+  menu.appendChild(del);
+  document.body.appendChild(menu);
+  const r = anchorBtn.getBoundingClientRect();
+  const mw = menu.offsetWidth || 148, mh = menu.offsetHeight || 72;
+  const left = Math.max(8, Math.min(window.innerWidth - mw - 8, r.right - mw));
+  const top = (r.bottom + mh + 8 > window.innerHeight) ? Math.max(8, r.top - mh - 4) : (r.bottom + 4);
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+  activeKebab = menu;
+}
+document.addEventListener("click", () => closeRowKebab());
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closeRowKebab();
+    const modal = $("confirmModal");
+    if (modal && !modal.hidden) modal.hidden = true;
+  }
+});
+
 async function addMagnetText(rawText) {
   const txt = String(rawText || "").trim();
   if (!txt) return false;
   const offline = navigator.onLine === false;
   try {
+    // When connected to the local daemon (Normal or Auto mode), send directly to /api/add
+    // so the transfer appears immediately in both the extension and the terminal/browser daemon.
+    if (state.online && state.engineMode !== "webtorrent") {
+      const res = await HubAPI.add({ text: txt, files: [] });
+      if (res && res.ok !== false) {
+        if (res.state && Array.isArray(res.state.jobs)) {
+          state.localItems = res.state.jobs;
+          renderQueue();
+        }
+        chrome.runtime.sendMessage({ type: "REFRESH_BADGE" }).catch(() => {});
+        showToast(res.queued_paused_webrtc ? "Added to queue (paused)" : "Added to local queue", "ok");
+        pollHub();
+        return true;
+      }
+      showToast(friendlyError(res && res.error, "Could not add link"), "err");
+      return false;
+    }
     const res = await chrome.runtime.sendMessage({ type: "ADD_TORRENT", url: txt });
     if (res && res.ok) {
       if (offline) showToast("Added to queue", "ok");
@@ -1226,8 +1277,7 @@ async function init() {
     if (q.length >= 3) state.searchTimer = setTimeout(() => runSearch(1), 400);
   });
 
-  let tokVis = false;
-  $("btnToggleToken").addEventListener("click", () => { tokVis = !tokVis; $("cfgToken").type = tokVis ? "text" : "password"; Icons.mountIcon($("btnToggleToken"), tokVis ? "eye-off" : "eye", 14); });
+  if ($("cfgToken")) $("cfgToken").type = "password";
   $("cfgPort").addEventListener("input", syncConnSaveVisibility);
   $("cfgToken").addEventListener("input", syncConnSaveVisibility);
   if ($("btnCancelCfg")) {

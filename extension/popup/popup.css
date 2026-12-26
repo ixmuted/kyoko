@@ -243,3 +243,17 @@ body { width: 392px; height: 580px; background: var(--bg-canvas); color: var(--i
 .toast-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 5px; background: rgba(239,68,68,.18); color: #f87171; flex-shrink: 0; }
 .toast-close { background: transparent; border: none; color: inherit; opacity: .75; cursor: pointer; font-size: 15px; line-height: 1; padding: 0 2px; margin-left: auto; flex-shrink: 0; }
 .toast-close:hover { opacity: 1; }
+
+.kebab-menu { position: fixed; z-index: 900; min-width: 146px; padding: 4px; border-radius: var(--r-md, 10px); border: 1px solid var(--border-medium); background: var(--bg-surface-1, #1e1d1b); box-shadow: 0 10px 28px rgba(0,0,0,0.42); display: flex; flex-direction: column; gap: 2px; }
+.kebab-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; border-radius: var(--r-sm, 7px); background: transparent; color: var(--ink-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.kebab-item:hover { background: var(--bg-surface-2, rgba(255,255,255,0.06)); }
+.kebab-item.danger { color: var(--status-danger, #e05d4f); }
+.kebab-item.danger:hover { background: var(--status-danger-soft, rgba(224,93,79,0.14)); }
+.confirm-backdrop { position: fixed; inset: 0; z-index: 950; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.confirm-backdrop[hidden] { display: none; }
+.confirm-modal { width: 100%; max-width: 290px; padding: 14px; border-radius: var(--r-lg, 12px); border: 1px solid var(--border-medium); background: var(--bg-surface-1, #1e1d1b); box-shadow: 0 16px 36px rgba(0,0,0,0.5); }
+.confirm-title { font-size: 13.5px; font-weight: 600; color: var(--ink-primary); }
+.confirm-name { margin-top: 6px; font-size: 12px; color: var(--ink-muted); word-break: break-word; overflow-wrap: anywhere; max-height: 54px; overflow: hidden; }
+.confirm-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.btn-danger { background: var(--status-danger, #d94b3d); border-color: var(--status-danger, #d94b3d); color: #fff; }
+.btn-danger:hover { filter: brightness(1.08); }
