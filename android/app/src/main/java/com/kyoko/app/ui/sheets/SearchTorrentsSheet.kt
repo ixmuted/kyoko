@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -610,7 +611,9 @@ fun SearchTorrentsSheet(
                     }
                     AnimatedContent(
                         targetState = bodySnapshot,
-                        contentKey = { "${it.state}:${it.filter}" },
+                        contentKey = { snap ->
+                            if (snap.state == "results") "results:${snap.filter}" else snap.state
+                        },
                         transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(100)) },
                         label = "searchBody",
                         modifier = Modifier.fillMaxWidth().weight(1f),
@@ -618,26 +621,75 @@ fun SearchTorrentsSheet(
                         when (snap.state) {
                             "loading" -> SearchSkeletonList(count = 7)
 
-                            "error" -> Column(
+                            "error" -> Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(horizontal = 28.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
+                                    .padding(horizontal = 24.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    text = "Error ${com.kyoko.app.ui.navigation.kyokoErrorCode(snap.errText)}",
-                                    style = typo.monoCode,
-                                    color = palette.statusDanger,
-                                    textAlign = TextAlign.Center,
-                                )
-                                Spacer(Modifier.height(14.dp))
-                                M3EPillButton(
-                                    text = "Retry",
-                                    compact = true,
-                                    enabled = query.isNotBlank(),
-                                    onClick = { runSearch(page) },
-                                )
+                                val errCode = com.kyoko.app.ui.navigation.kyokoErrorCode(snap.errText)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 360.dp)
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .background(palette.bgSurface)
+                                        .border(
+                                            1.dp,
+                                            palette.statusDanger.copy(alpha = 0.25f),
+                                            RoundedCornerShape(22.dp),
+                                        )
+                                        .padding(horizontal = 22.dp, vertical = 24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(palette.statusDangerSoft),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        KyokoIcon(
+                                            icon = KyokoIconName.ShieldAlert,
+                                            size = 20.dp,
+                                            tint = palette.statusDanger,
+                                        )
+                                    }
+                                    Spacer(Modifier.height(12.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(KyokoShapes.Pill)
+                                            .background(palette.statusDangerSoft)
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = errCode,
+                                            style = typo.monoCode,
+                                            color = palette.statusDanger,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    if (snap.errText.isNotBlank()) {
+                                        Spacer(Modifier.height(10.dp))
+                                        Text(
+                                            text = snap.errText,
+                                            style = typo.caption,
+                                            color = palette.inkSecondary,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Spacer(Modifier.height(16.dp))
+                                    M3EPillButton(
+                                        text = "Retry",
+                                        primary = true,
+                                        compact = true,
+                                        enabled = query.isNotBlank(),
+                                        onClick = { runSearch(page) },
+                                    )
+                                }
                             }
 
                             "empty" -> Column(

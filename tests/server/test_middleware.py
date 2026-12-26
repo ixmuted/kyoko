@@ -254,5 +254,71 @@ class TestHttpMiddleware(unittest.TestCase):
         finally:
             srv.stop()
 
+
+    def test_lan_tls_failure_fails_closed_to_loopback(self):
+        import ssl
+        import tempfile
+        from unittest import mock
+        from app.core.config import CONFIG
+
+        with tempfile.TemporaryDirectory() as td:
+            srv = KyokoHttpServer(
+                work_dir=td,
+                port=0,
+                token="t" * 128,
+                settings_provider=lambda: {
+                    "lan_enabled": True,
+                    "lan_tls": True,
+                    "lan_allowed_cidrs": ["192.168.1.0/24"],
+                },
+            )
+            with mock.patch.dict(CONFIG, {"STATE_DIR": td}), mock.patch.object(ssl, "SSLContext", side_effect=RuntimeError("simulated TLS failure")):
+                try:
+                    srv.start()
+                    self.assertEqual(srv.bind_host, "127.0.0.1")
+                    self.assertEqual(srv.scheme, "http")
+                    self.assertTrue(bool(srv.lan_tls_error))
+                    self.assertEqual(srv._server.server_address[0], "127.0.0.1")
+                finally:
+                    srv.stop()
+
+    def test_ext_pair_returns_503_when_cryptography_missing(self):
+        import json
+        import tempfile
+        import urllib.error
+        import urllib.request
+        from unittest import mock
+        from app.server.http import CryptoUnavailableError
+
+        with tempfile.TemporaryDirectory() as td:
+            srv = KyokoHttpServer(
+                work_dir=td,
+                port=0,
+                token="t" * 128,
+                settings_provider=lambda: {"lan_enabled": False},
+            )
+            try:
+                port = srv.start()
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/ext_pair?step=challenge",
+                    headers={
+                        "Origin": "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "X-Kyoko-Ext": "1",
+                    },
+                )
+                with mock.patch.object(
+                    srv,
+                    "create_ext_challenge",
+                    side_effect=CryptoUnavailableError("Extension pairing requires the 'cryptography' package."),
+                ):
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(req, timeout=3)
+                    self.assertEqual(ctx.exception.code, 503)
+                    body = json.loads(ctx.exception.read().decode("utf-8"))
+                    self.assertFalse(body.get("ok"))
+                    self.assertIn("cryptography", body.get("error", ""))
+            finally:
+                srv.stop()
+
 if __name__ == "__main__":
     unittest.main()

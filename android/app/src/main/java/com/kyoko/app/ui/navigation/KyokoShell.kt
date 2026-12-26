@@ -8,7 +8,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +28,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -237,34 +242,88 @@ fun KyokoToastBanner(
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
+    var expanded by remember(toast.id) { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier
-                .clip(KyokoShapes.Pill)
-                .background(if (toast.isError) palette.statusDangerSoft else palette.popoverBg)
-                .clickable(onClick = onDismiss)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        ) {
-            KyokoIcon(
-                icon = if (toast.isError) KyokoIconName.CircleX else KyokoIconName.CircleCheck,
-                size = 15.dp,
-                tint = if (toast.isError) palette.statusDanger else palette.statusOk,
-            )
-            if (toast.isError) {
+        if (toast.isError) {
+            val code = kyokoErrorCode(toast.text)
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 460.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.popoverBg)
+                    .border(1.dp, palette.statusDanger.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(KyokoShapes.Pill)
+                        .background(palette.statusDangerSoft)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        KyokoIcon(
+                            icon = KyokoIconName.CircleX,
+                            size = 13.dp,
+                            tint = palette.statusDanger,
+                        )
+                        Text(
+                            text = code,
+                            style = typo.monoCode,
+                            color = palette.statusDanger,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 Text(
-                    text = "Error ${kyokoErrorCode(toast.text)}",
-                    style = typo.monoCode,
-                    color = palette.statusDanger,
-                    maxLines = 1,
+                    text = toast.text,
+                    style = typo.caption,
+                    color = palette.inkPrimary,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+                    maxLines = if (expanded) 4 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
-            } else {
+                Box(
+                    modifier = Modifier
+                        .clip(KyokoShapes.Pill)
+                        .clickable(onClick = onDismiss)
+                        .padding(6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    KyokoIcon(
+                        icon = KyokoIconName.X,
+                        size = 14.dp,
+                        tint = palette.inkMuted,
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .clip(KyokoShapes.Pill)
+                    .background(palette.popoverBg)
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
+                KyokoIcon(
+                    icon = KyokoIconName.CircleCheck,
+                    size = 15.dp,
+                    tint = palette.statusOk,
+                )
                 Text(
                     text = toast.text,
                     style = typo.bodyMedium,
@@ -274,20 +333,6 @@ fun KyokoToastBanner(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-            }
-            if (toast.isError) {
-                Box(
-                    modifier = Modifier
-                        .clip(KyokoShapes.Pill)
-                        .clickable(onClick = onDismiss)
-                        .padding(4.dp),
-                ) {
-                    KyokoIcon(
-                        icon = KyokoIconName.X,
-                        size = 14.dp,
-                        tint = palette.statusDanger,
-                    )
-                }
             }
         }
     }

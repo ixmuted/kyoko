@@ -102,16 +102,20 @@ def build_handler_class(server_ref_obj):
             if not isinstance(body, dict) or body.get("step") != "verify":
                 self._send_json({"ok": False, "error": "Invalid handshake step."}, code=400)
                 return
-            aes_key = self.server_ref.verify_ext_challenge_and_derive_key(
-                origin=origin,
-                nonce=body.get("nonce"),
-                ts=body.get("ts"),
-                challenge_mac=body.get("challenge_mac"),
-                client_nonce=body.get("client_nonce"),
-                client_pub_b64=body.get("client_pub"),
-                proof=body.get("proof"),
-                client_ip=cip,
-            )
+            try:
+                aes_key = self.server_ref.verify_ext_challenge_and_derive_key(
+                    origin=origin,
+                    nonce=body.get("nonce"),
+                    ts=body.get("ts"),
+                    challenge_mac=body.get("challenge_mac"),
+                    client_nonce=body.get("client_nonce"),
+                    client_pub_b64=body.get("client_pub"),
+                    proof=body.get("proof"),
+                    client_ip=cip,
+                )
+            except RuntimeError as crypto_exc:
+                self._send_json({"ok": False, "error": str(crypto_exc)}, code=503)
+                return
             if not aes_key:
                 self.server_ref.audit("EXT_PAIR_FAILED", f"Invalid or replayed ECDH challenge from {cip} origin={origin}")
                 self._send_json({"ok": False, "error": "Handshake verification failed."}, code=403)
@@ -119,19 +123,23 @@ def build_handler_class(server_ref_obj):
             ext_id = (urllib.parse.urlparse(origin).hostname or "").strip().lower()
             pop_key = os.urandom(32)
             ext_tok = self.server_ref.issue_ext_token(origin=origin, ext_id=ext_id, pop_key=pop_key, require_pop=True)
-            envelope = self.server_ref.encrypt_ext_handshake_bundle(
-                aes_key=aes_key,
-                origin=origin,
-                nonce=body.get("nonce"),
-                client_nonce=body.get("client_nonce"),
-                payload_dict={
-                    "token": ext_tok,
-                    "pop_key": base64.b64encode(pop_key).decode("ascii"),
-                    "scope": "extension",
-                    "expires_in": 86400,
-                    "torrent_engine_mode": st.get("torrent_engine_mode", "auto"),
-                },
-            )
+            try:
+                envelope = self.server_ref.encrypt_ext_handshake_bundle(
+                    aes_key=aes_key,
+                    origin=origin,
+                    nonce=body.get("nonce"),
+                    client_nonce=body.get("client_nonce"),
+                    payload_dict={
+                        "token": ext_tok,
+                        "pop_key": base64.b64encode(pop_key).decode("ascii"),
+                        "scope": "extension",
+                        "expires_in": 86400,
+                        "torrent_engine_mode": st.get("torrent_engine_mode", "auto"),
+                    },
+                )
+            except RuntimeError as crypto_exc:
+                self._send_json({"ok": False, "error": str(crypto_exc)}, code=503)
+                return
             self.server_ref.audit("EXT_PAIRED", f"Issued AES-256-GCM wrapped PoP token for ext={ext_id}")
             self._send_json({
                 "ok": True,
@@ -420,7 +428,11 @@ def build_handler_class(server_ref_obj):
                 step = (qs_pair.get("step") or [""])[0].strip().lower()
                 ext_allowed = self._is_extension_origin(origin, st) and self.headers.get("X-Kyoko-Ext", "") == "1"
                 if is_loop and step == "challenge" and ext_allowed:
-                    ch = self.server_ref.create_ext_challenge(origin=origin, client_ip=cip)
+                    try:
+                        ch = self.server_ref.create_ext_challenge(origin=origin, client_ip=cip)
+                    except RuntimeError as crypto_exc:
+                        self._send_json({"ok": False, "error": str(crypto_exc)}, code=503)
+                        return
                     self._send_json({
                         "ok": True,
                         "step": "challenge",

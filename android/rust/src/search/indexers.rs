@@ -1,5 +1,6 @@
 use crate::security::{
     coerce_proxy_for_privacy, read_body_limited, validate_external_url_no_dns,
+    SafePublicDnsResolver,
 };
 use crate::util::{build_canonical_magnet, is_magnet_uri};
 use serde::{Deserialize, Serialize};
@@ -126,8 +127,12 @@ pub fn shared_client() -> Option<reqwest::Client> {
         }));
     if !eff_proxy.is_empty() {
         // Fail closed: never fall back to a direct client if the configured proxy is invalid.
+        // Skip local DNS resolution when a proxy is active to prevent DNS leaks.
         let px = reqwest::Proxy::all(&eff_proxy).ok()?;
         b = b.proxy(px);
+    } else {
+        // Enforce async SSRF-checked DNS resolution on every direct connection and redirect hop.
+        b = b.dns_resolver(std::sync::Arc::new(SafePublicDnsResolver));
     }
     let built = b.build().ok();
     let mut w = cache.write();

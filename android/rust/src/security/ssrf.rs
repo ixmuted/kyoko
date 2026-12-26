@@ -685,3 +685,124 @@ pub async fn fetch_url_text_hardened_with_policy(
     Ok(String::from_utf8(bytes)
         .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
+
+/// Filter resolved socket addresses to public IPs only (preserving RFC 6052 / RFC 8215 NAT64
+/// support and mixed-IP filtering) and reject blocked internal hostnames.
+pub fn filter_public_socket_addrs<I>(addrs: I, host: &str) -> Result<Vec<SocketAddr>, String>
+where
+    I: IntoIterator<Item = SocketAddr>,
+{
+    let norm = normalize_host_for_check(host);
+    if is_blocked_hostname(&norm) {
+        return Err(format!("Blocked internal hostname: {host}"));
+    }
+    let mut saw_any = false;
+    let mut public_addrs: Vec<SocketAddr> = Vec::new();
+    for addr in addrs {
+        saw_any = true;
+        if !is_non_public_ip(addr.ip()) && !public_addrs.contains(&addr) {
+            public_addrs.push(addr);
+        }
+    }
+    if !saw_any {
+        return Err(format!("Could not resolve host '{host}'."));
+    }
+    if public_addrs.is_empty() {
+        return Err(format!(
+            "Blocked non-public address for {host} (SSRF protection)."
+        ));
+    }
+    Ok(public_addrs)
+}
+
+/// Async reqwest DNS resolver that enforces SSRF protection on every direct connection
+/// and every redirect hop without blocking Tokio worker threads.
+pub struct SafePublicDnsResolver;
+
+impl reqwest::dns::Resolve for SafePublicDnsResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let norm = normalize_host_for_check(&host);
+            if is_blocked_hostname(&norm) {
+                return Err(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!("Blocked internal hostname: {host}"),
+                )) as Box<dyn std::error::Error + Send + Sync>);
+            }
+            if let Ok(ip) = norm.parse::<IpAddr>() {
+                if is_non_public_ip(ip) {
+                    return Err(Box::new(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        format!("Blocked non-public IP address: {ip} (SSRF protection)."),
+                    )) as Box<dyn std::error::Error + Send + Sync>);
+                }
+                let iter: reqwest::dns::Addrs =
+                    Box::new(std::iter::once(SocketAddr::new(ip, 0)));
+                return Ok(iter);
+            }
+            let resolved: Vec<SocketAddr> = tokio::net::lookup_host((norm.as_str(), 0))
+                .await
+                .map_err(|e| {
+                    Box::new(std::io::Error::new(
+                        e.kind(),
+                        format!("Could not resolve host '{host}': {e}"),
+                    )) as Box<dyn std::error::Error + Send + Sync>
+                })?
+                .collect();
+            let public_addrs = filter_public_socket_addrs(resolved, &host).map_err(|msg| {
+                Box::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    msg,
+                )) as Box<dyn std::error::Error + Send + Sync>
+            })?;
+            let iter: reqwest::dns::Addrs = Box::new(public_addrs.into_iter());
+            Ok(iter)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{Ipv4Addr, Ipv6Addr};
+
+    #[test]
+    fn filter_public_socket_addrs_rejects_private_loopback_and_link_local() {
+        let private_only = vec![
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 443),
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)), 443),
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254)), 80),
+        ];
+        let err = filter_public_socket_addrs(private_only, "rebind.example.com").unwrap_err();
+        assert!(err.contains("SSRF"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn filter_public_socket_addrs_keeps_only_public_ips_from_mixed_results() {
+        let mixed = vec![
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 443),
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)), 443),
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10)), 443),
+            SocketAddr::new(IpAddr::V6("64:ff9b:1::101:101".parse::<Ipv6Addr>().unwrap()), 443),
+            SocketAddr::new(IpAddr::V6("64:ff9b:1::a9fe:a9fe".parse::<Ipv6Addr>().unwrap()), 443),
+        ];
+        let kept = filter_public_socket_addrs(mixed, "indexer.example.org").unwrap();
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].ip(), IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)));
+        assert_eq!(
+            kept[1].ip(),
+            IpAddr::V6("64:ff9b:1::101:101".parse::<Ipv6Addr>().unwrap())
+        );
+    }
+
+    #[test]
+    fn nat64_rfc6052_and_rfc8215_unwrapping() {
+        assert!(!is_non_public_ip(IpAddr::V6("64:ff9b::1.1.1.1".parse().unwrap())));
+        assert!(is_non_public_ip(IpAddr::V6("64:ff9b::127.0.0.1".parse().unwrap())));
+        assert!(is_non_public_ip(IpAddr::V6("64:ff9b::169.254.169.254".parse().unwrap())));
+        assert!(!is_non_public_ip(IpAddr::V6("64:ff9b:1::1.1.1.1".parse().unwrap())));
+        assert!(is_non_public_ip(IpAddr::V6("64:ff9b:1::10.0.0.1".parse().unwrap())));
+        assert!(is_non_public_ip(IpAddr::V6("64:ff9b:1::169.254.169.254".parse().unwrap())));
+    }
+}

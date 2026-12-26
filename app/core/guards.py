@@ -67,21 +67,21 @@ _NON_PUBLIC_NETS = (
     ipaddress.ip_network("203.0.113.0/24"),
     ipaddress.ip_network("240.0.0.0/4"),
     ipaddress.ip_network("::/96"),
-    ipaddress.ip_network("64:ff9b:1::/48"),
     ipaddress.ip_network("2002::/16"),
     ipaddress.ip_network("2001:0000::/32"),
     ipaddress.ip_network("fec0::/10"),
 )
 
 _NAT64_WK_NET = ipaddress.ip_network("64:ff9b::/96")
+_NAT64_LOCAL_NET = ipaddress.ip_network("64:ff9b:1::/48")
 
 def is_non_public_ip(ip):
     """Return True if an IPv4/IPv6 address (incl. mapped/CGNAT/special ranges) is non-public."""
     mapped = getattr(ip, "ipv4_mapped", None)
     if mapped is not None:
         ip = mapped
-    elif ip.version == 6 and ip in _NAT64_WK_NET:
-        # RFC 6052 Well-Known NAT64 prefix (used by IPv6-only 5G/LTE networks):
+    elif ip.version == 6 and (ip in _NAT64_WK_NET or ip in _NAT64_LOCAL_NET):
+        # RFC 6052 (64:ff9b::/96) & RFC 8215 (64:ff9b:1::/48) NAT64 prefixes (IPv6-only 5G/LTE):
         # allow if embedded IPv4 is public; block if embedded IPv4 is private/loopback/metadata.
         embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
         return is_non_public_ip(embedded)

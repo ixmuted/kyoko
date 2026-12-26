@@ -16,7 +16,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from app.core.config import CONFIG, IN_COLAB
-from app.core.security import load_or_create_api_token, rotate_api_token, get_crypto
+from app.core.security import load_or_create_api_token, rotate_api_token, get_crypto, _atomic_write_private
 from app.server.routes import build_handler_class
 
 _LOG_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]+")
@@ -26,6 +26,10 @@ _EXT_MAX_CHALLENGES = 64
 _EXT_TOKEN_TTL = 86400.0
 _EXT_MAX_TOKENS = 32
 _EXT_PAIR_RATE_LIMIT = 60
+
+class CryptoUnavailableError(RuntimeError):
+    """Raised when optional cryptography dependency is missing for /api/ext_pair."""
+
 
 class KyokoHttpServer:
     """
@@ -51,6 +55,7 @@ class KyokoHttpServer:
         self.settings_provider = settings_provider
         self.port = None
         self.bind_host = "127.0.0.1"
+        self.lan_tls_error = None
         self._server = None
         self._thread = None
         self._lock = threading.Lock()
@@ -198,8 +203,11 @@ class KyokoHttpServer:
                 self._ext_tokens.pop(t, None)
 
     def create_ext_challenge(self, origin, client_ip):
-        from cryptography.hazmat.primitives import serialization
-        from cryptography.hazmat.primitives.asymmetric import ec
+        try:
+            from cryptography.hazmat.primitives import serialization
+            from cryptography.hazmat.primitives.asymmetric import ec
+        except ImportError as exc:
+            raise CryptoUnavailableError("Extension pairing requires the 'cryptography' package.") from exc
 
         now = time.time()
         ts = int(now)
@@ -224,9 +232,12 @@ class KyokoHttpServer:
         }
 
     def verify_ext_challenge_and_derive_key(self, origin, nonce, ts, challenge_mac, client_nonce, client_pub_b64, proof, client_ip):
-        from cryptography.hazmat.primitives import hashes, serialization
-        from cryptography.hazmat.primitives.asymmetric import ec
-        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+        try:
+            from cryptography.hazmat.primitives import hashes, serialization
+            from cryptography.hazmat.primitives.asymmetric import ec
+            from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+        except ImportError as exc:
+            raise CryptoUnavailableError("Extension pairing requires the 'cryptography' package.") from exc
 
         now = time.time()
         if (
@@ -273,7 +284,10 @@ class KyokoHttpServer:
             return None
 
     def encrypt_ext_handshake_bundle(self, aes_key, origin, nonce, client_nonce, payload_dict):
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        except ImportError as exc:
+            raise CryptoUnavailableError("Extension pairing requires the 'cryptography' package.") from exc
 
         iv = secrets.token_bytes(12)
         aad = f"KYOKO-EXT-V2|{origin}|{self.port}|{nonce}|{client_nonce}".encode("utf-8")
@@ -522,23 +536,35 @@ class KyokoHttpServer:
                         .add_extension(x509.SubjectAlternativeName(sans), critical=False)
                         .sign(pkey, hashes.SHA256())
                     )
-                    with open(key_path, "wb") as kf:
-                        kf.write(pkey.private_bytes(
-                            serialization.Encoding.PEM,
-                            serialization.PrivateFormat.TraditionalOpenSSL,
-                            serialization.NoEncryption(),
-                        ))
-                    os.chmod(key_path, 0o600)
-                    with open(cert_path, "wb") as cf:
-                        cf.write(cert.public_bytes(serialization.Encoding.PEM))
-                    os.chmod(cert_path, 0o600)
+                    key_pem = pkey.private_bytes(
+                        serialization.Encoding.PEM,
+                        serialization.PrivateFormat.TraditionalOpenSSL,
+                        serialization.NoEncryption(),
+                    )
+                    cert_pem = cert.public_bytes(serialization.Encoding.PEM)
+                    _atomic_write_private(key_path, key_pem)
+                    _atomic_write_private(cert_path, cert_pem)
                 ctx = _ssl.SSLContext(_ssl.PROTOCOL_TLS_SERVER)
                 ctx.minimum_version = _ssl.TLSVersion.TLSv1_2
                 ctx.load_cert_chain(certfile=cert_path, keyfile=key_path)
                 self._server.socket = ctx.wrap_socket(self._server.socket, server_side=True)
                 self.scheme = "https"
+                self.lan_tls_error = None
             except Exception as tls_exc:
-                self.audit("LAN_TLS_ERROR", f"Failed to enable LAN TLS: {tls_exc}")
+                # Fail closed: never leave an unencrypted 0.0.0.0 listener running when LAN TLS fails.
+                self.lan_tls_error = str(tls_exc)
+                self.audit("LAN_TLS_ERROR", f"Failed to enable LAN TLS; rebinding loopback-only (127.0.0.1): {tls_exc}")
+                try:
+                    self._server.server_close()
+                except Exception:
+                    pass
+                self.bind_host = "127.0.0.1"
+                self.scheme = "http"
+                try:
+                    self._server = ReusableThreadingHTTPServer((self.bind_host, bind_port), Handler)
+                except OSError:
+                    self._server = ReusableThreadingHTTPServer((self.bind_host, 0), Handler)
+                self.port = self._server.server_address[1]
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
         self.audit("SERVER_STARTED", f"Listening on {self.scheme}://{self.bind_host}:{self.port}")

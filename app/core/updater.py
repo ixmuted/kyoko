@@ -312,7 +312,8 @@ def _download_changed_files(head_ref, rel_paths, staging_dir, expected_shas=None
         chunks = [] if exp_sha else None
         last_tick = 0.0
         _set_prog("downloading", max(0, idx - 1), max(1, total), f"Downloading file {idx}/{total} ({_fmt_upd_size(cum_bytes)})…", unit="files", bytes_done=cum_bytes)
-        with urllib.request.urlopen(req, timeout=30) as resp, open(dest, "wb") as out:
+        opener = urllib.request.build_opener(_TrustedUpdateRedirectHandler())
+        with opener.open(req, timeout=30) as resp, open(dest, "wb") as out:
             geturl = getattr(resp, "geturl", None)
             if callable(geturl):
                 final_url = geturl()

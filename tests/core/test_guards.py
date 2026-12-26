@@ -130,5 +130,21 @@ class GuardsAndUploadsTest(unittest.TestCase):
         self.assertTrue(guards.is_safe_xml("<rss><channel></channel></rss>"))
         self.assertFalse(guards.is_safe_xml("<!DOCTYPE foo [<!ENTITY xxe SYSTEM 'file:///etc/passwd'>]>"))
 
+
+    def test_nat64_rfc6052_and_rfc8215_ssrf_unwrapping(self):
+        import ipaddress
+        self.assertFalse(guards.is_non_public_ip(ipaddress.ip_address("64:ff9b::1.1.1.1")))
+        self.assertFalse(guards.is_non_public_ip(ipaddress.ip_address("64:ff9b:1::1.1.1.1")))
+        self.assertFalse(guards.is_non_public_ip(ipaddress.ip_address("64:ff9b:1:abcd::8.8.8.8")))
+        for bad in (
+            "64:ff9b::127.0.0.1",
+            "64:ff9b::10.0.0.1",
+            "64:ff9b::169.254.169.254",
+            "64:ff9b:1::127.0.0.1",
+            "64:ff9b:1::192.168.1.1",
+            "64:ff9b:1::169.254.169.254",
+        ):
+            self.assertTrue(guards.is_non_public_ip(ipaddress.ip_address(bad)), f"Expected blocked: {bad}")
+
 if __name__ == "__main__":
     unittest.main()
