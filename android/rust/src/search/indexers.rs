@@ -1,6 +1,5 @@
 use crate::security::{
-    coerce_proxy_for_privacy, read_body_limited, validate_and_resolve_external_url,
-    validate_external_url_no_dns,
+    coerce_proxy_for_privacy, read_body_limited, validate_external_url_no_dns,
 };
 use crate::util::{build_canonical_magnet, is_magnet_uri};
 use serde::{Deserialize, Serialize};
@@ -110,7 +109,6 @@ pub fn shared_client() -> Option<reqwest::Client> {
             return r.2.clone();
         }
     }
-    let has_proxy = !eff_proxy.is_empty();
     let mut b = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(14))
@@ -121,13 +119,8 @@ pub fn shared_client() -> Option<reqwest::Client> {
                 return attempt.error("Too many redirects (SSRF guard).");
             }
             let target = attempt.url().as_str();
-            let res = if has_proxy {
-                validate_external_url_no_dns(target).map(|_| ())
-            } else {
-                validate_and_resolve_external_url(target).map(|_| ())
-            };
-            match res {
-                Ok(()) => attempt.follow(),
+            match validate_external_url_no_dns(target) {
+                Ok(_) => attempt.follow(),
                 Err(msg) => attempt.error(msg),
             }
         }));

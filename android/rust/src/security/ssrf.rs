@@ -63,9 +63,19 @@ pub fn is_non_public_ip(ip: IpAddr) -> bool {
                 );
                 return is_non_public_ip(IpAddr::V4(embedded));
             }
+            // 64:ff9b:1::/48 (RFC 8215 NAT64 local-use, used by mobile 5G/LTE DNS64):
+            // allow when embedded IPv4 (last 32 bits) is public; block private/loopback/metadata.
+            if seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2] == 0x0001 {
+                let embedded = Ipv4Addr::new(
+                    (seg[6] >> 8) as u8,
+                    (seg[6] & 0xff) as u8,
+                    (seg[7] >> 8) as u8,
+                    (seg[7] & 0xff) as u8,
+                );
+                return is_non_public_ip(IpAddr::V4(embedded));
+            }
             let nat64_wk = false;
-            // 64:ff9b:1::/48 (NAT64 local-use)
-            let nat64_local = seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2] == 0x0001;
+            let nat64_local = false;
             // 100::/64 (discard-only)
             let discard = seg[0] == 0x0100 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0;
             // 2001:0000::/32 (Teredo)
@@ -204,7 +214,11 @@ fn is_always_blocked_ip(ip: IpAddr) -> bool {
                 return is_always_blocked_ip(IpAddr::V4(v4));
             }
             let segs = v6.segments();
-            if segs[0] == 0x0064 && segs[1] == 0xff9b && segs[2] == 0 && segs[3] == 0 && segs[4] == 0 && segs[5] == 0 {
+            if segs[0] == 0x0064
+                && segs[1] == 0xff9b
+                && ((segs[2] == 0 && segs[3] == 0 && segs[4] == 0 && segs[5] == 0)
+                    || segs[2] == 0x0001)
+            {
                 let v4 = Ipv4Addr::new(
                     (segs[6] >> 8) as u8,
                     (segs[6] & 0xff) as u8,
@@ -300,12 +314,15 @@ pub fn validate_and_resolve_external_url_with_policy(
         if addrs.is_empty() {
             return Err("Could not resolve hostname (SSRF protection).".to_string());
         }
-        for addr in &addrs {
-            if !is_ip_allowed_for_policy(addr.ip(), policy) {
-                return Err(format!("Blocked non-public IP ({}) by SSRF guard.", addr.ip()));
-            }
+        let allowed: Vec<_> = addrs
+            .iter()
+            .copied()
+            .filter(|a| is_ip_allowed_for_policy(a.ip(), policy))
+            .collect();
+        if allowed.is_empty() {
+            return Err(format!("Blocked non-public IP ({}) by SSRF guard.", addrs[0].ip()));
         }
-        addrs
+        allowed
     };
     Ok((parsed.as_str().to_string(), host, resolved))
 }
@@ -367,12 +384,15 @@ pub fn validate_and_resolve_external_url(
         if addrs.is_empty() {
             return Err("Could not resolve hostname (SSRF protection).".to_string());
         }
-        for addr in &addrs {
-            if is_non_public_ip(addr.ip()) {
-                return Err(format!("Blocked non-public IP ({}) by SSRF guard.", addr.ip()));
-            }
+        let allowed: Vec<_> = addrs
+            .iter()
+            .copied()
+            .filter(|a| !is_non_public_ip(a.ip()))
+            .collect();
+        if allowed.is_empty() {
+            return Err(format!("Blocked non-public IP ({}) by SSRF guard.", addrs[0].ip()));
         }
-        addrs
+        allowed
     };
     Ok((parsed.as_str().to_string(), host, resolved))
 }

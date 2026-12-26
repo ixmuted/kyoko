@@ -160,6 +160,7 @@ impl KyokoEngine {
                         continue;
                     }
                     Err(e) => {
+                        self.log("warn", &format!("Torrent URL fetch failed ({uri}): {e}"));
                         last_err = Some(e);
                         continue;
                     }

@@ -386,7 +386,7 @@ impl KyokoCore {
                 },
             )
         };
-        self.engine.runtime.block_on(execute_search(
+        let resp = self.engine.runtime.block_on(execute_search(
             &query,
             &source,
             &sort_by,
@@ -396,7 +396,13 @@ impl KyokoCore {
             &custom,
             safe_search,
             custom_policy,
-        ))
+        ));
+        if !resp.ok {
+            if let Some(ref e) = resp.error {
+                self.engine.log("warn", &format!("Search ({source}) failed: {e}"));
+            }
+        }
+        resp
     }
 
     pub fn search_custom_url(
