@@ -884,5 +884,51 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn('Save &amp; Connect', html_src)
 
 
+    def test_session_dl_ul_kpis_and_persistence_notes(self):
+        ws_page = Path("app/ui/pages/workstation.py").read_text(encoding="utf-8")
+        ws_js = Path("app/ui/scripts/workstation.py").read_text(encoding="utf-8")
+        pages_css = Path("app/ui/styles/pages.py").read_text(encoding="utf-8")
+        mgr = Path("app/engine/manager.py").read_text(encoding="utf-8")
+        lt = Path("app/engine/libtorrent.py").read_text(encoding="utf-8")
+        fac = Path("app/engine/factory.py").read_text(encoding="utf-8")
+
+        # Separate session download & upload KPIs on Web Workstation
+        self.assertIn('id="kSessionDl"', ws_page)
+        self.assertIn('id="kSessionUl"', ws_page)
+        self.assertNotIn('id="kSession"', ws_page)
+        self.assertIn("kSessionDl:", ws_js)
+        self.assertIn("kSessionUl:", ws_js)
+
+        # Persistence / verifying / resuming notes render in both jobRowHtml and patchJobRow
+        self.assertIn("function visibleJobNote(j)", ws_js)
+        self.assertIn("j.is_checking || /^(verifying|resuming|missing file|rechecking|resolving metadata)/i.test(n)", ws_js)
+        self.assertIn(".job-note.warn", pages_css)
+        self.assertIn(".job-note.info", pages_css)
+
+        # Backend tracks true per-session download and upload bytes
+        self.assertIn("self.session_dl_bytes = 0", fac)
+        self.assertIn("self.session_ul_bytes = 0", fac)
+        self.assertIn('"sessionDownloadLength":', lt)
+        self.assertIn('"sessionUploadLength":', lt)
+        self.assertIn('"session_dl_bytes": session_dl_bytes', mgr)
+        self.assertIn('"session_ul_bytes": session_ul_bytes', mgr)
+        self.assertIn('"is_checking": bool(j.get("is_checking", False))', mgr)
+
+        # Android parity: StatsGrid session DL/UL + TransferRow persistence note
+        models_kt = Path("android/app/src/main/java/com/kyoko/app/engine/EngineModels.kt").read_text(encoding="utf-8")
+        repo_kt = Path("android/app/src/main/java/com/kyoko/app/engine/KyokoRepository.kt").read_text(encoding="utf-8")
+        grid_kt = Path("android/app/src/main/java/com/kyoko/app/ui/screens/workstation/StatsGrid.kt").read_text(encoding="utf-8")
+        row_kt = Path("android/app/src/main/java/com/kyoko/app/ui/screens/workstation/TransferRow.kt").read_text(encoding="utf-8")
+
+        self.assertIn("val sessionDlBytes: Long = 0L", models_kt)
+        self.assertIn("val sessionUlBytes: Long = 0L", models_kt)
+        self.assertIn("sessionDlBytes = sessDl", repo_kt)
+        self.assertIn("sessionUlBytes = sessUl", repo_kt)
+        self.assertIn('subtitle = "Session ${Formatters.formatBytes(snapshot.sessionDlBytes)}"', grid_kt)
+        self.assertIn('subtitle = "Session ${Formatters.formatBytes(snapshot.sessionUlBytes)}"', grid_kt)
+        self.assertIn('noteLower.startsWith("verifying")', row_kt)
+        self.assertIn('noteLower.startsWith("missing file")', row_kt)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -16,7 +16,7 @@ UI_CSS_PAGES = r"""
 .stat-val { margin-top: 4px; font-size: 21px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stat-val small { font-size: 12.5px; font-weight: 500; color: var(--ink-muted); letter-spacing: 0; }
 .stat-sub { margin-top: 2px; font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stat .spark { position: absolute; right: 16px; bottom: 16px; width: 64px; height: 24px; color: var(--accent-brand); opacity: 0.9; }
+.stat .spark { position: absolute; right: 16px; top: 16px; width: 64px; height: 24px; color: var(--accent-brand); opacity: 0.9; }
 .stat .spark.up { color: var(--status-ok); }
 @media (max-width: 760px) {
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -48,6 +48,8 @@ UI_CSS_PAGES = r"""
 .job.detail-minimal { padding: 11px 20px; }
 .job-path { margin-top: 4px; font-size: 11.5px; font-family: var(--font-mono); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job-note { margin-top: 4px; font-size: 12.5px; color: var(--status-danger); }
+.job-note.warn { color: var(--status-warn); }
+.job-note.info { color: var(--ink-muted); }
 .job-actions { display: flex; align-items: center; align-self: center; gap: 2px; flex: none; opacity: 0; transition: opacity 180ms var(--ease); }
 .job:hover .job-actions, .job:focus-within .job-actions, .job-actions.open { opacity: 1; }
 .job.lib-row { align-items: center; }

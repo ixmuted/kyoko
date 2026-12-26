@@ -45,6 +45,7 @@ fun WorkstationStatsGrid(
             MetricColumn(
                 label = "Download",
                 value = Formatters.formatSpeed(snapshot.aggDl.toDouble()),
+                subtitle = "Session ${Formatters.formatBytes(snapshot.sessionDlBytes)}",
                 icon = KyokoIconName.ArrowDown,
                 tint = palette.accent,
                 modifier = Modifier.weight(1f),
@@ -52,6 +53,7 @@ fun WorkstationStatsGrid(
             MetricColumn(
                 label = "Upload",
                 value = Formatters.formatSpeed(snapshot.aggUl.toDouble()),
+                subtitle = "Session ${Formatters.formatBytes(snapshot.sessionUlBytes)}",
                 icon = KyokoIconName.ArrowUp,
                 tint = palette.statusOk,
                 trailingIcon = if (isOffline) KyokoIconName.WifiOff else null,
@@ -61,6 +63,7 @@ fun WorkstationStatsGrid(
             MetricColumn(
                 label = "Free",
                 value = Formatters.formatBytes(snapshot.vmFree),
+                subtitle = if (snapshot.storageUsed > 0L) "${Formatters.formatBytes(snapshot.storageUsed)} used" else null,
                 icon = KyokoIconName.HardDrive,
                 tint = palette.inkMuted,
                 alignEnd = true,
@@ -104,6 +107,7 @@ private fun MetricColumn(
     value: String,
     icon: KyokoIconName,
     tint: androidx.compose.ui.graphics.Color,
+    subtitle: String? = null,
     trailingIcon: KyokoIconName? = null,
     trailingTint: androidx.compose.ui.graphics.Color = tint,
     alignEnd: Boolean = false,
@@ -139,5 +143,14 @@ private fun MetricColumn(
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                style = typo.caption,
+                color = palette.inkSubtle,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
     }
 }

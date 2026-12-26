@@ -2504,8 +2504,11 @@ class MonitorMixin:
                     is_seed_job = str(job.get("dedupe_key") or "").startswith("seed:") or bool(job.get("manual_seed_override"))
                     is_seeding_now = is_seed_job and (status == "complete" or (status == "active" and total_b > 0 and done_b >= total_b))
 
+                    is_checking_now = bool(st.get("is_checking"))
+                    job["is_checking"] = is_checking_now
                     job["done_bytes"] = done_b if (done_b > 0 or not is_seeding_now) else job.get("done_bytes", 0)
                     job["total_bytes"] = total_b if (total_b > 0 or not is_seeding_now) else job.get("total_bytes", 0)
+                    job["ul_bytes"] = ul_b
                     job["dl_speed"] = dl_spd if (status == "active" and not is_seeding_now) else 0
                     job["ul_speed"] = ul_spd if (status == "active" or is_seeding_now) else 0
                     job["peers"] = peers
@@ -2519,7 +2522,38 @@ class MonitorMixin:
                         else None
                     )
 
-                    is_checking_now = bool(st.get("is_checking"))
+                    # Track true per-session downloaded & uploaded bytes across downloading + seeding/publishing
+                    sess_ul_raw = st.get("sessionUploadLength")
+                    cur_sess_ul = int(sess_ul_raw) if sess_ul_raw is not None else ul_b
+                    prev_sess_ul = job.get("_last_sess_ul")
+                    if prev_sess_ul is None:
+                        delta_ul = cur_sess_ul if cur_sess_ul > 0 else 0
+                    elif cur_sess_ul >= prev_sess_ul:
+                        delta_ul = cur_sess_ul - prev_sess_ul
+                    else:
+                        delta_ul = cur_sess_ul
+                    job["_last_sess_ul"] = cur_sess_ul
+                    if delta_ul > 0:
+                        self.session_ul_bytes = int(getattr(self, "session_ul_bytes", 0)) + delta_ul
+
+                    sess_dl_raw = st.get("sessionDownloadLength")
+                    if sess_dl_raw is not None:
+                        cur_sess_dl = int(sess_dl_raw)
+                        prev_sess_dl = job.get("_last_sess_dl")
+                        if prev_sess_dl is None:
+                            delta_dl = cur_sess_dl if cur_sess_dl > 0 else 0
+                        elif cur_sess_dl >= prev_sess_dl:
+                            delta_dl = cur_sess_dl - prev_sess_dl
+                        else:
+                            delta_dl = cur_sess_dl
+                        job["_last_sess_dl"] = cur_sess_dl
+                        if delta_dl > 0:
+                            self.session_dl_bytes = int(getattr(self, "session_dl_bytes", 0)) + delta_dl
+                    else:
+                        prev_done_b = job.get("_last_done_b")
+                        if prev_done_b is not None and not is_checking_now and done_b > prev_done_b:
+                            self.session_dl_bytes = int(getattr(self, "session_dl_bytes", 0)) + (done_b - prev_done_b)
+                        job["_last_done_b"] = done_b
                     missing_files_now = bool(st.get("missing_files_detected"))
                     if missing_files_now:
                         self._log("warn", f"Missing file(s) detected for {job.get('name', jid)} — rechecking and re-downloading missing parts.")
@@ -2817,11 +2851,14 @@ class MonitorMixin:
                     "seed_started_at": j.get("seed_started_at"),
                     "malware_detected": bool(j.get("malware_detected", False)),
                     "malware_reason": str(j.get("malware_reason") or ""),
+                    "ul_bytes": int(j.get("ul_bytes", 0)),
+                    "is_checking": bool(j.get("is_checking", False)),
                     "note": j["note"],
                     "note_level": j["note_level"],
                 })
 
-            session_bytes = sum(j["done_bytes"] for j in self.jobs.values())
+            session_dl_bytes = int(getattr(self, "session_dl_bytes", 0))
+            session_ul_bytes = int(getattr(self, "session_ul_bytes", 0))
             return {
                 "in_colab": IN_COLAB,
                 "work_dir": CONFIG["WORK_DIR"],
@@ -2849,7 +2886,9 @@ class MonitorMixin:
                 "agg_dl": agg_dl,
                 "agg_ul": agg_ul,
                 "peak_dl": self.peak_agg_speed,
-                "session_bytes": session_bytes,
+                "session_bytes": session_dl_bytes,
+                "session_dl_bytes": session_dl_bytes,
+                "session_ul_bytes": session_ul_bytes,
                 "active_cnt": active_cnt,
                 "queued_cnt": queued_cnt,
                 "done_cnt": done_cnt,

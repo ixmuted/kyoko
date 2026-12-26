@@ -223,6 +223,8 @@ data class EngineSnapshotUi(
     val aggUl: Long = 0L,
     val peakDl: Long = 0L,
     val sessionBytes: Long = 0L,
+    val sessionDlBytes: Long = 0L,
+    val sessionUlBytes: Long = 0L,
     val activeCnt: Int = 0,
     val queuedCnt: Int = 0,
     val doneCnt: Int = 0,

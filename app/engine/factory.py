@@ -88,6 +88,8 @@ class ParallelTorrentManager(
         self.speed_history = deque(maxlen=60)
         self.ul_history = deque(maxlen=60)
         self.peak_agg_speed = 0
+        self.session_dl_bytes = 0
+        self.session_ul_bytes = 0
         self.stop_event = threading.Event()
         self.io_pool = ThreadPoolExecutor(max_workers=CONFIG["MAX_IO_WORKERS"])
         self._last_queue_save = 0.0

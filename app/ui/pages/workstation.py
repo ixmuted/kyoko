@@ -233,13 +233,13 @@ def build_ui_html(port, token, standalone=True, default_theme="system", time_for
     <div class="stat">
       <div class="stat-label">{icon("arrow-down", 13)}Download</div>
       <div class="stat-val" id="kDl">0 B/s</div>
-      <div class="stat-sub">Peak <span id="kPeak">--</span></div>
+      <div class="stat-sub">Session <span id="kSessionDl">0 B</span> &middot; Peak <span id="kPeak">--</span></div>
       <svg class="spark" viewBox="0 0 72 28" preserveAspectRatio="none" aria-hidden="true"><path id="sparkLine" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" d="M0 24H72" opacity="0.35"/></svg>
     </div>
     <div class="stat">
       <div class="stat-label">{icon("arrow-up", 13)}Upload</div>
       <div class="stat-val" id="kUl">0 B/s</div>
-      <div class="stat-sub">Session <span id="kSession">--</span></div>
+      <div class="stat-sub">Session <span id="kSessionUl">0 B</span></div>
     </div>
     <div class="stat">
       <div class="stat-label">{icon("workstation", 13)}Active</div>

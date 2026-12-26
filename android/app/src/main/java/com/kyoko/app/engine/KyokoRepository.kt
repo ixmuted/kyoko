@@ -62,9 +62,16 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
 
     private fun applySnapshotOverlays(raw: EngineSnapshotUi): EngineSnapshotUi {
         val exactFree = accurateAndroidFreeBytes(raw.settings.downloadDir.ifBlank { raw.workDir }, raw.vmFree)
-        val withFree = if (exactFree != raw.vmFree) raw.copy(vmFree = exactFree) else raw
+        val stats = runCatching { core.engineStats() }.getOrNull()
+        val sessDl = stats?.fetchedBytes?.toLong() ?: raw.sessionDlBytes
+        val sessUl = stats?.uploadedBytes?.toLong() ?: raw.sessionUlBytes
+        val updated = raw.copy(
+            vmFree = exactFree,
+            sessionDlBytes = sessDl,
+            sessionUlBytes = sessUl,
+        )
         val pinned = if (settingsMutationDepth.get() > 0) pendingSettings else null
-        return if (pinned != null) withFree.copy(settings = pinned) else withFree
+        return if (pinned != null) updated.copy(settings = pinned) else updated
     }
 
     private val listener = object : KyokoEventListener {

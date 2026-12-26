@@ -856,6 +856,8 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
             "totalLength": str(total),
             "completedLength": str(done),
             "uploadLength": str(int(getattr(st, "all_time_upload", 0) or 0)),
+            "sessionDownloadLength": str(int(getattr(st, "total_download", 0) or 0)),
+            "sessionUploadLength": str(int(getattr(st, "total_upload", 0) or 0)),
             "downloadSpeed": str(int(getattr(st, "download_rate", 0) or 0)),
             "uploadSpeed": str(int(getattr(st, "upload_rate", 0) or 0)),
             "connections": str(int(getattr(st, "num_peers", 0) or 0)),

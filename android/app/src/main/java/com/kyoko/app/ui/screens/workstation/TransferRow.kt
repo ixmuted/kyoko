@@ -211,6 +211,36 @@ fun TransferRow(
                     )
                 }
 
+                val cleanNote = job.note.trim()
+                val noteLower = cleanNote.lowercase()
+                val showNote = cleanNote.isNotEmpty() && (
+                    isError ||
+                    noteLower.startsWith("verifying") ||
+                    noteLower.startsWith("resuming") ||
+                    noteLower.startsWith("missing file") ||
+                    noteLower.startsWith("rechecking") ||
+                    noteLower.startsWith("paused:") ||
+                    noteLower.startsWith("queued (paused):") ||
+                    noteLower.startsWith("proxy kill-switch")
+                )
+                if (showNote) {
+                    val noteColor = when {
+                        isError -> palette.statusDanger
+                        noteLower.startsWith("missing file") ||
+                            noteLower.startsWith("paused:") ||
+                            noteLower.startsWith("queued (paused):") ||
+                            noteLower.startsWith("proxy kill-switch") -> palette.statusWarn
+                        else -> palette.inkMuted
+                    }
+                    Text(
+                        text = cleanNote,
+                        style = typo.caption,
+                        color = noteColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
                 if (isDetailed) {
                     val secondaryLine = buildString {
                         append("${job.peers} peers (${job.seeders} seeds)")

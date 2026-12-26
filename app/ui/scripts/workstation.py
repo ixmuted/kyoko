@@ -477,7 +477,8 @@ DASH_JS_QUEUE = r"""
     var kMap = {
       kDl: fmtRate(r.agg_dl), kUl: fmtRate(r.agg_ul), kAct: peers + ' peers \u00b7 ' + queuedCnt + ' queued',
       kActN: actCnt, kActOf: 'of ' + merged.length, kPeak: r.peak_dl ? fmtRate(r.peak_dl) : '--',
-      kSession: r.session_bytes != null ? fmtBytes(r.session_bytes) : '--',
+      kSessionDl: r.session_dl_bytes != null ? fmtBytes(r.session_dl_bytes) : (r.session_bytes != null ? fmtBytes(r.session_bytes) : '0 B'),
+      kSessionUl: r.session_ul_bytes != null ? fmtBytes(r.session_ul_bytes) : '0 B',
       kDisk: r.vm_free != null ? fmtBytes(r.vm_free) : '--',
       kDiskSub: r.storage_used != null ? fmtBytes(r.storage_used) + ' used by Kyoko' : 'Downloads folder'
     };
@@ -567,6 +568,19 @@ DASH_JS_QUEUE = r"""
     if (j.is_webrtc) add('WebRTC');
     return m.join('');
   }
+  function visibleJobNote(j) {
+    if (!j || !j.note) return null;
+    var n = String(j.note).trim();
+    if (!n) return null;
+    var lvl = String(j.note_level || '').toLowerCase();
+    if (j.status === 'error' || lvl === 'err') return { text: n, cls: 'job-note' };
+    if (j.is_webrtc) return { text: n, cls: 'job-note info' };
+    if (j.is_checking || /^(verifying|resuming|missing file|rechecking|resolving metadata)/i.test(n)) {
+      return { text: n, cls: lvl === 'warn' ? 'job-note warn' : 'job-note info' };
+    }
+    if (lvl === 'warn' && !/^paused\.?$/i.test(n)) return { text: n, cls: 'job-note warn' };
+    return null;
+  }
   function jobRowHtml(j) {
     var lv = cardDetailLevel(), isMin = lv === 'minimal';
     var pct = Math.max(0, Math.min(100, Number(j.pct || 0)));
@@ -579,7 +593,8 @@ DASH_JS_QUEUE = r"""
     var inspBtn = j.is_webrtc ? '' : '<button class="icon-btn sm" type="button" data-inspect="' + esc(j.id) + '" title="Transfer details" aria-label="Transfer details">' + I('sliders-horizontal', 16) + '</button>';
     var prog = (j.status === 'complete' || isMin) ? '' : '<div class="progress ' + pCls + '"><span style="width:' + pct + '%"></span></div>';
     var pathHtml = shouldShowPath(j, lv) ? '<div class="job-path" title="' + esc(j.job_dir) + '">' + esc(j.job_dir) + '</div>' : '';
-    var note = ((j.status === 'error' || j.is_webrtc) && j.note) ? '<div class="job-note">' + esc(j.note) + '</div>' : '';
+    var vn = visibleJobNote(j);
+    var note = vn ? '<div class="' + vn.cls + '">' + esc(vn.text) + '</div>' : '';
     var dCls = lv !== 'balanced' ? ' detail-' + lv : '';
     return '<div class="job st-' + stt[1] + dCls + (selected.has(j.id) ? ' selected' : '') + '" data-id="' + esc(j.id) + '">' +
       (j.is_webrtc ? '' : '<span class="job-check"><input type="checkbox" data-sel="' + esc(j.id) + '"' + (selected.has(j.id) ? ' checked' : '') + ' aria-label="Select transfer"></span>') +
@@ -632,9 +647,11 @@ DASH_JS_QUEUE = r"""
         if (pathEl.textContent !== String(j.job_dir)) { pathEl.textContent = j.job_dir; pathEl.setAttribute('title', j.job_dir); }
       } else if (pathEl) pathEl.remove();
       var noteEl = infoEl.querySelector('.job-note');
-      if ((j.status === 'error' || j.is_webrtc) && j.note) {
-        if (!noteEl) { noteEl = document.createElement('div'); noteEl.className = 'job-note'; infoEl.appendChild(noteEl); }
-        if (noteEl.textContent !== String(j.note)) noteEl.textContent = j.note;
+      var vn = visibleJobNote(j);
+      if (vn) {
+        if (!noteEl) { noteEl = document.createElement('div'); infoEl.appendChild(noteEl); }
+        if (noteEl.className !== vn.cls) noteEl.className = vn.cls;
+        if (noteEl.textContent !== vn.text) noteEl.textContent = vn.text;
       } else if (noteEl) noteEl.remove();
     }
     var sz = rowEl.querySelector('.job-sel-size');
