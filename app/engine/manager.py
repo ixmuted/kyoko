@@ -775,6 +775,27 @@ class SettingsQueueMixin:
                 "connect_timeout": (3, 120), "tracker_timeout": (3, 120), "lan_port": (1024, 65535),
                 "search_rate_limit": (0, 100000), "api_rate_limit": (0, 1000000), "min_seeders_default": (0, 100000),
             }
+            eff_backend = str(patch.get("engine_backend") if "engine_backend" in patch else s.get("engine_backend") or "libtorrent").strip().lower()
+            eff_mode = str(patch.get("torrent_engine_mode") if "torrent_engine_mode" in patch else s.get("torrent_engine_mode") or "auto").strip().lower()
+            eff_anon = bool(patch["anonymous_mode"]) if "anonymous_mode" in patch else bool(s.get("anonymous_mode", False))
+            eff_mask = bool(patch["privacy_mask_ip"]) if "privacy_mask_ip" in patch else bool(s.get("privacy_mask_ip", False))
+            eff_proxy = str(patch["proxy_url"] if "proxy_url" in patch else s.get("proxy_url", "") or "").strip()
+            if eff_mode == "webtorrent" and (eff_anon or eff_mask or eff_proxy):
+                return {"ok": False, "error": "WebRTC mode cannot be used with Anonymous mode, IP masking, or a Proxy URL (browsers bypass proxies for WebRTC). Disable privacy/proxy masking or use Normal/Auto mode."}
+            if eff_backend == "aria2":
+                _aria2_unsupported = ("enable_upnp", "enable_natpmp", "announce_to_all_trackers", "ip_blocklist_enabled")
+                for _uk in _aria2_unsupported:
+                    if _uk in patch and bool(patch[_uk]):
+                        return {"ok": False, "error": f"{_uk.replace('_', ' ').title()} is only supported by libtorrent (not aria2c)."}
+            elif eff_backend == "libtorrent":
+                _lt_unsupported = (
+                    "file_allocation", "max_connections_per_server", "split_count", "min_split_size",
+                    "bt_request_peer_speed_limit", "max_tries", "piece_retry_wait", "tracker_timeout",
+                    "optimize_concurrent_downloads", "save_metadata", "check_integrity", "allow_overwrite", "reuse_uri",
+                )
+                for _uk in _lt_unsupported:
+                    if _uk in patch and patch[_uk] != s.get(_uk):
+                        return {"ok": False, "error": f"{_uk.replace('_', ' ').title()} is only supported by aria2c (not libtorrent)."}
             for key, val in patch.items():
                 if key in handled or key not in DEFAULT_SETTINGS:
                     continue
@@ -1030,7 +1051,7 @@ from app.engine.helpers import (
 )
 
 class JobsControlMixin:
-    def force_start_job(self, job_id, force_battery=False):
+    def force_start_job(self, job_id, force_battery=False, force_malware=False):
         """Force-start a queued or paused torrent, bypassing max_parallel."""
         from app.engine.helpers import check_proxy_kill_switch
         ks_err = check_proxy_kill_switch(self.settings)
@@ -1049,8 +1070,15 @@ class JobsControlMixin:
             job = self.jobs.get(job_id)
             if not job:
                 return {"ok": False, "error": "Job not found."}
-            if job.get("malware_detected"):
-                return {"ok": False, "error": "Blocked: malware was detected in this transfer."}
+            if job.get("malware_detected") and not force_malware:
+                _mw_reason = job.get("malware_reason") or "Suspicious or executable file detected"
+                return {
+                    "ok": False,
+                    "needs_malware_confirm": True,
+                    "malware_reason": _mw_reason,
+                    "job_name": job.get("name") or job_id,
+                    "error": f"Malware detected ({_mw_reason}) — confirm to start anyway.",
+                }
             gid = job.get("gid")
             jname = job.get("name", job_id)
             job["force_started"] = True
@@ -1473,8 +1501,9 @@ class JobsBatchMixin:
         hist_dedupe_map = collect_history_dedupe_map(load_history() or []) if dedupe_on else {}
 
         low_bat, bat_pct, min_bat = self._low_battery_state()
-        bat_paused = bool(low_bat and not start_paused)
-        eff_paused = bool(start_paused or bat_paused)
+        webrtc_paused = str(self.settings.get("torrent_engine_mode") or "auto").strip().lower() == "webtorrent"
+        bat_paused = bool(low_bat and not start_paused and not webrtc_paused)
+        eff_paused = bool(start_paused or bat_paused or webrtc_paused)
 
         added = 0
         duplicates = []
@@ -1560,9 +1589,13 @@ class JobsBatchMixin:
                 "zip_just_ready": False,
                 "drive_path": None,
                 "note": (
-                    f"Queued (paused): low battery ({bat_pct}% <= {min_bat}%)"
-                    if bat_paused
-                    else ("Paused on add." if start_paused else "Connecting to DHT and trackers...")
+                    "Waiting: WebRTC mode is enabled — switch to Normal or Auto engine to start."
+                    if webrtc_paused
+                    else (
+                        f"Queued (paused): low battery ({bat_pct}% <= {min_bat}%)"
+                        if bat_paused
+                        else ("Paused on add." if start_paused else "Connecting to DHT and trackers...")
+                    )
                 ),
                 "note_level": "warn" if eff_paused else "info",
                 "io_cancel": threading.Event(),
@@ -1586,6 +1619,8 @@ class JobsBatchMixin:
             self._wake_monitor()
 
         warn_parts = []
+        if added and webrtc_paused:
+            warn_parts.append("Queued in Waiting (WebRTC mode is enabled) — switch to Normal or Auto engine to start.")
         if added and bat_paused:
             warn_parts.append(f"Queued paused (low battery {bat_pct}% <= {min_bat}%) — will start when charged.")
         if duplicates:
@@ -1600,6 +1635,7 @@ class JobsBatchMixin:
             "added": added,
             "duplicates": len(duplicates),
             "queued_paused_low_battery": bool(added and bat_paused),
+            "queued_paused_webrtc": bool(added and webrtc_paused),
             "warning": " | ".join(warn_parts) if warn_parts else None,
             "error": None if added > 0 else (" | ".join(warn_parts) or "Could not queue torrent."),
         }
@@ -1750,11 +1786,24 @@ class JobsBatchMixin:
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
-    def bulk_action(self, sub_action, job_ids, category=None, delete_files=True, force_battery=False):
+    def bulk_action(self, sub_action, job_ids, category=None, delete_files=True, force_battery=False, force_malware=False):
         ids = [str(i) for i in (job_ids or []) if i]
         if not ids:
             return {"ok": False, "error": "No transfers selected."}
         if sub_action == "resume":
+            if str(self.settings.get("torrent_engine_mode") or "auto").strip().lower() == "webtorrent":
+                return {"ok": False, "webrtc_blocked": True, "error": "WebRTC mode is enabled — switch to Normal or Auto engine mode to resume local transfers."}
+            if not force_malware:
+                with self.lock:
+                    _mw_jobs = [self.jobs[i] for i in ids if i in self.jobs and self.jobs[i].get("malware_detected")]
+                if _mw_jobs:
+                    _mw_reason = _mw_jobs[0].get("malware_reason") or "Suspicious or executable file detected"
+                    return {
+                        "ok": False,
+                        "needs_malware_confirm": True,
+                        "malware_reason": f"{len(_mw_jobs)} selected transfer(s) flagged: {_mw_reason}",
+                        "error": f"Malware detected on {len(_mw_jobs)} selected transfer(s) — confirm to resume anyway.",
+                    }
             low_bat, pct, min_bat = self._low_battery_state()
             if low_bat and not force_battery:
                 return {
@@ -1769,7 +1818,7 @@ class JobsBatchMixin:
             if sub_action == "pause":
                 if self.pause_job(jid).get("ok"): done += 1
             elif sub_action == "resume":
-                if self.resume_job(jid, force_battery=force_battery).get("ok"): done += 1
+                if self.resume_job(jid, force_battery=force_battery, force_malware=force_malware).get("ok"): done += 1
             elif sub_action == "remove":
                 if self.remove_job(jid, delete_files=delete_files).get("ok"): done += 1
             elif sub_action == "category" and category:
@@ -1808,7 +1857,20 @@ class JobsBatchMixin:
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
-    def resume_job(self, job_id, force_battery=False):
+    def resume_job(self, job_id, force_battery=False, force_malware=False):
+        if str(self.settings.get("torrent_engine_mode") or "auto").strip().lower() == "webtorrent":
+            return {"ok": False, "webrtc_blocked": True, "error": "WebRTC mode is enabled — switch to Normal or Auto engine mode to resume local transfers."}
+        with self.lock:
+            _mw_j = self.jobs.get(job_id)
+            if _mw_j and _mw_j.get("malware_detected") and not force_malware:
+                _mw_reason = _mw_j.get("malware_reason") or "Suspicious or executable file detected"
+                return {
+                    "ok": False,
+                    "needs_malware_confirm": True,
+                    "malware_reason": _mw_reason,
+                    "job_name": _mw_j.get("name") or job_id,
+                    "error": f"Malware detected ({_mw_reason}) — confirm to resume anyway.",
+                }
         low_bat, pct, min_bat = self._low_battery_state()
         if low_bat and not force_battery:
             return {
@@ -1895,7 +1957,20 @@ class JobsBatchMixin:
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
-    def resume_all(self, force_battery=False):
+    def resume_all(self, force_battery=False, force_malware=False):
+        if str(self.settings.get("torrent_engine_mode") or "auto").strip().lower() == "webtorrent":
+            return {"ok": False, "webrtc_blocked": True, "error": "WebRTC mode is enabled — switch to Normal or Auto engine mode to resume local transfers."}
+        if not force_malware:
+            with self.lock:
+                _mw_jobs = [j for j in self.jobs.values() if j.get("status") == "paused" and j.get("malware_detected")]
+            if _mw_jobs:
+                _mw_reason = _mw_jobs[0].get("malware_reason") or "Suspicious or executable file detected"
+                return {
+                    "ok": False,
+                    "needs_malware_confirm": True,
+                    "malware_reason": f"{len(_mw_jobs)} paused transfer(s) flagged: {_mw_reason}",
+                    "error": f"Malware detected on {len(_mw_jobs)} transfer(s) — confirm to resume anyway.",
+                }
         low_bat, pct, min_bat = self._low_battery_state()
         if low_bat and not force_battery:
             return {

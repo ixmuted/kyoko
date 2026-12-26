@@ -6,14 +6,27 @@ function refreshInterceptFlag() {
   });
 }
 
+function isTorrentDownloadHref(raw) {
+  if (!raw || raw.length > 4096) return false;
+  try {
+    const u = new URL(raw, window.location.href);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    return /\.torrent$/i.test(u.pathname || "");
+  } catch (_e) {
+    return false;
+  }
+}
+
 function handleMagnetClick(event) {
   if (!interceptEnabled) return;
   if (!event || !event.isTrusted || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   if (!(event.target instanceof Element)) return;
-  const anchor = event.target.closest('a[href^="magnet:" i]');
+  const anchor = event.target.closest("a[href]");
   if (!anchor) return;
-  const href = String(anchor.href || "");
-  if (!/^magnet:\?/i.test(href) || href.length > 16384) return;
+  const href = String(anchor.href || "").trim();
+  const isMagnet = /^magnet:\?/i.test(href) && href.length <= 16384;
+  const isTorrent = !isMagnet && isTorrentDownloadHref(href);
+  if (!isMagnet && !isTorrent) return;
   event.preventDefault();
   event.stopPropagation();
   chrome.runtime.sendMessage({ type: "ADD_TORRENT", url: href }).catch(() => {});

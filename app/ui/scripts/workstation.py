@@ -777,10 +777,24 @@ DASH_JS_QUEUE = r"""
       if (connState === 'offline') enterWebRtcFallback(); else poll();
       return { ok: true };
     }
+    if (action === 'resume' && getEnginePref() === 'webtorrent') {
+      toast('WebRTC mode is enabled — switch to Normal or Auto mode to resume local transfers', 'error');
+      return { ok: false, webrtc_blocked: true };
+    }
     __qTapBusy = false;
     var r = await act(action, Object.assign({ job_id: id }, extra || {}));
     __qTapBusy = false;
     if (r.state) apply(r.state);
+    if (!r.ok && r.needs_malware_confirm && !(extra && extra.force_malware)) {
+      var okMw = await dialog({
+        title: 'Malware detected',
+        text: (r.malware_reason || 'This transfer was flagged as potentially dangerous.') + ' Resume anyway? Only continue if you trust this source.',
+        danger: true,
+        confirm: 'Resume anyway'
+      });
+      if (!okMw) return { ok: false, cancelled: true };
+      return run(action, id, Object.assign({}, extra || {}, { force_malware: true }));
+    }
     if (!r.ok && r.needs_battery_confirm && !(extra && extra.force_battery)) {
       var okBat = await dialog({
         title: 'Low battery (' + r.battery_percent + '%)',
@@ -826,9 +840,23 @@ DASH_JS_QUEUE = r"""
     var h = jobHash(j), mag = jobMagnet(j);
     if (j.is_webrtc) {
       KMenu.open(btn, [
-        { label: 'Send to local engine', icon: 'zap', hidden: connState !== 'live', onClick: async function () {
+        { label: 'Send to local engine', icon: 'send-local', hidden: connState !== 'live', onClick: async function () {
+          var wasWrMode = getEnginePref() === 'webtorrent';
+          if (wasWrMode) {
+            var sw = await act('update_settings', { settings: { torrent_engine_mode: 'normal' } });
+            if (!sw || !sw.ok) { toast((sw && sw.error) || 'Could not switch to Normal engine', 'error'); return; }
+            S.torrent_engine_mode = 'normal';
+            if (K.settings) K.settings.torrent_engine_mode = 'normal';
+            document.dispatchEvent(new CustomEvent('kyoko:engine-mode', { detail: { mode: 'normal' } }));
+          }
           var r = await api('add', { text: mag || j.source || '', category: 'Default' });
-          if (r.ok) { await run('remove', id); toast('Moved to local engine', 'success'); poll(); }
+          if (r.ok) {
+            await run('remove', id);
+            toast(wasWrMode ? 'Moved to local engine · Switched to Normal mode' : 'Moved to local engine queue', 'success');
+            poll();
+          } else {
+            toast((r && r.error) || 'Could not send to local engine', 'error');
+          }
         } },
         { label: 'Copy magnet', icon: 'torrent', hidden: !mag, onClick: function () { copyText(mag).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
         { label: 'Share QR', icon: 'qr-code', hidden: !mag && !h, onClick: function () { openQrModal(j.name, mag, h); } },
@@ -1130,7 +1158,7 @@ DASH_JS_SEARCH = r"""
   function syncCacheBtn(cachedAge) { syncStatusBar(el('sStatus') ? el('sStatus').textContent : '', cachedAge, false); }
   async function runSearch(p, opts) {
     var q = el('sInput') ? el('sInput').value.trim() : '', box = el('sResults'), pager = el('sPager');
-    var src = el('sSource') ? el('sSource').value : 'all', sort = el('sSort') ? el('sSort').value : 'seeders', seq = ++sSeq;
+    var src = el('sSource') ? el('sSource').value : 'all', sort = getActiveSearchSort(), seq = ++sSeq;
     if (!q && src.indexOf('custom:') !== 0) {
       setSearchBusy(false); syncStatusBar('', null, false); searchItems = [];
       var rv = cacheAllowed() ? recentViewed() : [];
@@ -1144,20 +1172,37 @@ DASH_JS_SEARCH = r"""
     var sMode = (el('sSeedersMode') && el('sSeedersMode').value) || 'auto';
     var minSeeds = 0;
     var maxSeeds = 0;
-    var seedCacheTag = sMode;
+    var isWrSearch = (getEnginePref() === 'webtorrent' || connState === 'offline');
+    var seedCacheTag = (isWrSearch ? 'webrtc:' : 'normal:') + sMode;
     var baseKey = sQueryBaseKey(q, src, sort, seedCacheTag);
     var ck = sCacheKey(q, src, sort, seedCacheTag, reqPage);
     if (opts && opts.force) { delete sMemPages[baseKey]; }
     var memHit = (opts && opts.force) ? null : getMemPage(baseKey, reqPage);
     var hit = memHit || ((opts && opts.force) ? null : getSCache(ck));
+    function adaptWebRtcSearchResults(items) {
+      return (items || []).reduce(function (acc, it) {
+        if (!it) return acc;
+        var raw = String(it.magnet || '').trim();
+        var ih = String(it.info_hash || extractInfoHash(raw) || '').trim().toLowerCase();
+        if (!/^magnet:/i.test(raw) && !/^[a-f0-9]{40}$/i.test(ih)) return acc;
+        var mag = /^magnet:/i.test(raw) ? raw : buildMagnet(ih, it.name || 'Torrent');
+        WR_TRACKERS.forEach(function (tr) {
+          var encTr = encodeURIComponent(tr);
+          if (mag.indexOf(encTr) === -1 && mag.indexOf(tr) === -1) mag += '&tr=' + encTr;
+        });
+        acc.push(Object.assign({}, it, { magnet: mag, info_hash: ih || it.info_hash || '', webrtc_ready: true }));
+        return acc;
+      }, []);
+    }
     function paint(r, cachedAge) {
-      searchItems = r.results || [];
+      var rawItems = r.results || [];
+      searchItems = isWrSearch ? adaptWebRtcSearchResults(rawItems) : rawItems;
       if (searchItems.length) recordSessionViewed(searchItems.slice(0, 5));
       sPage = Math.max(1, Number(r.page || reqPage || 1));
       var totalPages = Math.max(1, Number(r.loaded_pages || r.total_pages || 1)), moreAvail = !!r.more_available;
       var isMobP = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
       var cnt = r.total || searchItems.length;
-      var loadedTxt = cnt + (cnt === 1 ? ' result' : ' results') + (moreAvail ? ' · more available' : '');
+      var loadedTxt = (isWrSearch ? 'WebRTC · ' : '') + cnt + (cnt === 1 ? ' result' : ' results') + (moreAvail ? ' · more available' : '');
       syncStatusBar(loadedTxt, cachedAge, false);
       box.innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="empty"><h3>No results found</h3></div>';
       box.classList.remove('ky-page-swap'); void box.offsetWidth; box.classList.add('ky-page-swap');
@@ -1379,7 +1424,7 @@ DASH_JS_DRAWERS = r"""
       var scanHtml = '';
       if (inspScan) {
         var safe = !!inspScan.safe;
-        var finds = (inspScan.findings || []).map(function (x) { return '<div class="insp-row"><span class="mono">' + esc(x.file) + '</span><span>' + esc(x.reason) + '</span></div>'; }).join('');
+        var finds = (inspScan.findings || []).map(function (x) { return '<div class="insp-finding"><div class="insp-finding-file">' + esc(x.file) + '</div><div class="insp-finding-reason">' + esc(x.reason) + '</div></div>'; }).join('');
         scanHtml = '<div class="insp-row"><span>Verdict</span><span class="badge ' + (safe ? 'success' : 'bad') + '">' + (safe ? 'Clean' : 'Risk: ' + esc(inspScan.risk || 'warning')) + '</span></div>' +
           '<div class="insp-row"><span>Files scanned</span><span class="mono">' + (inspScan.files_scanned || 0) + '</span></div>' +
           '<div class="field"><label>SHA-512</label><div class="hash">' + esc(inspScan.sha512 || '--') + '</div>' +
@@ -1469,7 +1514,7 @@ DASH_JS_DRAWERS = r"""
       var out = el('iScanOut');
       if (out) {
         var safe = !!sr.safe;
-        var finds = (sr.findings || []).map(function (x) { return '<div class="insp-row"><span class="mono">' + esc(x.file) + '</span><span>' + esc(x.reason) + '</span></div>'; }).join('');
+        var finds = (sr.findings || []).map(function (x) { return '<div class="insp-finding"><div class="insp-finding-file">' + esc(x.file) + '</div><div class="insp-finding-reason">' + esc(x.reason) + '</div></div>'; }).join('');
         out.innerHTML = '<div class="insp-scan-fade">' +
           '<div class="insp-row"><span>Verdict</span><span class="badge ' + (safe ? 'success' : 'bad') + '">' + (safe ? 'Clean' : 'Risk: ' + esc(sr.risk || 'warning')) + '</span></div>' +
           '<div class="insp-row"><span>Files scanned</span><span class="mono">' + (sr.files_scanned || 0) + '</span></div>' +
@@ -1567,7 +1612,7 @@ DASH_JS_DRAWERS = r"""
     else if (a === 'import_torrent' && el('torrentFileInput')) el('torrentFileInput').click();
     else if (a === 'focus_search' && el('qSearch')) el('qSearch').focus();
   });
-  document.addEventListener('kyoko:engine-mode', function (e) { if (e.detail && e.detail.mode) { S.torrent_engine_mode = e.detail.mode; poll(); } });
+  document.addEventListener('kyoko:engine-mode', function (e) { if (e.detail && e.detail.mode) { S.torrent_engine_mode = e.detail.mode; poll(); if (el('sInput') && el('sInput').value.trim()) runSearch(1, { recordHistory: false }); } });
 
   var addForm = el('addForm'), magInp = el('magnetInput'), fileInp = el('torrentFileInput'), DEFAULT_PH = 'Paste a magnet link or infohash';
   if (addForm) addForm.addEventListener('submit', function (e) { e.preventDefault(); addFromBox(); });
@@ -1698,17 +1743,49 @@ DASH_JS_DRAWERS = r"""
     closeSearchMenus();
     if (el('sSource').value.indexOf('custom:') === 0 || (sInput && sInput.value.trim())) runSearch(1, { recordHistory: false });
   });
-  if (el('sSortMenu')) el('sSortMenu').addEventListener('click', function (e) {
-    var opt = e.target.closest('[data-sort-val]');
-    if (!opt || !el('sSort')) return;
-    var val = opt.getAttribute('data-sort-val');
-    el('sSort').value = val;
-    if (el('sSortLabel')) el('sSortLabel').textContent = opt.textContent.trim();
-    el('sSortMenu').querySelectorAll('[data-sort-val]').forEach(function (o) {
-      var on = o.getAttribute('data-sort-val') === val;
+  var sActiveSort = 'seeders';
+  var PEER_SORTS = ['seeders', 'seeders_asc', 'leechers'];
+  var SIZE_NAME_SORTS = ['size', 'size_asc', 'name'];
+  var SORT_LABELS = {
+    seeders: 'Most seeders',
+    seeders_asc: 'Fewest seeders',
+    leechers: 'Most peers',
+    size: 'Largest first',
+    size_asc: 'Smallest first',
+    name: 'Name (A-Z)'
+  };
+  function getActiveSearchSort() {
+    if (SORT_LABELS[sActiveSort]) return sActiveSort;
+    var pv = el('sPeerSort') ? el('sPeerSort').value : '';
+    if (PEER_SORTS.indexOf(pv) > -1) return pv;
+    var sv = el('sSort') ? el('sSort').value : '';
+    if (SIZE_NAME_SORTS.indexOf(sv) > -1) return sv;
+    return 'seeders';
+  }
+  function applySearchSort(val) {
+    var clean = SORT_LABELS[val] ? val : 'seeders';
+    sActiveSort = clean;
+    var isPeer = PEER_SORTS.indexOf(clean) > -1;
+    if (el('sPeerSort')) {
+      el('sPeerSort').value = isPeer ? clean : '';
+      if (window.refreshSelect) window.refreshSelect(el('sPeerSort'));
+    }
+    if (el('sSort')) {
+      el('sSort').value = isPeer ? '' : clean;
+      if (window.refreshSelect) window.refreshSelect(el('sSort'));
+    }
+    if (el('sSortLabel')) el('sSortLabel').textContent = SORT_LABELS[clean] || 'Most seeders';
+    if (el('sSortMenu')) el('sSortMenu').querySelectorAll('[data-sort-val]').forEach(function (o) {
+      var on = o.getAttribute('data-sort-val') === clean;
       o.classList.toggle('is-active', on);
       o.setAttribute('aria-selected', on ? 'true' : 'false');
     });
+  }
+  if (el('sSortMenu')) el('sSortMenu').addEventListener('click', function (e) {
+    var opt = e.target.closest('[data-sort-val]');
+    if (!opt) return;
+    var val = opt.getAttribute('data-sort-val');
+    applySearchSort(val);
     closeSearchMenus();
     if (sInput && sInput.value.trim()) runSearch(1, { recordHistory: false });
   });
@@ -1733,18 +1810,10 @@ DASH_JS_DRAWERS = r"""
     if (el('sSeeders')) el('sSeeders').value = this.value;
     if (sInput && sInput.value.trim()) runSearch(1, { recordHistory: false });
   });
-  ['sSource', 'sSort', 'sSeedersMode', 'sSeeders'].forEach(function (id) {
+  ['sSource', 'sSort', 'sPeerSort', 'sSeedersMode', 'sSeeders'].forEach(function (id) {
     if (el(id)) el(id).addEventListener('change', function () {
       if (id === 'sSeedersMode' || id === 'sSeeders') syncSeedersModeUi();
-      if (id === 'sSort' && el('sSortLabel')) {
-        var opt = el('sSort').options[el('sSort').selectedIndex];
-        if (opt) el('sSortLabel').textContent = opt.textContent.replace(/^Sort:\s*/i, '');
-        if (el('sSortMenu')) el('sSortMenu').querySelectorAll('[data-sort-val]').forEach(function (o) {
-          var on = o.getAttribute('data-sort-val') === el('sSort').value;
-          o.classList.toggle('is-active', on);
-          o.setAttribute('aria-selected', on ? 'true' : 'false');
-        });
-      }
+      if ((id === 'sSort' || id === 'sPeerSort') && this.value) applySearchSort(this.value);
       if (id === 'sSource' && el('sSource').value.indexOf('custom:') === 0) runSearch(1, { recordHistory: false });
       else if (sInput && sInput.value.trim()) runSearch(1, { recordHistory: false });
     });
@@ -1780,17 +1849,7 @@ DASH_JS_DRAWERS = r"""
     tab = savedUi.tab;
     $$('[data-tab]').forEach(function (b) { var on = b.dataset.tab === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
   }
-  if (savedUi.sSort && el('sSort')) {
-    el('sSort').value = savedUi.sSort;
-    if (el('sSortLabel')) {
-      var sOpt = el('sSort').options[el('sSort').selectedIndex];
-      if (sOpt) el('sSortLabel').textContent = sOpt.textContent.replace(/^Sort:\s*/i, '');
-    }
-    if (el('sSortMenu')) el('sSortMenu').querySelectorAll('[data-sort-val]').forEach(function (o) {
-      var on = o.getAttribute('data-sort-val') === savedUi.sSort;
-      o.classList.toggle('is-active', on); o.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-  }
+  applySearchSort(savedUi.sSort || 'seeders');
   if (savedUi.sSeedersMode && ['auto', 'min', 'max'].indexOf(savedUi.sSeedersMode) > -1 && el('sSeedersMode')) el('sSeedersMode').value = savedUi.sSeedersMode;
   if (savedUi.sSeeders && el('sSeeders')) el('sSeeders').value = String(savedUi.sSeeders);
   document.addEventListener('click', function (e) {
@@ -1802,7 +1861,8 @@ DASH_JS_DRAWERS = r"""
     if (sg) saveUiPrefs({ sSeedersMode: sg.getAttribute('data-seeds-mode') });
   });
   if (el('qSort')) el('qSort').addEventListener('change', function () { saveUiPrefs({ qSort: this.value || 'queue' }); });
-  if (el('sSort')) el('sSort').addEventListener('change', function () { saveUiPrefs({ sSort: this.value || 'seeders' }); });
+  if (el('sSort')) el('sSort').addEventListener('change', function () { if (this.value) saveUiPrefs({ sSort: this.value }); });
+  if (el('sPeerSort')) el('sPeerSort').addEventListener('change', function () { if (this.value) saveUiPrefs({ sSort: this.value }); });
   if (el('sSource')) el('sSource').addEventListener('change', function () { saveUiPrefs({ sSource: this.value || 'all' }); });
   if (el('sSeedRangeMenu')) el('sSeedRangeMenu').addEventListener('change', function () { saveUiPrefs({ sSeeders: this.value }); });
   syncSeedersModeUi();

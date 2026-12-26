@@ -17,7 +17,7 @@ JS_ICON_NAMES = [
     "chevron-left", "chevron-right", "ellipsis-vertical", "pause", "play", "trash-2", "folder", "folder-open",
     "folder-up", "folder-plus", "folder-page", "file", "file-text", "file-video", "file-audio", "file-image",
     "file-archive", "download", "upload", "upload-logo", "copy", "refresh-cw", "arrow-up", "arrow-down",
-    "arrow-up-custom", "zap", "scan-search", "hard-drive-download", "sliders-horizontal", "magnet", "search",
+    "arrow-up-custom", "zap", "send-local", "scan-search", "hard-drive-download", "sliders-horizontal", "magnet", "search",
     "tag", "link", "globe", "clipboard-paste", "cloud-upload", "cloud", "cloud-check", "cloud-sync", "history",
     "rotate-ccw", "circle-dot", "files", "eye", "eye-off", "key-round", "save", "fingerprint", "calendar",
     "hourglass", "shield-check", "list", "torrent", "bittorrent", "google-drive", "colab", "pin", "cookie",

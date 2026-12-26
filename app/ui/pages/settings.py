@@ -369,17 +369,16 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
         return ""
     if key == "keep_running_in_background" and (IN_COLAB or _plat not in ("windows", "linux")):
         return ""
-    if key == "min_battery_percent":
+    _bat_hidden = False
+    if key in ("min_battery_percent", "battery_saver_on_battery"):
         if IN_COLAB:
             return ""
         try:
             from app.engine.helpers import get_system_battery_status
             if not (get_system_battery_status() or {}).get("has_battery"):
-                return ""
+                _bat_hidden = True
         except Exception:
-            return ""
-    if key == "battery_saver_on_battery" and IN_COLAB:
-        return ""
+            _bat_hidden = True
     plat_off_badge = ""
     plat_off_tip = ""
     row_disabled = False
@@ -445,7 +444,7 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
     err_slot = '<div class="row-desc" data-err style="color:var(--status-danger)" hidden></div>'
     row_ico = ROW_ICONS.get(key) or "sliders"
     return (
-        f'<div class="{row_cls}" data-setting-row="{E(key)}" data-cat="{E(sec_id)}" data-label="{E(title)}" data-hay="{hay}">'
+        f'<div class="{row_cls}" data-setting-row="{E(key)}" data-cat="{E(sec_id)}" data-label="{E(title)}" data-hay="{hay}"' + (' data-battery-only="1" hidden style="display:none"' if _bat_hidden else '') + '>'
         f'<span class="row-ico" aria-hidden="true">{icon(row_ico, 17)}</span>'
         f'<div class="row-main"><div class="row-title">{E(title)}{rest}{plat_badge_html}{extra}</div>'
         + (f'<div class="row-desc">{E(desc)}</div>' if desc else "")
@@ -463,7 +462,7 @@ def _render_engine_table(s, port):
         '<span class="set-section-title">Local endpoint</span>'
         f'<button class="btn btn-ghost sm" type="button" data-do="viewLog">{icon("file-text", 14)}<span>Engine log</span></button>'
         '</div>'
-        '<table class="set-table"><thead><tr><th>Endpoint</th><th>Mode</th><th>Status</th><th>Port</th></tr></thead><tbody>'
+        '<table class="set-table ep-table"><colgroup><col style="width:42%"><col style="width:20%"><col style="width:22%"><col style="width:16%"></colgroup><thead><tr><th>Endpoint</th><th>Mode</th><th>Status</th><th>Port</th></tr></thead><tbody>'
         f'<tr><td class="mono">{E(host)}</td><td id="engModeCell">{E(mode_lbl)}</td>'
         '<td><span class="badge info">Current</span></td>'
         f'<td class="mono">{E(str(port))}</td></tr>'

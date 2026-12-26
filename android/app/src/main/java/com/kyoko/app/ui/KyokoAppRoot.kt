@@ -213,6 +213,23 @@ fun KyokoAppRoot(
     var pendingJobRemove by remember { mutableStateOf<List<String>?>(null) }
     var confirmClearFinished by remember { mutableStateOf(false) }
     var pendingBatteryConfirm by remember { mutableStateOf<Pair<Int, () -> Unit>?>(null) }
+    var pendingMalwareConfirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+
+    fun runWithMalwareConfirm(jobs: List<JobUi>, action: () -> Unit) {
+        val flagged = jobs.filter { it.malwareDetected }
+        if (flagged.isEmpty()) {
+            action()
+            return
+        }
+        val msg = if (flagged.size == 1) {
+            val j = flagged.first()
+            val reason = j.malwareReason.ifBlank { "This transfer was flagged as potentially dangerous." }
+            "${reason} Resume "${Formatters.truncateName(j.name)}" anyway? Only continue if you trust this source."
+        } else {
+            "${flagged.size} paused transfers were flagged for potential malware. Resume anyway? Only continue if you trust these sources."
+        }
+        pendingMalwareConfirm = msg to action
+    }
 
     fun runWithBatteryConfirm(action: () -> Unit) {
         val threshold = settings.minBatteryPercent
@@ -517,11 +534,13 @@ fun KyokoAppRoot(
                                                 if (!res.ok) showToast(res.error ?: "Unable to update", true)
                                             }
                                         } else {
-                                            runWithBatteryConfirm {
-                                                scope.launch {
-                                                    val res = client.bulkAction("resume", ids)
-                                                    selectedJobIds = emptySet()
-                                                    if (!res.ok) showToast(res.error ?: "Unable to update", true)
+                                            runWithMalwareConfirm(selectedJobs) {
+                                                runWithBatteryConfirm {
+                                                    scope.launch {
+                                                        val res = client.bulkAction("resume", ids)
+                                                        selectedJobIds = emptySet()
+                                                        if (!res.ok) showToast(res.error ?: "Unable to update", true)
+                                                    }
                                                 }
                                             }
                                         }
@@ -637,10 +656,13 @@ fun KyokoAppRoot(
                                 }
                             },
                             onResumeAll = {
-                                runWithBatteryConfirm {
-                                    scope.launch {
-                                        val res = client.resumeAll()
-                                        if (!res.ok) showToast(res.error ?: "Unable to resume", true)
+                                val pausedJobs = snapshot.jobs.filter { it.status.equals("paused", ignoreCase = true) }
+                                runWithMalwareConfirm(pausedJobs) {
+                                    runWithBatteryConfirm {
+                                        scope.launch {
+                                            val res = client.resumeAll()
+                                            if (!res.ok) showToast(res.error ?: "Unable to resume", true)
+                                        }
                                     }
                                 }
                             },
@@ -733,10 +755,12 @@ fun KyokoAppRoot(
                             onTogglePauseJob = { job ->
                                 val isPaused = job.status.equals("paused", ignoreCase = true)
                                 if (isPaused) {
-                                    runWithBatteryConfirm {
-                                        scope.launch {
-                                            val res = client.resumeJob(job.id)
-                                            if (!res.ok && res.error != null) showToast(res.error, true)
+                                    runWithMalwareConfirm(listOf(job)) {
+                                        runWithBatteryConfirm {
+                                            scope.launch {
+                                                val res = client.resumeJob(job.id)
+                                                if (!res.ok && res.error != null) showToast(res.error, true)
+                                            }
                                         }
                                     }
                                 } else {
@@ -1032,10 +1056,12 @@ fun KyokoAppRoot(
                     onTogglePause = { job ->
                         val isPaused = job.status.equals("paused", ignoreCase = true)
                         if (isPaused) {
-                            runWithBatteryConfirm {
-                                scope.launch {
-                                    val res = client.resumeJob(job.id)
-                                    if (!res.ok && res.error != null) showToast(res.error, true)
+                            runWithMalwareConfirm(listOf(job)) {
+                                runWithBatteryConfirm {
+                                    scope.launch {
+                                        val res = client.resumeJob(job.id)
+                                        if (!res.ok && res.error != null) showToast(res.error, true)
+                                    }
                                 }
                             }
                         } else {
@@ -1059,10 +1085,13 @@ fun KyokoAppRoot(
                         }
                     },
                     onForceStart = { id ->
-                        runWithBatteryConfirm {
-                            scope.launch {
-                                val res = client.forceStart(id)
-                                showToast(res.message ?: res.error ?: "Force started", !res.ok)
+                        val targetJobs = snapshot.jobs.filter { it.id == id }
+                        runWithMalwareConfirm(targetJobs) {
+                            runWithBatteryConfirm {
+                                scope.launch {
+                                    val res = client.forceStart(id)
+                                    showToast(res.message ?: res.error ?: "Force started", !res.ok)
+                                }
                             }
                         }
                     },
@@ -1365,6 +1394,20 @@ fun KyokoAppRoot(
                         onDismiss = { pendingBatteryConfirm = null },
                         onConfirm = {
                             pendingBatteryConfirm = null
+                            proceed()
+                        },
+                    )
+                }
+
+                pendingMalwareConfirm?.let { (reason, proceed) ->
+                    KyokoConfirmDialog(
+                        title = "Malware detected",
+                        body = reason,
+                        confirmLabel = "Resume anyway",
+                        danger = true,
+                        onDismiss = { pendingMalwareConfirm = null },
+                        onConfirm = {
+                            pendingMalwareConfirm = null
                             proceed()
                         },
                     )

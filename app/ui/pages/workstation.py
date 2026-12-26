@@ -73,13 +73,17 @@ def _drawers_html():
         <option value="distrowatch">DistroWatch</option>
         <option value="linuxtracker">LinuxTracker</option>
       </select>
-      <select id="sSort" class="sm" aria-label="Sort search results">
-        <option value="seeders">Sort: Most seeders</option>
-        <option value="seeders_asc">Sort: Fewest seeders</option>
-        <option value="leechers">Sort: Most peers</option>
+      <select id="sSort" class="sm" aria-label="Sort search results by size or name" data-placeholder="Sort: Size / Name">
+        <option value="" hidden selected>Sort: Size / Name</option>
         <option value="size">Sort: Largest</option>
         <option value="size_asc">Sort: Smallest</option>
         <option value="name">Sort: Name (A-Z)</option>
+      </select>
+      <select id="sPeerSort" class="sm" aria-label="Sort search results by seeders or peers" data-placeholder="Seeders &amp; Peers">
+        <option value="" hidden>Seeders &amp; Peers</option>
+        <option value="seeders" selected>Most seeders</option>
+        <option value="seeders_asc">Fewest seeders</option>
+        <option value="leechers">Most peers</option>
       </select>
       <input type="hidden" id="sSeedersMode" value="auto">
       <button class="sr-tool-btn" id="sUrlBtn" type="button" title="Search a custom index or RSS feed">{icon("link", 14)}<span>Custom URL</span></button>

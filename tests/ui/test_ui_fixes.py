@@ -166,6 +166,173 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn("getMemPage", html)
         self.assertIn("putMemPage", html)
 
+    def test_web_search_split_peer_sort_and_custom_url_row(self):
+        html = build_ui_html(6888, "tok", settings=_DummyManager().settings)
+        self.assertIn('id="sPeerSort"', html)
+        self.assertIn('<option value="seeders" selected>Most seeders</option>', html)
+        self.assertIn('<option value="seeders_asc">Fewest seeders</option>', html)
+        self.assertIn('<option value="leechers">Most peers</option>', html)
+        # Desktop .sr-filters row 2 splits left=#sPeerSort, right=#sUrlBtn (no full-span grid-column)
+        self.assertNotIn(".sr-filters > .sr-tool-btn { grid-column: 1 / -1; }", html)
+        self.assertLess(html.index('id="sPeerSort"'), html.index('id="sUrlBtn"'))
+        # #sSort holds size/name sorts while #sPeerSort holds seeders/peers sorts
+        ssort_block = html[html.index('id="sSort"'):html.index('id="sPeerSort"')]
+        self.assertIn('value="size"', ssort_block)
+        self.assertIn('value="size_asc"', ssort_block)
+        self.assertIn('value="name"', ssort_block)
+        self.assertNotIn('value="seeders"', ssort_block)
+        # Mobile sheet sort menu remains untouched with all 6 options
+        mobile_menu = html[html.index('id="sSortMenu"'):html.index('<div class="sr-filters">')]
+        for v in ("seeders", "seeders_asc", "leechers", "size", "size_asc", "name"):
+            self.assertIn(f'data-sort-val="{v}"', mobile_menu)
+
+    def test_webrtc_guards_send_to_local_redesign_and_aria2_feature_guards(self):
+        import tempfile
+        from app.engine.factory import ParallelTorrentManager
+        from app.ui.pages.settings import render_settings_page
+
+        # 1. Rendered workstation HTML includes redesigned send-local icon, mode switch, and WebRTC search adapter
+        html = build_ui_html(6888, "tok", settings=_DummyManager().settings)
+        self.assertIn('"send-local":', html)
+        self.assertIn("icon: 'send-local'", html)
+        self.assertIn("Moved to local engine · Switched to Normal mode", html)
+        self.assertIn("adaptWebRtcSearchResults", html)
+
+        # 2. Settings HTML includes aria2 unsupported feature guards
+        s_html = render_settings_page(_DummyManager(), 6888, "tok")
+        self.assertIn("ARIA2_UNSUPPORTED_KEYS", s_html)
+        self.assertIn("applyEngineBackendGuards", s_html)
+        for k in ("enable_upnp", "enable_natpmp", "announce_to_all_trackers", "ip_blocklist_enabled"):
+            self.assertIn(f"'{k}'", s_html)
+
+        # 3. Backend manager guards: WebRTC mode queues adds in Waiting & blocks resume; aria2 blocks libtorrent-only toggles
+        class _FakeEng:
+            def rpc(self, method, params=None):
+                if method == "aria2.addUri":
+                    return "gid_wr_1"
+                return "ok"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            qfile = Path(tmp) / "queue.json"
+            with mock.patch.dict(cfg.CONFIG, {"QUEUE_FILE": str(qfile), "STATE_DIR": tmp, "WORK_DIR": tmp}):
+                s = dict(cfg.DEFAULT_SETTINGS)
+                s["torrent_engine_mode"] = "webtorrent"
+                mgr = ParallelTorrentManager(_FakeEng(), [], settings=s)
+                try:
+                    r_add = mgr.add_batch("magnet:?xt=urn:btih:" + "d" * 40)
+                    self.assertTrue(r_add.get("ok"))
+                    self.assertTrue(r_add.get("queued_paused_webrtc"))
+                    jid = next(iter(mgr.jobs.keys()))
+                    self.assertEqual(mgr.jobs[jid]["status"], "paused")
+
+                    r_res = mgr.resume_job(jid)
+                    self.assertFalse(r_res.get("ok"))
+                    self.assertTrue(r_res.get("webrtc_blocked"))
+
+                    r_all = mgr.resume_all()
+                    self.assertFalse(r_all.get("ok"))
+                    self.assertTrue(r_all.get("webrtc_blocked"))
+
+                    r_bulk = mgr.bulk_action("resume", [jid])
+                    self.assertFalse(r_bulk.get("ok"))
+                    self.assertTrue(r_bulk.get("webrtc_blocked"))
+
+                    # Aria2 unsupported feature guard
+                    mgr.settings["engine_backend"] = "aria2"
+                    r_upnp = mgr.update_settings({"enable_upnp": True})
+                    self.assertFalse(r_upnp.get("ok"))
+                    self.assertIn("libtorrent", r_upnp.get("error", "").lower())
+
+                    # WebRTC + privacy/proxy conflict guard
+                    r_conflict = mgr.update_settings({"anonymous_mode": True})
+                    self.assertFalse(r_conflict.get("ok"))
+                    self.assertIn("webrtc", r_conflict.get("error", "").lower())
+
+                    # Libtorrent + aria2-only setting guard
+                    mgr.settings["torrent_engine_mode"] = "normal"
+                    mgr.settings["engine_backend"] = "libtorrent"
+                    r_lt_only = mgr.update_settings({"file_allocation": "prealloc"})
+                    self.assertFalse(r_lt_only.get("ok"))
+                    self.assertIn("aria2c", r_lt_only.get("error", "").lower())
+
+                    # Malware resume confirmation dialog guard (resume_job, resume_all, force_start_job)
+                    mgr.jobs[jid]["malware_detected"] = True
+                    mgr.jobs[jid]["malware_reason"] = "Executable or script extension (.exe)"
+                    r_mw_res = mgr.resume_job(jid)
+                    self.assertFalse(r_mw_res.get("ok"))
+                    self.assertTrue(r_mw_res.get("needs_malware_confirm"))
+
+                    r_mw_all = mgr.resume_all()
+                    self.assertFalse(r_mw_all.get("ok"))
+                    self.assertTrue(r_mw_all.get("needs_malware_confirm"))
+
+                    r_mw_fs = mgr.force_start_job(jid)
+                    self.assertFalse(r_mw_fs.get("ok"))
+                    self.assertTrue(r_mw_fs.get("needs_malware_confirm"))
+
+                    # Explicit confirmation allows resume
+                    r_mw_ok = mgr.resume_job(jid, force_malware=True)
+                    self.assertTrue(r_mw_ok.get("ok"))
+
+                    # Inspector finding CSS + .torrent interception check
+                    self.assertIn(".insp-finding {", html)
+                    self.assertIn("insp-finding-file", html)
+                    self.assertIn("needs_malware_confirm", html)
+                    with open("extension/content/content.js", encoding="utf-8") as cf:
+                        cjs = cf.read()
+                    self.assertIn("isTorrentDownloadHref", cjs)
+                finally:
+                    mgr.shutdown()
+
+    def test_endpoint_table_fixed_webrtc_greyed_guards_and_open_folder(self):
+        import os
+        import tempfile
+        from app.engine.helpers import open_folder_target
+        from app.ui.pages.settings import render_settings_page
+
+        s_html = render_settings_page(_DummyManager(), 6888, "tok")
+        # 1. Local endpoint table has locked column widths via ep-table + colgroup
+        self.assertIn('class="set-table ep-table"', s_html)
+        self.assertIn('<colgroup><col style="width:42%"><col style="width:20%"><col style="width:22%"><col style="width:16%"></colgroup>', s_html)
+        self.assertIn(".set-table.ep-table { table-layout: fixed; }", s_html)
+        # 2. Greyed-out disabled row styling & expanded WebRTC local-only/privacy guards
+        self.assertIn("filter: grayscale(0.55);", s_html)
+        self.assertIn("pointer-events: none; cursor: not-allowed;", s_html)
+        for k in ("dl_limit", "ul_limit", "max_peers", "require_crypto", "seed_ratio", "sequential", "privacy_kill_switch", "tor_socks5_proxy"):
+            self.assertIn(f"'{k}'", s_html)
+        # 3. open_folder_target supports custom download_dir and parent fallback without Linux '--' flag
+        with tempfile.TemporaryDirectory() as tmp:
+            work_dir = os.path.join(tmp, "work")
+            custom_dl = os.path.join(tmp, "custom_dl")
+            os.makedirs(work_dir, exist_ok=True)
+            os.makedirs(custom_dl, exist_ok=True)
+            state_dir = os.path.join(tmp, "state")
+            os.makedirs(state_dir, exist_ok=True)
+
+            class _FakeMgr:
+                lock = __import__("threading").Lock()
+                jobs = {}
+                history = [{"id": "h1", "save_path": os.path.join(custom_dl, "pending_sub")}]
+                settings = {"download_dir": custom_dl}
+
+            with mock.patch.dict(cfg.CONFIG, {"WORK_DIR": work_dir, "STATE_DIR": state_dir}):
+                with mock.patch("app.engine.helpers.subprocess.Popen") as popen_mock:
+                    res = open_folder_target(_FakeMgr(), job_id="h1")
+                    self.assertTrue(res.get("ok"), res)
+                    self.assertEqual(os.path.realpath(res["folder"]), os.path.realpath(custom_dl))
+                    if popen_mock.called:
+                        cmd = popen_mock.call_args[0][0]
+                        if cmd and cmd[0] == "xdg-open":
+                            self.assertNotIn("--", cmd)
+
+        # 4. Battery rows stay rendered (data-battery-only) for browser getBattery() fallback on laptops, and Android has malware confirmation
+        self.assertIn('data-setting-row="min_battery_percent"', s_html)
+        self.assertIn('navigator.getBattery', s_html)
+        kt = Path("android/app/src/main/java/com/kyoko/app/ui/KyokoAppRoot.kt").read_text(encoding="utf-8")
+        self.assertIn("pendingMalwareConfirm", kt)
+        self.assertIn("runWithMalwareConfirm", kt)
+        self.assertIn('title = "Malware detected"', kt)
+
     def test_library_date_comma_dot_plural_and_aligned_columns(self):
         html = render_history_page(_DummyManager(), 6888, "tok")
         self.assertNotIn("el('libList').innerHTML = libSkelHtml", html)

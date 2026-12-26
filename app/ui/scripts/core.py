@@ -459,10 +459,10 @@ CORE_JS_PART2 = r"""
     }
   }
   function selRenderOptions(st, pop) {
-    var key = Array.prototype.map.call(st.sel.options, function (o) { return o.value + '|' + o.text + '|' + (o.disabled ? 1 : 0); }).join('\n');
+    var key = Array.prototype.map.call(st.sel.options, function (o) { return o.value + '|' + o.text + '|' + (o.disabled ? 1 : 0) + '|' + (o.hidden ? 1 : 0); }).join('\n');
     if (pop.__stRef === st && pop.__optsKey === key) {
-      Array.prototype.forEach.call(pop.children, function (d, idx) {
-        var o = st.sel.options[idx];
+      Array.prototype.forEach.call(pop.children, function (d) {
+        var o = st.sel.options[Number(d.getAttribute('data-i'))];
         if (o) d.classList.toggle('selected', !!o.selected);
       });
       return;
@@ -470,6 +470,7 @@ CORE_JS_PART2 = r"""
     pop.innerHTML = '';
     pop.__stRef = st; pop.__optsKey = key;
     Array.prototype.forEach.call(st.sel.options, function (o, idx) {
+      if (o.hidden) return;
       var d = document.createElement('div'); d.className = 'kdd-opt' + (o.selected ? ' selected' : '');
       d.setAttribute('role', 'option'); d.setAttribute('data-i', idx);
       if (o.disabled) d.setAttribute('aria-disabled', 'true');

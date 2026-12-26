@@ -213,12 +213,11 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 14px 14px 20px; border-bottom: 1px solid var(--border-hairline); }
 .drawer-title { min-width: 0; font-family: var(--font-display); font-size: 22px; font-weight: 500; letter-spacing: -0.01em; }
 .drawer-title span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.drawer-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 24px; }
+.drawer-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 16px 20px 24px; }
 .sr-top { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 0; }
 .sr-top .drawer-head { padding: 0; border: 0; }
 .sr-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
 .sr-filters > select, .sr-filters > .kdd, .sr-filters > .ky-sel, .sr-filters > .sr-tool-btn { width: 100% !important; min-width: 0; height: 34px; box-sizing: border-box; }
-.sr-filters > .sr-tool-btn { grid-column: 1 / -1; }
 .kdd.hidden, .sr-filters .kdd.hidden, .sr-filters .hidden { display: none !important; }
 .sr-filters .ky-sel-btn { width: 100%; height: 34px; }
 .ws-upd-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 14px; margin-bottom: 14px; border-radius: var(--rad-md); background: color-mix(in srgb, var(--accent-brand) 10%, var(--bg-surface-1)); border: 1px solid color-mix(in srgb, var(--accent-brand) 30%, var(--border-subtle)); font-size: 13px; color: var(--ink-primary); animation: kToast 220ms var(--ease); }
@@ -284,6 +283,9 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .insp-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; padding: 11px 0; border-bottom: 1px solid var(--border-hairline); font-size: 13.5px; }
 .insp-row > span:first-child { color: var(--ink-muted); flex: none; }
 .insp-row > :last-child { min-width: 0; max-width: 68%; text-align: right; overflow-wrap: anywhere; word-break: break-word; }
+.insp-finding { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--rad-md); background: var(--bg-surface-1); border: 1px solid var(--border-hairline); min-width: 0; }
+.insp-finding-file { font-family: var(--font-mono); font-size: 12px; color: var(--ink-primary); overflow-wrap: anywhere; word-break: break-word; line-height: 1.45; }
+.insp-finding-reason { font-size: 12.5px; color: var(--status-err, var(--ink-secondary)); overflow-wrap: anywhere; line-height: 1.4; }
 .insp-file { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-radius: var(--rad-sm); font-size: 13px; cursor: pointer; }
 .insp-file:hover { background: var(--hover); }
 .insp-file .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

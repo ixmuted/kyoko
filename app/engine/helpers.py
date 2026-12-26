@@ -760,9 +760,11 @@ def get_system_battery_status():
 
             st = _SystemPowerStatus()
             if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(st)):
-                no_batt = (st.BatteryFlag & 128) != 0 or st.BatteryLifePercent == 255
+                # BatteryFlag bit 128 (0x80) explicitly means 'No system battery'; 255 means unknown status.
+                # Do not treat BatteryLifePercent == 255 alone as 'no battery' (some laptops with charge-limit drivers report 255 briefly).
+                no_batt = (st.BatteryFlag != 255 and (st.BatteryFlag & 128) != 0) or (st.BatteryFlag == 255 and st.BatteryLifePercent == 255)
                 if not no_batt:
-                    pct = max(0, min(100, int(st.BatteryLifePercent)))
+                    pct = None if st.BatteryLifePercent == 255 else max(0, min(100, int(st.BatteryLifePercent)))
                     charging = (st.ACLineStatus == 1) or ((st.BatteryFlag & 8) != 0)
                     return {"has_battery": True, "percent": pct, "charging": charging, "on_battery": not charging}
         except Exception:
@@ -774,14 +776,30 @@ def get_system_battery_status():
             ps_root = "/sys/class/power_supply"
             if os.path.isdir(ps_root):
                 for entry in sorted(os.listdir(ps_root)):
-                    if not entry.startswith("BAT"):
-                        continue
                     bdir = os.path.join(ps_root, entry)
-                    cap_path = os.path.join(bdir, "capacity")
-                    if not os.path.isfile(cap_path):
+                    if not os.path.isdir(bdir):
                         continue
-                    with open(cap_path, "r", encoding="utf-8", errors="ignore") as f:
-                        pct = max(0, min(100, int(f.read().strip())))
+                    # Skip peripheral batteries (Bluetooth mice/keyboards/styluses) whose scope is 'Device'
+                    scope_path = os.path.join(bdir, "scope")
+                    if os.path.isfile(scope_path):
+                        with open(scope_path, "r", encoding="utf-8", errors="ignore") as f:
+                            if f.read().strip().lower() == "device":
+                                continue
+                    is_batt = entry.upper().startswith(("BAT", "CMB")) or entry.lower().startswith(("sbs-", "macsmc-battery", "qcom-battmgr"))
+                    type_path = os.path.join(bdir, "type")
+                    if not is_batt and os.path.isfile(type_path):
+                        with open(type_path, "r", encoding="utf-8", errors="ignore") as f:
+                            is_batt = f.read().strip().lower() == "battery"
+                    if not is_batt:
+                        continue
+                    cap_path = os.path.join(bdir, "capacity")
+                    pct = None
+                    if os.path.isfile(cap_path):
+                        try:
+                            with open(cap_path, "r", encoding="utf-8", errors="ignore") as f:
+                                pct = max(0, min(100, int(f.read().strip())))
+                        except Exception:
+                            pct = None
                     status_str = ""
                     st_path = os.path.join(bdir, "status")
                     if os.path.isfile(st_path):
@@ -880,39 +898,56 @@ def upgrade_magnet_metadata_async(mgr, job_id, uri, opts):
 
 
 def open_folder_target(mgr, path=None, job_id=None):
-    """Safely reveal a downloaded file/folder strictly within WORK_DIR in the OS file manager."""
+    """Safely reveal a downloaded file/folder strictly within WORK_DIR or configured download_dir."""
     target = str(path or "").strip()
     if not target and job_id:
         with mgr.lock:
             j = mgr.jobs.get(job_id)
             if j:
                 target = j.get("save_path") or j.get("job_dir") or j.get("save_dir") or ""
+            else:
+                h = next((x for x in (mgr.history or []) if str(x.get("id")) == str(job_id)), None)
+                if h:
+                    target = h.get("save_path") or ""
+    dl_cfg = ""
+    try:
+        dl_cfg = str((mgr.settings or {}).get("download_dir") or "").strip()
+    except Exception:
+        dl_cfg = ""
     if not target:
-        target = CONFIG["WORK_DIR"]
+        target = dl_cfg or CONFIG["WORK_DIR"]
     expanded = os.path.expanduser(target)
     if os.path.islink(expanded):
         return {"ok": False, "error": "Symlinks are not permitted."}
     real_t = os.path.realpath(expanded)
     work_root = os.path.realpath(CONFIG["WORK_DIR"])
+    allowed_roots = [work_root]
+    if dl_cfg:
+        dl_real = os.path.realpath(os.path.expanduser(dl_cfg))
+        if dl_real not in allowed_roots:
+            allowed_roots.append(dl_real)
+    matched_root = next((r for r in allowed_roots if is_within_dir(real_t, r)), None)
     state_root = os.path.realpath(CONFIG["STATE_DIR"])
-    if not is_within_dir(real_t, work_root):
+    if not matched_root:
         return {"ok": False, "error": "Path outside download workspace."}
     if is_within_dir(real_t, state_root):
         return {"ok": False, "error": "Access to app state directory is blocked."}
     try:
-        rel = os.path.relpath(real_t, work_root)
+        rel = os.path.relpath(real_t, matched_root)
         if rel != "." and any(part.startswith(".") for part in rel.split(os.sep)):
             return {"ok": False, "error": "Hidden files and folders are blocked."}
     except ValueError:
         return {"ok": False, "error": "Path outside download workspace."}
     folder = real_t if os.path.isdir(real_t) else os.path.dirname(real_t)
-    if not is_within_dir(folder, work_root):
-        folder = work_root
+    while folder and not os.path.isdir(folder) and is_within_dir(folder, matched_root) and folder != matched_root:
+        folder = os.path.dirname(folder)
+    if not is_within_dir(folder, matched_root) or not os.path.isdir(folder):
+        folder = matched_root if os.path.isdir(matched_root) else work_root
     opened = False
     if os.path.isdir(folder):
         try:
             if sys.platform.startswith("linux") and shutil.which("xdg-open"):
-                subprocess.Popen(["xdg-open", "--", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.Popen(["xdg-open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 opened = True
             elif sys.platform == "darwin":
                 subprocess.Popen(["open", "--", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -923,7 +958,7 @@ def open_folder_target(mgr, path=None, job_id=None):
         except Exception:
             opened = False
     dl_url = ""
-    if os.path.isfile(real_t) and is_within_dir(real_t, work_root):
+    if os.path.isfile(real_t) and is_within_dir(real_t, matched_root):
         b64p = base64.urlsafe_b64encode(real_t.encode("utf-8")).decode("ascii").rstrip("=")
         dl_url = f"/download?p={b64p}"
     return {"ok": True, "path": real_t, "folder": folder, "exists": os.path.exists(real_t), "opened": opened, "download_url": dl_url}
