@@ -604,7 +604,7 @@ class SearchCoreMixin:
             lk = _CACHE_FALLBACK_LOCK
         return lk
 
-    def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, max_seeders=0, seeders_mode="auto", use_regex=False, sort_by="seeders", no_cache=False):
+    def search_torrents_paged(self, query, source="all", page=1, page_size=12, min_seeders=0, max_seeders=0, seeders_mode="auto", use_regex=False, sort_by="default", no_cache=False):
         """Multi-source parallel search across 13 public torrent indexes and Custom URLs."""
         q = sanitize_search_query(query)
         if not q:
@@ -978,8 +978,10 @@ class SearchCoreMixin:
                     hi = [x for x in out if int(x.get("seeders") or 0) >= dyn_floor]
                     if hi:
                         out = hi
-            sb = str(sort_by or "seeders").lower()
-            if sb == "size":
+            sb = str(sort_by or "default").lower()
+            if sb in ("default", "none", ""):
+                pass
+            elif sb == "size":
                 out.sort(key=lambda x: (int(x.get("size") or 0), int(x.get("seeders") or 0)), reverse=True)
             elif sb == "size_asc":
                 out.sort(key=lambda x: (int(x.get("size") or 0), -int(x.get("seeders") or 0)))
@@ -989,7 +991,7 @@ class SearchCoreMixin:
                 out.sort(key=lambda x: (int(x.get("leechers") or 0), int(x.get("seeders") or 0)), reverse=True)
             elif sb == "name":
                 out.sort(key=lambda x: str(x.get("name") or "").lower())
-            else:
+            elif sb == "seeders":
                 out.sort(key=lambda x: (int(x.get("seeders") or 0), int(x.get("size") or 0)), reverse=True)
             return out
 

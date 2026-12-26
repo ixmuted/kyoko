@@ -169,7 +169,8 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
     def test_web_search_split_peer_sort_and_custom_url_row(self):
         html = build_ui_html(6888, "tok", settings=_DummyManager().settings)
         self.assertIn('id="sPeerSort"', html)
-        self.assertIn('<option value="seeders" selected>Most seeders</option>', html)
+        self.assertIn('<option value="default" selected>Default</option>', html)
+        self.assertIn('<option value="default">Default</option>', html)
         self.assertIn('<option value="seeders_asc">Fewest seeders</option>', html)
         self.assertIn('<option value="leechers">Most peers</option>', html)
         # Desktop .sr-filters row 2 splits left=#sPeerSort, right=#sUrlBtn (no full-span grid-column)

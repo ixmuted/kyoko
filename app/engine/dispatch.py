@@ -149,7 +149,7 @@ def dispatch_api(manager, endpoint, payload):
                     max_seeders=payload.get("max_seeders", 0),
                     seeders_mode=payload.get("seeders_mode", "auto"),
                     use_regex=bool(payload.get("regex", False)),
-                    sort_by=payload.get("sort_by", "seeders"),
+                    sort_by=payload.get("sort_by", "default"),
                     no_cache=bool(payload.get("no_cache", False)),
                 )
             elif act == "get_history":

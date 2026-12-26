@@ -149,7 +149,7 @@ fun SearchTorrentsSheet(
         val valid = BuiltinIndexers.any { it.first == defaultSource } || defaultSource.startsWith("custom:")
         mutableStateOf(if (valid) defaultSource else "all")
     }
-    var sortBy by remember { mutableStateOf("seeders") }
+    var sortBy by remember { mutableStateOf("default") }
     var typeFilter by remember { mutableStateOf("all") }
     var seedersMode by remember(defaultMinSeeders) { mutableStateOf(if (defaultMinSeeders > 0) "min" else "auto") }
     var seedersValue by remember(defaultMinSeeders) { mutableIntStateOf(if (defaultMinSeeders > 0) defaultMinSeeders else 25) }
@@ -207,12 +207,14 @@ fun SearchTorrentsSheet(
             else -> typeMatched
         }
         when (sortBy) {
+            "default", "" -> filtered
             "size" -> filtered.sortedWith(compareByDescending<SearchResultUi> { it.sizeBytes }.thenByDescending { it.seeders })
             "size_asc" -> filtered.sortedWith(compareBy<SearchResultUi> { it.sizeBytes }.thenByDescending { it.seeders })
             "seeders_asc" -> filtered.sortedWith(compareBy<SearchResultUi> { it.seeders }.thenByDescending { it.sizeBytes })
             "leechers" -> filtered.sortedWith(compareByDescending<SearchResultUi> { it.leechers }.thenByDescending { it.seeders })
             "name" -> filtered.sortedBy { it.name.lowercase() }
-            else -> filtered.sortedWith(compareByDescending<SearchResultUi> { it.seeders }.thenByDescending { it.sizeBytes })
+            "seeders" -> filtered.sortedWith(compareByDescending<SearchResultUi> { it.seeders }.thenByDescending { it.sizeBytes })
+            else -> filtered
         }
     }
 
@@ -451,14 +453,15 @@ fun SearchTorrentsSheet(
                             val sortLabel = when (sortBy) {
                                 "size" -> "Largest"
                                 "size_asc" -> "Smallest"
+                                "seeders" -> "Seeders"
                                 "seeders_asc" -> "Fewest"
                                 "leechers" -> "Peers"
                                 "name" -> "Name"
-                                else -> "Seeders"
+                                else -> "Default"
                             }
                             EqualChip(
                                 label = sortLabel,
-                                active = sortBy != "seeders",
+                                active = sortBy != "default",
                                 icon = KyokoIconName.SortLines,
                                 onClick = { sortMenuOpen = true },
                             )
@@ -466,6 +469,7 @@ fun SearchTorrentsSheet(
                                 expanded = sortMenuOpen,
                                 onDismissRequest = { sortMenuOpen = false },
                                 items = listOf(
+                                    KyokoMenuItem("default", "Default", selected = sortBy == "default") { sortBy = "default" },
                                     KyokoMenuItem("seeders", "Most seeders", selected = sortBy == "seeders") { sortBy = "seeders" },
                                     KyokoMenuItem("seeders_asc", "Fewest seeders", selected = sortBy == "seeders_asc") { sortBy = "seeders_asc" },
                                     KyokoMenuItem("leechers", "Most peers", selected = sortBy == "leechers") { sortBy = "leechers" },

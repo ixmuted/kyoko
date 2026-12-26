@@ -1743,10 +1743,11 @@ DASH_JS_DRAWERS = r"""
     closeSearchMenus();
     if (el('sSource').value.indexOf('custom:') === 0 || (sInput && sInput.value.trim())) runSearch(1, { recordHistory: false });
   });
-  var sActiveSort = 'seeders';
+  var sActiveSort = 'default';
   var PEER_SORTS = ['seeders', 'seeders_asc', 'leechers'];
   var SIZE_NAME_SORTS = ['size', 'size_asc', 'name'];
   var SORT_LABELS = {
+    default: 'Default',
     seeders: 'Most seeders',
     seeders_asc: 'Fewest seeders',
     leechers: 'Most peers',
@@ -1757,24 +1758,25 @@ DASH_JS_DRAWERS = r"""
   function getActiveSearchSort() {
     if (SORT_LABELS[sActiveSort]) return sActiveSort;
     var pv = el('sPeerSort') ? el('sPeerSort').value : '';
-    if (PEER_SORTS.indexOf(pv) > -1) return pv;
+    if (pv === 'default' || PEER_SORTS.indexOf(pv) > -1) return pv;
     var sv = el('sSort') ? el('sSort').value : '';
-    if (SIZE_NAME_SORTS.indexOf(sv) > -1) return sv;
-    return 'seeders';
+    if (sv === 'default' || SIZE_NAME_SORTS.indexOf(sv) > -1) return sv;
+    return 'default';
   }
   function applySearchSort(val) {
-    var clean = SORT_LABELS[val] ? val : 'seeders';
+    var clean = SORT_LABELS[val] ? val : 'default';
     sActiveSort = clean;
+    var isDefault = clean === 'default';
     var isPeer = PEER_SORTS.indexOf(clean) > -1;
     if (el('sPeerSort')) {
-      el('sPeerSort').value = isPeer ? clean : '';
+      el('sPeerSort').value = isDefault ? 'default' : (isPeer ? clean : '');
       if (window.refreshSelect) window.refreshSelect(el('sPeerSort'));
     }
     if (el('sSort')) {
-      el('sSort').value = isPeer ? '' : clean;
+      el('sSort').value = (isDefault || isPeer) ? '' : clean;
       if (window.refreshSelect) window.refreshSelect(el('sSort'));
     }
-    if (el('sSortLabel')) el('sSortLabel').textContent = SORT_LABELS[clean] || 'Most seeders';
+    if (el('sSortLabel')) el('sSortLabel').textContent = SORT_LABELS[clean] || 'Default';
     if (el('sSortMenu')) el('sSortMenu').querySelectorAll('[data-sort-val]').forEach(function (o) {
       var on = o.getAttribute('data-sort-val') === clean;
       o.classList.toggle('is-active', on);
@@ -1849,7 +1851,7 @@ DASH_JS_DRAWERS = r"""
     tab = savedUi.tab;
     $$('[data-tab]').forEach(function (b) { var on = b.dataset.tab === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
   }
-  applySearchSort(savedUi.sSort || 'seeders');
+  applySearchSort(savedUi.sSort || 'default');
   if (savedUi.sSeedersMode && ['auto', 'min', 'max'].indexOf(savedUi.sSeedersMode) > -1 && el('sSeedersMode')) el('sSeedersMode').value = savedUi.sSeedersMode;
   if (savedUi.sSeeders && el('sSeeders')) el('sSeeders').value = String(savedUi.sSeeders);
   document.addEventListener('click', function (e) {

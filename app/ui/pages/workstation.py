@@ -45,9 +45,10 @@ def _drawers_html():
         <div class="ky-dd-menu" id="sSourceMenu" role="listbox" hidden></div>
       </div>
       <div class="ky-dd" id="sSortDd">
-        <button type="button" class="ky-dd-trigger" id="sSortBtn" aria-haspopup="listbox" aria-expanded="false"><span class="ky-dd-label" id="sSortLabel">Most seeders</span><span class="ky-dd-chev">{icon("chevron-down", 15)}</span></button>
+        <button type="button" class="ky-dd-trigger" id="sSortBtn" aria-haspopup="listbox" aria-expanded="false"><span class="ky-dd-label" id="sSortLabel">Default</span><span class="ky-dd-chev">{icon("chevron-down", 15)}</span></button>
         <div class="ky-dd-menu" id="sSortMenu" role="listbox" hidden>
-          <button type="button" class="ky-dd-opt is-active" role="option" aria-selected="true" data-sort-val="seeders"><span>Most seeders</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt is-active" role="option" aria-selected="true" data-sort-val="default"><span>Default</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
+          <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-sort-val="seeders"><span>Most seeders</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
           <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-sort-val="seeders_asc"><span>Fewest seeders</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
           <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-sort-val="leechers"><span>Most peers</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
           <button type="button" class="ky-dd-opt" role="option" aria-selected="false" data-sort-val="size"><span>Largest first</span><span class="ky-dd-check">{icon("check", 16)}</span></button>
@@ -75,13 +76,15 @@ def _drawers_html():
       </select>
       <select id="sSort" class="sm" aria-label="Sort search results by size or name" data-placeholder="Sort: Size / Name">
         <option value="" hidden selected>Sort: Size / Name</option>
+        <option value="default">Default</option>
         <option value="size">Sort: Largest</option>
         <option value="size_asc">Sort: Smallest</option>
         <option value="name">Sort: Name (A-Z)</option>
       </select>
       <select id="sPeerSort" class="sm" aria-label="Sort search results by seeders or peers" data-placeholder="Seeders &amp; Peers">
         <option value="" hidden>Seeders &amp; Peers</option>
-        <option value="seeders" selected>Most seeders</option>
+        <option value="default" selected>Default</option>
+        <option value="seeders">Most seeders</option>
         <option value="seeders_asc">Fewest seeders</option>
         <option value="leechers">Most peers</option>
       </select>

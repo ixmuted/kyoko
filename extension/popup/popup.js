@@ -277,7 +277,7 @@ const HubAPI = {
       action: "search",
       query: q,
       source: opts.source || "all",
-      sort_by: opts.sort_by || "seeders",
+      sort_by: opts.sort_by || "default",
       page,
       page_size: 12,
       seeders_mode: sMode,
@@ -334,7 +334,7 @@ async function standaloneSearch(query, opts = {}) {
   const q = String(query || "").trim();
   const enc = encodeURIComponent(q);
   const srcFilter = String(opts.source || "all").toLowerCase();
-  const sortBy = String(opts.sort_by || "seeders").toLowerCase();
+  const sortBy = String(opts.sort_by || "default").toLowerCase();
   const sMode = ["auto", "min", "max"].includes(opts.seeders_mode) ? opts.seeders_mode : "auto";
   const sVal = Math.max(0, Number(opts.seeders_val) || 0);
 
@@ -643,7 +643,7 @@ async function standaloneSearch(query, opts = {}) {
     size_asc: (a, b) => (a.size || 0) - (b.size || 0),
     name: (a, b) => String(a.name || "").localeCompare(String(b.name || "")),
   };
-  merged.sort(sorters[sortBy] || sorters.seeders);
+  if (sortBy !== "default" && sortBy !== "" && sorters[sortBy]) merged.sort(sorters[sortBy]);
   return { ok: true, results: merged.slice(0, 60), has_more: false, webrtc_only: true };
 }
 
@@ -1102,7 +1102,7 @@ function renderSearchResultsList() {
 }
 
 function getSearchOpts() {
-  return { source: "all", sort_by: "seeders", seeders_mode: "auto", seeders_val: 0 };
+  return { source: "all", sort_by: "default", seeders_mode: "auto", seeders_val: 0 };
 }
 
 async function runSearch(page = 1) {
