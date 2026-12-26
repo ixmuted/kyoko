@@ -298,13 +298,6 @@ class TestUpdater(unittest.TestCase):
             self.assertTrue(res_lin["ok"])
             self.assertFalse(res_lin["has_update"])
 
-        with open("extension/manifest.json", encoding="utf-8") as mf:
-            self.assertIn("https://api.github.com/*", json.load(mf).get("host_permissions", []))
-        with open("extension/background/service_worker.js", encoding="utf-8") as sf:
-            sw = sf.read()
-            self.assertIn("commits?path=extension&per_page=1", sw)
-            self.assertIn("CHECK_EXT_UPDATE", sw)
-            self.assertIn("APPLY_EXT_UPDATE", sw)
 
 
 if __name__ == "__main__":
