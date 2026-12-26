@@ -625,6 +625,7 @@ function normalizeEngineMode(val) {
 }
 
 function renderModeUI() {
+  renderTokenStatus();
   const foot = $("footMode");
   if (!foot) return;
   if (!state.online) {
@@ -642,8 +643,18 @@ function syncOnlineUi() {
   if (ico) ico.hidden = navigator.onLine !== false;
 }
 
+function renderTokenStatus() {
+  const st = $("tokStatus");
+  if (!st) return;
+  if (state.token) {
+    st.textContent = state.online ? "Auto-paired · Encrypted (locked)" : "Saved · Encrypted (locked)";
+  } else {
+    st.textContent = "Not paired — start local Kyoko";
+  }
+}
 function syncConnSaveVisibility() {
-  const dirty = (Number($("cfgPort").value) || 6888) !== state.port || $("cfgToken").value.trim() !== state.token;
+  const typedTok = $("cfgToken") ? $("cfgToken").value.trim() : "";
+  const dirty = (Number($("cfgPort").value) || 6888) !== state.port || typedTok.length > 0;
   $("connSaveRow").hidden = !dirty;
 }
 
@@ -803,7 +814,7 @@ async function trySilentAutoPair(force = false) {
       state.pairBackoffUntil = 0;
       const wasDirty = !$("connSaveRow").hidden;
       state.port = normalizePort(res.port); state.token = String(res.token || "").trim();
-      if (!wasDirty) { $("cfgPort").value = String(state.port); $("cfgToken").value = state.token; syncConnSaveVisibility(); }
+      if (!wasDirty) { $("cfgPort").value = String(state.port); if ($("cfgToken")) $("cfgToken").value = ""; syncConnSaveVisibility(); } renderTokenStatus();
       return true;
     }
   } catch (_e) {
@@ -1208,7 +1219,7 @@ async function init() {
   state.theme = String(stored.theme || "system");
   state.webrtcQueue = Array.isArray(stored.webrtcQueue) ? stored.webrtcQueue : [];
 
-  $("cfgPort").value = String(state.port); $("cfgToken").value = state.token; $("cfgIntercept").checked = state.autoIntercept;
+  $("cfgPort").value = String(state.port); if ($("cfgToken")) $("cfgToken").value = ""; $("cfgIntercept").checked = state.autoIntercept; renderTokenStatus();
   syncConnSaveVisibility(); applyTheme(state.theme); renderModeUI(); renderSearchIdle();
   sysLightMq.addEventListener("change", () => { if (state.theme === "system") applyTheme("system"); });
 
@@ -1223,7 +1234,7 @@ async function init() {
       }
       if (changes.token) {
         state.token = String(changes.token.newValue || "").trim();
-        if (!wasDirty) $("cfgToken").value = state.token;
+        renderTokenStatus();
       }
       if (changes.autoIntercept) {
         state.autoIntercept = Boolean(changes.autoIntercept.newValue);
@@ -1278,12 +1289,29 @@ async function init() {
   });
 
   if ($("cfgToken")) $("cfgToken").type = "password";
+  if ($("btnManualTok")) $("btnManualTok").addEventListener("click", () => {
+    const w = $("tokEditWrap");
+    if (!w) return;
+    w.hidden = !w.hidden;
+    if (!w.hidden && $("cfgToken")) { $("cfgToken").value = ""; $("cfgToken").focus(); }
+    else if ($("cfgToken")) { $("cfgToken").value = ""; syncConnSaveVisibility(); }
+  });
+  if ($("btnRepairTok")) $("btnRepairTok").addEventListener("click", async () => {
+    const b = $("btnRepairTok");
+    b.disabled = true;
+    const ok = await trySilentAutoPair(true);
+    b.disabled = false;
+    renderTokenStatus();
+    if (ok) { showToast("Re-paired with local Kyoko", "ok"); pollHub(); }
+    else showToast("Local Kyoko not detected on port " + state.port, "err");
+  });
   $("cfgPort").addEventListener("input", syncConnSaveVisibility);
   $("cfgToken").addEventListener("input", syncConnSaveVisibility);
   if ($("btnCancelCfg")) {
     $("btnCancelCfg").addEventListener("click", () => {
       $("cfgPort").value = String(state.port);
-      $("cfgToken").value = state.token;
+      if ($("cfgToken")) $("cfgToken").value = "";
+      if ($("tokEditWrap")) $("tokEditWrap").hidden = true;
       syncConnSaveVisibility();
     });
   }
@@ -1295,9 +1323,14 @@ async function init() {
       return;
     }
     state.port = rawPort;
-    state.token = $("cfgToken").value.trim(); $("cfgPort").value = String(state.port);
+    const newTok = $("cfgToken") ? $("cfgToken").value.trim() : "";
+    if (newTok) state.token = newTok;
+    $("cfgPort").value = String(state.port);
+    if ($("cfgToken")) $("cfgToken").value = "";
+    if ($("tokEditWrap")) $("tokEditWrap").hidden = true;
     state.pairFailCount = 0; state.pairBackoffUntil = 0;
     await chrome.storage.local.set({ port: state.port, token: state.token });
+    renderTokenStatus();
     syncConnSaveVisibility();
     chrome.runtime.sendMessage({ type: "REFRESH_BADGE" }).catch(() => {});
     showToast("Connection saved", "ok");

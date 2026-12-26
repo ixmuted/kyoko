@@ -84,11 +84,18 @@
               <input id="cfgPort" class="input mono port-input" type="number" min="1024" max="65535" value="6888" aria-label="Local port">
             </div>
             <div class="set-row col">
-              <div class="set-row-main">
-                <label class="set-label" for="cfgToken">RPC auth token</label>
+              <div class="set-row-main" style="display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px">
+                <div>
+                  <span class="set-label">RPC auth token</span>
+                  <span id="tokStatus" class="set-desc">Not paired</span>
+                </div>
+                <div style="display:flex;gap:6px;flex:none">
+                  <button id="btnRepairTok" class="btn sm" type="button">Re-pair</button>
+                  <button id="btnManualTok" class="btn sm" type="button">Set</button>
+                </div>
               </div>
-              <div class="tok-wrap">
-                <input id="cfgToken" class="input mono" type="password" placeholder="Auto-paired (hidden for security)" autocomplete="off" aria-label="RPC auth token">
+              <div id="tokEditWrap" class="tok-wrap" hidden>
+                <input id="cfgToken" class="input mono" type="password" placeholder="Paste new RPC token…" autocomplete="off" aria-label="RPC auth token">
               </div>
             </div>
             <div id="connSaveRow" class="set-row acts" hidden>

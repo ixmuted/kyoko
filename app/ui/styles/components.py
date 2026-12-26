@@ -218,6 +218,7 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .sr-top .drawer-head { padding: 0; border: 0; }
 .sr-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
 .sr-filters > select, .sr-filters > .kdd, .sr-filters > .ky-sel, .sr-filters > .sr-tool-btn { width: 100% !important; min-width: 0; height: 34px; box-sizing: border-box; }
+.sr-filters .kdd-label.ph { color: var(--ink-primary); }
 .kdd.hidden, .sr-filters .kdd.hidden, .sr-filters .hidden { display: none !important; }
 .sr-filters .ky-sel-btn { width: 100%; height: 34px; }
 .ws-upd-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 14px; margin-bottom: 14px; border-radius: var(--rad-md); background: color-mix(in srgb, var(--accent-brand) 10%, var(--bg-surface-1)); border: 1px solid color-mix(in srgb, var(--accent-brand) 30%, var(--border-subtle)); font-size: 13px; color: var(--ink-primary); animation: kToast 220ms var(--ease); }
@@ -229,7 +230,7 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .ws-upd-sub { font-size: 12px; color: var(--ink-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-upd-acts { display: flex; align-items: center; gap: 6px; flex: none; }
 @media (max-width: 640px) { .ws-upd-banner { flex-wrap: wrap; } .ws-upd-sub { white-space: normal; } .ws-upd-acts { width: 100%; justify-content: flex-end; } }
-.sr-tool-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-width: 0; height: 34px; padding: 0 12px; border: 1px solid var(--border-subtle); border-radius: var(--rad-md); background: var(--bg-surface-1); color: var(--ink-secondary); font-family: inherit; font-size: 12.5px; font-weight: 500; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease); }
+.sr-tool-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-width: 0; height: 34px; padding: 0 12px; border: 1px solid var(--border-medium); border-radius: var(--rad-md); background: var(--bg-surface-1); color: var(--ink-primary); font-family: inherit; font-size: 12.5px; font-weight: 500; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease); }
 .sr-tool-btn .ico { flex: none; opacity: 0.85; }
 .sr-tool-btn:hover { background: var(--hover); border-color: var(--border-strong); color: var(--ink-primary); }
 .sr-tool-btn:focus-visible { outline: none; border-color: var(--accent-focus); box-shadow: 0 0 0 3px var(--accent-focus-soft); }
