@@ -642,21 +642,80 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
     }
 }
 
-private fun friendlyError(raw: String?, fallback: String): String {
+internal fun extractConciseErrorCause(raw: String): String? {
+    var detail = raw.trim()
+    val colonIdx = detail.indexOf(':')
+    if (colonIdx in 1..28) {
+        val prefix = detail.substring(0, colonIdx).trim()
+        if (!prefix.contains(' ') ||
+            prefix.equals("Fetch failed", ignoreCase = true) ||
+            prefix.equals("Read failed", ignoreCase = true)
+        ) {
+            detail = detail.substring(colonIdx + 1).trim()
+        }
+    }
+    detail = detail.replace(
+        Regex("""(?i)error sending request for url \([^)]*\)\s*:?\s*"""),
+        "",
+    ).trim()
+    val wrapperPrefix = Regex("""(?i)^(client error \([^)]*\)|error trying to connect|tcp connect error)\s*:\s*""")
+    while (true) {
+        val next = detail.replace(wrapperPrefix, "").trim()
+        if (next == detail) break
+        detail = next
+    }
+    detail = detail.trim(':', ' ', '\n', '\r', '\t')
+    if (detail.isEmpty()) return null
+    return if (detail.length > 140) detail.take(137).trimEnd() + "..." else detail
+}
+
+internal fun friendlyError(raw: String?, fallback: String): String {
     val msg = raw?.trim().orEmpty()
     if (msg.isEmpty()) return fallback
     val low = msg.lowercase()
     val sourcePrefix = msg.substringBefore(":", "").trim().takeIf {
         it.isNotEmpty() && it.length <= 28 && !it.contains(' ') && msg.contains(':')
     }
+    if ("ssrf" in low ||
+        "blocked non-public" in low ||
+        "blocked internal" in low ||
+        "blocked localhost" in low ||
+        "returned http " in low
+    ) {
+        return msg
+    }
+    val cause = extractConciseErrorCause(msg)
     return when {
         "timed out" in low || "timeout" in low ->
-            if (sourcePrefix != null) "$sourcePrefix timed out — try switching to All or retry."
-            else "Request timed out — please try again."
+            if (sourcePrefix != null) {
+                if (cause != null && !cause.equals("operation timed out", ignoreCase = true)) {
+                    "$sourcePrefix timed out — $cause"
+                } else {
+                    "$sourcePrefix timed out — try switching to All or retry."
+                }
+            } else {
+                if (cause != null && !cause.equals("operation timed out", ignoreCase = true)) {
+                    "Request timed out — $cause"
+                } else {
+                    "Request timed out — please try again."
+                }
+            }
         "network is unreachable" in low ||
             "no route to host" in low ||
             ("no address associated" in low && sourcePrefix == null) ->
             "No internet connection — will work automatically when online."
+        "invalid peer certificate" in low ||
+            "unknownissuer" in low ||
+            "certificate" in low ||
+            "tls" in low ||
+            "ssl" in low ->
+            if (sourcePrefix != null) {
+                if (cause != null) "$sourcePrefix network TLS error — $cause"
+                else "$sourcePrefix network TLS error."
+            } else {
+                if (cause != null) "Network TLS error — $cause"
+                else "Network TLS error."
+            }
         "connection reset" in low ||
             "connection refused" in low ||
             "error sending request" in low ||
@@ -667,9 +726,11 @@ private fun friendlyError(raw: String?, fallback: String): String {
             "nodename nor servname" in low ||
             "no address associated" in low ->
             if (sourcePrefix != null) {
-                "$sourcePrefix is unreachable or blocked on this network — try All sources, DoH, or VPN."
+                if (cause != null) "$sourcePrefix is unreachable — $cause"
+                else "$sourcePrefix is unreachable or blocked on this network — try All sources, DoH, or VPN."
             } else {
-                "Source unreachable or blocked on this network — try All sources, DoH, or VPN."
+                if (cause != null) "Source unreachable — $cause"
+                else "Source unreachable or blocked on this network — try All sources, DoH, or VPN."
             }
         else -> msg
     }

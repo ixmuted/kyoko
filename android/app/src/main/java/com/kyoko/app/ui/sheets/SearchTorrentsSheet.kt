@@ -671,15 +671,29 @@ fun SearchTorrentsSheet(
                                         )
                                     }
                                     if (snap.errText.isNotBlank()) {
+                                        val sepIdx = snap.errText.indexOf(" — ")
+                                        val headline = if (sepIdx > 0) snap.errText.substring(0, sepIdx) else snap.errText
+                                        val detail = if (sepIdx > 0) snap.errText.substring(sepIdx + 3).trim() else ""
                                         Spacer(Modifier.height(10.dp))
                                         Text(
-                                            text = snap.errText,
+                                            text = headline,
                                             style = typo.caption,
                                             color = palette.inkSecondary,
                                             textAlign = TextAlign.Center,
-                                            maxLines = 3,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                        if (detail.isNotEmpty()) {
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                text = detail,
+                                                style = typo.caption,
+                                                color = palette.inkMuted,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 3,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                     Spacer(Modifier.height(16.dp))
                                     M3EPillButton(

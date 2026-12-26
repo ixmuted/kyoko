@@ -140,10 +140,98 @@ pub fn has_disallowed_scheme_prefix(s: &str) -> bool {
     !looks_like_port
 }
 
+/// Checks only explicit SSRF-dangerous ranges without blocking carrier NAT64/DNS64/464XLAT
+/// translation addresses (e.g. `100.64.0.0/10`, `192.0.0.0/24`, or public NAT64-wrapped IPv4).
+pub fn is_explicit_private_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let oct = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || oct[0] == 0
+                || v4.is_multicast()
+                || v4.is_broadcast()
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_explicit_private_ip(IpAddr::V4(v4));
+            }
+            let seg = v6.segments();
+            // 64:ff9b::/96 (RFC 6052 NAT64 well-known prefix)
+            if seg[0] == 0x0064
+                && seg[1] == 0xff9b
+                && seg[2] == 0
+                && seg[3] == 0
+                && seg[4] == 0
+                && seg[5] == 0
+            {
+                let embedded = Ipv4Addr::new(
+                    (seg[6] >> 8) as u8,
+                    (seg[6] & 0xff) as u8,
+                    (seg[7] >> 8) as u8,
+                    (seg[7] & 0xff) as u8,
+                );
+                return is_explicit_private_ip(IpAddr::V4(embedded));
+            }
+            // 64:ff9b:1::/48 (RFC 8215 NAT64 local-use prefix)
+            if seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2] == 0x0001 {
+                let embedded = Ipv4Addr::new(
+                    (seg[6] >> 8) as u8,
+                    (seg[6] & 0xff) as u8,
+                    (seg[7] >> 8) as u8,
+                    (seg[7] & 0xff) as u8,
+                );
+                return is_explicit_private_ip(IpAddr::V4(embedded));
+            }
+            let ula = (seg[0] & 0xfe00) == 0xfc00;
+            let link_local = (seg[0] & 0xffc0) == 0xfe80;
+            let imds_v6 = seg[0] == 0xfd00 && seg[1] == 0x0ec2;
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || link_local
+                || imds_v6
+                || ula
+        }
+    }
+}
+
+/// Formats a `reqwest::Error` with its underlying source chain (DNS, TLS, connect, reset, timeout)
+/// so callers and error UIs never lose the true failure reason behind "error sending request".
+pub fn format_reqwest_error(err: &reqwest::Error) -> String {
+    use std::error::Error;
+    let mut parts: Vec<String> = Vec::new();
+    let top = err.to_string();
+    if !top.is_empty() {
+        parts.push(top);
+    }
+    let mut cur = err.source();
+    while let Some(src) = cur {
+        let s = src.to_string();
+        if !s.is_empty() && !parts.iter().any(|p| p == &s || p.ends_with(&s)) {
+            parts.push(s);
+        }
+        cur = src.source();
+    }
+    let joined = parts.join(": ");
+    if joined.chars().count() > 260 {
+        let mut out: String = joined.chars().take(257).collect();
+        out.push_str("...");
+        out
+    } else {
+        joined
+    }
+}
+
 fn is_blocked_hostname(host: &str) -> bool {
     host.is_empty()
         || host == "localhost"
         || host == "localhost.localdomain"
+        || host == "metadata"
+        || host == "instance-data"
+        || host == "metadata.google.internal"
         || host.ends_with(".local")
         || host.ends_with(".internal")
         || host.ends_with(".localhost")
@@ -452,7 +540,11 @@ pub async fn read_body_limited(resp: &mut reqwest::Response, max_bytes: usize) -
         }
     }
     let mut out = Vec::new();
-    while let Some(chunk) = resp.chunk().await.map_err(|e| format!("Read failed: {e}"))? {
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("Read failed: {}", format_reqwest_error(&e)))?
+    {
         if out.len().saturating_add(chunk.len()) > max_bytes {
             return Err(format!("Response exceeds maximum allowed size ({max_bytes} bytes)."));
         }
@@ -464,8 +556,11 @@ pub async fn read_body_limited(resp: &mut reqwest::Response, max_bytes: usize) -
 /// Hardened HTTP(S) fetch helper:
 /// - When `active_proxy` is set, skips local DNS resolution, coerces SOCKS schemes to remote-DNS
 ///   variants if `force_remote_dns` is set, and fails closed if the proxy URL is invalid.
-/// - Disables automatic redirects and validates every redirect hop manually (max 5 hops),
-///   pinning resolved `SocketAddr`s on each direct hop to prevent DNS rebinding.
+/// - Validates every hop strictly without DNS (scheme, blocked internal/metadata hostnames, and
+///   literal non-public IPs) and disables automatic redirects (manual loop, max 5 hops).
+/// - Lets `reqwest`'s native platform resolver / Happy Eyeballs connect (avoiding Android
+///   5G/IPv6/NAT64 breakage from `resolve_to_addrs`), and checks `remote_addr()` before following
+///   redirects or reading the body to block explicit loopback/RFC1918/link-local/metadata/ULA IPs.
 /// - Enforces an upfront Content-Length check and streaming cumulative byte limit.
 pub async fn fetch_url_bytes_hardened(
     raw_url: &str,
@@ -480,51 +575,47 @@ pub async fn fetch_url_bytes_hardened(
     let mut current_url = raw_url.trim().to_string();
 
     for hop in 0..=MAX_HOPS {
+        if current_url
+            .as_bytes()
+            .get(..8)
+            .is_some_and(|b| b.eq_ignore_ascii_case(b"magnet:?"))
+        {
+            return Err("Only http:// and https:// URLs can be fetched.".to_string());
+        }
+        let parsed_for_join = validate_external_url_no_dns(&current_url)?;
+        let send_url = parsed_for_join.as_str().to_string();
+
         let mut builder = reqwest::Client::builder()
             .connect_timeout(timeout.min(Duration::from_secs(10)))
             .timeout(timeout)
             .user_agent(user_agent)
             .redirect(reqwest::redirect::Policy::none());
 
-        let parsed_for_join: Url;
-        let send_url: String;
-
         if !eff_proxy.is_empty() {
-            let parsed = validate_external_url_no_dns(&current_url)?;
             let px = reqwest::Proxy::all(&eff_proxy)
                 .map_err(|e| format!("Invalid proxy configuration (fail-closed): {e}"))?;
             builder = builder.proxy(px);
-            send_url = parsed.as_str().to_string();
-            parsed_for_join = parsed;
-        } else {
-            let candidate = current_url.clone();
-            let (safe, host, addrs) = tokio::task::spawn_blocking(move || {
-                validate_and_resolve_external_url(&candidate)
-            })
-            .await
-            .map_err(|e| format!("Resolver task failed: {e}"))??;
-            if safe
-                .as_bytes()
-                .get(..8)
-                .is_some_and(|b| b.eq_ignore_ascii_case(b"magnet:?"))
-            {
-                return Err("Only http:// and https:// URLs can be fetched.".to_string());
-            }
-            parsed_for_join = Url::parse(&safe).map_err(|e| format!("Invalid URL: {e}"))?;
-            if !host.is_empty() && !addrs.is_empty() {
-                builder = builder.resolve_to_addrs(&host, &addrs);
-            }
-            send_url = safe;
         }
 
         let client = builder
             .build()
-            .map_err(|e| format!("Network client error: {e}"))?;
+            .map_err(|e| format!("Network client error: {}", format_reqwest_error(&e)))?;
         let mut resp = client
             .get(&send_url)
             .send()
             .await
-            .map_err(|e| format!("Fetch failed: {e}"))?;
+            .map_err(|e| format!("Fetch failed: {}", format_reqwest_error(&e)))?;
+
+        if eff_proxy.is_empty() {
+            if let Some(addr) = resp.remote_addr() {
+                if is_explicit_private_ip(addr.ip()) {
+                    return Err(format!(
+                        "Blocked non-public IP ({}) by SSRF guard.",
+                        addr.ip()
+                    ));
+                }
+            }
+        }
 
         if resp.status().is_redirection() {
             if hop >= MAX_HOPS {
@@ -639,8 +730,14 @@ pub async fn fetch_url_bytes_hardened_with_policy(
             send_url = safe;
         }
 
-        let client = builder.build().map_err(|e| format!("Network client error: {e}"))?;
-        let mut resp = client.get(&send_url).send().await.map_err(|e| format!("Fetch failed: {e}"))?;
+        let client = builder
+            .build()
+            .map_err(|e| format!("Network client error: {}", format_reqwest_error(&e)))?;
+        let mut resp = client
+            .get(&send_url)
+            .send()
+            .await
+            .map_err(|e| format!("Fetch failed: {}", format_reqwest_error(&e)))?;
 
         if resp.status().is_redirection() {
             if hop >= MAX_HOPS {
@@ -804,5 +901,55 @@ mod tests {
         assert!(!is_non_public_ip(IpAddr::V6("64:ff9b:1::1.1.1.1".parse().unwrap())));
         assert!(is_non_public_ip(IpAddr::V6("64:ff9b:1::10.0.0.1".parse().unwrap())));
         assert!(is_non_public_ip(IpAddr::V6("64:ff9b:1::169.254.169.254".parse().unwrap())));
+    }
+
+    #[test]
+    fn explicit_private_ip_blocks_local_metadata_and_allows_carrier_translation() {
+        // Explicit blocked ranges
+        assert!(is_explicit_private_ip("127.0.0.1".parse().unwrap()));
+        assert!(is_explicit_private_ip("10.0.0.1".parse().unwrap()));
+        assert!(is_explicit_private_ip("172.16.5.4".parse().unwrap()));
+        assert!(is_explicit_private_ip("192.168.1.1".parse().unwrap()));
+        assert!(is_explicit_private_ip("169.254.169.254".parse().unwrap()));
+        assert!(is_explicit_private_ip("::1".parse().unwrap()));
+        assert!(is_explicit_private_ip("fe80::1".parse().unwrap()));
+        assert!(is_explicit_private_ip("fd00:ec2::254".parse().unwrap()));
+        assert!(is_explicit_private_ip("fc00::1".parse().unwrap()));
+        assert!(is_explicit_private_ip("64:ff9b::127.0.0.1".parse().unwrap()));
+        assert!(is_explicit_private_ip("64:ff9b:1::169.254.169.254".parse().unwrap()));
+        // Public and carrier-translated addresses allowed
+        assert!(!is_explicit_private_ip("1.1.1.1".parse().unwrap()));
+        assert!(!is_explicit_private_ip("100.64.0.1".parse().unwrap()));
+        assert!(!is_explicit_private_ip("192.0.0.1".parse().unwrap()));
+        assert!(!is_explicit_private_ip("64:ff9b::1.1.1.1".parse().unwrap()));
+        assert!(!is_explicit_private_ip("64:ff9b:1::8.8.8.8".parse().unwrap()));
+    }
+
+    #[test]
+    fn validate_external_url_no_dns_blocks_internal_and_allows_public() {
+        for bad in [
+            "file:///etc/passwd",
+            "ftp://example.com/a.torrent",
+            "http://localhost/a.torrent",
+            "http://sub.localhost/a.torrent",
+            "http://router.local/a.torrent",
+            "http://service.internal/a.torrent",
+            "http://metadata.google.internal/computeMetadata/v1/",
+            "http://metadata/latest/",
+            "http://instance-data/latest/",
+            "http://127.0.0.1/a.torrent",
+            "http://10.0.0.1/a.torrent",
+            "http://192.168.1.1/a.torrent",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[::1]/a.torrent",
+            "http://[fd00:ec2::254]/latest/api/token",
+        ] {
+            assert!(
+                validate_external_url_no_dns(bad).is_err(),
+                "expected URL to be blocked: {bad}"
+            );
+        }
+        assert!(validate_external_url_no_dns("https://archive.org/download/x/x_archive.torrent").is_ok());
+        assert!(validate_external_url_no_dns("https://bitsearch.eu/api/v1/search?q=ubuntu").is_ok());
     }
 }

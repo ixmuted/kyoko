@@ -1,10 +1,11 @@
 use crate::security::{
-    coerce_proxy_for_privacy, read_body_limited, validate_external_url_no_dns,
-    SafePublicDnsResolver,
+    coerce_proxy_for_privacy, format_reqwest_error, is_explicit_private_ip, read_body_limited,
+    validate_external_url_no_dns,
 };
 use crate::util::{build_canonical_magnet, is_magnet_uri};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -27,8 +28,9 @@ pub struct SearchResultItem {
 static SEARCH_PROXY: OnceLock<parking_lot::RwLock<String>> = OnceLock::new();
 static SEARCH_DOH: OnceLock<AtomicBool> = OnceLock::new();
 static SEARCH_REMOTE_DNS: OnceLock<AtomicBool> = OnceLock::new();
-static SHARED_CLIENT: OnceLock<parking_lot::RwLock<(String, bool, Option<reqwest::Client>)>> =
+static SHARED_CLIENT: OnceLock<parking_lot::RwLock<(String, bool, bool, Option<reqwest::Client>)>> =
     OnceLock::new();
+static DOH_CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
 
 pub fn set_search_proxy(proxy: &str) {
     let lock = SEARCH_PROXY.get_or_init(|| parking_lot::RwLock::new(String::new()));
@@ -66,48 +68,111 @@ pub fn current_search_proxy() -> String {
         .clone()
 }
 
-pub async fn doh_resolve_host(host: &str) -> Option<std::net::IpAddr> {
+fn doh_http_client() -> Option<reqwest::Client> {
+    DOH_CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(3))
+                .timeout(Duration::from_secs(3))
+                .user_agent("Kyoko/1.2 (+https://github.com/ixmuted/kyoko)")
+                .build()
+                .ok()
+        })
+        .clone()
+}
+
+async fn doh_resolve_host_addrs(host: &str) -> Vec<IpAddr> {
     let clean = host.trim();
-    if !is_search_doh_enabled() || clean.is_empty() {
-        return None;
+    if !is_search_doh_enabled() || clean.is_empty() || !current_search_proxy().is_empty() {
+        return Vec::new();
     }
-    let client = shared_client()?;
-    let url = format!("https://1.1.1.1/dns-query?name={}&type=A", urlencoding::encode(clean));
-    let mut resp = client
+    let Some(client) = doh_http_client() else {
+        return Vec::new();
+    };
+    let url = format!(
+        "https://1.1.1.1/dns-query?name={}&type=A",
+        urlencoding::encode(clean)
+    );
+    let Ok(mut resp) = client
         .get(&url)
         .header("Accept", "application/dns-json")
-        .timeout(Duration::from_secs(3))
         .send()
         .await
-        .ok()?;
+    else {
+        return Vec::new();
+    };
     if !resp.status().is_success() {
-        return None;
+        return Vec::new();
     }
-    let raw = read_body_limited(&mut resp, MAX_DOH_BODY_BYTES).await.ok()?;
-    let body: serde_json::Value = serde_json::from_slice(&raw).ok()?;
-    let answers = body.get("Answer")?.as_array()?;
+    let Ok(raw) = read_body_limited(&mut resp, MAX_DOH_BODY_BYTES).await else {
+        return Vec::new();
+    };
+    let Ok(body) = serde_json::from_slice::<serde_json::Value>(&raw) else {
+        return Vec::new();
+    };
+    let Some(answers) = body.get("Answer").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut addrs = Vec::new();
     for ans in answers {
         if ans.get("type").and_then(|v| v.as_u64()) == Some(1) {
             if let Some(ip_str) = ans.get("data").and_then(|v| v.as_str()) {
-                if let Ok(ip) = ip_str.parse::<std::net::IpAddr>() {
-                    return Some(ip);
+                if let Ok(ip) = ip_str.parse::<IpAddr>() {
+                    if !is_explicit_private_ip(ip) && !addrs.contains(&ip) {
+                        addrs.push(ip);
+                    }
                 }
             }
         }
     }
-    None
+    addrs
+}
+
+pub async fn doh_resolve_host(host: &str) -> Option<IpAddr> {
+    doh_resolve_host_addrs(host).await.into_iter().next()
+}
+
+struct DohDnsResolver;
+
+impl reqwest::dns::Resolve for DohDnsResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let clean = host.trim().trim_matches(|c| c == '[' || c == ']').trim_end_matches('.');
+            if let Ok(ip) = clean.parse::<IpAddr>() {
+                let iter: reqwest::dns::Addrs =
+                    Box::new(std::iter::once(SocketAddr::new(ip, 0)));
+                return Ok(iter);
+            }
+            let doh_ips = doh_resolve_host_addrs(clean).await;
+            if !doh_ips.is_empty() {
+                let addrs: Vec<SocketAddr> =
+                    doh_ips.into_iter().map(|ip| SocketAddr::new(ip, 0)).collect();
+                let iter: reqwest::dns::Addrs = Box::new(addrs.into_iter());
+                return Ok(iter);
+            }
+            // Fall back to the platform resolver (e.g. IPv6-only NAT64 where 1.1.1.1 is unreachable).
+            let fallback: Vec<SocketAddr> = tokio::net::lookup_host((clean, 0))
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?
+                .collect();
+            let iter: reqwest::dns::Addrs = Box::new(fallback.into_iter());
+            Ok(iter)
+        })
+    }
 }
 
 pub fn shared_client() -> Option<reqwest::Client> {
     let raw_proxy = current_search_proxy();
     let remote_dns = is_search_remote_dns();
+    let doh_enabled = is_search_doh_enabled();
     let eff_proxy = coerce_proxy_for_privacy(&raw_proxy, remote_dns);
-    let cache =
-        SHARED_CLIENT.get_or_init(|| parking_lot::RwLock::new((String::new(), false, None)));
+    let cache = SHARED_CLIENT
+        .get_or_init(|| parking_lot::RwLock::new((String::new(), false, false, None)));
     {
         let r = cache.read();
-        if r.0 == eff_proxy && r.1 == remote_dns && r.2.is_some() {
-            return r.2.clone();
+        if r.0 == eff_proxy && r.1 == remote_dns && r.2 == doh_enabled && r.3.is_some() {
+            return r.3.clone();
         }
     }
     let mut b = reqwest::Client::builder()
@@ -130,13 +195,13 @@ pub fn shared_client() -> Option<reqwest::Client> {
         // Skip local DNS resolution when a proxy is active to prevent DNS leaks.
         let px = reqwest::Proxy::all(&eff_proxy).ok()?;
         b = b.proxy(px);
-    } else {
-        // Enforce async SSRF-checked DNS resolution on every direct connection and redirect hop.
-        b = b.dns_resolver(std::sync::Arc::new(SafePublicDnsResolver));
+    } else if doh_enabled {
+        // Use Cloudflare DoH only when explicitly enabled in Settings, with platform DNS fallback.
+        b = b.dns_resolver(std::sync::Arc::new(DohDnsResolver));
     }
     let built = b.build().ok();
     let mut w = cache.write();
-    *w = (eff_proxy, remote_dns, built.clone());
+    *w = (eff_proxy, remote_dns, doh_enabled, built.clone());
     built
 }
 
@@ -199,7 +264,7 @@ async fn search_knaben(
         .json(&payload)
         .send()
         .await
-        .map_err(|e| format!("Knaben: {e}"))?;
+        .map_err(|e| format!("Knaben: {}", format_reqwest_error(&e)))?;
     if !resp.status().is_success() {
         return Err(format!("Knaben returned HTTP {}", resp.status().as_u16()));
     }
@@ -271,7 +336,7 @@ async fn search_torrentscsv(c: &reqwest::Client, q: &str) -> Result<Vec<SearchRe
         };
         let mut resp = match c.get(url).send().await {
             Ok(r) => r,
-            Err(e) if page_idx == 0 => return Err(format!("Torrents-CSV: {e}")),
+            Err(e) if page_idx == 0 => return Err(format!("Torrents-CSV: {}", format_reqwest_error(&e))),
             Err(_) => break,
         };
         if !resp.status().is_success() {
@@ -337,7 +402,7 @@ async fn search_bitsearch(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResu
                     last_err = Some(format!("BitSearch returned HTTP {}", r.status().as_u16()));
                 }
                 Err(e) => {
-                    last_err = Some(format!("BitSearch: {e}"));
+                    last_err = Some(format!("BitSearch: {}", format_reqwest_error(&e)));
                 }
             }
         }
@@ -424,7 +489,7 @@ async fn search_archive(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResult
         "https://archive.org/advancedsearch.php?q={} AND mediatype:(movies OR audio OR software OR data)&fl[]=identifier,title,item_size,downloads&rows=100&output=json",
         urlencoding::encode(q)
     );
-    let mut resp = c.get(url).send().await.map_err(|e| format!("Archive.org: {e}"))?;
+    let mut resp = c.get(url).send().await.map_err(|e| format!("Archive.org: {}", format_reqwest_error(&e)))?;
     if !resp.status().is_success() {
         return Err(format!("Archive.org returned HTTP {}", resp.status().as_u16()));
     }
@@ -457,7 +522,7 @@ async fn search_archive(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResult
 
 async fn search_eztv(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
     let url = "https://eztvx.to/api/get-torrents?limit=100&page=1";
-    let mut resp = c.get(url).send().await.map_err(|e| format!("EZTV: {e}"))?;
+    let mut resp = c.get(url).send().await.map_err(|e| format!("EZTV: {}", format_reqwest_error(&e)))?;
     if !resp.status().is_success() {
         return Err(format!("EZTV returned HTTP {}", resp.status().as_u16()));
     }
@@ -498,7 +563,7 @@ async fn search_rss_or_html(
     cat: &str,
     filter_q: &str,
 ) -> Result<Vec<SearchResultItem>, String> {
-    let mut resp = c.get(url).send().await.map_err(|e| format!("{source_name}: {e}"))?;
+    let mut resp = c.get(url).send().await.map_err(|e| format!("{source_name}: {}", format_reqwest_error(&e)))?;
     if !resp.status().is_success() {
         return Err(format!("{source_name} returned HTTP {}", resp.status().as_u16()));
     }
@@ -517,7 +582,7 @@ async fn search_rss_or_html(
 
 async fn search_apibay(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
     let url = format!("https://apibay.org/q.php?q={}", urlencoding::encode(q));
-    let mut resp = c.get(url).send().await.map_err(|e| format!("APIBay: {e}"))?;
+    let mut resp = c.get(url).send().await.map_err(|e| format!("APIBay: {}", format_reqwest_error(&e)))?;
     if !resp.status().is_success() {
         return Err(format!("APIBay returned HTTP {}", resp.status().as_u16()));
     }
@@ -555,11 +620,27 @@ async fn search_apibay(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultI
 
 async fn search_yts(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
     let enc = urlencoding::encode(q);
+    let mut last_err: Option<String> = None;
     for host in ["yts.lt", "yts.am", "yts.bz", "yts.mx"] {
         let url = format!("https://{host}/api/v2/list_movies.json?query_term={enc}&limit=50&page=1");
-        let Ok(mut resp) = c.get(url).send().await else { continue; };
-        if !resp.status().is_success() { continue; }
-        let Ok(v) = read_json_limited(&mut resp, "YTS").await else { continue; };
+        let mut resp = match c.get(url).send().await {
+            Ok(r) => r,
+            Err(e) => {
+                last_err = Some(format!("YTS: {}", format_reqwest_error(&e)));
+                continue;
+            }
+        };
+        if !resp.status().is_success() {
+            last_err = Some(format!("YTS returned HTTP {}", resp.status().as_u16()));
+            continue;
+        }
+        let v = match read_json_limited(&mut resp, "YTS").await {
+            Ok(val) => val,
+            Err(e) => {
+                last_err = Some(e);
+                continue;
+            }
+        };
         let mut out = Vec::new();
         if let Some(movies) = v.pointer("/data/movies").and_then(|x| x.as_array()) {
             for mv in movies {
@@ -589,12 +670,12 @@ async fn search_yts(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem
         }
         return Ok(out);
     }
-    Err("YTS mirrors unreachable".to_string())
+    Err(last_err.unwrap_or_else(|| "YTS mirrors unreachable".to_string()))
 }
 
 async fn search_solidtorrents(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
     let url = format!("https://solidtorrents.to/api/v1/search?q={}&sort=seeders&page=1", urlencoding::encode(q));
-    let mut resp = c.get(url).send().await.map_err(|e| format!("SolidTorrents: {e}"))?;
+    let mut resp = c.get(url).send().await.map_err(|e| format!("SolidTorrents: {}", format_reqwest_error(&e)))?;
     if !resp.status().is_success() {
         return Err(format!("SolidTorrents returned HTTP {}", resp.status().as_u16()));
     }
