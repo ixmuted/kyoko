@@ -1263,6 +1263,48 @@ async function init() {
     if (state.online) HubAPI.updateSettings({ theme: val }).catch(() => {});
   }));
 
+  let latestExtUpd = null;
+  async function runExtUpdateCheck(force) {
+    const desc = $("extUpdDesc"), btn = $("extUpdCheckBtn"), applyBtn = $("extUpdApplyBtn");
+    if (btn) btn.disabled = true;
+    if (desc && force) desc.textContent = "Checking extension updates…";
+    try {
+      const r = await chrome.runtime.sendMessage({ type: "CHECK_EXT_UPDATE", force: !!force });
+      latestExtUpd = r;
+      if (!r || !r.ok) {
+        if (desc) desc.textContent = (r && r.error) || "Could not check updates";
+        if (applyBtn) applyBtn.hidden = true;
+      } else if (r.has_update) {
+        if (desc) desc.textContent = "Update available (" + r.latest_commit + ")" + (r.notes ? " · " + r.notes.slice(0, 48) : "");
+        if (applyBtn) { applyBtn.hidden = false; applyBtn.textContent = state.online ? "Update" : "Download"; }
+      } else {
+        if (desc) desc.textContent = "v" + (r.current_version || "1.2.0") + (r.installed_commit ? " (" + r.installed_commit + ")" : "") + " · Up to date";
+        if (applyBtn) applyBtn.hidden = true;
+      }
+    } catch {
+      if (desc) desc.textContent = "Could not check updates";
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+  if ($("extUpdCheckBtn")) $("extUpdCheckBtn").addEventListener("click", () => runExtUpdateCheck(true));
+  if ($("extUpdApplyBtn")) $("extUpdApplyBtn").addEventListener("click", async () => {
+    const applyBtn = $("extUpdApplyBtn");
+    if (!state.online) {
+      window.open((latestExtUpd && latestExtUpd.releases_url) || "https://github.com/ixmuted/kyoko/releases", "_blank");
+      return;
+    }
+    if (applyBtn) applyBtn.disabled = true;
+    const r = await chrome.runtime.sendMessage({ type: "APPLY_EXT_UPDATE", latest_commit_full: (latestExtUpd && latestExtUpd.latest_commit_full) || "" });
+    if (r && r.ok) showToast(r.msg || "Extension updated — reloading…", "ok");
+    else {
+      showToast((r && r.error) || "Update failed", "err");
+      if (r && r.open_url) window.open(r.open_url, "_blank");
+      if (applyBtn) applyBtn.disabled = false;
+    }
+  });
+  runExtUpdateCheck(false);
+
   await pollHub();
   state.pollTimer = setInterval(pollHub, 3000);
 }

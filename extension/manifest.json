@@ -46,7 +46,8 @@
     "https://subsplease.org/*",
     "https://www.tokyotosho.info/*",
     "https://distrowatch.com/*",
-    "https://linuxtracker.org/*"
+    "https://linuxtracker.org/*",
+    "https://api.github.com/*"
   ],
   "background": {
     "service_worker": "background/service_worker.js"

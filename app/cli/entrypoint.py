@@ -207,14 +207,14 @@ def parse_cli_args(saved_settings):
     parser.add_argument("--web", action="store_true")
     parser.add_argument("--daemon", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
-    parser.add_argument("--prune-web", action="store_true", help="Explicitly remove platform/dev files in --web mode")
-    parser.add_argument("--no-prune", action="store_true", help="Keep platform/dev files when launching in --web mode (default)")
+    parser.add_argument("--prune-web", action="store_true", help="Remove platform/dev files in web/terminal mode (enabled by default)")
+    parser.add_argument("--no-prune", action="store_true", help="Keep platform/dev files (android, windows, linux, .git) when launching")
     parser.add_argument("--show-token", action="store_true", help="Print the full API token to stdout")
     return parser.parse_args()
 
 def main_cli():
     args = parse_cli_args(load_settings())
-    if args.web and args.prune_web and not args.no_prune:
+    if not args.no_prune:
         try:
             from app.core.updater import prune_non_web_files
             prune_non_web_files()

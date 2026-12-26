@@ -253,5 +253,59 @@ class TestUpdater(unittest.TestCase):
             self.assertIsNone(res)
 
 
+    def test_platform_scoped_update_detection_and_extension_delta(self):
+        win_files = [{"filename": "windows/launcher.py", "status": "modified"}]
+        lin_files = [{"filename": "linux/launcher.py", "status": "modified"}]
+        self.assertTrue(updater._requires_full_binary_rebuild(win_files, plat="windows"))
+        self.assertFalse(updater._requires_full_binary_rebuild(win_files, plat="linux"))
+        self.assertTrue(updater._requires_full_binary_rebuild(lin_files, plat="linux"))
+        self.assertFalse(updater._requires_full_binary_rebuild(lin_files, plat="windows"))
+
+        base_sha = "1111111111111111111111111111111111111111"
+        head_sha = "2222222222222222222222222222222222222222"
+        os.environ["KYOKO_PLATFORM"] = "web"
+
+        class _FakeResp:
+            def __init__(self, payload):
+                self._b = json.dumps(payload).encode("utf-8")
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return self._b
+
+        cm_payload = {"sha": head_sha, "commit": {"message": "android only", "committer": {"date": "2026-12-26T00:00:00Z"}}}
+        with mock.patch.object(updater, "_local_commit", return_value=base_sha), \
+             mock.patch("urllib.request.urlopen", return_value=_FakeResp(cm_payload)), \
+             mock.patch.object(updater, "_fetch_compare_diff", return_value={"files": [{"filename": "android/app/Main.kt", "status": "modified"}]}):
+            res_android = updater.check_update(force=True)
+            self.assertTrue(res_android["ok"])
+            self.assertFalse(res_android["has_update"])
+            self.assertEqual(res_android["delta_files"], 0)
+
+        with mock.patch.object(updater, "_local_commit", return_value=base_sha), \
+             mock.patch("urllib.request.urlopen", return_value=_FakeResp(cm_payload)), \
+             mock.patch.object(updater, "_fetch_compare_diff", return_value={"files": [{"filename": "extension/content/content.js", "status": "modified"}]}):
+            res_ext = updater.check_update(force=True)
+            self.assertTrue(res_ext["ok"])
+            self.assertTrue(res_ext["has_update"])
+            self.assertEqual(res_ext["delta_files"], 1)
+
+        os.environ["KYOKO_PLATFORM"] = "linux"
+        rel_payload = {"tag_name": "v9.9.9", "assets": [{"name": "Kyoko-Android.apk", "browser_download_url": "https://github.com/ixmuted/kyoko/releases/download/v9.9.9/Kyoko-Android.apk"}]}
+        with mock.patch.object(updater.sys, "frozen", True, create=True), \
+             mock.patch.object(updater, "_local_commit", return_value=""), \
+             mock.patch("urllib.request.urlopen", return_value=_FakeResp(rel_payload)):
+            res_lin = updater.check_update(force=True)
+            self.assertTrue(res_lin["ok"])
+            self.assertFalse(res_lin["has_update"])
+
+        with open("extension/manifest.json", encoding="utf-8") as mf:
+            self.assertIn("https://api.github.com/*", json.load(mf).get("host_permissions", []))
+        with open("extension/background/service_worker.js", encoding="utf-8") as sf:
+            sw = sf.read()
+            self.assertIn("commits?path=extension&per_page=1", sw)
+            self.assertIn("CHECK_EXT_UPDATE", sw)
+            self.assertIn("APPLY_EXT_UPDATE", sw)
+
+
 if __name__ == "__main__":
     unittest.main()

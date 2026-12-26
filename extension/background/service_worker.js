@@ -592,9 +592,80 @@ chrome.contextMenus.onClicked.addListener((info) => {
   }
 });
 
+
+const EXT_COMMITS_API = "https://api.github.com/repos/ixmuted/kyoko/commits?path=extension&per_page=1";
+const EXT_RELEASES_URL = "https://github.com/ixmuted/kyoko/releases";
+const EXT_UPDATE_TTL_MS = 6 * 60 * 60 * 1000;
+
+async function checkExtensionUpdate(force = false) {
+  const version = (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || "1.2.0";
+  const st = await chrome.storage.local.get(["extInstalledCommit", "extUpdateCache"]);
+  const cached = st.extUpdateCache || null;
+  if (!force && cached && cached.ts && (Date.now() - cached.ts) < EXT_UPDATE_TTL_MS) {
+    return { ok: true, ...cached, current_version: version };
+  }
+  try {
+    const resp = await fetch(EXT_COMMITS_API, {
+      headers: { Accept: "application/vnd.github+json" },
+      cache: "no-store",
+    });
+    if (!resp.ok) return { ok: false, error: "Could not reach GitHub right now.", current_version: version };
+    const list = await resp.json();
+    const head = Array.isArray(list) && list[0] ? list[0] : null;
+    const latestSha = String((head && head.sha) || "").trim().toLowerCase();
+    const message = String((head && head.commit && head.commit.message) || "").split("\n")[0].trim();
+    const htmlUrl = String((head && head.html_url) || EXT_RELEASES_URL);
+    let installedSha = String(st.extInstalledCommit || "").trim().toLowerCase();
+    if (!installedSha && latestSha) {
+      installedSha = latestSha;
+      await chrome.storage.local.set({ extInstalledCommit: installedSha });
+    }
+    const hasUpdate = Boolean(latestSha && installedSha && latestSha !== installedSha);
+    const result = {
+      ts: Date.now(),
+      current_version: version,
+      installed_commit: installedSha.slice(0, 7),
+      latest_commit: latestSha.slice(0, 7),
+      latest_commit_full: latestSha,
+      has_update: hasUpdate,
+      notes: message,
+      html_url: htmlUrl,
+      releases_url: EXT_RELEASES_URL,
+    };
+    await chrome.storage.local.set({ extUpdateCache: result });
+    return { ok: true, ...result };
+  } catch (e) {
+    return { ok: false, error: "Offline — cannot check extension updates right now.", current_version: version };
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!_sender || _sender.id !== chrome.runtime.id) return;
   if (!msg || typeof msg.type !== "string") return;
+
+  if (msg.type === "CHECK_EXT_UPDATE") {
+    checkExtensionUpdate(Boolean(msg.force)).then(sendResponse);
+    return true;
+  }
+
+  if (msg.type === "APPLY_EXT_UPDATE") {
+    (async () => {
+      const latestFull = String(msg.latest_commit_full || "").trim().toLowerCase();
+      try {
+        const res = await hubRequest("/api/action", { action: "apply_update" });
+        if (res && res.ok) {
+          if (latestFull) await chrome.storage.local.set({ extInstalledCommit: latestFull, extUpdateCache: null });
+          sendResponse({ ok: true, reloaded: true, msg: res.msg || "Extension updated — reloading…" });
+          setTimeout(() => { try { chrome.runtime.reload(); } catch {} }, 1200);
+          return;
+        }
+        sendResponse({ ok: false, manual: true, open_url: EXT_RELEASES_URL, error: (res && res.error) || "Connect local Kyoko daemon or download updated extension from GitHub." });
+      } catch {
+        sendResponse({ ok: false, manual: true, open_url: EXT_RELEASES_URL, error: "Local daemon offline — download updated extension from GitHub." });
+      }
+    })();
+    return true;
+  }
 
   if (msg.type === "HUB_REQUEST") {
     if (_sender.tab || !ALLOWED_POP_PATHS.has(msg.path)) {

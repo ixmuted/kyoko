@@ -249,13 +249,20 @@ def _fetch_compare_diff(base_sha, head_ref):
         "behind_by": int(data.get("behind_by") or 0),
     }
 
-def _requires_full_binary_rebuild(diff_files):
+def _requires_full_binary_rebuild(diff_files, plat=None):
+    p = str(plat or "").strip().lower()
+    if p == "windows":
+        watch = {x for x in RUNTIME_REBUILD_PATHS if not x.startswith("linux/")}
+    elif p == "linux":
+        watch = {x for x in RUNTIME_REBUILD_PATHS if not x.startswith("windows/")}
+    else:
+        watch = RUNTIME_REBUILD_PATHS
     for entry in diff_files or []:
         if not isinstance(entry, dict):
             continue
         for key in ("filename", "previous_filename"):
             fn = str(entry.get(key) or "").replace("\\", "/").strip()
-            if fn in RUNTIME_REBUILD_PATHS:
+            if fn in watch:
                 return True
     return False
 
@@ -519,7 +526,7 @@ def check_update(force=False):
                 if diff is not None:
                     to_fetch, to_delete = _partition_diff_files(
                         diff["files"],
-                        lambda fn: fn.startswith("app/") or fn in ("main.py", "requirements.txt"),
+                        lambda fn: fn.startswith(("app/", "extension/")) or fn in ("main.py", "requirements.txt"),
                     )
                     delta_count = len(to_fetch) + len(to_delete)
                     if delta_count == 0:
@@ -578,7 +585,7 @@ def check_update(force=False):
                     if str(ca.get("name") or "").lower() == want_sum:
                         asset_sha256_url = str(ca.get("browser_download_url") or "")
                         break
-        rel_has_upd = parse_version(latest) > parse_version(APP_VERSION)
+        rel_has_upd = (parse_version(latest) > parse_version(APP_VERSION)) and bool(asset)
         info.update({
             "latest": latest,
             "tag": tag or f"v{latest}",
@@ -608,13 +615,15 @@ def check_update(force=False):
                     same = bool(remote_sha and (remote_sha.startswith(local_sha) or local_sha.startswith(remote_sha)))
                     if remote_sha and not same:
                         diff = _fetch_compare_diff(local_sha, remote_sha)
-                        if diff is not None and not _requires_full_binary_rebuild(diff["files"]):
+                        if diff is not None and not _requires_full_binary_rebuild(diff["files"], plat=plat):
                             to_fetch, to_delete = _partition_diff_files(
                                 diff["files"],
                                 lambda fn: fn.startswith("app/"),
                             )
                             total_delta = len(to_fetch) + len(to_delete)
-                            if 0 < len(to_fetch) <= DELTA_MAX_FILES or (len(to_fetch) == 0 and len(to_delete) > 0):
+                            if total_delta == 0:
+                                info["has_update"] = False
+                            elif 0 < len(to_fetch) <= DELTA_MAX_FILES or (len(to_fetch) == 0 and len(to_delete) > 0):
                                 info.update({
                                     "update_mode": "delta",
                                     "delta_files": total_delta,
@@ -916,12 +925,15 @@ def _try_source_delta_update(root, local_sha, remote_ref, slim_web, label, on_be
             _save_local_commit(final_sha, target_dir=root)
         _schedule_process_restart("web", on_before_exit)
         n = len(to_fetch) + len(to_delete)
+        ext_updated = any(p.startswith("extension/") for p in (to_fetch + to_delete))
+        ext_note = " Reload KYOKO in chrome://extensions to apply extension updates." if ext_updated else ""
         return {
             "ok": True,
             "restarting": True,
             "delta": True,
             "files_updated": n,
-            "msg": f"Updated {n} changed file{'s' if n != 1 else ''} ({label}). Restarting KYOKO…",
+            "extension_updated": ext_updated,
+            "msg": f"Updated {n} changed file{'s' if n != 1 else ''} ({label}). Restarting KYOKO…{ext_note}",
         }
     except Exception:
         return None
@@ -1051,7 +1063,7 @@ def _try_overlay_delta_update(plat, status, on_before_exit=None):
         return {"ok": True, "restarting": False, "delta": True, "files_updated": 0, "msg": "Already up to date."}
 
     diff = _fetch_compare_diff(local_sha, remote_sha)
-    if diff is None or _requires_full_binary_rebuild(diff["files"]):
+    if diff is None or _requires_full_binary_rebuild(diff["files"], plat=plat):
         return None
 
     to_fetch, to_delete = _partition_diff_files(diff["files"], lambda fn: fn.startswith("app/"))
