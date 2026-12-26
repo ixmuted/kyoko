@@ -55,6 +55,7 @@ import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.files.FileActionsHost
 import com.kyoko.app.ui.files.FilesSheet
 import com.kyoko.app.ui.files.FilesTarget
+import com.kyoko.app.ui.files.openFile
 import com.kyoko.app.ui.files.rememberFileActionsState
 import com.kyoko.app.util.ContentFiles
 import com.kyoko.app.util.MediaExportHelper
