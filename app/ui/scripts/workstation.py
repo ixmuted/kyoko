@@ -1073,7 +1073,7 @@ DASH_JS_SEARCH = r"""
     return false;
   });
 
-  var sPage = 1, sSeq = 0, searchItems = [], added = Object.create(null), sMemPages = Object.create(null);
+  var sPage = 1, sSeq = 0, searchItems = [], added = Object.create(null), sMemPages = Object.create(null), sPrefetching = Object.create(null);
   function sQueryBaseKey(q, src, sort, minSeeds) { return [q.toLowerCase(), src, sort, minSeeds].join('|'); }
   function getMemPage(baseKey, pg) {
     var bucket = Object.prototype.hasOwnProperty.call(sMemPages, baseKey) ? sMemPages[baseKey] : null;
@@ -1233,10 +1233,43 @@ DASH_JS_SEARCH = r"""
       }
       var db = el('searchDrawer').querySelector('.drawer-body'); if (db) db.scrollTop = 0;
     }
+    function prefetchNextPage(curPg, resData) {
+      if (!resData || !resData.ok || navigator.onLine === false) return;
+      var tp = Math.max(1, Number(resData.loaded_pages || resData.total_pages || 1));
+      var more = !!(resData.more_available || resData.has_more || curPg < tp);
+      if (!more) return;
+      var nextPg = curPg + 1;
+      if (getMemPage(baseKey, nextPg)) return;
+      var pKey = baseKey + '#' + nextPg;
+      if (sPrefetching[pKey]) return;
+      sPrefetching[pKey] = true;
+      act('search', { query: q, source: src, sort_by: sort, page: nextPg, page_size: 12, seeders_mode: sMode, min_seeders: minSeeds, max_seeders: maxSeeds, no_cache: false }).then(function (nr) {
+        delete sPrefetching[pKey];
+        if (!nr || !nr.ok) return;
+        var np = Math.max(1, Number(nr.page || nextPg));
+        if (np === nextPg) {
+          putMemPage(baseKey, np, nr);
+          putSCache(sCacheKey(q, src, sort, seedCacheTag, np), nr);
+        }
+        if (seq === sSeq && sPage === curPg) {
+          var b = Object.prototype.hasOwnProperty.call(sMemPages, baseKey) ? sMemPages[baseKey] : null;
+          if (b) {
+            var ntp = Math.max(1, Number(b.loaded_pages || b.total_pages || 1));
+            var nMore = !!(b.more_available && (b.total || 0) > 0);
+            var isMobP = !!(window.KYOKO_UI && KYOKO_UI.isPhone && KYOKO_UI.isPhone());
+            if ((b.total || 0) > 0 && (ntp > 1 || nMore)) {
+              pager.classList.remove('hidden');
+              if (el('sInfo')) el('sInfo').textContent = (isMobP ? (sPage + ' / ' + ntp) : ('Page ' + sPage + ' of ' + ntp)) + (nMore ? '+' : '');
+              if (el('sNext')) el('sNext').disabled = !(sPage < ntp || nMore);
+            }
+          }
+        }
+      }).catch(function () { delete sPrefetching[pKey]; });
+    }
     if (hit && (!hit.data.page || Number(hit.data.page) === reqPage)) {
       if (!memHit) putMemPage(baseKey, reqPage, hit.data);
       paint(hit.data, hit.age);
-      if (hit.fresh) return;
+      if (hit.fresh) { prefetchNextPage(reqPage, hit.data); return; }
       setSearchBusy(true); /* stale: keep showing it, revalidate in the background */
     } else {
       setSearchBusy(true);
@@ -1253,6 +1286,7 @@ DASH_JS_SEARCH = r"""
     putMemPage(baseKey, actualPage, r);
     putSCache(sCacheKey(q, src, sort, seedCacheTag, actualPage), r);
     paint(r, null);
+    prefetchNextPage(actualPage, r);
   }
   function renderSources() {
     syncSourceDropdown();

@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.engine.CustomSearchSourceUi
+import com.kyoko.app.engine.SearchResponseUi
 import com.kyoko.app.engine.SearchResultUi
 import com.kyoko.app.theme.KyokoMotion
 import com.kyoko.app.theme.KyokoShapes
@@ -114,6 +115,13 @@ private fun formatIndexerLabel(raw: String): String = when (raw.lowercase()) {
     else -> raw
 }
 
+private data class CachedSearchPage(
+    val items: List<SearchResultUi>,
+    val total: Int,
+    val totalPages: Int,
+    val moreAvailable: Boolean,
+)
+
 private data class SearchBodySnapshot(
     val state: String,
     val filter: String,
@@ -132,7 +140,7 @@ fun SearchTorrentsSheet(
     initialResults: List<SearchResultUi> = emptyList(),
     initialQuery: String = "",
     onDismiss: () -> Unit,
-    onExecuteSearch: suspend (query: String, source: String, sortBy: String, minSeeders: Int, page: Int) -> Result<Triple<List<SearchResultUi>, Int, Int>>,
+    onExecuteSearch: suspend (query: String, source: String, sortBy: String, minSeeders: Int, page: Int) -> Result<SearchResponseUi>,
     onSearchCustomUrl: suspend (url: String, query: String, name: String, saveSource: Boolean) -> Result<List<SearchResultUi>>,
     onAddResultMagnet: suspend (SearchResultUi) -> Boolean,
     onCopyMagnet: (String) -> Unit,
@@ -160,6 +168,7 @@ fun SearchTorrentsSheet(
     var hasSearched by remember(initialResults) { mutableStateOf(initialResults.isNotEmpty()) }
     var page by remember { mutableIntStateOf(1) }
     var totalPages by remember { mutableIntStateOf(1) }
+    var moreAvailable by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var searchGen by remember { mutableIntStateOf(0) }
@@ -172,8 +181,9 @@ fun SearchTorrentsSheet(
     var customUrl by remember { mutableStateOf("") }
     var customName by remember { mutableStateOf("") }
 
-    // 2-page-ahead lazy cache keyed by query/source/sort/seeds/page
-    val pageCache = remember { mutableStateMapOf<String, Pair<List<SearchResultUi>, Int>>() }
+    // Lazy page cache keyed by query/source/sort/seeds/page (previous pages stay cached, never reloaded)
+    val pageCache = remember { mutableStateMapOf<String, CachedSearchPage>() }
+    val prefetchingKeys = remember { mutableStateMapOf<String, Boolean>() }
 
     fun cacheKey(q: String, src: String, sort: String, seeds: Int, pg: Int) =
         "${q.lowercase()}|$src|$sort|$seeds|$pg"
@@ -229,17 +239,43 @@ fun SearchTorrentsSheet(
         keyboardController?.hide()
     }
 
-    fun prefetchNextPage(clean: String, src: String, sort: String, seeds: Int, curPage: Int, maxPg: Int) {
+    fun prefetchNextPage(
+        clean: String,
+        src: String,
+        sort: String,
+        seeds: Int,
+        curPage: Int,
+        maxPg: Int,
+        hasMore: Boolean,
+        gen: Int,
+    ) {
         val nextPg = curPage + 1
-        if (nextPg > maxPg) return
+        if (nextPg > maxPg && !hasMore) return
         val key = cacheKey(clean, src, sort, seeds, nextPg)
-        if (pageCache.containsKey(key)) return
+        if (pageCache.containsKey(key) || prefetchingKeys.containsKey(key)) return
+        prefetchingKeys[key] = true
         scope.launch {
-            onExecuteSearch(clean, src, sort, seeds, nextPg).onSuccess { (list, _, totPg) ->
-                if (pageCache.size >= 24) {
-                    pageCache.keys.firstOrNull()?.let { pageCache.remove(it) }
+            try {
+                onExecuteSearch(clean, src, sort, seeds, nextPg).onSuccess { resp ->
+                    val safeTotal = resp.totalPages.coerceAtLeast(1)
+                    if (resp.page == nextPg && resp.results.isNotEmpty()) {
+                        if (pageCache.size >= 60) {
+                            pageCache.keys.firstOrNull()?.let { pageCache.remove(it) }
+                        }
+                        pageCache[key] = CachedSearchPage(
+                            items = resp.results,
+                            total = resp.total,
+                            totalPages = safeTotal,
+                            moreAvailable = resp.moreAvailable,
+                        )
+                    }
+                    if (gen == searchGen && page == curPage) {
+                        totalPages = maxOf(totalPages, safeTotal)
+                        moreAvailable = resp.moreAvailable || curPage < totalPages
+                    }
                 }
-                pageCache[key] = list to totPg.coerceAtLeast(1)
+            } finally {
+                prefetchingKeys.remove(key)
             }
         }
     }
@@ -247,26 +283,42 @@ fun SearchTorrentsSheet(
     var pendingOfflineSearch by remember { mutableStateOf<Triple<Int, Int, String>?>(null) }
     var pendingOfflineCustom by remember { mutableStateOf(false) }
 
-    fun runSearch(targetPage: Int = 1, forceSeeds: Int = minSeeders, forceSource: String = selectedSource) {
+    fun runSearch(
+        targetPage: Int = 1,
+        forceSeeds: Int = minSeeders,
+        forceSource: String = selectedSource,
+        forceRefresh: Boolean = false,
+    ) {
         val clean = query.trim()
         if (clean.isEmpty() && !(showCustomPanel && customUrl.isNotBlank())) return
         dismissKeyboard()
         hasSearched = true
         errorMsg = null
         val gen = ++searchGen
+        val isGoingBack = !forceRefresh && targetPage < page
 
         if (!showCustomPanel) {
             if (targetPage == 1) onRecordSearchHistory(clean)
-            val hit = pageCache[cacheKey(clean, forceSource, sortBy, forceSeeds, targetPage)]
-            if (hit != null) {
-                pendingOfflineSearch = null
-                pendingOfflineCustom = false
-                results = hit.first
-                page = targetPage
-                totalPages = hit.second.coerceAtLeast(1)
-                loading = false
-                prefetchNextPage(clean, forceSource, sortBy, forceSeeds, targetPage, totalPages)
-                return
+            if (forceRefresh) {
+                val prefix = "${clean.lowercase()}|$forceSource|"
+                pageCache.keys.filter { it.startsWith(prefix) }.forEach { pageCache.remove(it) }
+                prefetchingKeys.keys.filter { it.startsWith(prefix) }.forEach { prefetchingKeys.remove(it) }
+            } else {
+                val hit = pageCache[cacheKey(clean, forceSource, sortBy, forceSeeds, targetPage)]
+                if (hit != null) {
+                    pendingOfflineSearch = null
+                    pendingOfflineCustom = false
+                    results = hit.items
+                    page = targetPage
+                    totalPages = maxOf(totalPages, hit.totalPages).coerceAtLeast(1)
+                    moreAvailable = hit.moreAvailable || targetPage < totalPages
+                    loading = false
+                    // Only lazy-prefetch forward; never reload previous pages
+                    if (!isGoingBack) {
+                        prefetchNextPage(clean, forceSource, sortBy, forceSeeds, targetPage, totalPages, moreAvailable, gen)
+                    }
+                    return
+                }
             }
         }
 
@@ -282,6 +334,7 @@ fun SearchTorrentsSheet(
                         results = list
                         page = 1
                         totalPages = 1
+                        moreAvailable = false
                         showCustomPanel = false
                     }
                     .onFailure {
@@ -289,19 +342,30 @@ fun SearchTorrentsSheet(
                         errorMsg = if (isOffline) "No internet connection — tap Retry to try again." else (it.message ?: "Unable to fetch feed.")
                     }
             } else {
-                onExecuteSearch(clean, forceSource, sortBy, forceSeeds, targetPage)
-                    .onSuccess { (list, _, totPg) ->
-                        val safeTotal = totPg.coerceAtLeast(1)
-                        val key = cacheKey(clean, forceSource, sortBy, forceSeeds, targetPage)
-                        if (pageCache.size >= 24) {
+                // page = 0 signals Rust to bypass & refresh the query session cache
+                val requestPage = if (forceRefresh && targetPage == 1) 0 else targetPage
+                onExecuteSearch(clean, forceSource, sortBy, forceSeeds, requestPage)
+                    .onSuccess { resp ->
+                        val safeTotal = resp.totalPages.coerceAtLeast(1)
+                        val actualPage = resp.page.coerceAtLeast(1)
+                        val key = cacheKey(clean, forceSource, sortBy, forceSeeds, actualPage)
+                        if (pageCache.size >= 60) {
                             pageCache.keys.firstOrNull()?.let { pageCache.remove(it) }
                         }
-                        pageCache[key] = list to safeTotal
+                        pageCache[key] = CachedSearchPage(
+                            items = resp.results,
+                            total = resp.total,
+                            totalPages = safeTotal,
+                            moreAvailable = resp.moreAvailable,
+                        )
                         if (gen != searchGen) return@onSuccess
-                        results = list
-                        page = targetPage
+                        results = resp.results
+                        page = actualPage
                         totalPages = safeTotal
-                        prefetchNextPage(clean, forceSource, sortBy, forceSeeds, targetPage, safeTotal)
+                        moreAvailable = resp.moreAvailable
+                        if (!isGoingBack) {
+                            prefetchNextPage(clean, forceSource, sortBy, forceSeeds, actualPage, safeTotal, resp.moreAvailable, gen)
+                        }
                     }
                     .onFailure {
                         if (gen != searchGen) return@onFailure
@@ -360,7 +424,7 @@ fun SearchTorrentsSheet(
                         dismissKeyboard()
                         onDismiss()
                     },
-                    onSubmit = { runSearch(1) },
+                    onSubmit = { runSearch(1, forceRefresh = true) },
                     trailingPillContent = {
                         if (query.isNotBlank()) {
                             Box(
@@ -368,7 +432,7 @@ fun SearchTorrentsSheet(
                                     .size(28.dp)
                                     .clip(CircleShape)
                                     .background(palette.btnPrimaryBg)
-                                    .clickable { runSearch(1) },
+                                    .clickable { runSearch(1, forceRefresh = true) },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 KyokoIcon(KyokoIconName.ArrowRight, size = 14.dp, tint = palette.btnPrimaryInk, contentDescription = "Search")
@@ -682,7 +746,7 @@ fun SearchTorrentsSheet(
                                         primary = true,
                                         compact = true,
                                         enabled = query.isNotBlank(),
-                                        onClick = { runSearch(page) },
+                                        onClick = { runSearch(page, forceRefresh = page == 1) },
                                     )
                                 }
                             }
@@ -862,7 +926,7 @@ fun SearchTorrentsSheet(
                                     }
                                 }
 
-                                if (totalPages > 1) {
+                                if (totalPages > 1 || moreAvailable) {
                                     item(key = "pager") {
                                         Column(
                                             modifier = Modifier
@@ -872,7 +936,7 @@ fun SearchTorrentsSheet(
                                             verticalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
                                             Text(
-                                                text = "Page $page of $totalPages",
+                                                text = "Page $page of $totalPages${if (moreAvailable) "+" else ""}",
                                                 style = typo.caption,
                                                 color = palette.inkMuted,
                                             )
@@ -889,7 +953,7 @@ fun SearchTorrentsSheet(
                                                 )
                                                 M3EPillButton(
                                                     text = "Next",
-                                                    enabled = page < totalPages && !loading,
+                                                    enabled = (page < totalPages || moreAvailable) && !loading,
                                                     compact = true,
                                                     onClick = { runSearch(page + 1) },
                                                     modifier = Modifier.weight(1f),

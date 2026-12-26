@@ -376,6 +376,7 @@ impl KyokoCore {
             };
         }
         let query: String = query.chars().take(512).collect();
+        let force_refresh = page == 0;
         let page = page.clamp(1, 10_000);
         let page_size = page_size.clamp(1, 100);
         let (custom, safe_search, custom_policy) = {
@@ -399,6 +400,7 @@ impl KyokoCore {
             &custom,
             safe_search,
             custom_policy,
+            force_refresh,
         ));
         if !resp.ok {
             if let Some(ref e) = resp.error {

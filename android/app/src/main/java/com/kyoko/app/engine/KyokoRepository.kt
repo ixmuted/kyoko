@@ -378,7 +378,7 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
                 source = source,
                 sortBy = sortBy,
                 minSeeders = minSeeders,
-                page = page.coerceAtLeast(1).toUInt(),
+                page = page.coerceAtLeast(0).toUInt(),
                 pageSize = pageSize.coerceAtLeast(1).toUInt(),
             ).toUi()
         }.getOrElse { err ->

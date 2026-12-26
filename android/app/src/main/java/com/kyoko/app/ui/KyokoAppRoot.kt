@@ -926,7 +926,7 @@ fun KyokoAppRoot(
                     onDismiss = { showSearchSheet = false },
                     onExecuteSearch = { q, src, sort, seeds, page ->
                         val resp = client.searchTorrents(q, src, sort, seeds, page)
-                        if (resp.ok) Result.success(Triple(resp.results, resp.total, resp.totalPages))
+                        if (resp.ok) Result.success(resp)
                         else Result.failure(IllegalStateException(resp.error ?: "Search error"))
                     },
                     onRecordSearchHistory = { q ->

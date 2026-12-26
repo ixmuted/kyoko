@@ -292,6 +292,94 @@ def _urlopen_proxied(req, timeout=3.8):
     return open_safe_external_url(url, headers=hdrs, timeout=timeout, proxy=None)
 
 
+_HOST_HEALTH_LOCK = threading.Lock()
+_HOST_HEALTH = {}  # host -> (consecutive_failures, cooldown_until_monotonic)
+_HOST_COOLDOWN_SEC = 180.0
+_HOST_FAIL_THRESHOLD = 2
+
+
+def _host_is_cooling(host):
+    now = time.monotonic()
+    with _HOST_HEALTH_LOCK:
+        entry = _HOST_HEALTH.get(host)
+        if not entry:
+            return False
+        _, until = entry
+        if until <= 0.0:
+            return False
+        if now >= until:
+            _HOST_HEALTH.pop(host, None)
+            return False
+        return True
+
+
+def _record_host_ok(host):
+    with _HOST_HEALTH_LOCK:
+        _HOST_HEALTH.pop(host, None)
+
+
+def _record_host_fail(host):
+    now = time.monotonic()
+    with _HOST_HEALTH_LOCK:
+        fails, _ = _HOST_HEALTH.get(host, (0, 0.0))
+        fails += 1
+        until = (now + _HOST_COOLDOWN_SEC) if fails >= _HOST_FAIL_THRESHOLD else 0.0
+        _HOST_HEALTH[host] = (fails, until)
+
+
+def _clear_host_health():
+    with _HOST_HEALTH_LOCK:
+        _HOST_HEALTH.clear()
+
+
+def _race_mirrors(host_fn_pairs, timeout=3.8):
+    """Race mirror fetchers in parallel; return first non-empty result (or first valid empty)."""
+    healthy = [(h, fn) for h, fn in host_fn_pairs if not _host_is_cooling(h)]
+    candidates = healthy if healthy else list(host_fn_pairs)
+    if not candidates:
+        return []
+    if len(candidates) == 1:
+        host, fn = candidates[0]
+        try:
+            res = fn()
+            _record_host_ok(host)
+            return res or []
+        except Exception:
+            _record_host_fail(host)
+            return []
+    ex = ThreadPoolExecutor(max_workers=len(candidates))
+    try:
+        fut_to_host = {ex.submit(fn): host for host, fn in candidates}
+        pending = set(fut_to_host.keys())
+        deadline = time.monotonic() + timeout
+        first_valid = None
+        while pending:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                break
+            done, pending = _cf_wait(pending, timeout=max(0.05, rem), return_when=FIRST_COMPLETED)
+            if not done:
+                break
+            for fut in done:
+                host = fut_to_host[fut]
+                try:
+                    res = fut.result(timeout=0)
+                    _record_host_ok(host)
+                    if res:
+                        for p_fut in pending:
+                            p_fut.cancel()
+                        return res
+                    if first_valid is None:
+                        first_valid = []
+                except Exception:
+                    _record_host_fail(host)
+        for p_fut in pending:
+            p_fut.cancel()
+        return first_valid if first_valid is not None else []
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+
+
 def _fetch_json(url, ua, timeout=3.8):
     hdrs = {**ua, "Accept-Encoding": "gzip"}
     req = urllib.request.Request(url, headers=hdrs)
@@ -308,11 +396,12 @@ def _fetch_xml(url, ua, timeout=3.8):
 
 
 def fetch_bitsearch(enc, ua, page=1, limit=100):
-    out = []
-    try:
-        pg = max(1, int(page or 1))
-        lim = max(10, min(int(limit or 100), 100))
-        data = _fetch_json(f"https://bitsearch.eu/api/v1/search?q={enc}&sort=seeders&limit={lim}&page={pg}", ua)
+    pg = max(1, int(page or 1))
+    lim = max(10, min(int(limit or 100), 100))
+
+    def _one(host):
+        out = []
+        data = _fetch_json(f"https://{host}/api/v1/search?q={enc}&sort=seeders&limit={lim}&page={pg}", ua)
         rows = data.get("results") if isinstance(data, dict) else (data if isinstance(data, list) else [])
         for row in (rows or [])[:lim]:
             if not isinstance(row, dict):
@@ -332,42 +421,40 @@ def fetch_bitsearch(enc, ua, page=1, limit=100):
                     "leechers": int(row.get("leechers") or 0),
                     "source": "BitSearch",
                 })
-    except Exception:
-        pass
-    return out
+        return out
+
+    return _race_mirrors([("bitsearch.eu", lambda: _one("bitsearch.eu")), ("bitsearch.to", lambda: _one("bitsearch.to"))], timeout=3.8)
 
 
 def fetch_eztv(q, ua, page=1, limit=100):
-    out = []
     pg = max(1, int(page or 1))
     lim = max(10, min(int(limit or 100), 100))
-    for base in ("https://eztvx.to", "https://eztv.re"):
-        try:
-            data = _fetch_json(f"{base}/api/get-torrents?limit={lim}&page={pg}", ua)
-            rows = (data.get("torrents") if isinstance(data, dict) else []) or []
-            for row in rows:
-                name = str(row.get("title") or row.get("filename") or "").strip()
-                if not name or not _tokens_match(name, q):
-                    continue
-                ih = str(row.get("hash") or "").strip()
-                mag = str(row.get("magnet_url") or "").strip()
-                if not mag and _is_valid_infohash(ih):
-                    mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}"
-                if mag and _is_safe_result_link(mag):
-                    out.append({
-                        "name": name,
-                        "magnet": mag,
-                        "info_hash": ih.lower() if _is_valid_infohash(ih) else _extract_hash_from_uri(mag),
-                        "size": int(row.get("size_bytes") or 0),
-                        "seeders": int(row.get("seeds") or 0),
-                        "leechers": int(row.get("peers") or 0),
-                        "source": "EZTV",
-                    })
-            if out:
-                break
-        except Exception:
-            continue
-    return out[:60]
+
+    def _one(host):
+        out = []
+        data = _fetch_json(f"https://{host}/api/get-torrents?limit={lim}&page={pg}", ua)
+        rows = (data.get("torrents") if isinstance(data, dict) else []) or []
+        for row in rows:
+            name = str(row.get("title") or row.get("filename") or "").strip()
+            if not name or not _tokens_match(name, q):
+                continue
+            ih = str(row.get("hash") or "").strip()
+            mag = str(row.get("magnet_url") or "").strip()
+            if not mag and _is_valid_infohash(ih):
+                mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}"
+            if mag and _is_safe_result_link(mag):
+                out.append({
+                    "name": name,
+                    "magnet": mag,
+                    "info_hash": ih.lower() if _is_valid_infohash(ih) else _extract_hash_from_uri(mag),
+                    "size": int(row.get("size_bytes") or 0),
+                    "seeders": int(row.get("seeds") or 0),
+                    "leechers": int(row.get("peers") or 0),
+                    "source": "EZTV",
+                })
+        return out[:60]
+
+    return _race_mirrors([("eztvx.to", lambda: _one("eztvx.to")), ("eztv.re", lambda: _one("eztv.re"))], timeout=3.8)
 
 
 def fetch_subsplease(enc, ua):
@@ -496,7 +583,7 @@ def submit_extra_indexes(io_pool, q, enc, ua):
     ]
 
 
-def run_parallel_wave(pool, fns, sess, filter_fn, need, deadline_sec=3.5, grace_sec=0.55):
+def run_parallel_wave(pool, fns, sess, filter_fn, need, deadline_sec=3.0, grace_sec=0.45):
     """Run all index fetchers concurrently; return early once enough results arrive, merging stragglers in background."""
     slock = sess.setdefault("lock", threading.Lock())
 
@@ -628,10 +715,12 @@ class SearchCoreMixin:
         cache_key = f"{q.lower()}|{want_src}"
 
         cache_lock = self._get_cache_lock()
+        if no_cache:
+            _clear_host_health()
         with cache_lock:
             sess = None if no_cache else self._search_cache.get(cache_key)
             if not sess or (time.time() - sess.get("ts", 0)) >= 180:
-                sess = {"ts": time.time(), "items": [], "seen": set(), "next_wave": 0, "done": False, "pending_futs": set(), "lock": threading.Lock()}
+                sess = {"ts": time.time(), "items": [], "seen": set(), "next_wave": 0, "done": False, "pending_futs": set(), "tcsv_cursor": None, "tcsv_done": False, "lock": threading.Lock()}
                 if len(self._search_cache) >= 40:
                     oldest = min(self._search_cache, key=lambda k: self._search_cache[k].get("ts", 0))
                     self._search_cache.pop(oldest, None)
@@ -705,39 +794,37 @@ class SearchCoreMixin:
                 return out
 
             def _fetch_yts(page=1):
-                out = []
                 pg_num = max(1, int(page or 1))
-                for host in ("yts.lt", "yts.am", "yts.bz", "yts.mx"):
-                    try:
-                        req = urllib.request.Request(
-                            f"https://{host}/api/v2/list_movies.json?query_term={enc}&limit=50&page={pg_num}",
-                            headers=ua,
-                        )
-                        with _urlopen_proxied(req, timeout=3.8) as r:
-                            data = json.loads(_read_text(r))
-                        movies = ((data.get("data") or {}).get("movies")) or []
-                        for mv in movies:
-                            title = f"{mv.get('title', '')} ({mv.get('year', '')})".strip()
-                            for t in (mv.get("torrents") or [])[:4]:
-                                h = str(t.get("hash") or "").strip()
-                                if not _is_valid_infohash(h):
-                                    continue
-                                qlabel = f"{title} [{t.get('quality', '')} {t.get('type', '')}]".strip()
-                                mag = f"magnet:?xt=urn:btih:{h}&dn={urllib.parse.quote(qlabel, safe='')}"
-                                out.append({
-                                    "name": qlabel,
-                                    "magnet": mag,
-                                    "info_hash": h.lower(),
-                                    "size": int(t.get("size_bytes") or 0),
-                                    "seeders": int(t.get("seeds") or 0),
-                                    "leechers": int(t.get("peers") or 0),
-                                    "source": "YTS",
-                                })
-                        if out or (isinstance(data, dict) and data.get("status") == "ok"):
-                            break
-                    except Exception:
-                        continue
-                return out
+
+                def _one(host):
+                    out = []
+                    req = urllib.request.Request(
+                        f"https://{host}/api/v2/list_movies.json?query_term={enc}&limit=50&page={pg_num}",
+                        headers=ua,
+                    )
+                    with _urlopen_proxied(req, timeout=3.8) as r:
+                        data = json.loads(_read_text(r))
+                    movies = ((data.get("data") or {}).get("movies")) or []
+                    for mv in movies:
+                        title = f"{mv.get('title', '')} ({mv.get('year', '')})".strip()
+                        for t in (mv.get("torrents") or [])[:4]:
+                            h = str(t.get("hash") or "").strip()
+                            if not _is_valid_infohash(h):
+                                continue
+                            qlabel = f"{title} [{t.get('quality', '')} {t.get('type', '')}]".strip()
+                            mag = f"magnet:?xt=urn:btih:{h}&dn={urllib.parse.quote(qlabel, safe='')}"
+                            out.append({
+                                "name": qlabel,
+                                "magnet": mag,
+                                "info_hash": h.lower(),
+                                "size": int(t.get("size_bytes") or 0),
+                                "seeders": int(t.get("seeds") or 0),
+                                "leechers": int(t.get("peers") or 0),
+                                "source": "YTS",
+                            })
+                    return out
+
+                return _race_mirrors([(h, (lambda h=h: _one(h))) for h in ("yts.lt", "yts.am", "yts.bz", "yts.mx")], timeout=3.8)
 
             def _fetch_custom(entry):
                 out = []
@@ -791,39 +878,46 @@ class SearchCoreMixin:
                     pass
                 return out
 
-            def _fetch_torrentscsv():
+            def _fetch_torrentscsv(step=0):
                 out = []
-                after = None
-                for _ in range(3):
-                    try:
-                        url = f"https://torrents-csv.com/service/search?q={enc}&size=100"
-                        if after is not None:
-                            url += f"&after={urllib.parse.quote(str(after), safe='')}"
-                        req = urllib.request.Request(url, headers=ua)
-                        with _urlopen_proxied(req, timeout=3.8) as r:
-                            data = json.loads(_read_text(r))
-                        rows = data.get("torrents") if isinstance(data, dict) else (data if isinstance(data, list) else [])
-                        if not rows:
-                            break
-                        for row in rows[:100]:
-                            ih = str(row.get("infohash") or "").strip()
-                            name = str(row.get("name") or "").strip()
-                            if _is_valid_infohash(ih) and name:
-                                out.append({
-                                    "name": name,
-                                    "magnet": f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}",
-                                    "info_hash": ih.lower(),
-                                    "size": int(row.get("size_bytes") or 0),
-                                    "seeders": int(row.get("seeders") or 0),
-                                    "leechers": int(row.get("leechers") or 0),
-                                    "source": "Torrents-CSV",
-                                })
-                        nxt = data.get("next") if isinstance(data, dict) else None
-                        if not nxt or nxt == after:
-                            break
-                        after = nxt
-                    except Exception:
-                        break
+                if _host_is_cooling("torrents-csv.com"):
+                    return out
+                if step > 0 and (sess.get("tcsv_done") or not sess.get("tcsv_cursor")):
+                    return out
+                after = sess.get("tcsv_cursor") if step > 0 else None
+                try:
+                    url = f"https://torrents-csv.com/service/search?q={enc}&size=100"
+                    if after is not None:
+                        url += f"&after={urllib.parse.quote(str(after), safe='')}"
+                    req = urllib.request.Request(url, headers=ua)
+                    with _urlopen_proxied(req, timeout=3.8) as r:
+                        data = json.loads(_read_text(r))
+                    _record_host_ok("torrents-csv.com")
+                    rows = data.get("torrents") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+                    if not rows:
+                        sess["tcsv_done"] = True
+                        return out
+                    for row in rows[:100]:
+                        ih = str(row.get("infohash") or "").strip()
+                        name = str(row.get("name") or "").strip()
+                        if _is_valid_infohash(ih) and name:
+                            out.append({
+                                "name": name,
+                                "magnet": f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}",
+                                "info_hash": ih.lower(),
+                                "size": int(row.get("size_bytes") or 0),
+                                "seeders": int(row.get("seeders") or 0),
+                                "leechers": int(row.get("leechers") or 0),
+                                "source": "Torrents-CSV",
+                            })
+                    nxt = data.get("next") if isinstance(data, dict) else None
+                    if not nxt or nxt == after:
+                        sess["tcsv_done"] = True
+                        sess["tcsv_cursor"] = None
+                    else:
+                        sess["tcsv_cursor"] = nxt
+                except Exception:
+                    _record_host_fail("torrents-csv.com")
                 return out
 
             def _fetch_solidtorrents(page=1):
@@ -911,6 +1005,7 @@ class SearchCoreMixin:
                         by_src["internet archive"], by_src["eztv"], by_src["subsplease"], by_src["tokyotosho"],
                         by_src["distrowatch"], by_src["linuxtracker"],
                         lambda: _fetch_knaben(offset=100),
+                        lambda: _fetch_torrentscsv(step=1),
                         lambda: fetch_bitsearch(enc, ua, page=2, limit=100),
                         lambda: _fetch_solidtorrents(page=2),
                         lambda: fetch_nyaa_with_mirror(enc, ua, page=2),
@@ -918,6 +1013,7 @@ class SearchCoreMixin:
                     ] + [(lambda c=c: _fetch_custom(c)) for c in customs[:4]],
                     [
                         lambda: _fetch_knaben(offset=200),
+                        lambda: _fetch_torrentscsv(step=2),
                         lambda: fetch_bitsearch(enc, ua, page=3, limit=100),
                         lambda: _fetch_solidtorrents(page=3),
                         lambda: fetch_nyaa_with_mirror(enc, ua, page=3),
@@ -925,6 +1021,8 @@ class SearchCoreMixin:
                         lambda: fetch_eztv(q, ua, page=2, limit=100),
                     ],
                 ]
+            elif want_src == "torrents-csv":
+                waves = [[lambda: _fetch_torrentscsv(step=0)], [lambda: _fetch_torrentscsv(step=1)], [lambda: _fetch_torrentscsv(step=2)]]
             elif want_src == "knaben":
                 waves = [[lambda: _fetch_knaben(offset=0)], [lambda: _fetch_knaben(offset=100)], [lambda: _fetch_knaben(offset=200)]]
             elif want_src == "bitsearch":

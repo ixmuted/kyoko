@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MAX_SEARCH_BODY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_DOH_BODY_BYTES: usize = 64 * 1024;
@@ -31,6 +31,47 @@ static SEARCH_REMOTE_DNS: OnceLock<AtomicBool> = OnceLock::new();
 static SHARED_CLIENT: OnceLock<parking_lot::RwLock<(String, bool, bool, Option<reqwest::Client>)>> =
     OnceLock::new();
 static DOH_CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
+static DOH_CACHE: OnceLock<parking_lot::RwLock<HashMap<String, (Instant, Vec<IpAddr>)>>> =
+    OnceLock::new();
+static HOST_HEALTH: OnceLock<parking_lot::Mutex<HashMap<String, (u32, Option<Instant>)>>> =
+    OnceLock::new();
+
+const DOH_CACHE_TTL: Duration = Duration::from_secs(300);
+const HOST_COOLDOWN: Duration = Duration::from_secs(180);
+const HOST_FAIL_THRESHOLD: u32 = 2;
+
+pub fn host_is_cooling(host: &str) -> bool {
+    let lock = HOST_HEALTH.get_or_init(|| parking_lot::Mutex::new(HashMap::new()));
+    let mut map = lock.lock();
+    if let Some((_, Some(until))) = map.get(host) {
+        if Instant::now() < *until {
+            return true;
+        }
+        map.remove(host);
+    }
+    false
+}
+
+pub fn record_host_ok(host: &str) {
+    let lock = HOST_HEALTH.get_or_init(|| parking_lot::Mutex::new(HashMap::new()));
+    lock.lock().remove(host);
+}
+
+pub fn record_host_fail(host: &str) {
+    let lock = HOST_HEALTH.get_or_init(|| parking_lot::Mutex::new(HashMap::new()));
+    let mut map = lock.lock();
+    let entry = map.entry(host.to_string()).or_insert((0, None));
+    entry.0 = entry.0.saturating_add(1);
+    if entry.0 >= HOST_FAIL_THRESHOLD {
+        entry.1 = Some(Instant::now() + HOST_COOLDOWN);
+    }
+}
+
+pub fn clear_host_health() {
+    if let Some(lock) = HOST_HEALTH.get() {
+        lock.lock().clear();
+    }
+}
 
 pub fn set_search_proxy(proxy: &str) {
     let lock = SEARCH_PROXY.get_or_init(|| parking_lot::RwLock::new(String::new()));
@@ -126,6 +167,16 @@ async fn doh_resolve_host_addrs(host: &str) -> Vec<IpAddr> {
     if !is_search_doh_enabled() || clean.is_empty() || !current_search_proxy().is_empty() {
         return Vec::new();
     }
+    let key = clean.to_ascii_lowercase();
+    let cache = DOH_CACHE.get_or_init(|| parking_lot::RwLock::new(HashMap::new()));
+    {
+        let r = cache.read();
+        if let Some((ts, ips)) = r.get(&key) {
+            if ts.elapsed() < DOH_CACHE_TTL && !ips.is_empty() {
+                return ips.clone();
+            }
+        }
+    }
     let Some(client) = doh_http_client() else {
         return Vec::new();
     };
@@ -137,6 +188,17 @@ async fn doh_resolve_host_addrs(host: &str) -> Vec<IpAddr> {
         if !v6.contains(&ip) {
             v6.push(ip);
         }
+    }
+    if !v6.is_empty() {
+        let mut w = cache.write();
+        if w.len() >= 64 {
+            let now = Instant::now();
+            w.retain(|_, (ts, _)| now.saturating_duration_since(*ts) < DOH_CACHE_TTL);
+            if w.len() >= 64 {
+                w.clear();
+            }
+        }
+        w.insert(key, (Instant::now(), v6.clone()));
     }
     v6
 }
@@ -189,8 +251,8 @@ pub fn shared_client() -> Option<reqwest::Client> {
         }
     }
     let mut b = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(8))
-        .timeout(Duration::from_secs(14))
+        .connect_timeout(Duration::from_secs(4))
+        .timeout(Duration::from_secs(6))
         .pool_max_idle_per_host(8)
         .user_agent("Kyoko/1.2 (+https://github.com/ixmuted/kyoko)")
         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
@@ -257,7 +319,11 @@ async fn search_knaben(
     c: &reqwest::Client,
     q: &str,
     sort_by: &str,
+    offset: u32,
 ) -> Result<Vec<SearchResultItem>, String> {
+    if host_is_cooling("api.knaben.org") {
+        return Ok(vec![]);
+    }
     let (order_by, order_dir) = match sort_by {
         "size" => ("bytes", "desc"),
         "name" => ("title", "asc"),
@@ -269,7 +335,7 @@ async fn search_knaben(
         "order_by": order_by,
         "order_direction": order_dir,
         "size": 100,
-        "from": 0,
+        "from": offset,
         "hide_unsafe": true,
     });
     let mut resp = c
@@ -338,127 +404,116 @@ async fn search_knaben(
     Ok(out)
 }
 
-async fn search_torrentscsv(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
-    let mut out = Vec::new();
-    let mut after: Option<String> = None;
-    let enc = urlencoding::encode(q);
-    for page_idx in 0..3 {
-        let url = match &after {
-            Some(tok) => format!("https://torrents-csv.com/service/search?q={enc}&size=100&after={}", urlencoding::encode(tok)),
-            None => format!("https://torrents-csv.com/service/search?q={enc}&size=100"),
-        };
-        let mut resp = match c.get(url).send().await {
-            Ok(r) => r,
-            Err(e) if page_idx == 0 => return Err(format!("Torrents-CSV: {}", format_reqwest_error(&e))),
-            Err(_) => break,
-        };
-        if !resp.status().is_success() {
-            if page_idx == 0 {
-                return Err(format!("Torrents-CSV returned HTTP {}", resp.status().as_u16()));
-            }
-            break;
-        }
-        let v = match read_json_limited(&mut resp, "Torrents-CSV").await {
-            Ok(val) => val,
-            Err(e) if page_idx == 0 => return Err(e),
-            Err(_) => break,
-        };
-        let Some(arr) = v.get("torrents").and_then(|x| x.as_array()) else {
-            break;
-        };
-        if arr.is_empty() {
-            break;
-        }
-        for t in arr {
-            let name = t.get("name").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-            let ih = t.get("infohash").and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
-            if name.is_empty() || ih.len() != 40 {
-                continue;
-            }
-            out.push(SearchResultItem {
-                magnet: build_canonical_magnet(&ih, &name, &[]),
-                name,
-                info_hash: ih,
-                size_bytes: t.get("size_bytes").and_then(|x| x.as_u64()).unwrap_or(0),
-                seeders: u32::try_from(t.get("seeders").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
-                leechers: u32::try_from(t.get("leechers").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
-                source: "Torrents-CSV".to_string(),
-                category: "General".to_string(),
-            });
-        }
-        let next_tok = v.get("next").and_then(|x| {
-            x.as_str().map(String::from).or_else(|| x.as_i64().map(|n| n.to_string())).or_else(|| x.as_u64().map(|n| n.to_string()))
-        });
-        match next_tok {
-            Some(tok) if !tok.is_empty() && Some(tok.as_str()) != after.as_deref() => after = Some(tok),
-            _ => break,
-        }
+pub async fn search_torrentscsv_page(
+    q: &str,
+    after: Option<&str>,
+) -> Result<(Vec<SearchResultItem>, Option<String>), String> {
+    if host_is_cooling("torrents-csv.com") {
+        return Ok((vec![], None));
     }
-    Ok(out)
+    let Some(c) = shared_client() else {
+        return Err("Network client unavailable.".to_string());
+    };
+    let enc = urlencoding::encode(q);
+    let url = match after {
+        Some(tok) if !tok.is_empty() => format!(
+            "https://torrents-csv.com/service/search?q={enc}&size=100&after={}",
+            urlencoding::encode(tok)
+        ),
+        _ => format!("https://torrents-csv.com/service/search?q={enc}&size=100"),
+    };
+    let mut resp = match tokio::time::timeout(Duration::from_secs(5), c.get(url).send()).await {
+        Ok(Ok(r)) => r,
+        Ok(Err(e)) => {
+            record_host_fail("torrents-csv.com");
+            return Err(format!("Torrents-CSV: {}", format_reqwest_error(&e)));
+        }
+        Err(_) => {
+            record_host_fail("torrents-csv.com");
+            return Err("Torrents-CSV: request timed out".to_string());
+        }
+    };
+    if !resp.status().is_success() {
+        record_host_fail("torrents-csv.com");
+        return Err(format!("Torrents-CSV returned HTTP {}", resp.status().as_u16()));
+    }
+    let v = match read_json_limited(&mut resp, "Torrents-CSV").await {
+        Ok(val) => {
+            record_host_ok("torrents-csv.com");
+            val
+        }
+        Err(e) => {
+            record_host_fail("torrents-csv.com");
+            return Err(e);
+        }
+    };
+    let mut out = Vec::new();
+    let Some(arr) = v.get("torrents").and_then(|x| x.as_array()) else {
+        return Ok((out, None));
+    };
+    for t in arr {
+        let name = t.get("name").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+        let ih = t.get("infohash").and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
+        if name.is_empty() || ih.len() != 40 {
+            continue;
+        }
+        out.push(SearchResultItem {
+            magnet: build_canonical_magnet(&ih, &name, &[]),
+            name,
+            info_hash: ih,
+            size_bytes: t.get("size_bytes").and_then(|x| x.as_u64()).unwrap_or(0),
+            seeders: u32::try_from(t.get("seeders").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
+            leechers: u32::try_from(t.get("leechers").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
+            source: "Torrents-CSV".to_string(),
+            category: "General".to_string(),
+        });
+    }
+    let next_tok = v.get("next").and_then(|x| {
+        x.as_str()
+            .map(String::from)
+            .or_else(|| x.as_i64().map(|n| n.to_string()))
+            .or_else(|| x.as_u64().map(|n| n.to_string()))
+    }).filter(|tok| !tok.is_empty() && Some(tok.as_str()) != after);
+    Ok((out, next_tok))
 }
 
-async fn search_bitsearch(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
-    let enc = urlencoding::encode(q);
+async fn search_bitsearch_host(
+    c: reqwest::Client,
+    host: &'static str,
+    enc: String,
+    page: u32,
+) -> Result<Vec<SearchResultItem>, String> {
+    let url = format!("https://{host}/api/v1/search?q={enc}&sort=seeders&limit=100&page={page}");
+    let mut resp = c
+        .get(&url)
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .map_err(|e| format!("BitSearch: {}", format_reqwest_error(&e)))?;
+    if !resp.status().is_success() {
+        return Err(format!("BitSearch returned HTTP {}", resp.status().as_u16()));
+    }
+    let v = read_json_limited(&mut resp, "BitSearch").await?;
+    let arr_opt = v.get("results").and_then(|x| x.as_array()).or_else(|| v.as_array());
+    let Some(arr) = arr_opt else {
+        return Ok(vec![]);
+    };
     let mut out = Vec::new();
-    let mut last_err: Option<String> = None;
-    let bases = ["https://bitsearch.eu", "https://bitsearch.to"];
-    for page in 1u32..=2 {
-        let mut resp_opt = None;
-        for base in bases {
-            let url = format!("{base}/api/v1/search?q={enc}&sort=seeders&limit=100&page={page}");
-            match c.get(&url).header("Accept", "application/json").send().await {
-                Ok(r) if r.status().is_success() => {
-                    resp_opt = Some(r);
-                    break;
-                }
-                Ok(r) => {
-                    if last_err.is_none() {
-                        last_err = Some(format!("BitSearch returned HTTP {}", r.status().as_u16()));
-                    }
-                }
-                Err(e) => {
-                    if last_err.is_none() {
-                        last_err = Some(format!("BitSearch: {}", format_reqwest_error(&e)));
-                    }
-                }
-            }
-        }
-        let Some(mut resp) = resp_opt else {
-            break;
-        };
-        if !resp.status().is_success() {
-            last_err = Some(format!("BitSearch returned HTTP {}", resp.status().as_u16()));
-            break;
-        }
-        let v = match read_json_limited(&mut resp, "BitSearch").await {
-            Ok(val) => val,
-            Err(e) => {
-                last_err = Some(e);
-                break;
-            }
-        };
-        let arr_opt = v.get("results").and_then(|x| x.as_array()).or_else(|| v.as_array());
-        let Some(arr) = arr_opt else {
-            break;
-        };
-        if arr.is_empty() {
-            break;
-        }
-        for t in arr.iter().take(100) {
-            let title = t
-                .get("title")
-                .or_else(|| t.get("name"))
-                .and_then(|x| x.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let ih = t
-                .get("infohash")
-                .or_else(|| t.get("info_hash"))
-                .and_then(|x| x.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_lowercase();
+    for t in arr.iter().take(100) {
+        let title = t
+            .get("title")
+            .or_else(|| t.get("name"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let ih = t
+            .get("infohash")
+            .or_else(|| t.get("info_hash"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_lowercase();
         let mag = t
             .get("magnet")
             .and_then(|x| x.as_str())
@@ -485,25 +540,55 @@ async fn search_bitsearch(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResu
             size_bytes,
             seeders: u32::try_from(t.get("seeders").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
             leechers: u32::try_from(t.get("leechers").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
-                source: "BitSearch".to_string(),
-                category: "General".to_string(),
-            });
-        }
-        if arr.len() < 40 {
-            break;
-        }
-    }
-    if out.is_empty() {
-        if let Some(err) = last_err {
-            return Err(err);
-        }
+            source: "BitSearch".to_string(),
+            category: "General".to_string(),
+        });
     }
     Ok(out)
 }
 
-async fn search_archive(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
+async fn search_bitsearch(c: &reqwest::Client, q: &str, page: u32) -> Result<Vec<SearchResultItem>, String> {
+    let enc = urlencoding::encode(q).into_owned();
+    let all_hosts = ["bitsearch.eu", "bitsearch.to"];
+    let healthy: Vec<&'static str> = all_hosts.iter().copied().filter(|h| !host_is_cooling(h)).collect();
+    let hosts = if healthy.is_empty() { all_hosts.to_vec() } else { healthy };
+    let mut set = tokio::task::JoinSet::new();
+    for host in hosts {
+        let cc = c.clone();
+        let e = enc.clone();
+        set.spawn(async move { (host, search_bitsearch_host(cc, host, e, page).await) });
+    }
+    let mut first_empty = false;
+    let mut last_err: Option<String> = None;
+    while let Some(res) = set.join_next().await {
+        if let Ok((host, outcome)) = res {
+            match outcome {
+                Ok(list) => {
+                    record_host_ok(host);
+                    if !list.is_empty() {
+                        set.abort_all();
+                        return Ok(list);
+                    }
+                    first_empty = true;
+                }
+                Err(e) => {
+                    record_host_fail(host);
+                    last_err = Some(e);
+                }
+            }
+        }
+    }
+    if first_empty {
+        Ok(vec![])
+    } else {
+        Err(last_err.unwrap_or_else(|| "BitSearch unavailable".to_string()))
+    }
+}
+
+async fn search_archive(c: &reqwest::Client, q: &str, page: u32) -> Result<Vec<SearchResultItem>, String> {
+    let pg = page.max(1);
     let url = format!(
-        "https://archive.org/advancedsearch.php?q={} AND mediatype:(movies OR audio OR software OR data)&fl[]=identifier,title,item_size,downloads&rows=100&output=json",
+        "https://archive.org/advancedsearch.php?q={} AND mediatype:(movies OR audio OR software OR data)&fl[]=identifier,title,item_size,downloads&rows=100&page={pg}&output=json",
         urlencoding::encode(q)
     );
     let mut resp = c.get(url).send().await.map_err(|e| format!("Archive.org: {}", format_reqwest_error(&e)))?;
@@ -537,14 +622,18 @@ async fn search_archive(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResult
     Ok(out)
 }
 
-async fn search_eztv(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
-    let url = "https://eztvx.to/api/get-torrents?limit=100&page=1";
+async fn search_eztv_host(
+    c: reqwest::Client,
+    host: &'static str,
+    q_low: String,
+    page: u32,
+) -> Result<Vec<SearchResultItem>, String> {
+    let url = format!("https://{host}/api/get-torrents?limit=100&page={}", page.max(1));
     let mut resp = c.get(url).send().await.map_err(|e| format!("EZTV: {}", format_reqwest_error(&e)))?;
     if !resp.status().is_success() {
         return Err(format!("EZTV returned HTTP {}", resp.status().as_u16()));
     }
     let v = read_json_limited(&mut resp, "EZTV").await?;
-    let q_low = q.to_ascii_lowercase();
     let mut out = Vec::new();
     let Some(arr) = v.get("torrents").and_then(|x| x.as_array()) else {
         return Ok(out);
@@ -571,6 +660,44 @@ async fn search_eztv(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultIte
         });
     }
     Ok(out)
+}
+
+async fn search_eztv(c: &reqwest::Client, q: &str, page: u32) -> Result<Vec<SearchResultItem>, String> {
+    let q_low = q.to_ascii_lowercase();
+    let all_hosts = ["eztvx.to", "eztv.re"];
+    let healthy: Vec<&'static str> = all_hosts.iter().copied().filter(|h| !host_is_cooling(h)).collect();
+    let hosts = if healthy.is_empty() { all_hosts.to_vec() } else { healthy };
+    let mut set = tokio::task::JoinSet::new();
+    for host in hosts {
+        let cc = c.clone();
+        let ql = q_low.clone();
+        set.spawn(async move { (host, search_eztv_host(cc, host, ql, page).await) });
+    }
+    let mut first_empty = false;
+    let mut last_err: Option<String> = None;
+    while let Some(res) = set.join_next().await {
+        if let Ok((host, outcome)) = res {
+            match outcome {
+                Ok(list) => {
+                    record_host_ok(host);
+                    if !list.is_empty() {
+                        set.abort_all();
+                        return Ok(list);
+                    }
+                    first_empty = true;
+                }
+                Err(e) => {
+                    record_host_fail(host);
+                    last_err = Some(e);
+                }
+            }
+        }
+    }
+    if first_empty {
+        Ok(vec![])
+    } else {
+        Err(last_err.unwrap_or_else(|| "EZTV unavailable".to_string()))
+    }
 }
 
 async fn search_rss_or_html(
@@ -635,63 +762,95 @@ async fn search_apibay(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultI
     Ok(out)
 }
 
-async fn search_yts(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
-    let enc = urlencoding::encode(q);
-    let mut last_err: Option<String> = None;
-    for host in ["yts.lt", "yts.am", "yts.bz", "yts.mx"] {
-        let url = format!("https://{host}/api/v2/list_movies.json?query_term={enc}&limit=50&page=1");
-        let mut resp = match c.get(url).send().await {
-            Ok(r) => r,
-            Err(e) => {
-                last_err = Some(format!("YTS: {}", format_reqwest_error(&e)));
-                continue;
-            }
-        };
-        if !resp.status().is_success() {
-            last_err = Some(format!("YTS returned HTTP {}", resp.status().as_u16()));
-            continue;
-        }
-        let v = match read_json_limited(&mut resp, "YTS").await {
-            Ok(val) => val,
-            Err(e) => {
-                last_err = Some(e);
-                continue;
-            }
-        };
-        let mut out = Vec::new();
-        if let Some(movies) = v.pointer("/data/movies").and_then(|x| x.as_array()) {
-            for mv in movies {
-                let title = mv.get("title").and_then(|x| x.as_str()).unwrap_or("").trim();
-                let year = mv.get("year").and_then(|x| x.as_u64()).map(|y| y.to_string()).unwrap_or_default();
-                let base_title = if year.is_empty() { title.to_string() } else { format!("{title} ({year})") };
-                if let Some(tors) = mv.get("torrents").and_then(|x| x.as_array()) {
-                    for t in tors.iter().take(4) {
-                        let ih = t.get("hash").and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
-                        if ih.len() != 40 { continue; }
-                        let qual = t.get("quality").and_then(|x| x.as_str()).unwrap_or("");
-                        let typ = t.get("type").and_then(|x| x.as_str()).unwrap_or("");
-                        let name = format!("{base_title} [{qual} {typ}]").trim().to_string();
-                        out.push(SearchResultItem {
-                            magnet: build_canonical_magnet(&ih, &name, &[]),
-                            name,
-                            info_hash: ih,
-                            size_bytes: t.get("size_bytes").and_then(|x| x.as_u64()).unwrap_or(0),
-                            seeders: u32::try_from(t.get("seeds").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
-                            leechers: u32::try_from(t.get("peers").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
-                            source: "YTS".to_string(),
-                            category: "Movies".to_string(),
-                        });
-                    }
+async fn search_yts_host(
+    c: reqwest::Client,
+    host: &'static str,
+    enc: String,
+    page: u32,
+) -> Result<Vec<SearchResultItem>, String> {
+    let url = format!("https://{host}/api/v2/list_movies.json?query_term={enc}&limit=50&page={}", page.max(1));
+    let mut resp = c.get(url).send().await.map_err(|e| format!("YTS: {}", format_reqwest_error(&e)))?;
+    if !resp.status().is_success() {
+        return Err(format!("YTS returned HTTP {}", resp.status().as_u16()));
+    }
+    let v = read_json_limited(&mut resp, "YTS").await?;
+    let mut out = Vec::new();
+    if let Some(movies) = v.pointer("/data/movies").and_then(|x| x.as_array()) {
+        for mv in movies {
+            let title = mv.get("title").and_then(|x| x.as_str()).unwrap_or("").trim();
+            let year = mv.get("year").and_then(|x| x.as_u64()).map(|y| y.to_string()).unwrap_or_default();
+            let base_title = if year.is_empty() { title.to_string() } else { format!("{title} ({year})") };
+            if let Some(tors) = mv.get("torrents").and_then(|x| x.as_array()) {
+                for t in tors.iter().take(4) {
+                    let ih = t.get("hash").and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
+                    if ih.len() != 40 { continue; }
+                    let qual = t.get("quality").and_then(|x| x.as_str()).unwrap_or("");
+                    let typ = t.get("type").and_then(|x| x.as_str()).unwrap_or("");
+                    let name = format!("{base_title} [{qual} {typ}]").trim().to_string();
+                    out.push(SearchResultItem {
+                        magnet: build_canonical_magnet(&ih, &name, &[]),
+                        name,
+                        info_hash: ih,
+                        size_bytes: t.get("size_bytes").and_then(|x| x.as_u64()).unwrap_or(0),
+                        seeders: u32::try_from(t.get("seeds").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
+                        leechers: u32::try_from(t.get("peers").and_then(|x| x.as_u64()).unwrap_or(0)).unwrap_or(u32::MAX),
+                        source: "YTS".to_string(),
+                        category: "Movies".to_string(),
+                    });
                 }
             }
         }
-        return Ok(out);
     }
-    Err(last_err.unwrap_or_else(|| "YTS mirrors unreachable".to_string()))
+    Ok(out)
 }
 
-async fn search_solidtorrents(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResultItem>, String> {
-    let url = format!("https://solidtorrents.to/api/v1/search?q={}&sort=seeders&page=1", urlencoding::encode(q));
+async fn search_yts(c: &reqwest::Client, q: &str, page: u32) -> Result<Vec<SearchResultItem>, String> {
+    let enc = urlencoding::encode(q).into_owned();
+    let all_hosts = ["yts.lt", "yts.am", "yts.bz", "yts.mx"];
+    let healthy: Vec<&'static str> = all_hosts.iter().copied().filter(|h| !host_is_cooling(h)).collect();
+    let hosts = if healthy.is_empty() { all_hosts.to_vec() } else { healthy };
+    let mut set = tokio::task::JoinSet::new();
+    for host in hosts {
+        let cc = c.clone();
+        let e = enc.clone();
+        set.spawn(async move { (host, search_yts_host(cc, host, e, page).await) });
+    }
+    let mut first_empty = false;
+    let mut last_err: Option<String> = None;
+    while let Some(res) = set.join_next().await {
+        if let Ok((host, outcome)) = res {
+            match outcome {
+                Ok(list) => {
+                    record_host_ok(host);
+                    if !list.is_empty() {
+                        set.abort_all();
+                        return Ok(list);
+                    }
+                    first_empty = true;
+                }
+                Err(e) => {
+                    record_host_fail(host);
+                    last_err = Some(e);
+                }
+            }
+        }
+    }
+    if first_empty {
+        Ok(vec![])
+    } else {
+        Err(last_err.unwrap_or_else(|| "YTS mirrors unreachable".to_string()))
+    }
+}
+
+async fn search_solidtorrents(c: &reqwest::Client, q: &str, page: u32) -> Result<Vec<SearchResultItem>, String> {
+    if host_is_cooling("solidtorrents.to") {
+        return Ok(vec![]);
+    }
+    let url = format!(
+        "https://solidtorrents.to/api/v1/search?q={}&sort=seeders&page={}",
+        urlencoding::encode(q),
+        page.max(1)
+    );
     let mut resp = c.get(url).send().await.map_err(|e| format!("SolidTorrents: {}", format_reqwest_error(&e)))?;
     if !resp.status().is_success() {
         return Err(format!("SolidTorrents returned HTTP {}", resp.status().as_u16()));
@@ -721,27 +880,50 @@ async fn search_solidtorrents(c: &reqwest::Client, q: &str) -> Result<Vec<Search
     Ok(out)
 }
 
-pub async fn run_indexer(source: &str, q: &str, sort_by: &str) -> Result<Vec<SearchResultItem>, String> {
+pub async fn run_indexer_step(
+    source: &str,
+    q: &str,
+    sort_by: &str,
+    page: u32,
+) -> Result<Vec<SearchResultItem>, String> {
     let Some(c) = shared_client() else {
         return Err("Network client unavailable.".to_string());
     };
     let enc = urlencoding::encode(q);
-    match source {
-        "apibay" => search_apibay(&c, q).await,
-        "knaben" => search_knaben(&c, q, sort_by).await,
-        "torrentscsv" => search_torrentscsv(&c, q).await,
-        "bitsearch" => search_bitsearch(&c, q).await,
-        "solidtorrents" => search_solidtorrents(&c, q).await,
-        "yts" => search_yts(&c, q).await,
-        "archive" => search_archive(&c, q).await,
-        "nyaa" => search_rss_or_html(&c, &format!("https://nyaa.si/?page=rss&q={enc}"), "Nyaa", "Anime", q).await,
-        "eztv" => search_eztv(&c, q).await,
-        "subsplease" => search_rss_or_html(&c, "https://subsplease.org/rss/?t&r=1080", "SubsPlease", "Anime", q).await,
-        "tokyotosho" => search_rss_or_html(&c, &format!("https://www.tokyotosho.info/rss.php?terms={enc}"), "TokyoTosho", "Anime", q).await,
-        "distrowatch" => search_rss_or_html(&c, "https://distrowatch.com/news/torrents.xml", "DistroWatch", "Linux", q).await,
-        "linuxtracker" => search_rss_or_html(&c, "https://linuxtracker.org/rss_torrents.php?feed=dl", "LinuxTracker", "Linux", q).await,
-        _ => Ok(vec![]),
+    let pg = page.max(1);
+    let fut = async {
+        match source {
+            "apibay" => search_apibay(&c, q).await,
+            "knaben" => search_knaben(&c, q, sort_by, (pg - 1) * 100).await,
+            "torrentscsv" => search_torrentscsv_page(q, None).await.map(|(items, _)| items),
+            "bitsearch" => search_bitsearch(&c, q, pg).await,
+            "solidtorrents" => search_solidtorrents(&c, q, pg).await,
+            "yts" => search_yts(&c, q, pg).await,
+            "archive" => search_archive(&c, q, pg).await,
+            "nyaa" => {
+                let url = if pg > 1 {
+                    format!("https://nyaa.si/?page=rss&q={enc}&p={pg}")
+                } else {
+                    format!("https://nyaa.si/?page=rss&q={enc}")
+                };
+                search_rss_or_html(&c, &url, "Nyaa", "Anime", q).await
+            }
+            "eztv" => search_eztv(&c, q, pg).await,
+            "subsplease" => search_rss_or_html(&c, "https://subsplease.org/rss/?t&r=1080", "SubsPlease", "Anime", q).await,
+            "tokyotosho" => search_rss_or_html(&c, &format!("https://www.tokyotosho.info/rss.php?terms={enc}"), "TokyoTosho", "Anime", q).await,
+            "distrowatch" => search_rss_or_html(&c, "https://distrowatch.com/news/torrents.xml", "DistroWatch", "Linux", q).await,
+            "linuxtracker" => search_rss_or_html(&c, "https://linuxtracker.org/rss_torrents.php?feed=dl", "LinuxTracker", "Linux", q).await,
+            _ => Ok(vec![]),
+        }
+    };
+    match tokio::time::timeout(Duration::from_secs(5), fut).await {
+        Ok(res) => res,
+        Err(_) => Err(format!("{source}: request timed out")),
     }
+}
+
+pub async fn run_indexer(source: &str, q: &str, sort_by: &str) -> Result<Vec<SearchResultItem>, String> {
+    run_indexer_step(source, q, sort_by, 1).await
 }
 
 pub fn available_sources() -> HashMap<&'static str, &'static str> {
