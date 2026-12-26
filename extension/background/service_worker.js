@@ -233,13 +233,32 @@ function normalizeEngineMode(val) {
   return (m === "auto" || m === "normal" || m === "webtorrent") ? m : "auto";
 }
 
+function normalizeRpcBaseUrl(raw, fallbackPort) {
+  const p = normalizePort(fallbackPort);
+  const s = String(raw || "").trim().replace(/\/+$/, "");
+  if (!s) return `http://127.0.0.1:${p}`;
+  try {
+    const u = new URL(s);
+    const h = (u.hostname || "").toLowerCase();
+    if ((u.protocol === "http:" || u.protocol === "https:") && (h === "127.0.0.1" || h === "localhost")) {
+      const up = u.port ? Number(u.port) : p;
+      if (isValidPort(up)) return `${u.protocol}//${h}:${up}`;
+    }
+  } catch (_e) {}
+  return `http://127.0.0.1:${p}`;
+}
+
 async function getConfig() {
   const data = await chrome.storage.local.get([
-    "port", "token", "autoIntercept", "engineMode", "theme", "webrtcQueue", "customSearchUrls",
+    "port", "rpcBaseUrl", "token", "manualToken", "autoIntercept", "engineMode", "theme", "webrtcQueue", "customSearchUrls",
   ]);
+  const port = normalizePort(data.port);
+  const token = String(data.token || "").trim();
   return {
-    port: normalizePort(data.port),
-    token: String(data.token || "").trim(),
+    port,
+    rpcBaseUrl: normalizeRpcBaseUrl(data.rpcBaseUrl, port),
+    token,
+    manualToken: Boolean(data.manualToken) || (Boolean(token) && !token.startsWith("kye_")),
     autoIntercept: Boolean(data.autoIntercept),
     engineMode: normalizeEngineMode(data.engineMode),
     theme: String(data.theme || "system"),
@@ -380,8 +399,9 @@ async function autoPair(preferredPort) {
 
         const stored = await chrome.storage.local.get(["engineMode"]);
         const engineMode = normalizeEngineMode((bundle && bundle.torrent_engine_mode) || stored.engineMode);
-        await chrome.storage.local.set({ port: finalPort, token: rawTok, engineMode });
-        return { ok: true, port: finalPort, token: rawTok, engineMode };
+        const rpcBaseUrl = `http://${host}:${finalPort}`;
+        await chrome.storage.local.set({ port: finalPort, rpcBaseUrl, token: rawTok, manualToken: false, engineMode });
+        return { ok: true, port: finalPort, rpcBaseUrl, token: rawTok, engineMode };
       } catch (_e) {
       }
     }
@@ -465,20 +485,23 @@ async function reannounceWebRtcQueue() {
   }
 }
 
-async function signedLocalPost(path, payload, port, token, timeoutMs = 6000) {
+async function signedLocalPost(path, payload, port, token, timeoutMs = 6000, rpcBaseUrl = "", manualToken = false) {
   const safePort = normalizePort(port);
+  const base = normalizeRpcBaseUrl(rpcBaseUrl, safePort);
+  const isManual = Boolean(manualToken) || (Boolean(token) && !String(token).startsWith("kye_"));
   const bodyStr = JSON.stringify(payload || {});
   const headers = await buildSignedHeaders("POST", path, bodyStr, token);
-  let res = await fetchWithTimeout(`http://127.0.0.1:${safePort}${path}`, {
+  let res = await fetchWithTimeout(`${base}${path}`, {
     method: "POST",
     headers,
     body: bodyStr,
   }, timeoutMs);
-  if (res.status === 401 || res.status === 403) {
+  if ((res.status === 401 || res.status === 403) && !isManual) {
     const re = await autoPair(safePort);
     if (re.ok && re.port === safePort) {
+      const retryBase = normalizeRpcBaseUrl(re.rpcBaseUrl, safePort);
       const retryHeaders = await buildSignedHeaders("POST", path, bodyStr, re.token);
-      res = await fetchWithTimeout(`http://127.0.0.1:${safePort}${path}`, {
+      res = await fetchWithTimeout(`${retryBase}${path}`, {
         method: "POST",
         headers: retryHeaders,
         body: bodyStr,
@@ -488,8 +511,8 @@ async function signedLocalPost(path, payload, port, token, timeoutMs = 6000) {
   return res;
 }
 
-async function sendToLocal(uriText, port, token) {
-  const res = await signedLocalPost("/api/add", { text: uriText, files: [] }, port, token, 15000);
+async function sendToLocal(uriText, port, token, rpcBaseUrl = "", manualToken = false) {
+  const res = await signedLocalPost("/api/add", { text: uriText, files: [] }, port, token, 15000, rpcBaseUrl, manualToken);
   return res.json().catch(() => ({ ok: false, error: `Local Hub returned HTTP ${res.status}` }));
 }
 
@@ -503,7 +526,7 @@ async function sendToKyoko(uriText) {
     if (cfg.engineMode === "webtorrent" || !cfg.token) {
       return queueWebRtc(cleanUri);
     }
-    const data = await sendToLocal(cleanUri, cfg.port, cfg.token);
+    const data = await sendToLocal(cleanUri, cfg.port, cfg.token, cfg.rpcBaseUrl, cfg.manualToken);
     if (data && data.ok) {
       const offline = typeof navigator !== "undefined" && navigator.onLine === false;
       notify(
@@ -536,12 +559,12 @@ async function refreshBadge() {
   try {
     const bodyStr = "{}";
     const headers = await buildSignedHeaders("POST", "/api/poll", bodyStr, cfg.token);
-    const res = await fetchWithTimeout(`http://127.0.0.1:${normalizePort(cfg.port)}/api/poll`, {
+    const res = await fetchWithTimeout(`${cfg.rpcBaseUrl}/api/poll`, {
       method: "POST",
       headers,
       body: bodyStr,
     }, 5000);
-    if (res.status === 401 || res.status === 403) { await autoPair(cfg.port); return; }
+    if (res.status === 401 || res.status === 403) { if (!cfg.manualToken) await autoPair(cfg.port); return; }
     if (!res.ok) return;
     const st = await res.json();
     if (st.settings) {
@@ -624,11 +647,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           return;
         }
         const timeoutMs = Math.max(2000, Math.min(20000, Number(msg.timeoutMs) || 6000));
-        let res = await signedLocalPost(msg.path, msg.payload || {}, cfg.port, cfg.token, timeoutMs);
-        if (res.status === 401 || res.status === 403) {
+        let res = await signedLocalPost(msg.path, msg.payload || {}, cfg.port, cfg.token, timeoutMs, cfg.rpcBaseUrl, cfg.manualToken);
+        if ((res.status === 401 || res.status === 403) && !cfg.manualToken) {
           const repaired = await autoPair(cfg.port);
           if (repaired && repaired.ok && repaired.token) {
-            res = await signedLocalPost(msg.path, msg.payload || {}, repaired.port || cfg.port, repaired.token, timeoutMs);
+            res = await signedLocalPost(msg.path, msg.payload || {}, repaired.port || cfg.port, repaired.token, timeoutMs, repaired.rpcBaseUrl, false);
           }
         }
         const data = await res.json().catch(() => ({}));

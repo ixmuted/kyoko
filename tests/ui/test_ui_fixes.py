@@ -874,6 +874,13 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn('body: JSON.stringify({ step: "challenge" })', sw_src)
         self.assertIn('normalizeEngineMode((bundle && bundle.torrent_engine_mode) || stored.engineMode)', sw_src)
         self.assertIn('const st = await HubAPI.poll();', pop_src)
+        self.assertIn('function parseRpcEndpoint(raw)', pop_src)
+        self.assertIn('manualToken: state.manualToken', pop_src)
+        self.assertIn('normalizeRpcBaseUrl(', sw_src)
+        html_src = Path("extension/popup/popup.html").read_text(encoding="utf-8")
+        self.assertIn('data-ico="refresh-cw"', html_src)
+        self.assertIn('data-ico="key"', html_src)
+        self.assertIn('Save &amp; Connect', html_src)
 
 
 if __name__ == "__main__":

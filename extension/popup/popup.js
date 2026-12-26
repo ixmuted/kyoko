@@ -21,6 +21,39 @@ function normalizePort(val) {
   return isValidPort(val) ? Number(val) : 6888;
 }
 
+function parseRpcEndpoint(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return { ok: false, error: "Enter a local port (e.g. 6888) or RPC URL (e.g. http://127.0.0.1:6888)" };
+  if (/^\d+$/.test(s)) {
+    const p = Number(s);
+    if (!isValidPort(p)) return { ok: false, error: "Port must be between 1024 and 65535" };
+    return { ok: true, port: p, baseUrl: `http://127.0.0.1:${p}` };
+  }
+  const withProto = /^https?:\/\//i.test(s) ? s : `http://${s}`;
+  try {
+    const u = new URL(withProto);
+    if (u.protocol !== "http:" && u.protocol !== "https:") {
+      return { ok: false, error: "RPC URL must use http:// or https://" };
+    }
+    const host = (u.hostname || "").toLowerCase();
+    if (host !== "127.0.0.1" && host !== "localhost") {
+      return { ok: false, error: "Only local loopback RPC endpoints (127.0.0.1 or localhost) are allowed" };
+    }
+    const p = u.port ? Number(u.port) : 6888;
+    if (!isValidPort(p)) return { ok: false, error: "Port must be between 1024 and 65535" };
+    return { ok: true, port: p, baseUrl: `${u.protocol}//${host}:${p}` };
+  } catch (_e) {
+    return { ok: false, error: "Invalid RPC endpoint — use 6888 or http://127.0.0.1:6888" };
+  }
+}
+
+function formatRpcDisplay(port, rpcBaseUrl) {
+  const p = normalizePort(port);
+  const base = String(rpcBaseUrl || "").trim().replace(/\/+$/, "");
+  if (!base || base === `http://127.0.0.1:${p}`) return String(p);
+  return base;
+}
+
 function isValidInfoHash(h) {
   const s = String(h || "").trim();
   return /^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64}|[A-Za-z2-7]{32})$/.test(s);
@@ -56,7 +89,7 @@ function itemDedupeKey(item) {
 }
 
 const state = {
-  port: 6888, token: "", engineMode: "auto", theme: "system",
+  port: 6888, rpcBaseUrl: "http://127.0.0.1:6888", token: "", manualToken: false, engineMode: "auto", theme: "system",
   autoIntercept: false, online: false, localItems: [], webrtcQueue: [],
   pollTimer: null, pollInFlight: false, confirmRmId: null, confirmRmTimer: null,
   addedMagnets: new Set(), searchTimer: null,
@@ -203,19 +236,26 @@ async function hubRequest(path, payload, timeoutMs = 5500) {
   if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage && (!state.token || state.token.startsWith("kye_"))) {
     const resp = await chrome.runtime.sendMessage({ type: "HUB_REQUEST", path, payload: payload || {}, timeoutMs });
     if (resp && resp.ok) return resp.data || {};
-    throw new Error((resp && resp.error) || "Hub unreachable");
+    const err = new Error((resp && resp.error) || "Hub unreachable");
+    if (resp && resp.status) err.status = resp.status;
+    throw err;
   }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const base = String(state.rpcBaseUrl || `http://127.0.0.1:${normalizePort(state.port)}`).replace(/\/+$/, "");
   try {
-    const res = await fetch(`http://127.0.0.1:${normalizePort(state.port)}${path}`, {
+    const res = await fetch(`${base}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(state.token ? { "X-Kyoko-Token": state.token } : {}) },
       body: JSON.stringify(payload || {}),
       signal: ctrl.signal,
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || data.ok === false) throw new Error(data.error || `Hub error (${res.status})`);
+    if (!res.ok || data.ok === false) {
+      const err = new Error(data.error || `Hub error (${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
     return data;
   } finally {
     clearTimeout(timer);
@@ -647,14 +687,20 @@ function renderTokenStatus() {
   const st = $("tokStatus");
   if (!st) return;
   if (state.token) {
-    st.textContent = state.online ? "Auto-paired · Encrypted (locked)" : "Saved · Encrypted (locked)";
+    if (state.manualToken || !state.token.startsWith("kye_")) {
+      st.textContent = state.online ? "Manual token · Connected" : "Manual token · Saved";
+    } else {
+      st.textContent = state.online ? "Auto-paired · Encrypted" : "Paired · Waiting for daemon";
+    }
   } else {
     st.textContent = "Not paired — start local Kyoko";
   }
 }
 function syncConnSaveVisibility() {
   const typedTok = $("cfgToken") ? $("cfgToken").value.trim() : "";
-  const dirty = (Number($("cfgPort").value) || 6888) !== state.port || typedTok.length > 0;
+  const curRpc = $("cfgPort") ? $("cfgPort").value.trim() : "";
+  const savedRpc = formatRpcDisplay(state.port, state.rpcBaseUrl);
+  const dirty = curRpc !== savedRpc || typedTok.length > 0;
   $("connSaveRow").hidden = !dirty;
 }
 
@@ -813,8 +859,11 @@ async function trySilentAutoPair(force = false) {
       state.pairFailCount = 0;
       state.pairBackoffUntil = 0;
       const wasDirty = !$("connSaveRow").hidden;
-      state.port = normalizePort(res.port); state.token = String(res.token || "").trim();
-      if (!wasDirty) { $("cfgPort").value = String(state.port); if ($("cfgToken")) $("cfgToken").value = ""; syncConnSaveVisibility(); } renderTokenStatus();
+      state.port = normalizePort(res.port);
+      state.rpcBaseUrl = String(res.rpcBaseUrl || `http://127.0.0.1:${state.port}`);
+      state.token = String(res.token || "").trim();
+      state.manualToken = false;
+      if (!wasDirty) { $("cfgPort").value = formatRpcDisplay(state.port, state.rpcBaseUrl); if ($("cfgToken")) $("cfgToken").value = ""; syncConnSaveVisibility(); } renderTokenStatus();
       return true;
     }
   } catch (_e) {
@@ -849,7 +898,7 @@ async function pollHub() {
       const wrDl = state.webrtcQueue.reduce((a, x) => a + (Number(x && x.dl_speed) || 0), 0);
       const wrUl = state.webrtcQueue.reduce((a, x) => a + (Number(x && x.ul_speed) || 0), 0);
       $("footDl").textContent = fmtSpeed(wrDl); $("footUl").textContent = fmtSpeed(wrUl);
-      if (await trySilentAutoPair()) {
+      if (!(state.manualToken && state.token) && await trySilentAutoPair()) {
         try {
           const st = await HubAPI.poll();
           state.online = true; state.localItems = Array.isArray(st.jobs) ? st.jobs : [];
@@ -1218,15 +1267,17 @@ async function init() {
     }
   });
 
-  const stored = await chrome.storage.local.get(["port", "token", "autoIntercept", "theme", "webrtcQueue", "engineMode"]);
+  const stored = await chrome.storage.local.get(["port", "rpcBaseUrl", "token", "manualToken", "autoIntercept", "theme", "webrtcQueue", "engineMode"]);
   state.port = normalizePort(stored.port);
+  state.rpcBaseUrl = String(stored.rpcBaseUrl || `http://127.0.0.1:${state.port}`);
   state.token = String(stored.token || "").trim();
+  state.manualToken = Boolean(stored.manualToken) || (Boolean(state.token) && !state.token.startsWith("kye_"));
   state.autoIntercept = Boolean(stored.autoIntercept);
   state.engineMode = normalizeEngineMode(stored.engineMode);
   state.theme = String(stored.theme || "system");
   state.webrtcQueue = Array.isArray(stored.webrtcQueue) ? stored.webrtcQueue : [];
 
-  $("cfgPort").value = String(state.port); if ($("cfgToken")) $("cfgToken").value = ""; $("cfgIntercept").checked = state.autoIntercept; renderTokenStatus();
+  $("cfgPort").value = formatRpcDisplay(state.port, state.rpcBaseUrl); if ($("cfgToken")) $("cfgToken").value = ""; $("cfgIntercept").checked = state.autoIntercept; renderTokenStatus();
   syncConnSaveVisibility(); applyTheme(state.theme); renderModeUI(); renderSearchIdle();
   sysLightMq.addEventListener("change", () => { if (state.theme === "system") applyTheme("system"); });
 
@@ -1235,12 +1286,17 @@ async function init() {
       if (area !== "local") return;
       let queueChanged = false;
       const wasDirty = !$("connSaveRow").hidden;
-      if (changes.port) {
-        state.port = normalizePort(changes.port.newValue);
-        if (!wasDirty) $("cfgPort").value = String(state.port);
+      if (changes.port || changes.rpcBaseUrl) {
+        if (changes.port) state.port = normalizePort(changes.port.newValue);
+        if (changes.rpcBaseUrl) state.rpcBaseUrl = String(changes.rpcBaseUrl.newValue || `http://127.0.0.1:${state.port}`);
+        if (!wasDirty) $("cfgPort").value = formatRpcDisplay(state.port, state.rpcBaseUrl);
+      }
+      if (changes.manualToken) {
+        state.manualToken = Boolean(changes.manualToken.newValue);
       }
       if (changes.token) {
         state.token = String(changes.token.newValue || "").trim();
+        if (!changes.manualToken && state.token && !state.token.startsWith("kye_")) state.manualToken = true;
         renderTokenStatus();
       }
       if (changes.autoIntercept) {
@@ -1298,15 +1354,19 @@ async function init() {
   if ($("cfgToken")) $("cfgToken").type = "password";
   if ($("btnManualTok")) $("btnManualTok").addEventListener("click", () => {
     const w = $("tokEditWrap");
+    const btn = $("btnManualTok");
     if (!w) return;
     w.hidden = !w.hidden;
+    if (btn) btn.classList.toggle("is-open", !w.hidden);
     if (!w.hidden && $("cfgToken")) { $("cfgToken").value = ""; $("cfgToken").focus(); }
     else if ($("cfgToken")) { $("cfgToken").value = ""; syncConnSaveVisibility(); }
   });
   if ($("btnRepairTok")) $("btnRepairTok").addEventListener("click", async () => {
     const b = $("btnRepairTok");
     b.disabled = true;
+    b.classList.add("is-busy");
     const ok = await trySilentAutoPair(true);
+    b.classList.remove("is-busy");
     b.disabled = false;
     renderTokenStatus();
     if (ok) { showToast("Re-paired with local Kyoko", "ok"); pollHub(); }
@@ -1314,34 +1374,78 @@ async function init() {
   });
   $("cfgPort").addEventListener("input", syncConnSaveVisibility);
   $("cfgToken").addEventListener("input", syncConnSaveVisibility);
+  [$("cfgPort"), $("cfgToken")].forEach((inp) => {
+    if (!inp) return;
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !$("connSaveRow").hidden) {
+        e.preventDefault();
+        $("btnSaveCfg").click();
+      }
+    });
+  });
   if ($("btnCancelCfg")) {
     $("btnCancelCfg").addEventListener("click", () => {
-      $("cfgPort").value = String(state.port);
+      $("cfgPort").value = formatRpcDisplay(state.port, state.rpcBaseUrl);
       if ($("cfgToken")) $("cfgToken").value = "";
       if ($("tokEditWrap")) $("tokEditWrap").hidden = true;
+      if ($("btnManualTok")) $("btnManualTok").classList.remove("is-open");
       syncConnSaveVisibility();
     });
   }
   $("btnSaveCfg").addEventListener("click", async () => {
-    const rawPort = Number($("cfgPort").value);
-    if (!Number.isInteger(rawPort) || rawPort < 1024 || rawPort > 65535) {
-      showToast("Port must be a whole number between 1024 and 65535", "err");
-      $("cfgPort").value = String(state.port);
+    const parsedRpc = parseRpcEndpoint($("cfgPort").value);
+    if (!parsedRpc.ok) {
+      showToast(parsedRpc.error, "err");
+      $("cfgPort").value = formatRpcDisplay(state.port, state.rpcBaseUrl);
       return;
     }
-    state.port = rawPort;
+    const saveBtn = $("btnSaveCfg");
+    saveBtn.disabled = true;
+    state.port = parsedRpc.port;
+    state.rpcBaseUrl = parsedRpc.baseUrl;
     const newTok = $("cfgToken") ? $("cfgToken").value.trim() : "";
-    if (newTok) state.token = newTok;
-    $("cfgPort").value = String(state.port);
+    if (newTok) {
+      state.token = newTok;
+      state.manualToken = !newTok.startsWith("kye_");
+    }
+    $("cfgPort").value = formatRpcDisplay(state.port, state.rpcBaseUrl);
     if ($("cfgToken")) $("cfgToken").value = "";
     if ($("tokEditWrap")) $("tokEditWrap").hidden = true;
+    if ($("btnManualTok")) $("btnManualTok").classList.remove("is-open");
     state.pairFailCount = 0; state.pairBackoffUntil = 0;
-    await chrome.storage.local.set({ port: state.port, token: state.token });
-    renderTokenStatus();
+    await chrome.storage.local.set({
+      port: state.port,
+      rpcBaseUrl: state.rpcBaseUrl,
+      token: state.token,
+      manualToken: state.manualToken,
+    });
     syncConnSaveVisibility();
-    chrome.runtime.sendMessage({ type: "REFRESH_BADGE" }).catch(() => {});
-    showToast("Connection saved", "ok");
-    pollHub();
+    try {
+      const st = await HubAPI.poll();
+      state.online = true;
+      state.localItems = Array.isArray(st.jobs) ? st.jobs : [];
+      if (st.settings && st.settings.torrent_engine_mode) {
+        state.engineMode = normalizeEngineMode(st.settings.torrent_engine_mode);
+        chrome.storage.local.set({ engineMode: state.engineMode }).catch(() => {});
+      }
+      renderTokenStatus();
+      renderModeUI();
+      renderQueue();
+      showToast("Connected & saved", "ok");
+    } catch (err) {
+      state.online = false;
+      renderTokenStatus();
+      renderModeUI();
+      const status = err && err.status;
+      if (status === 401 || status === 403) {
+        showToast("Saved, but RPC token was rejected", "err");
+      } else {
+        showToast("Saved — waiting for local Kyoko", "ok");
+      }
+    } finally {
+      saveBtn.disabled = false;
+      chrome.runtime.sendMessage({ type: "REFRESH_BADGE" }).catch(() => {});
+    }
   });
 
   $("cfgIntercept").addEventListener("change", async () => {
