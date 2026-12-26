@@ -50,12 +50,13 @@ UI_CSS_PAGES = r"""
 .job-note { margin-top: 4px; font-size: 12.5px; color: var(--status-danger); }
 .job-note.warn { color: var(--status-warn); }
 .job-note.info { color: var(--ink-muted); }
-.job-actions { display: flex; align-items: center; align-self: center; gap: 2px; flex: none; opacity: 0; transition: opacity 180ms var(--ease); }
+.job-actions { display: flex; align-items: center; justify-content: flex-end; align-self: center; gap: 4px; flex: none; width: 98px; opacity: 0; transition: opacity 180ms var(--ease); }
+.job-actions .icon-btn.sm { width: 30px; height: 30px; flex: none; }
 .job:hover .job-actions, .job:focus-within .job-actions, .job-actions.open { opacity: 1; }
 .job.lib-row { align-items: center; }
 .job.lib-row .lib-mob-size { display: none; }
-.job-sel-size { flex: none; align-self: center; min-width: 78px; text-align: right; font-size: 13px; font-weight: 500; color: var(--ink-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.job-time { flex: none; align-self: center; min-width: 68px; text-align: right; font-size: 12.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.job-sel-size { flex: none; align-self: center; width: 84px; text-align: right; font-size: 13px; font-weight: 500; color: var(--ink-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.job-time { flex: none; align-self: center; width: 72px; text-align: right; font-size: 12.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media (hover: none) { .job-actions { opacity: 1; } }
 @media (max-width: 640px) {
   .composer { flex-wrap: wrap; padding: 10px 10px 10px 14px; }
@@ -67,7 +68,7 @@ UI_CSS_PAGES = r"""
   .job-actions [data-inspect] { display: none; }
   .job { gap: 12px; padding: 14px; }
   .job-ico { width: 34px; height: 34px; border-radius: 10px; }
-  .job-actions { opacity: 1; }
+  .job-actions { opacity: 1; width: auto; }
   .job-time, .job-sel-size { display: none; }
   .job.lib-row .lib-mob-size { display: inline-flex; }
 }

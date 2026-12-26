@@ -930,5 +930,43 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn('noteLower.startsWith("missing file")', row_kt)
 
 
+    def test_library_columns_fixed_width_and_missing_file_recheck(self):
+        pages_css = Path("app/ui/styles/pages.py").read_text(encoding="utf-8")
+        self.assertIn(".job-actions { display: flex; align-items: center; justify-content: flex-end; align-self: center; gap: 4px; flex: none; width: 98px;", pages_css)
+        self.assertIn(".job-actions .icon-btn.sm { width: 30px; height: 30px; flex: none; }", pages_css)
+        self.assertIn(".job-sel-size { flex: none; align-self: center; width: 84px;", pages_css)
+        self.assertIn(".job-time { flex: none; align-self: center; width: 72px;", pages_css)
+
+        # Functional test: deleting a downloaded file triggers handle.force_recheck()
+        import tempfile, os
+        from app.engine.libtorrent import LibtorrentEngine
+        eng = object.__new__(LibtorrentEngine)
+        eng._last_missing_scan_ts = {}
+        eng._last_recheck_ts = {}
+        rechecked = []
+
+        class _FakeHandle:
+            def force_recheck(self):
+                rechecked.append(True)
+
+        with tempfile.TemporaryDirectory() as td:
+            fpath = os.path.join(td, "episode01.mkv")
+            with open(fpath, "wb") as fh:
+                fh.write(b"x" * 1024)
+            files = [{"path": fpath, "length": "1024", "completedLength": "1024", "selected": "true"}]
+            self.assertFalse(eng._check_missing_files_and_recheck("gid1", _FakeHandle(), files, False, force=True))
+            self.assertEqual(len(rechecked), 0)
+            os.remove(fpath)
+            self.assertTrue(eng._check_missing_files_and_recheck("gid1", _FakeHandle(), files, False, force=True))
+            self.assertEqual(len(rechecked), 1)
+
+        rs_sess = Path("android/rust/src/engine/session.rs").read_text(encoding="utf-8")
+        rs_ops = Path("android/rust/src/engine/handle_ops.rs").read_text(encoding="utf-8")
+        self.assertIn("missing_reverify_ids.push(jm.id.clone())", rs_sess)
+        self.assertIn("self.reverify_job_from_disk(", rs_sess)
+        self.assertIn("sess.delete(tid.into(), false)", rs_ops)
+        self.assertIn("overwrite: true,", rs_ops)
+
+
 if __name__ == "__main__":
     unittest.main()
