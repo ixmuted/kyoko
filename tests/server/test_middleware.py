@@ -67,7 +67,7 @@ class TestHttpMiddleware(unittest.TestCase):
         cfg["bt_port"] = 51413
         pack = build_speed_settings_pack(cfg)
         self.assertEqual(pack["listen_interfaces"], "wg0:51413")
-        self.assertEqual(pack["outgoing_interfaces"], "wg0")
+        self.assertNotIn("outgoing_interfaces", pack)
 
     def test_ext_pair_desktop_loopback_and_lan_cookie_guard(self):
         import base64

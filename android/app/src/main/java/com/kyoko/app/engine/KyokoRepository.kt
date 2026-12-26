@@ -646,18 +646,31 @@ private fun friendlyError(raw: String?, fallback: String): String {
     val msg = raw?.trim().orEmpty()
     if (msg.isEmpty()) return fallback
     val low = msg.lowercase()
+    val sourcePrefix = msg.substringBefore(":", "").trim().takeIf {
+        it.isNotEmpty() && it.length <= 28 && !it.contains(' ') && msg.contains(':')
+    }
     return when {
-        "timed out" in low || "timeout" in low -> "Request timed out — please try again."
-        "unknownhost" in low ||
+        "timed out" in low || "timeout" in low ->
+            if (sourcePrefix != null) "$sourcePrefix timed out — try switching to All or retry."
+            else "Request timed out — please try again."
+        "network is unreachable" in low ||
+            "no route to host" in low ||
+            ("no address associated" in low && sourcePrefix == null) ->
+            "No internet connection — will work automatically when online."
+        "connection reset" in low ||
+            "connection refused" in low ||
+            "error sending request" in low ||
+            "unknownhost" in low ||
             "failed to resolve" in low ||
             "dns error" in low ||
             "name or service not known" in low ||
             "nodename nor servname" in low ||
-            "network is unreachable" in low ||
-            "no address associated" in low ||
-            "error sending request" in low ||
-            "connection refused" in low ||
-            "connection reset" in low -> "No internet connection — will work automatically when online."
+            "no address associated" in low ->
+            if (sourcePrefix != null) {
+                "$sourcePrefix is unreachable or blocked on this network — try All sources, DoH, or VPN."
+            } else {
+                "Source unreachable or blocked on this network — try All sources, DoH, or VPN."
+            }
         else -> msg
     }
 }

@@ -110,6 +110,13 @@ private fun formatIndexerLabel(raw: String): String = when (raw.lowercase()) {
     else -> raw
 }
 
+private data class SearchBodySnapshot(
+    val state: String,
+    val filter: String,
+    val items: List<SearchResultUi>,
+    val errText: String,
+)
+
 @Composable
 fun SearchTorrentsSheet(
     visible: Boolean,
@@ -593,13 +600,22 @@ fun SearchTorrentsSheet(
                         displayResults.isEmpty() -> "empty"
                         else -> "results"
                     }
+                    val bodySnapshot = remember(bodyState, typeFilter, displayResults, errorMsg) {
+                        SearchBodySnapshot(
+                            state = bodyState,
+                            filter = typeFilter,
+                            items = displayResults,
+                            errText = errorMsg.orEmpty(),
+                        )
+                    }
                     AnimatedContent(
-                        targetState = bodyState,
-                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                        targetState = bodySnapshot,
+                        contentKey = { "${it.state}:${it.filter}" },
+                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(100)) },
                         label = "searchBody",
                         modifier = Modifier.fillMaxWidth().weight(1f),
-                    ) { state ->
-                        when (state) {
+                    ) { snap ->
+                        when (snap.state) {
                             "loading" -> SearchSkeletonList(count = 7)
 
                             "error" -> Column(
@@ -610,9 +626,9 @@ fun SearchTorrentsSheet(
                                 verticalArrangement = Arrangement.Center,
                             ) {
                                 Text(
-                                    text = errorMsg.orEmpty(),
-                                    style = typo.body,
-                                    color = palette.inkSecondary,
+                                    text = "Error ${com.kyoko.app.ui.navigation.kyokoErrorCode(snap.errText)}",
+                                    style = typo.monoCode,
+                                    color = palette.statusDanger,
                                     textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.height(14.dp))
@@ -658,7 +674,7 @@ fun SearchTorrentsSheet(
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 itemsIndexed(
-                                    items = displayResults,
+                                    items = snap.items,
                                     key = { idx, item -> "${item.infoHash}_${item.magnet.hashCode()}_$idx" },
                                 ) { _, item ->
                                     val itemKey = item.infoHash.ifBlank { item.magnet }

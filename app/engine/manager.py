@@ -2101,7 +2101,7 @@ class MonitorMixin:
             with self.lock:
                 if jid in self.jobs:
                     self.jobs[jid]["_last_mw_scan"] = now
-            res = scan_path_security(job_dir, blocked_exts=blocked, magic_scan=bool(self.settings.get("malware_magic_scan", True)), strict=strict_shield)
+            res = scan_path_security(job_dir, blocked_exts=blocked, magic_scan=bool(self.settings.get("malware_magic_scan", True)), strict=strict_shield, include_hash=False)
             if res.get("ok") and res.get("risk") == "high":
                 detected = True
                 findings = res.get("findings") or []

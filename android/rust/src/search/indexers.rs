@@ -115,7 +115,7 @@ pub fn shared_client() -> Option<reqwest::Client> {
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(14))
         .pool_max_idle_per_host(8)
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .user_agent("Kyoko/1.2 (+https://github.com/ixmuted/kyoko)")
         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() >= 5 {
                 return attempt.error("Too many redirects (SSRF guard).");
@@ -325,14 +325,26 @@ async fn search_bitsearch(c: &reqwest::Client, q: &str) -> Result<Vec<SearchResu
     let enc = urlencoding::encode(q);
     let mut out = Vec::new();
     let mut last_err: Option<String> = None;
+    let bases = ["https://bitsearch.eu", "https://bitsearch.to"];
     for page in 1u32..=2 {
-        let url = format!("https://bitsearch.eu/api/v1/search?q={enc}&sort=seeders&limit=100&page={page}");
-        let mut resp = match c.get(&url).header("Accept", "application/json").send().await {
-            Ok(r) => r,
-            Err(e) => {
-                last_err = Some(format!("BitSearch: {e}"));
-                break;
+        let mut resp_opt = None;
+        for base in bases {
+            let url = format!("{base}/api/v1/search?q={enc}&sort=seeders&limit=100&page={page}");
+            match c.get(&url).header("Accept", "application/json").send().await {
+                Ok(r) if r.status().is_success() => {
+                    resp_opt = Some(r);
+                    break;
+                }
+                Ok(r) => {
+                    last_err = Some(format!("BitSearch returned HTTP {}", r.status().as_u16()));
+                }
+                Err(e) => {
+                    last_err = Some(format!("BitSearch: {e}"));
+                }
             }
+        }
+        let Some(mut resp) = resp_opt else {
+            break;
         };
         if !resp.status().is_success() {
             last_err = Some(format!("BitSearch returned HTTP {}", resp.status().as_u16()));

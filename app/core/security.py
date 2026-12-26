@@ -451,7 +451,7 @@ def scan_filenames_security(filenames, blocked_exts=None, strict=False):
     }
 
 
-def scan_path_security(path, blocked_exts=None, magic_scan=True, strict=False):
+def scan_path_security(path, blocked_exts=None, magic_scan=True, strict=False, include_hash=True):
     """Inspect a file or directory for malware indicators + compute SHA-512."""
     p = Path(path)
     if p.is_symlink():
@@ -512,9 +512,15 @@ def scan_path_security(path, blocked_exts=None, magic_scan=True, strict=False):
             if risk_rank["high"] > risk_rank[highest_risk]:
                 highest_risk = "high"
 
-    sha512 = compute_sha512(p)
-    crypto = get_crypto()
-    sig = crypto.sign_sha512(f"{p.name}:{sha512}".encode("utf-8"))
+    if include_hash:
+        sha512 = compute_sha512(p)
+        crypto = get_crypto()
+        sig = crypto.sign_sha512(f"{p.name}:{sha512}".encode("utf-8"))
+        fp = crypto.get_public_info()["fingerprint_short"]
+    else:
+        sha512 = ""
+        sig = ""
+        fp = ""
     return {
         "ok": True,
         "name": p.name,
@@ -526,7 +532,7 @@ def scan_path_security(path, blocked_exts=None, magic_scan=True, strict=False):
         "findings": findings[:50],
         "sha512": sha512,
         "rsa_signature_sha512": sig,
-        "rsa_fingerprint": crypto.get_public_info()["fingerprint_short"],
+        "rsa_fingerprint": fp,
     }
 
 def _cleanup_old_zips(zip_dir, max_age_sec=1800):

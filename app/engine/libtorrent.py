@@ -370,7 +370,6 @@ def build_speed_settings_pack(cfg):
 
     pack = {
         "listen_interfaces": listen_ifaces,
-        "outgoing_interfaces": net_iface,
         "connections_limit": global_conns,
         "connection_speed": 100,
         "peer_connect_timeout": 15,
@@ -409,10 +408,9 @@ def build_speed_settings_pack(cfg):
         "max_allowed_in_request_queue": 2000,
         "download_rate_limit": dl_lim,
         "upload_rate_limit": ul_lim,
-        "rate_limit_ip_overhead": False,
         "allow_multiple_connections_per_ip": False,
-        "rate_limit_ip_overhead": True,
-        "rate_limit_utp": True,
+        "rate_limit_ip_overhead": False,
+        "rate_limit_utp": False,
         "ignore_limits_on_local_network": False,
     }
     if req_crypto and _lt is not None and hasattr(_lt, "enc_policy"):

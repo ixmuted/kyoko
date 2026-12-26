@@ -562,10 +562,11 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         # 1. Default dl_ul_limit is intentionally low (64K) to save user data
         self.assertEqual(DEFAULT_SETTINGS["dl_ul_limit"], "64K")
 
-        # 2. Strict libtorrent rate limiting prevents uTP/IP-overhead/LAN bypass
+        # 2. High-throughput libtorrent rate limiting avoids ACK/uTP starvation under upload caps
         pack = build_speed_settings_pack(DEFAULT_SETTINGS)
-        self.assertTrue(pack["rate_limit_ip_overhead"])
-        self.assertTrue(pack["rate_limit_utp"])
+        self.assertFalse(pack["rate_limit_ip_overhead"])
+        self.assertFalse(pack["rate_limit_utp"])
+        self.assertEqual(pack["mixed_mode_algorithm"], 0)
         self.assertFalse(pack["ignore_limits_on_local_network"])
 
         # 3. Handle-level upload cap applies exact bytes/sec or -1 for unlimited

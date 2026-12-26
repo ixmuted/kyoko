@@ -161,7 +161,7 @@ fun KyokoShell(
     }
 }
 
-private fun kyokoErrorCode(msg: String): String {
+internal fun kyokoErrorCode(msg: String): String {
     val s = msg.lowercase()
     return when {
         // 5xxx Updater & Integrity
@@ -258,29 +258,23 @@ fun KyokoToastBanner(
                 tint = if (toast.isError) palette.statusDanger else palette.statusOk,
             )
             if (toast.isError) {
-                Box(
-                    modifier = Modifier
-                        .clip(KyokoShapes.Pill)
-                        .background(palette.statusDanger.copy(alpha = 0.14f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = kyokoErrorCode(toast.text),
-                        style = typo.monoCode,
-                        color = palette.statusDanger,
-                        maxLines = 1,
-                    )
-                }
+                Text(
+                    text = "Error ${kyokoErrorCode(toast.text)}",
+                    style = typo.monoCode,
+                    color = palette.statusDanger,
+                    maxLines = 1,
+                )
+            } else {
+                Text(
+                    text = toast.text,
+                    style = typo.bodyMedium,
+                    color = palette.inkPrimary,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
             }
-            Text(
-                text = toast.text,
-                style = typo.bodyMedium,
-                color = if (toast.isError) palette.statusDanger else palette.inkPrimary,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Start,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
             if (toast.isError) {
                 Box(
                     modifier = Modifier
