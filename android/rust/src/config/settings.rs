@@ -516,7 +516,7 @@ pub fn atomic_write_json<T: Serialize>(path: &Path, val: &T) -> anyhow::Result<(
 pub fn load_settings_file(state_dir: &Path, default_download_dir: &str) -> AppSettings {
     let path = state_dir.join("settings.json");
     let mut s = match fs::read_to_string(&path) {
-        Ok(txt) => match serde_json::from_str::<AppSettings>(&txt) {
+        Ok(txt) => match crate::security::decrypt_json_at_rest::<AppSettings>(state_dir, "settings.json", &txt) {
             Ok(parsed) => parsed,
             Err(_) => {
                 let ts = std::time::SystemTime::now()
@@ -545,5 +545,6 @@ pub fn load_settings_file(state_dir: &Path, default_download_dir: &str) -> AppSe
 }
 
 pub fn save_settings_file(state_dir: &Path, settings: &AppSettings) -> anyhow::Result<()> {
-    atomic_write_json(&state_dir.join("settings.json"), settings)
+    let envelope = crate::security::encrypt_json_at_rest(state_dir, "settings.json", settings)?;
+    atomic_write_json(&state_dir.join("settings.json"), &envelope)
 }

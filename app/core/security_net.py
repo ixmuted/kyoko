@@ -408,3 +408,59 @@ def decrypt_secret_at_rest(value: str) -> str:
         return AESGCM(key).decrypt(nonce, ct, b"KYOKO-AT-REST-V1").decode("utf-8")
     except Exception:
         return ""
+
+
+_DATA_ENVELOPE_KEY = "_kyoko_enc"
+_DATA_ENVELOPE_ALG = "AES-256-GCM"
+
+
+def _data_aad(context: str) -> bytes:
+    ctx = str(context or "state").strip() or "state"
+    return f"KYOKO-DATA-V1:{ctx}".encode("utf-8")
+
+
+def encrypt_json_at_rest(data_obj, context: str = "state"):
+    """Wrap any JSON-serializable user state in an authenticated AES-256-GCM envelope.
+
+    Binds ciphertext to `context` via GCM AAD so encrypted files cannot be swapped
+    or tampered with without detection. Falls back to plaintext only if `cryptography`
+    is unavailable on the host.
+    """
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError:
+        return data_obj
+    raw = json.dumps(data_obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    key = _get_or_create_at_rest_key()
+    nonce = os.urandom(12)
+    ctx = str(context or "state").strip() or "state"
+    ct = AESGCM(key).encrypt(nonce, raw, _data_aad(ctx))
+    return {
+        _DATA_ENVELOPE_KEY: 1,
+        "alg": _DATA_ENVELOPE_ALG,
+        "ctx": ctx,
+        "nonce_b64": base64.b64encode(nonce).decode("ascii"),
+        "ct_b64": base64.b64encode(ct).decode("ascii"),
+    }
+
+
+def decrypt_json_at_rest(parsed_obj, context: str = "state"):
+    """Decrypt an AES-256-GCM user state envelope, or pass through legacy plaintext JSON."""
+    if not isinstance(parsed_obj, dict) or parsed_obj.get(_DATA_ENVELOPE_KEY) != 1:
+        return parsed_obj
+    if parsed_obj.get("alg") != _DATA_ENVELOPE_ALG:
+        return None
+    ctx = str(context or "state").strip() or "state"
+    if str(parsed_obj.get("ctx") or "") != ctx:
+        return None
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        nonce = base64.b64decode(str(parsed_obj.get("nonce_b64") or ""), validate=True)
+        ct = base64.b64decode(str(parsed_obj.get("ct_b64") or ""), validate=True)
+        if len(nonce) != 12 or len(ct) < 16:
+            return None
+        key = _get_or_create_at_rest_key()
+        pt = AESGCM(key).decrypt(nonce, ct, _data_aad(ctx))
+        return json.loads(pt.decode("utf-8"))
+    except Exception:
+        return None

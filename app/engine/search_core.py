@@ -1,6 +1,7 @@
 """Core torrent search providers and result normalization (split from app/engine/search.py)."""
 from app.engine.search import *
 from app.engine.helpers import _plain_query, _regex_or_words
+from app.engine.search_smart import analyze_smart_query, score_result_relevance
 from app.engine.search import (
     _CACHE_FALLBACK_LOCK, _MAX_HTTP_READ_BYTES, _SEARCH_NET_CFG, _cf_wait,
     _clear_host_health, _extract_hash_from_uri, _fetch_json, _fetch_xml,
@@ -62,7 +63,8 @@ class SearchCoreMixin:
             return {"ok": True, "results": [], "sources": [], "total": 0, "page": 1, "page_size": page_size, "has_more": False}
         pg, ps, _, _ = clamp_page(page, page_size, 100000, min_ps=6, max_ps=40, default_ps=12)
         q_raw_search = q
-        q = _plain_query(q)
+        smart_plan = None if use_regex else analyze_smart_query(q_raw_search)
+        q = (smart_plan["primary"] if smart_plan and smart_plan.get("primary") else _plain_query(q))
         src_low = str(source or "all").lower()
         src_aliases = {
             "apibay": "apibay", "archive": "internet archive", "yts": "yts",
@@ -76,7 +78,7 @@ class SearchCoreMixin:
         min_s = max(0, int(min_seeders or 0))
         max_s = max(0, int(max_seeders or 0))
         match = _regex_or_words(q_raw_search, use_regex=bool(use_regex))
-        cache_key = f"{q.lower()}|{want_src}"
+        cache_key = f"{q_raw_search.lower()}|{want_src}|{'rx' if use_regex else 'sm'}"
 
         cache_lock = self._get_cache_lock()
         if no_cache:
@@ -427,8 +429,12 @@ class SearchCoreMixin:
                         continue
                 elif s_mode == "auto" and min_s > 0 and seeds_val < min_s:
                     continue
-                if q and not match(it.get("name") or ""):
-                    continue
+                if q:
+                    if smart_plan is not None:
+                        if score_result_relevance(it, smart_plan) <= 0.0:
+                            continue
+                    elif not match(it.get("name") or ""):
+                        continue
                 if bool(getattr(self, "settings", {}).get("safe_search", False)) and is_unsafe_or_inappropriate_result(it):
                     continue
                 out.append(it)
@@ -442,7 +448,15 @@ class SearchCoreMixin:
                         out = hi
             sb = str(sort_by or "default").lower()
             if sb in ("default", "none", ""):
-                pass
+                if smart_plan is not None:
+                    out.sort(
+                        key=lambda x: (
+                            score_result_relevance(x, smart_plan),
+                            int(x.get("seeders") or 0),
+                            int(x.get("size") or 0),
+                        ),
+                        reverse=True,
+                    )
             elif sb == "size":
                 out.sort(key=lambda x: (int(x.get("size") or 0), int(x.get("seeders") or 0)), reverse=True)
             elif sb == "size_asc":
@@ -499,6 +513,62 @@ class SearchCoreMixin:
                 sess["next_wave"] = wi + 1
                 sess["done"] = sess["next_wave"] >= len(waves)
                 sess["ts"] = time.time()
+
+        # Smart multi-variant fallback for long/descriptive queries when primary returns sparse results
+        if (
+            smart_plan is not None
+            and len(filtered) < 3
+            and not sess.get("smart_fallback_done")
+            and len(smart_plan.get("variants") or []) > 1
+            and want_src in ("all", "knaben", "apibay", "torrents-csv", "bitsearch", "yts", "nyaa")
+        ):
+            sess["smart_fallback_done"] = True
+            pool = getattr(self, "_search_pool", None)
+            if pool is None:
+                pool = ThreadPoolExecutor(max_workers=14)
+                self._search_pool = pool
+            ua_fb = {"User-Agent": "KYOKO/2.0", "Accept-Encoding": "gzip"}
+            for alt_q in smart_plan["variants"][1:]:
+                if len(filtered) >= 6:
+                    break
+                alt_enc = urllib.parse.quote(alt_q, safe="")
+                def _fb_knaben(aq=alt_q):
+                    out = []
+                    try:
+                        body = json.dumps({"query": aq, "size": 60, "from": 0, "order_by": "seeders", "order_direction": "desc"}).encode("utf-8")
+                        req = urllib.request.Request("https://api.knaben.org/v1", data=body, headers={**ua_fb, "Content-Type": "application/json"})
+                        with _urlopen_proxied(req, timeout=3.5) as r:
+                            data = json.loads(_read_resp(r, _MAX_HTTP_READ_BYTES))
+                        for row in (data.get("hits") or [])[:60]:
+                            nm = str(row.get("title") or "").strip()
+                            mg = str(row.get("magnetUrl") or "").strip()
+                            ih = str(row.get("hash") or "").strip()
+                            if not mg and _is_valid_infohash(ih):
+                                mg = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(nm, safe='')}"
+                            if nm and mg and _is_safe_result_link(mg):
+                                out.append({"name": nm, "magnet": mg, "info_hash": ih.lower() if _is_valid_infohash(ih) else _extract_hash_from_uri(mg), "size": int(row.get("bytes") or 0), "seeders": int(row.get("seeders") or 0), "leechers": int(row.get("peers") or 0), "source": "Knaben"})
+                    except Exception:
+                        pass
+                    return out
+                def _fb_apibay(ae=alt_enc):
+                    out = []
+                    try:
+                        req = urllib.request.Request(f"https://apibay.org/q.php?q={ae}", headers=ua_fb)
+                        with _urlopen_proxied(req, timeout=3.5) as r:
+                            raw = _read_resp(r, _MAX_HTTP_READ_BYTES).lstrip()
+                        if raw.startswith(("[", "{")):
+                            data = json.loads(raw)
+                            if isinstance(data, list):
+                                for row in data[:60]:
+                                    ih = str(row.get("info_hash") or "").strip()
+                                    nm = str(row.get("name") or "").strip()
+                                    if _is_valid_infohash(ih) and nm:
+                                        out.append({"name": nm, "magnet": f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(nm, safe='')}", "info_hash": ih.lower(), "size": int(row.get("size") or 0), "seeders": int(row.get("seeders") or 0), "leechers": int(row.get("leechers") or 0), "source": "APIBay"})
+                    except Exception:
+                        pass
+                    return out
+                fb_wave = [_fb_knaben, _fb_apibay, (lambda ae=alt_enc: fetch_bitsearch(ae, ua_fb, page=1, limit=50))]
+                filtered = run_parallel_wave(pool, fb_wave, sess, _filter_sort, need)
 
         with slock:
             filtered = _filter_sort(list(sess["items"]))

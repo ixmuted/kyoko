@@ -3,6 +3,7 @@ use crate::search::custom::fetch_custom_url_with_policy;
 use crate::search::indexers::{
     clear_host_health, run_indexer_step, search_torrentscsv_page, SearchResultItem,
 };
+use crate::search::smart::{analyze_smart_query, score_result_relevance, SmartQueryPlan};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
@@ -389,11 +390,18 @@ pub async fn execute_search(
         };
     }
 
+    let plan = analyze_smart_query(q);
+    let primary_q = if plan.primary.is_empty() {
+        q
+    } else {
+        plan.primary.as_str()
+    };
+
     if let Some(cid) = source.strip_prefix("custom:") {
         if let Some(cs) = custom_sources.iter().find(|c| c.id == cid || c.url == cid) {
-            return match fetch_custom_url_with_policy(&cs.url, q, custom_policy).await {
+            return match fetch_custom_url_with_policy(&cs.url, primary_q, custom_policy).await {
                 Ok(mut items) => {
-                    sort_and_filter(&mut items, sort_by, min_seeders, safe_search);
+                    sort_and_filter(&mut items, sort_by, min_seeders, safe_search, Some(&plan));
                     paginate(items, page, page_size, false)
                 }
                 Err(e) => SearchResponse {
@@ -502,13 +510,56 @@ pub async fn execute_search(
         run_wave_parallel(
             wave_tasks,
             Arc::clone(&sess),
-            q,
+            primary_q,
             sort_by,
             min_seeders,
             safe_search,
             need,
         )
         .await;
+    }
+
+    // Smart multi-variant fallback for long/descriptive queries when primary returns sparse results
+    if plan.variants.len() > 1 {
+        let cur_relevant = {
+            let s = sess.lock();
+            s.items
+                .iter()
+                .filter(|i| {
+                    (!safe_search || !is_unsafe_or_inappropriate(i))
+                        && (min_seeders <= 0 || i64::from(i.seeders) >= i64::from(min_seeders))
+                        && score_result_relevance(i, &plan) > 0.0
+                })
+                .count()
+        };
+        if cur_relevant < 3 {
+            let fb_wave = vec![
+                WaveTask::Indexer { source: "knaben".to_string(), page: 1 },
+                WaveTask::Indexer { source: "apibay".to_string(), page: 1 },
+                WaveTask::Indexer { source: "bitsearch".to_string(), page: 1 },
+                WaveTask::Indexer { source: "yts".to_string(), page: 1 },
+                WaveTask::Indexer { source: "nyaa".to_string(), page: 1 },
+            ];
+            for alt_q in plan.variants.iter().skip(1) {
+                run_wave_parallel(
+                    fb_wave.clone(),
+                    Arc::clone(&sess),
+                    alt_q,
+                    sort_by,
+                    min_seeders,
+                    safe_search,
+                    need,
+                )
+                .await;
+                let now_cnt = {
+                    let s = sess.lock();
+                    count_filtered(&s.items, min_seeders, safe_search)
+                };
+                if now_cnt >= 6 {
+                    break;
+                }
+            }
+        }
     }
 
     let (mut snapshot_items, ok_count, errors, has_unloaded_more) = {
@@ -537,7 +588,7 @@ pub async fn execute_search(
         };
     }
 
-    sort_and_filter(&mut snapshot_items, sort_by, min_seeders, safe_search);
+    sort_and_filter(&mut snapshot_items, sort_by, min_seeders, safe_search, Some(&plan));
     paginate(snapshot_items, page, page_size, has_unloaded_more)
 }
 
@@ -546,6 +597,7 @@ fn sort_and_filter(
     sort_by: &str,
     min_seeders: i32,
     safe_search: bool,
+    plan: Option<&SmartQueryPlan>,
 ) {
     if safe_search {
         items.retain(|i| !is_unsafe_or_inappropriate(i));
@@ -553,13 +605,39 @@ fn sort_and_filter(
     if min_seeders > 0 {
         items.retain(|i| i64::from(i.seeders) >= i64::from(min_seeders));
     }
+    if let Some(p) = plan {
+        if !p.tokens.is_empty() {
+            let filtered_smart: Vec<SearchResultItem> = items
+                .iter()
+                .filter(|i| score_result_relevance(i, p) > 0.0)
+                .cloned()
+                .collect();
+            if !filtered_smart.is_empty() {
+                *items = filtered_smart;
+            }
+        }
+    }
     match sort_by {
         "size" => items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(b.seeders.cmp(&a.seeders))),
         "size_asc" => items.sort_by(|a, b| a.size_bytes.cmp(&b.size_bytes).then(b.seeders.cmp(&a.seeders))),
+        "seeders" => items.sort_by(|a, b| b.seeders.cmp(&a.seeders).then(b.size_bytes.cmp(&a.size_bytes))),
         "seeders_asc" => items.sort_by(|a, b| a.seeders.cmp(&b.seeders).then(b.size_bytes.cmp(&a.size_bytes))),
         "leechers" => items.sort_by(|a, b| b.leechers.cmp(&a.leechers).then(b.seeders.cmp(&a.seeders))),
         "name" => items.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())),
-        _ => items.sort_by(|a, b| b.seeders.cmp(&a.seeders).then(b.size_bytes.cmp(&a.size_bytes))),
+        _ => {
+            if let Some(p) = plan {
+                items.sort_by(|a, b| {
+                    let sa = score_result_relevance(a, p);
+                    let sb = score_result_relevance(b, p);
+                    sb.partial_cmp(&sa)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then(b.seeders.cmp(&a.seeders))
+                        .then(b.size_bytes.cmp(&a.size_bytes))
+                });
+            } else {
+                items.sort_by(|a, b| b.seeders.cmp(&a.seeders).then(b.size_bytes.cmp(&a.size_bytes)));
+            }
+        }
     }
 }
 

@@ -340,24 +340,42 @@ def _ensure_state_dir():
         except OSError:
             pass
 
-def load_settings():
-    """Load persisted KYOKO settings merged over defaults."""
-    merged = dict(DEFAULT_SETTINGS)
+def _load_state_json(path, context, expected_type):
+    """Load an AES-256-GCM encrypted (or legacy plaintext) JSON state file safely."""
     try:
-        if os.path.isfile(CONFIG["SETTINGS_FILE"]):
-            with open(CONFIG["SETTINGS_FILE"], "r", encoding="utf-8") as fh:
-                saved = json.load(fh)
-            if isinstance(saved, dict):
-                try:
-                    from app.core.security import decrypt_secret_at_rest
-                    for k in _SENSITIVE_SETTINGS_KEYS:
-                        if isinstance(saved.get(k), str) and saved[k].startswith("aes256gcm:"):
-                            saved[k] = decrypt_secret_at_rest(saved[k])
-                except Exception:
-                    pass
-                merged.update(saved)
+        if os.path.isfile(path):
+            with open(path, "r", encoding="utf-8") as fh:
+                raw = json.load(fh)
+            from app.core.security import decrypt_json_at_rest
+            data = decrypt_json_at_rest(raw, context)
+            if isinstance(data, expected_type):
+                return data
     except Exception:
         pass
+    return None
+
+
+def _save_state_json(path, context, data):
+    """Persist user state atomically (0600) wrapped in AES-256-GCM authenticated encryption."""
+    from app.core.guards import atomic_write_json
+    from app.core.security import encrypt_json_at_rest
+    _ensure_state_dir()
+    atomic_write_json(path, encrypt_json_at_rest(data, context), mode=0o600)
+
+
+def load_settings():
+    """Load persisted KYOKO settings (AES-256-GCM at rest) merged over defaults."""
+    merged = dict(DEFAULT_SETTINGS)
+    saved = _load_state_json(CONFIG["SETTINGS_FILE"], "settings.json", dict)
+    if isinstance(saved, dict):
+        try:
+            from app.core.security import decrypt_secret_at_rest
+            for k in _SENSITIVE_SETTINGS_KEYS:
+                if isinstance(saved.get(k), str) and saved[k].startswith("aes256gcm:"):
+                    saved[k] = decrypt_secret_at_rest(saved[k])
+        except Exception:
+            pass
+        merged.update(saved)
     if not merged.get("download_dir"):
         merged["download_dir"] = DEFAULT_WORK_DIR
     CONFIG["WORK_DIR"] = os.path.abspath(os.path.expanduser(merged["download_dir"]))
@@ -367,10 +385,9 @@ def load_settings():
         pass
     return merged
 
+
 def save_settings(settings):
-    """Persist KYOKO settings atomically (0600) to disk, encrypting sensitive fields at rest."""
-    from app.core.guards import atomic_write_json
-    _ensure_state_dir()
+    """Persist KYOKO settings atomically (0600) encrypted at rest with AES-256-GCM."""
     to_write = dict(settings)
     has_crypto = False
     try:
@@ -388,7 +405,8 @@ def save_settings(settings):
                     to_write[k] = encrypt_secret_at_rest(val)
         else:
             print("[KYOKO][SECURITY] cryptography unavailable; sensitive settings stored without AES-256-GCM encryption.", file=sys.stderr)
-    atomic_write_json(CONFIG["SETTINGS_FILE"], to_write, mode=0o600)
+    _save_state_json(CONFIG["SETTINGS_FILE"], "settings.json", to_write)
+
 
 DEFAULT_SHORTCUTS = {
     "focus_search": "/",
@@ -407,68 +425,50 @@ DEFAULT_SHORTCUTS = {
     "close_modal": "escape",
 }
 
+
 def load_shortcuts():
     """Load persisted custom keyboard shortcuts merged over defaults."""
     merged = dict(DEFAULT_SHORTCUTS)
-    try:
-        if os.path.isfile(CONFIG["SHORTCUTS_FILE"]):
-            with open(CONFIG["SHORTCUTS_FILE"], "r", encoding="utf-8") as fh:
-                saved = json.load(fh)
-            if isinstance(saved, dict):
-                for k, v in saved.items():
-                    if k in merged and isinstance(v, str) and v.strip():
-                        merged[k] = v.strip().lower()
-    except Exception:
-        pass
+    saved = _load_state_json(CONFIG["SHORTCUTS_FILE"], "shortcuts.json", dict)
+    if isinstance(saved, dict):
+        for k, v in saved.items():
+            if k in merged and isinstance(v, str) and v.strip():
+                merged[k] = v.strip().lower()
     return merged
 
+
 def save_shortcuts(shortcuts):
-    """Persist custom keyboard shortcuts atomically to disk."""
-    from app.core.guards import atomic_write_json
-    _ensure_state_dir()
+    """Persist custom keyboard shortcuts atomically (AES-256-GCM) to disk."""
     clean = dict(DEFAULT_SHORTCUTS)
     if isinstance(shortcuts, dict):
         for k, v in shortcuts.items():
             if k in clean and isinstance(v, str) and v.strip():
                 clean[k] = v.strip().lower()
-    atomic_write_json(CONFIG["SHORTCUTS_FILE"], clean, mode=0o600)
+    _save_state_json(CONFIG["SHORTCUTS_FILE"], "shortcuts.json", clean)
     return clean
 
+
 def load_search_history():
-    """Load persistent search history buckets from disk."""
-    try:
-        if os.path.isfile(CONFIG["SEARCH_HISTORY_FILE"]):
-            with open(CONFIG["SEARCH_HISTORY_FILE"], "r", encoding="utf-8") as fh:
-                data = json.load(fh)
-            if isinstance(data, dict):
-                return data
-    except Exception:
-        pass
-    return {}
+    """Load persistent search history buckets from disk (AES-256-GCM)."""
+    data = _load_state_json(CONFIG["SEARCH_HISTORY_FILE"], "search_history.json", dict)
+    return data if isinstance(data, dict) else {}
+
 
 def save_search_history(data):
-    """Persist search history buckets atomically to disk."""
-    from app.core.guards import atomic_write_json
-    _ensure_state_dir()
-    atomic_write_json(CONFIG["SEARCH_HISTORY_FILE"], data if isinstance(data, dict) else {}, mode=0o600)
+    """Persist search history buckets atomically (AES-256-GCM) to disk."""
+    _save_state_json(CONFIG["SEARCH_HISTORY_FILE"], "search_history.json", data if isinstance(data, dict) else {})
+
 
 def load_uploads():
-    """Load persisted created/uploaded torrent records from disk."""
-    try:
-        if os.path.isfile(CONFIG["UPLOADS_FILE"]):
-            with open(CONFIG["UPLOADS_FILE"], "r", encoding="utf-8") as fh:
-                data = json.load(fh)
-            if isinstance(data, list):
-                return data
-    except Exception:
-        pass
-    return []
+    """Load persisted created/uploaded torrent records from disk (AES-256-GCM)."""
+    data = _load_state_json(CONFIG["UPLOADS_FILE"], "uploads.json", list)
+    return data if isinstance(data, list) else []
+
 
 def save_uploads(items):
-    """Persist created/uploaded torrent records atomically to disk."""
-    from app.core.guards import atomic_write_json
-    _ensure_state_dir()
-    atomic_write_json(CONFIG["UPLOADS_FILE"], items if isinstance(items, list) else [], mode=0o600)
+    """Persist created/uploaded torrent records atomically (AES-256-GCM) to disk."""
+    _save_state_json(CONFIG["UPLOADS_FILE"], "uploads.json", items if isinstance(items, list) else [])
+
 
 COLAB_UNSUPPORTED_SETTINGS = frozenset({
     "lan_enabled", "lan_allowed_ips", "lan_port", "bt_port",
@@ -476,24 +476,17 @@ COLAB_UNSUPPORTED_SETTINGS = frozenset({
     "enable_dht6",
 })
 
+
 def load_history():
-    """Load persistent transfer history entries (newest first)."""
-    try:
-        if os.path.isfile(CONFIG["HISTORY_FILE"]):
-            with open(CONFIG["HISTORY_FILE"], "r", encoding="utf-8") as fh:
-                data = json.load(fh)
-            if isinstance(data, list):
-                return data
-    except Exception:
-        pass
-    return []
+    """Load persistent transfer history entries (newest first, AES-256-GCM)."""
+    data = _load_state_json(CONFIG["HISTORY_FILE"], "history.json", list)
+    return data if isinstance(data, list) else []
+
 
 def save_history(entries):
-    """Persist transfer history atomically (capped at 500 entries)."""
+    """Persist transfer history atomically (AES-256-GCM, capped at 500 entries)."""
     try:
-        from app.core.guards import atomic_write_json
-        _ensure_state_dir()
-        atomic_write_json(CONFIG["HISTORY_FILE"], list(entries)[:500], mode=0o600)
+        _save_state_json(CONFIG["HISTORY_FILE"], "history.json", list(entries)[:500])
     except Exception:
         pass
 

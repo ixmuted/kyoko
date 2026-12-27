@@ -1,5 +1,9 @@
 package com.kyoko.app.ui.sheets
 
+import android.app.SearchManager
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -90,8 +94,42 @@ fun SearchTorrentsSheet(
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+
+    fun launchWebSearch(rawQ: String) {
+        val cleaned = rawQ.trim().replace(Regex("\\s+"), " ")
+        if (cleaned.isEmpty()) return
+        val webQ = if (cleaned.contains("torrent", ignoreCase = true) || cleaned.contains("magnet", ignoreCase = true)) {
+            cleaned
+        } else {
+            "$cleaned torrent"
+        }
+        try {
+            val webIntent = Intent(Intent.ACTION_WEB_SEARCH).apply {
+                putExtra(SearchManager.QUERY, webQ)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(webIntent)
+        } catch (_: ActivityNotFoundException) {
+            runCatching {
+                val browserIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://www.google.com/search?q=${Uri.encode(webQ)}"),
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                context.startActivity(browserIntent)
+            }
+        } catch (_: Throwable) {
+            runCatching {
+                val browserIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://www.google.com/search?q=${Uri.encode(webQ)}"),
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                context.startActivity(browserIntent)
+            }
+        }
+    }
 
     var query by remember(initialQuery) { mutableStateOf(initialQuery) }
     var activeQuery by remember(initialQuery) { mutableStateOf(initialQuery.trim()) }
@@ -717,14 +755,30 @@ fun SearchTorrentsSheet(
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = if (hasSearched) {
-                                        "Try fewer words, another source, or lower minimum seeds."
+                                        "Nothing matched across active indexes. Try broadening your terms or look it up on the web."
                                     } else {
-                                        "Search across public indexes with unsafe entries filtered out."
+                                        "Search across public indexes with smart keyword matching and safety filtering."
                                     },
                                     style = typo.caption,
                                     color = palette.inkMuted,
                                     textAlign = TextAlign.Center,
                                 )
+                                val fallbackQ = activeQuery.ifBlank { query }.trim()
+                                AnimatedVisibility(
+                                    visible = hasSearched && fallbackQ.isNotEmpty(),
+                                    enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.94f, animationSpec = tween(200)),
+                                    exit = fadeOut(tween(120)),
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Spacer(Modifier.height(18.dp))
+                                        M3EPillButton(
+                                            text = "Look for it",
+                                            primary = true,
+                                            icon = KyokoIconName.Globe,
+                                            onClick = { launchWebSearch(fallbackQ) },
+                                        )
+                                    }
+                                }
                             }
 
                             else -> LazyColumn(

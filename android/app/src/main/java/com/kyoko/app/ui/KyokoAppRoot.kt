@@ -89,7 +89,7 @@ private object NoOpHapticFeedback : HapticFeedback {
 @Composable
 fun KyokoAppRoot(
     client: KyokoEngineClient,
-    appVersion: String = "1.3.0",
+    appVersion: String = "1.4.0",
     pickedUploadPath: String = "",
     initialTab: KyokoTab = KyokoTab.Workstation,
     initialAddText: String = "",

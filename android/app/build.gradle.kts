@@ -15,8 +15,8 @@ android {
         applicationId = "com.kyoko.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13000
-        versionName = "1.3.0"
+        versionCode = 14000
+        versionName = "1.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {

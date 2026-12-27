@@ -269,7 +269,7 @@ class RssSecurityMixin:
 
     def export_signed_backup(self):
         payload = {
-            "version": "1.3.0",
+            "version": "1.4.0",
             "exported_at": time.time(),
             "settings": dict(self.settings),
             "shortcuts": load_shortcuts(),
@@ -315,7 +315,7 @@ class RssSecurityMixin:
 
     def export_e2ee_backup(self, passphrase):
         payload = {
-            "version": "1.3.0",
+            "version": "1.4.0",
             "exported_at": time.time(),
             "settings": dict(self.settings),
             "shortcuts": load_shortcuts(),

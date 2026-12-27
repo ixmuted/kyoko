@@ -312,6 +312,26 @@
         return acc;
       }, []);
     }
+    function noResultsHtml(queryText, titleText) {
+      var cleanQ = String(queryText || '').trim();
+      var svgIcon = '<svg class="sr-empty-svg" viewBox="0 0 64 64" width="52" height="52" fill="none" aria-hidden="true">'
+        + '<circle cx="29" cy="29" r="19" stroke="currentColor" stroke-width="2.2" opacity="0.22"/>'
+        + '<ellipse cx="29" cy="29" rx="9" ry="19" stroke="currentColor" stroke-width="1.8" opacity="0.32"/>'
+        + '<path d="M11 29h36M14 20h30M14 38h30" stroke="currentColor" stroke-width="1.6" opacity="0.26"/>'
+        + '<circle cx="29" cy="29" r="19" stroke="currentColor" stroke-width="2.2"/>'
+        + '<path d="M43 43l11 11" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>'
+        + '</svg>';
+      var btnHtml = cleanQ
+        ? '<button type="button" class="btn btn-primary sr-web-btn" data-web-look-q="' + esc(cleanQ) + '">'
+          + I('globe', 15) + '<span>Look for it</span>'
+          + '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg>'
+          + '</button>'
+        : '';
+      var subHtml = cleanQ
+        ? '<p class="sr-empty-sub">No matches across active indexes for <strong>' + esc(cleanQ) + '</strong>. Search the web directly instead.</p>'
+        : '<p class="sr-empty-sub">Try broadening your keywords or switching sources.</p>';
+      return '<div class="empty sr-empty-card"><div class="sr-empty-ico">' + svgIcon + '</div><h3>' + esc(titleText || 'No results found') + '</h3>' + subHtml + btnHtml + '</div>';
+    }
     function paint(r, cachedAge) {
       var rawItems = r.results || [];
       searchItems = isWrSearch ? adaptWebRtcSearchResults(rawItems) : rawItems;
@@ -322,7 +342,7 @@
       var cnt = r.total || searchItems.length;
       var loadedTxt = (isWrSearch ? 'WebRTC · ' : '') + cnt + (cnt === 1 ? ' result' : ' results') + (moreAvail ? ' · more available' : '');
       syncStatusBar(loadedTxt, cachedAge, false);
-      box.innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : '<div class="empty"><h3>No results found</h3></div>';
+      box.innerHTML = searchItems.length ? searchItems.map(resultHtml).join('') : noResultsHtml(q, 'No results found');
       box.classList.remove('ky-page-swap'); void box.offsetWidth; box.classList.add('ky-page-swap');
       if (totalPages > 1 || moreAvail) {
         pager.classList.remove('hidden');
@@ -414,3 +434,19 @@
     if (!isMob && el('sSave') && el('sSave').checked) toast('Custom source saved', 'success');
   }
 
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('click', function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest('[data-web-look-q]') : null;
+      if (!btn) return;
+      var rawQ = String(btn.getAttribute('data-web-look-q') || '').trim().replace(/\s+/g, ' ');
+      if (!rawQ) return;
+      var webQ = /\b(torrent|magnet)\b/i.test(rawQ) ? rawQ : (rawQ + ' torrent');
+      var url = 'https://www.google.com/search?q=' + encodeURIComponent(webQ);
+      try {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      } catch (e) {
+        window.location.href = url;
+      }
+    });
+  }

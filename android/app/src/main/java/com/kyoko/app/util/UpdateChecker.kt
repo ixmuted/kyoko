@@ -115,7 +115,7 @@ object UpdateChecker {
                         add(ReleaseInfo(tag, title, published, notes, htmlUrl, apkUrl))
                     }
                 }
-                val hasNextFromLink = linkHeader?.contains("rel="next"", ignoreCase = true)
+                val hasNextFromLink = linkHeader?.contains("rel=\"next\"", ignoreCase = true)
                 val hasMore = hasNextFromLink ?: (list.size >= safePerPage)
                 val latestTag = if (safePage == 1) list.firstOrNull()?.tag?.trimStart('v', 'V') ?: "" else ""
                 val hasUpdate = latestTag.isNotEmpty() && compareSemVer(latestTag, currentVersion.trimStart('v', 'V')) > 0

@@ -131,12 +131,13 @@ pub fn load_json_vec<T: for<'de> Deserialize<'de>>(state_dir: &Path, filename: &
     let p = state_dir.join(filename);
     fs::read_to_string(p)
         .ok()
-        .and_then(|s| serde_json::from_str::<Vec<T>>(&s).ok())
+        .and_then(|s| crate::security::decrypt_json_at_rest::<Vec<T>>(state_dir, filename, &s).ok())
         .unwrap_or_default()
 }
 
 pub fn save_json_vec<T: Serialize>(state_dir: &Path, filename: &str, items: &[T]) -> anyhow::Result<()> {
-    atomic_write_json(&state_dir.join(filename), &items)
+    let envelope = crate::security::encrypt_json_at_rest(state_dir, filename, &items)?;
+    atomic_write_json(&state_dir.join(filename), &envelope)
 }
 
 pub fn load_logs(state_dir: &Path) -> Vec<String> {
