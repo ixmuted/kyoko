@@ -1,3 +1,4 @@
+use crate::config::{AppSettings, HistoryItem, UploadRecord};
 use aes_gcm::{
     aead::{Aead, KeyInit, Payload},
     Aes256Gcm, Nonce,
@@ -9,8 +10,10 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
 use std::sync::atomic::{compiler_fence, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const VAULT_FORMAT: &str = "KYOKO-E2EE-VAULT-1";
+pub const VAULT_BUNDLE_VERSION: &str = "1.4.0";
 const ALG_ARGON2ID: &str = "AES-256-GCM+ARGON2ID";
 const ALG_PBKDF2: &str = "AES-256-GCM+PBKDF2-SHA512";
 const AAD: &[u8] = b"KYOKO-E2EE-V1";
@@ -27,7 +30,30 @@ const MAX_ARGON2_PAR: u32 = 8;
 
 const MIN_PBKDF2_ITERS: u32 = 100_000;
 const MAX_PBKDF2_ITERS: u32 = 500_000;
-const MAX_VAULT_JSON_BYTES: usize = 1_048_576;
+pub const MAX_VAULT_JSON_BYTES: usize = 1_048_576;
+pub const MAX_VAULT_HISTORY_ENTRIES: usize = 500;
+pub const MAX_VAULT_UPLOAD_ENTRIES: usize = 500;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct E2eeBackupBundle {
+    pub version: String,
+    pub exported_at: u64,
+    pub settings: AppSettings,
+    #[serde(default)]
+    pub history: Vec<HistoryItem>,
+    #[serde(default)]
+    pub uploads: Vec<UploadRecord>,
+}
+
+#[derive(Debug)]
+pub enum DecryptedVaultPayload {
+    Bundle {
+        settings: AppSettings,
+        history: Option<Vec<HistoryItem>>,
+        uploads: Option<Vec<UploadRecord>>,
+    },
+    LegacySettings(String),
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct E2eeVault {
@@ -127,7 +153,77 @@ pub fn encrypt_e2ee_vault(json_payload: &str, passphrase: &str) -> Result<String
         ciphertext_b64: B64.encode(ct),
         sha512: sha,
     };
-    serde_json::to_string_pretty(&vault).map_err(|e| e.to_string())
+    let out = serde_json::to_string_pretty(&vault).map_err(|e| e.to_string())?;
+    if out.len() > MAX_VAULT_JSON_BYTES {
+        return Err("Encrypted backup exceeds the 1 MB vault size limit.".to_string());
+    }
+    Ok(out)
+}
+
+pub fn build_e2ee_bundle_json(
+    settings: &AppSettings,
+    history: &[HistoryItem],
+    uploads: &[UploadRecord],
+) -> Result<String, String> {
+    let exported_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let hist_end = history.len().min(MAX_VAULT_HISTORY_ENTRIES);
+    let up_end = uploads.len().min(MAX_VAULT_UPLOAD_ENTRIES);
+    let bundle = E2eeBackupBundle {
+        version: VAULT_BUNDLE_VERSION.to_string(),
+        exported_at,
+        settings: settings.clone(),
+        history: history[..hist_end].to_vec(),
+        uploads: uploads[..up_end].to_vec(),
+    };
+    serde_json::to_string(&bundle).map_err(|e| format!("Failed serializing backup bundle: {e}"))
+}
+
+pub fn parse_decrypted_vault_payload(plaintext: &str) -> Result<DecryptedVaultPayload, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(plaintext).map_err(|e| format!("Invalid vault payload JSON: {e}"))?;
+    let obj = value
+        .as_object()
+        .ok_or_else(|| "Invalid vault payload: expected JSON object.".to_string())?;
+    if let Some(settings_val) = obj.get("settings").filter(|v| v.is_object()) {
+        let settings: AppSettings = serde_json::from_value(settings_val.clone())
+            .map_err(|e| format!("Invalid settings in backup bundle: {e}"))?;
+        let history = match obj.get("history") {
+            Some(serde_json::Value::Null) | None => None,
+            Some(serde_json::Value::Array(arr)) => {
+                let mut items = Vec::with_capacity(arr.len().min(MAX_VAULT_HISTORY_ENTRIES));
+                for entry in arr.iter().take(MAX_VAULT_HISTORY_ENTRIES) {
+                    items.push(crate::security::vault_compat::normalize_history_item(entry)?);
+                }
+                Some(items)
+            }
+            Some(_) => {
+                return Err("Invalid history in backup bundle: expected array.".to_string());
+            }
+        };
+        let uploads = match obj.get("uploads") {
+            Some(serde_json::Value::Null) | None => None,
+            Some(serde_json::Value::Array(arr)) => {
+                let mut items = Vec::with_capacity(arr.len().min(MAX_VAULT_UPLOAD_ENTRIES));
+                for entry in arr.iter().take(MAX_VAULT_UPLOAD_ENTRIES) {
+                    items.push(crate::security::vault_compat::normalize_upload_record(entry)?);
+                }
+                Some(items)
+            }
+            Some(_) => {
+                return Err("Invalid uploads in backup bundle: expected array.".to_string());
+            }
+        };
+        Ok(DecryptedVaultPayload::Bundle {
+            settings,
+            history,
+            uploads,
+        })
+    } else {
+        Ok(DecryptedVaultPayload::LegacySettings(plaintext.to_string()))
+    }
 }
 
 pub fn decrypt_e2ee_vault(vault_json: &str, passphrase: &str) -> Result<String, String> {
@@ -260,5 +356,97 @@ mod tests {
         let raw = serde_json::to_string(&legacy_vault).unwrap();
         let dec = decrypt_e2ee_vault(&raw, pass).unwrap();
         assert_eq!(dec, payload);
+    }
+
+    #[test]
+    fn full_bundle_roundtrip_caps_history_and_rejects_wrong_passphrase() {
+        let mut settings = AppSettings::default();
+        settings.theme = "light".to_string();
+        settings.safe_search = false;
+        let history: Vec<HistoryItem> = (0..520)
+            .map(|i| HistoryItem {
+                id: format!("h_{i}"),
+                name: format!("item-{i}"),
+                ..HistoryItem::default()
+            })
+            .collect();
+        let uploads = vec![UploadRecord {
+            id: "up_1".to_string(),
+            name: "sample.iso".to_string(),
+            info_hash: "a".repeat(40),
+            ..UploadRecord::default()
+        }];
+
+        let payload = build_e2ee_bundle_json(&settings, &history, &uploads).unwrap();
+        let parsed_raw: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(parsed_raw["version"], VAULT_BUNDLE_VERSION);
+        assert!(parsed_raw["exported_at"].as_u64().unwrap() > 0);
+        assert_eq!(parsed_raw["history"].as_array().unwrap().len(), 500);
+        assert_eq!(parsed_raw["uploads"].as_array().unwrap().len(), 1);
+
+        let pass = "strong-vault-passphrase-123";
+        let vault = encrypt_e2ee_vault(&payload, pass).unwrap();
+        assert!(decrypt_e2ee_vault(&vault, "wrong-passphrase-999").is_err());
+
+        let dec = decrypt_e2ee_vault(&vault, pass).unwrap();
+        match parse_decrypted_vault_payload(&dec).unwrap() {
+            DecryptedVaultPayload::Bundle {
+                settings: s,
+                history: Some(h),
+                uploads: Some(u),
+            } => {
+                assert_eq!(s.theme, "light");
+                assert!(!s.safe_search);
+                assert_eq!(h.len(), 500);
+                assert_eq!(h[0].id, "h_0");
+                assert_eq!(u.len(), 1);
+                assert_eq!(u[0].id, "up_1");
+            }
+            other => panic!("unexpected payload variant: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn bundle_parser_handles_web_extras_and_legacy_settings_only() {
+        let web_bundle = serde_json::json!({
+            "version": "1.4.0",
+            "exported_at": 1735324000.5,
+            "shortcuts": { "toggle": "Ctrl+K" },
+            "settings": { "theme": "dark" },
+            "history": (0..505).map(|i| serde_json::json!({
+                "id": format!("w_{i}"),
+                "name": format!("web-{i}")
+            })).collect::<Vec<_>>(),
+            "uploads": [{ "id": "wu_1", "name": "web.mkv" }]
+        });
+        match parse_decrypted_vault_payload(&web_bundle.to_string()).unwrap() {
+            DecryptedVaultPayload::Bundle {
+                settings,
+                history: Some(h),
+                uploads: Some(u),
+            } => {
+                assert_eq!(settings.theme, "dark");
+                assert_eq!(h.len(), 500);
+                assert_eq!(u.len(), 1);
+                assert_eq!(u[0].id, "wu_1");
+            }
+            other => panic!("expected bundle, got {other:?}"),
+        }
+
+        let legacy = serde_json::to_string(&AppSettings {
+            theme: "light".to_string(),
+            ..AppSettings::default()
+        })
+        .unwrap();
+        let pass = "legacy-settings-only-pass";
+        let vault = encrypt_e2ee_vault(&legacy, pass).unwrap();
+        let dec = decrypt_e2ee_vault(&vault, pass).unwrap();
+        match parse_decrypted_vault_payload(&dec).unwrap() {
+            DecryptedVaultPayload::LegacySettings(raw) => {
+                let s: AppSettings = serde_json::from_str(&raw).unwrap();
+                assert_eq!(s.theme, "light");
+            }
+            other => panic!("expected legacy settings, got {other:?}"),
+        }
     }
 }

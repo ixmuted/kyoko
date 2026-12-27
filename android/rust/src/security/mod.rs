@@ -3,6 +3,7 @@ pub mod log_hygiene;
 pub mod scanner;
 pub mod ssrf;
 pub mod vault;
+pub mod vault_compat;
 pub mod zip_bundle;
 
 pub use at_rest::*;

@@ -3,14 +3,17 @@ package com.kyoko.app.ui.screens.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,16 +23,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
-import android.content.Context
-import android.os.Build
-import android.os.PersistableBundle
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.kyoko.app.engine.ActionOutcome
@@ -46,10 +49,40 @@ import com.kyoko.app.ui.components.M3ESegmentedControl
 import com.kyoko.app.ui.components.M3ESegmentedItem
 import com.kyoko.app.ui.components.M3ETextField
 import com.kyoko.app.ui.components.M3EToggleRow
+import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
+import com.kyoko.app.util.LogHygiene
 import com.kyoko.app.util.MediaExportHelper
 import com.kyoko.app.util.VirusTotalHelper
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal const val MAX_VAULT_JSON_BYTES = 1_048_576
+internal const val DEFAULT_VAULT_FILENAME = "kyoko-backup.enc.json"
+
+internal fun readBoundedVaultJson(input: InputStream, maxBytes: Int = MAX_VAULT_JSON_BYTES): String {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    var total = 0
+    while (true) {
+        val n = input.read(buffer)
+        if (n < 0) break
+        if (n == 0) continue
+        if (n > maxBytes - total) {
+            throw IllegalArgumentException("Backup file exceeds the 1 MB size limit.")
+        }
+        total += n
+        out.write(buffer, 0, n)
+    }
+    val text = out.toString(Charsets.UTF_8.name())
+    if (text.isBlank()) {
+        throw IllegalArgumentException("Selected backup file is empty.")
+    }
+    return text
+}
 
 @Composable
 fun SettingsSecurityPage(
@@ -72,6 +105,12 @@ fun SettingsSecurityPage(
 
     var showE2eeExport by remember { mutableStateOf(false) }
     var showE2eeImport by remember { mutableStateOf(false) }
+    var pendingExportVault by remember { mutableStateOf<String?>(null) }
+    var exportBusy by remember { mutableStateOf(false) }
+    var pendingImportVault by remember { mutableStateOf<String?>(null) }
+    var pendingImportName by remember { mutableStateOf("") }
+    var importError by remember { mutableStateOf<String?>(null) }
+    var importBusy by remember { mutableStateOf(false) }
     var showPlainJsonConfirm by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
     var logsList by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -81,6 +120,81 @@ fun SettingsSecurityPage(
     var showPanicWipeConfirm by remember { mutableStateOf(false) }
     var showDisableSecurityConfirm by remember { mutableStateOf(false) }
     var virusTotalEnabled by remember { mutableStateOf(VirusTotalHelper.isEnabled(context)) }
+
+    fun clearPendingImport() {
+        pendingImportVault = null
+        pendingImportName = ""
+        importError = null
+        importBusy = false
+        showE2eeImport = false
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            pendingExportVault = null
+            pendingImportVault = null
+            pendingImportName = ""
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? ->
+        val vaultPayload = pendingExportVault
+        pendingExportVault = null
+        if (uri == null || vaultPayload == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val writeErr = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = context.contentResolver.openOutputStream(uri, "wt")
+                        ?: error("Could not open destination file.")
+                    stream.use { out ->
+                        out.write(vaultPayload.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                }.exceptionOrNull()
+            }
+            if (writeErr == null) {
+                onNotifyToast("Encrypted backup saved", false)
+            } else {
+                onNotifyToast(
+                    LogHygiene.sanitize(writeErr.message).ifBlank { "Failed saving backup file" },
+                    true,
+                )
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    val name = MediaExportHelper.displayName(context, uri)
+                        ?: uri.lastPathSegment?.substringAfterLast('/')
+                        ?: DEFAULT_VAULT_FILENAME
+                    val stream = context.contentResolver.openInputStream(uri)
+                        ?: error("Could not open selected backup file.")
+                    val text = stream.use { readBoundedVaultJson(it, MAX_VAULT_JSON_BYTES) }
+                    name to text
+                }
+            }
+            loaded.onSuccess { (name, text) ->
+                pendingImportName = name
+                pendingImportVault = text
+                importError = null
+                showE2eeImport = true
+            }.onFailure { err ->
+                clearPendingImport()
+                onNotifyToast(
+                    LogHygiene.sanitize(err.message).ifBlank { "Failed reading backup file" },
+                    true,
+                )
+            }
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         M3ESectionLabel("Privacy & Safety")
@@ -202,7 +316,7 @@ fun SettingsSecurityPage(
         M3ECardGroup {
             M3EActionTile(
                 title = "Export encrypted backup",
-                subtitle = "Protect settings with a passphrase",
+                subtitle = "Save settings, history & uploads to an encrypted file",
                 icon = KyokoIconName.KeyRound,
                 index = 0,
                 count = 4,
@@ -210,11 +324,20 @@ fun SettingsSecurityPage(
             )
             M3EActionTile(
                 title = "Restore encrypted backup",
-                subtitle = "Import a saved vault",
+                subtitle = "Import an encrypted backup file",
                 icon = KyokoIconName.UploadDrop,
                 index = 1,
                 count = 4,
-                onClick = { showE2eeImport = true },
+                onClick = {
+                    runCatching {
+                        importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    }.onFailure { err ->
+                        onNotifyToast(
+                            LogHygiene.sanitize(err.message).ifBlank { "Unable to open file picker" },
+                            true,
+                        )
+                    }
+                },
             )
             M3EActionTile(
                 title = "Copy settings JSON",
@@ -298,7 +421,7 @@ fun SettingsSecurityPage(
 
     if (showE2eeExport) {
         var passphrase by remember { mutableStateOf("") }
-        Dialog(onDismissRequest = { showE2eeExport = false }) {
+        Dialog(onDismissRequest = { if (!exportBusy) { passphrase = ""; showE2eeExport = false } }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -308,30 +431,73 @@ fun SettingsSecurityPage(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Encrypt Vault Backup", style = typo.sheetTitle, color = palette.inkPrimary)
+                Text("Export encrypted backup", style = typo.sheetTitle, color = palette.inkPrimary)
+                Text(
+                    text = "Includes settings, transfer history, and upload records. Choose where to save the encrypted file.",
+                    style = typo.caption,
+                    color = palette.inkMuted,
+                )
                 M3ETextField(
                     value = passphrase,
-                    onValueChange = { passphrase = it },
+                    onValueChange = { if (!exportBusy) passphrase = it },
                     label = "Vault passphrase (12+ chars)",
                     placeholder = "Enter strong passphrase",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = PasswordVisualTransformation(),
                 )
+                if (passphrase.isNotEmpty() && passphrase.length < 12) {
+                    Text(
+                        text = "${passphrase.length} / 12 characters minimum",
+                        style = typo.caption,
+                        color = palette.inkMuted,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    M3EPillButton(text = "Cancel", onClick = { showE2eeExport = false }, modifier = Modifier.weight(1f))
                     M3EPillButton(
-                        text = "Encrypt",
-                        primary = true,
-                        enabled = passphrase.length >= 12,
+                        text = "Cancel",
+                        enabled = !exportBusy,
                         onClick = {
+                            passphrase = ""
+                            pendingExportVault = null
+                            showE2eeExport = false
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    M3EPillButton(
+                        text = if (exportBusy) "Encrypting..." else "Encrypt",
+                        primary = true,
+                        enabled = !exportBusy && passphrase.length >= 12,
+                        onClick = {
+                            if (exportBusy) return@M3EPillButton
+                            val pass = passphrase
+                            exportBusy = true
                             scope.launch {
-                                val res = onExportE2ee(passphrase)
+                                val res = try {
+                                    runCatching { onExportE2ee(pass) }
+                                        .getOrElse { TextOutcome(ok = false, error = it.message ?: "Encryption failed") }
+                                } finally {
+                                    passphrase = ""
+                                    exportBusy = false
+                                }
                                 showE2eeExport = false
                                 if (res.ok) {
-                                    MediaExportHelper.copySensitiveToClipboard(context, "Kyoko encrypted vault", res.text)
-                                    onNotifyToast("Encrypted backup copied", false)
+                                    pendingExportVault = res.text
+                                    runCatching {
+                                        exportLauncher.launch(DEFAULT_VAULT_FILENAME)
+                                    }.onFailure { err ->
+                                        pendingExportVault = null
+                                        onNotifyToast(
+                                            LogHygiene.sanitize(err.message).ifBlank { "Unable to open file picker" },
+                                            true,
+                                        )
+                                    }
                                 } else {
-                                    onNotifyToast(res.error ?: "Encryption failed", true)
+                                    pendingExportVault = null
+                                    onNotifyToast(
+                                        LogHygiene.sanitize(res.error).ifBlank { "Encryption failed" },
+                                        true,
+                                    )
                                 }
                             }
                         },
@@ -342,10 +508,9 @@ fun SettingsSecurityPage(
         }
     }
 
-    if (showE2eeImport) {
-        var vaultRaw by remember { mutableStateOf("") }
+    if (showE2eeImport && pendingImportVault != null) {
         var passphrase by remember { mutableStateOf("") }
-        Dialog(onDismissRequest = { showE2eeImport = false }) {
+        Dialog(onDismissRequest = { if (!importBusy) { passphrase = ""; clearPendingImport() } }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -356,38 +521,96 @@ fun SettingsSecurityPage(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Restore encrypted backup", style = typo.sheetTitle, color = palette.inkPrimary)
-                M3ETextField(
-                    value = vaultRaw,
-                    onValueChange = { vaultRaw = it },
-                    label = "Vault JSON",
-                    placeholder = "Paste encrypted vault JSON",
-                    singleLine = false,
-                    minLines = 3,
-                    maxLines = 6,
+                Text(
+                    text = "Enter the passphrase used to lock this backup file.",
+                    style = typo.caption,
+                    color = palette.inkMuted,
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.bgSurface)
+                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.bgSurface2),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        KyokoIcon(KyokoIconName.FileText, size = 17.dp, tint = palette.inkSecondary)
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text("Selected file", style = typo.caption, color = palette.inkMuted)
+                        Text(
+                            text = pendingImportName.ifBlank { DEFAULT_VAULT_FILENAME },
+                            style = typo.bodyMedium,
+                            color = palette.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 M3ETextField(
                     value = passphrase,
-                    onValueChange = { passphrase = it },
+                    onValueChange = { if (!importBusy) passphrase = it },
                     label = "Passphrase",
                     placeholder = "Enter vault passphrase",
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = PasswordVisualTransformation(),
                 )
+                importError?.takeIf { it.isNotBlank() }?.let { errText ->
+                    Text(
+                        text = errText,
+                        style = typo.caption,
+                        color = palette.statusDanger,
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    M3EPillButton(text = "Cancel", onClick = { showE2eeImport = false }, modifier = Modifier.weight(1f))
                     M3EPillButton(
-                        text = "Decrypt",
-                        primary = true,
-                        enabled = vaultRaw.isNotBlank() && passphrase.isNotEmpty(),
+                        text = "Cancel",
+                        enabled = !importBusy,
                         onClick = {
+                            passphrase = ""
+                            clearPendingImport()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    M3EPillButton(
+                        text = if (importBusy) "Restoring..." else "Restore",
+                        primary = true,
+                        enabled = !importBusy && !pendingImportVault.isNullOrBlank() && passphrase.isNotEmpty(),
+                        onClick = {
+                            val vaultRaw = pendingImportVault ?: return@M3EPillButton
+                            val pass = passphrase
+                            importBusy = true
+                            importError = null
                             scope.launch {
-                                val res = onImportE2ee(vaultRaw, passphrase)
-                                showE2eeImport = false
-                                onNotifyToast(
-                                    res.message ?: res.error ?: "Vault processed",
-                                    !res.ok,
-                                )
+                                val res = try {
+                                    runCatching { onImportE2ee(vaultRaw, pass) }
+                                        .getOrElse { ActionOutcome(ok = false, error = it.message ?: "Restore failed") }
+                                } finally {
+                                    passphrase = ""
+                                    importBusy = false
+                                }
+                                if (res.ok) {
+                                    clearPendingImport()
+                                    onNotifyToast(
+                                        LogHygiene.sanitize(res.message).ifBlank { "Encrypted backup restored" },
+                                        false,
+                                    )
+                                } else {
+                                    val msg = LogHygiene.sanitize(res.error)
+                                        .ifBlank { "Wrong passphrase or damaged backup file" }
+                                    importError = msg
+                                    onNotifyToast(msg, true)
+                                }
                             }
                         },
                         modifier = Modifier.weight(1f),

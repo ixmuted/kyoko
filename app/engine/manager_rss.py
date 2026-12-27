@@ -324,21 +324,106 @@ class RssSecurityMixin:
         }
         return encrypt_e2ee_vault(payload, passphrase)
 
+    @staticmethod
+    def _safe_vault_int(val):
+        try:
+            f = float(val)
+            if f != f or f in (float("inf"), float("-inf")) or f < 0:
+                return 0
+            return int(f)
+        except (TypeError, ValueError, OverflowError):
+            return 0
+
+    @staticmethod
+    def _safe_vault_ts(val):
+        try:
+            f = float(val)
+            if f != f or f in (float("inf"), float("-inf")):
+                return 0.0
+            return f
+        except (TypeError, ValueError, OverflowError):
+            return 0.0
+
+    @classmethod
+    def _normalize_vault_history_item(cls, raw):
+        rec = dict(raw)
+        size = cls._safe_vault_int(rec.get("size"))
+        if size <= 0:
+            size = cls._safe_vault_int(rec.get("total_bytes"))
+        rec["size"] = size
+        if not str(rec.get("size_h") or "").strip():
+            rec["size_h"] = fmt_bytes(size) if size > 0 else ""
+        if not str(rec.get("save_path") or "").strip() and rec.get("job_dir"):
+            rec["save_path"] = str(rec.get("job_dir") or "")
+        if not str(rec.get("source_uri") or "").strip() and rec.get("magnet"):
+            rec["source_uri"] = str(rec.get("magnet") or "")
+        raw_tags = rec.get("tags")
+        status = str(rec.get("status") or "").strip()
+        if isinstance(raw_tags, list) and any(str(t).strip() for t in raw_tags):
+            rec["tags"] = [str(t).strip() for t in raw_tags if str(t).strip()]
+        else:
+            note = str(rec.get("note") or "").strip()
+            if note and not (status == "uploaded" and note == "Published"):
+                rec["tags"] = [t.strip() for t in note.split(",") if t.strip()]
+            elif not isinstance(raw_tags, list):
+                rec["tags"] = []
+        added_at = cls._safe_vault_ts(rec.get("added_at"))
+        finished_at = cls._safe_vault_ts(rec.get("finished_at"))
+        ts = cls._safe_vault_ts(rec.get("ts"))
+        if not ts:
+            ts = finished_at or added_at
+        if not added_at and ts:
+            added_at = ts
+        if not finished_at and status == "bookmarked":
+            finished_at = added_at
+        rec["added_at"] = added_at
+        rec["finished_at"] = finished_at
+        rec["ts"] = ts
+        return rec
+
+    @classmethod
+    def _normalize_vault_upload_record(cls, raw):
+        rec = dict(raw)
+        size = cls._safe_vault_int(rec.get("size"))
+        if size <= 0:
+            size = cls._safe_vault_int(rec.get("total_size"))
+        rec["size"] = size
+        if not str(rec.get("size_h") or "").strip():
+            rec["size_h"] = fmt_bytes(size) if size > 0 else ""
+        if not str(rec.get("source_path") or "").strip() and rec.get("target_path"):
+            rec["source_path"] = str(rec.get("target_path") or "")
+        rec["created_at"] = cls._safe_vault_ts(rec.get("created_at"))
+        return rec
+
     def import_e2ee_backup(self, vault, passphrase):
         dec = decrypt_e2ee_vault(vault, passphrase)
         if not dec.get("ok"):
             return dec
         data = dec["data"]
+        if not isinstance(data, dict):
+            return {"ok": False, "error": "Invalid backup payload."}
         if isinstance(data.get("settings"), dict):
             self.update_settings(data["settings"])
         if isinstance(data.get("shortcuts"), dict):
             save_shortcuts(data["shortcuts"])
         if isinstance(data.get("history"), list):
+            normalized = [
+                self._normalize_vault_history_item(item)
+                for item in data["history"][:500]
+                if isinstance(item, dict)
+            ]
+            sanitized = _sanitize_imported_records(normalized, is_upload=False)
             with self.lock:
-                self.history = data["history"][:500]
+                self.history = sanitized[:500]
             save_history(self.history)
         if isinstance(data.get("uploads"), list):
-            save_uploads(data["uploads"][:300])
+            normalized_ups = [
+                self._normalize_vault_upload_record(item)
+                for item in data["uploads"][:300]
+                if isinstance(item, dict)
+            ]
+            sanitized_ups = _sanitize_imported_records(normalized_ups, is_upload=True)
+            save_uploads(sanitized_ups[:300])
         return {"ok": True, "decrypted": True}
 
     def panic_wipe(self):

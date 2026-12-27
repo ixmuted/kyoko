@@ -4,6 +4,7 @@ pub mod search;
 pub mod security;
 pub mod torrent;
 pub mod uniffi_api;
+pub(crate) mod uniffi_helpers;
 pub mod util;
 
 pub use uniffi_api::*;

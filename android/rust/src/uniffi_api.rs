@@ -3,10 +3,15 @@ use crate::engine::stats::build_engine_stats;
 use crate::engine::{ActionResult, EngineSnapshot, EngineStatsInfo, JobDetails, KyokoEngine, KyokoEventListener};
 use crate::search::query::execute_search;
 use crate::search::SearchResponse;
-use crate::security::{create_safe_zip, decrypt_e2ee_vault, encrypt_e2ee_vault, scan_path_security, SecurityScanResult, ZipBundleResult};
+use crate::security::{
+    build_e2ee_bundle_json, create_safe_zip, decrypt_e2ee_vault, encrypt_e2ee_vault,
+    parse_decrypted_vault_payload, scan_path_security, DecryptedVaultPayload, SecurityScanResult,
+    ZipBundleResult,
+};
 use crate::torrent::{build_torrent_from_path, TorrentBuildResult};
+use crate::uniffi_helpers::{check_search_rate_limit, is_path_within_roots, safe_download_roots};
 use crate::util::{generate_qr_matrix, QrMatrix};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -24,93 +29,6 @@ pub struct TextResult {
 #[derive(uniffi::Object)]
 pub struct KyokoCore {
     engine: Arc<KyokoEngine>,
-}
-
-fn is_path_within_roots(target: &Path, roots: &[PathBuf]) -> bool {
-    let Ok(meta) = std::fs::symlink_metadata(target) else {
-        return false;
-    };
-    if meta.file_type().is_symlink() {
-        return false;
-    }
-    let Ok(real) = std::fs::canonicalize(target) else {
-        return false;
-    };
-    for r in roots {
-        if let Ok(canon_r) = std::fs::canonicalize(r) {
-            if canon_r != Path::new("/") && (real == canon_r || real.starts_with(&canon_r)) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn check_search_rate_limit() -> Result<(), String> {
-    use std::collections::VecDeque;
-    use std::sync::{Mutex, OnceLock};
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    const MAX_SEARCH_PER_MIN: usize = 1_000;
-    const MAX_SEARCH_PER_DAY: usize = 50_000;
-    static STATE: OnceLock<Mutex<(VecDeque<u64>, u64, usize)>> = OnceLock::new();
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let day = now / 86_400;
-    let m = STATE.get_or_init(|| Mutex::new((VecDeque::new(), day, 0)));
-    if let Ok(mut guard) = m.lock() {
-        let (ref mut min_q, ref mut cur_day, ref mut day_cnt) = *guard;
-        while let Some(&ts) = min_q.front() {
-            if now.saturating_sub(ts) >= 60 {
-                min_q.pop_front();
-            } else {
-                break;
-            }
-        }
-        if *cur_day != day {
-            *cur_day = day;
-            *day_cnt = 0;
-        }
-        if min_q.len() >= MAX_SEARCH_PER_MIN {
-            return Err("Search rate limit reached. Wait a moment and try again.".to_string());
-        }
-        if *day_cnt >= MAX_SEARCH_PER_DAY {
-            return Err("Daily search safety limit reached.".to_string());
-        }
-        min_q.push_back(now);
-        *day_cnt += 1;
-    }
-    Ok(())
-}
-
-fn safe_download_roots(cfg: &AppSettings, default_dl: &str, state_dir: &Path) -> Vec<PathBuf> {
-    let canon_state = std::fs::canonicalize(state_dir).unwrap_or_else(|_| state_dir.to_path_buf());
-    let mut roots = Vec::new();
-    for raw in [cfg.download_dir.as_str(), default_dl] {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let p = PathBuf::from(trimmed);
-        if p == Path::new("/") {
-            continue;
-        }
-        if let Ok(canon) = std::fs::canonicalize(&p) {
-            if canon == Path::new("/") {
-                continue;
-            }
-            // Never allow zip/scan roots that expose state_dir secrets.
-            if canon == canon_state || canon_state.starts_with(&canon) {
-                continue;
-            }
-            if !roots.contains(&canon) {
-                roots.push(canon);
-            }
-        }
-    }
-    roots
 }
 
 #[uniffi::export]
@@ -947,7 +865,19 @@ impl KyokoCore {
     }
 
     pub fn export_e2ee_backup(&self, passphrase: String) -> TextResult {
-        let payload = self.export_settings_json();
+        let settings = self.engine.settings.read().clone();
+        let history = self.engine.history.read().clone();
+        let uploads = self.engine.uploads.read().clone();
+        let payload = match build_e2ee_bundle_json(&settings, &history, &uploads) {
+            Ok(p) => p,
+            Err(e) => {
+                return TextResult {
+                    ok: false,
+                    text: String::new(),
+                    error: Some(e),
+                };
+            }
+        };
         match encrypt_e2ee_vault(&payload, &passphrase) {
             Ok(vault) => TextResult {
                 ok: true,
@@ -963,8 +893,35 @@ impl KyokoCore {
     }
 
     pub fn import_e2ee_backup(&self, vault_json: String, passphrase: String) -> ActionResult {
-        match decrypt_e2ee_vault(&vault_json, &passphrase) {
-            Ok(pt) => self.import_settings_json(pt),
+        let pt = match decrypt_e2ee_vault(&vault_json, &passphrase) {
+            Ok(pt) => pt,
+            Err(e) => return ActionResult::fail(e),
+        };
+        match parse_decrypted_vault_payload(&pt) {
+            Ok(DecryptedVaultPayload::Bundle {
+                settings,
+                history,
+                uploads,
+            }) => {
+                let settings_res = self.update_settings(settings, true);
+                if !settings_res.ok {
+                    return settings_res;
+                }
+                if let Some(items) = history {
+                    if let Err(e) = save_json_vec(&self.engine.state_dir, "history.json", &items) {
+                        return ActionResult::fail(format!("Failed saving restored history: {e}"));
+                    }
+                    *self.engine.history.write() = items;
+                }
+                if let Some(items) = uploads {
+                    if let Err(e) = save_json_vec(&self.engine.state_dir, "uploads.json", &items) {
+                        return ActionResult::fail(format!("Failed saving restored uploads: {e}"));
+                    }
+                    *self.engine.uploads.write() = items;
+                }
+                ActionResult::success("Encrypted backup restored")
+            }
+            Ok(DecryptedVaultPayload::LegacySettings(raw)) => self.import_settings_json(raw),
             Err(e) => ActionResult::fail(e),
         }
     }

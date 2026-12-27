@@ -803,7 +803,9 @@ fun KyokoAppRoot(
                                 }
                             },
                             onExportE2ee = { pass -> client.exportE2eeBackup(pass) },
-                            onImportE2ee = { raw, pass -> client.importE2eeBackup(raw, pass) },
+                            onImportE2ee = { raw, pass ->
+                                client.importE2eeBackup(raw, pass).also { if (it.ok) { historyItems = client.listHistory(); uploads = client.listUploads() } }
+                            },
                             onExportPlainJson = { client.exportSettingsJson() },
                             onLoadLogs = { client.getLogs() },
                             onResetSettings = {
