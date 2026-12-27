@@ -812,9 +812,30 @@ def _refresh_import_paths():
     importlib.invalidate_caches()
 
 
+def _deps_skip_cache(update_key=None):
+    path = os.path.join(CONFIG["CACHE_DIR"], "deps_skip.json")
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+            if not isinstance(data, dict):
+                data = {}
+    except Exception:
+        data = {}
+    if update_key:
+        data[update_key] = True
+        try:
+            os.makedirs(CONFIG["CACHE_DIR"], exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(data, fh)
+        except Exception:
+            pass
+    return data
+
+
 def ensure_package_installed(import_name, pip_spec=None, apt_package=None, silent=False, log_fn=None, timeout=90):
     """Auto-install a Python package safely across venvs, PEP 668 systems, and Debian/Ubuntu."""
     import importlib
+    import importlib.util
     _refresh_import_paths()
     try:
         importlib.import_module(import_name)
@@ -822,6 +843,10 @@ def ensure_package_installed(import_name, pip_spec=None, apt_package=None, silen
     except Exception:
         pass
     if getattr(sys, "frozen", False) or os.environ.get("KYOKO_SKIP_AUTO_INSTALL") == "1":
+        return False
+
+    cache_key = f"{sys.executable}::{import_name}"
+    if _deps_skip_cache().get(cache_key):
         return False
 
     def log(msg):
@@ -833,27 +858,31 @@ def ensure_package_installed(import_name, pip_spec=None, apt_package=None, silen
             print(f"[KYOKO] {msg}")
 
     spec = pip_spec or import_name
-    log(f"{import_name} not found — installing automatically...")
-
-    base_pip = [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check"]
-    in_venv = (
-        getattr(sys, "base_prefix", sys.prefix) != sys.prefix
-        or bool(os.environ.get("VIRTUAL_ENV") or os.environ.get("CONDA_PREFIX"))
-    )
     cmds = []
-    if in_venv or not is_externally_managed():
-        cmds.append(base_pip + [spec])
-    if is_externally_managed():
-        cmds.append(base_pip + ["--break-system-packages", spec])
-        cmds.append(base_pip + ["--user", "--break-system-packages", spec])
-    else:
-        cmds.append(base_pip + ["--user", spec])
+    if importlib.util.find_spec("pip") is not None:
+        base_pip = [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check"]
+        in_venv = (
+            getattr(sys, "base_prefix", sys.prefix) != sys.prefix
+            or bool(os.environ.get("VIRTUAL_ENV") or os.environ.get("CONDA_PREFIX"))
+        )
+        if in_venv or not is_externally_managed():
+            cmds.append(base_pip + [spec])
+        if is_externally_managed():
+            cmds.append(base_pip + ["--break-system-packages", spec])
+            cmds.append(base_pip + ["--user", "--break-system-packages", spec])
+        else:
+            cmds.append(base_pip + ["--user", spec])
 
     if apt_package and platform.system().lower() == "linux" and shutil.which("apt-get"):
         is_root = hasattr(os, "geteuid") and os.geteuid() == 0
         sudo = "" if is_root else ("sudo -n " if shutil.which("sudo") else "")
         cmds.append(["bash", "-c", f"{sudo}apt-get update -qq && {sudo}apt-get install -y -qq {apt_package}"])
 
+    if not cmds:
+        _deps_skip_cache(cache_key)
+        return False
+
+    log(f"{import_name} not found — installing automatically...")
     for cmd in cmds:
         try:
             subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
@@ -863,6 +892,7 @@ def ensure_package_installed(import_name, pip_spec=None, apt_package=None, silen
             return True
         except Exception:
             continue
+    _deps_skip_cache(cache_key)
     return False
 
 
@@ -880,6 +910,11 @@ def ensure_requirements_installed(include_rich=True, silent=False, log_fn=None):
         import re
         handled = {"libtorrent", "rich"}
         import_aliases = {"pysocks": "socks", "pyyaml": "yaml", "pillow": "PIL"}
+        apt_aliases = {
+            "cryptography": "python3-cryptography",
+            "pysocks": "python3-socks",
+            "defusedxml": "python3-defusedxml",
+        }
         try:
             with open(req_path, "r", encoding="utf-8") as fh:
                 for raw in fh:
@@ -893,7 +928,13 @@ def ensure_requirements_installed(include_rich=True, silent=False, log_fn=None):
                     if name in handled:
                         continue
                     mod = import_aliases.get(name, name.replace("-", "_"))
-                    results[name] = ensure_package_installed(mod, pip_spec=line, silent=silent, log_fn=log_fn)
+                    results[name] = ensure_package_installed(
+                        mod,
+                        pip_spec=line,
+                        apt_package=apt_aliases.get(name),
+                        silent=silent,
+                        log_fn=log_fn,
+                    )
         except Exception:
             pass
     return results
