@@ -48,6 +48,7 @@ import com.kyoko.app.ui.components.M3ETextField
 import com.kyoko.app.ui.components.M3EToggleRow
 import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.util.MediaExportHelper
+import com.kyoko.app.util.VirusTotalHelper
 import kotlinx.coroutines.launch
 
 @Composable
@@ -79,6 +80,7 @@ fun SettingsSecurityPage(
     var showDeleteAllConfirm by remember { mutableStateOf(false) }
     var showPanicWipeConfirm by remember { mutableStateOf(false) }
     var showDisableSecurityConfirm by remember { mutableStateOf(false) }
+    var virusTotalEnabled by remember { mutableStateOf(VirusTotalHelper.isEnabled(context)) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         M3ESectionLabel("Privacy & Safety")
@@ -90,9 +92,9 @@ fun SettingsSecurityPage(
                 onCheckedChange = { onUpdate(settings.copy(safeSearch = it), false) },
                 icon = KyokoIconName.Globe,
                 index = 0,
-                count = 5,
+                count = 6,
             )
-            M3ESegmentedItem(index = 1, count = 5) {
+            M3ESegmentedItem(index = 1, count = 6) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Security protection level", style = typo.cardTitle, color = palette.inkPrimary)
                     Text(
@@ -162,7 +164,19 @@ fun SettingsSecurityPage(
                 },
                 icon = KyokoIconName.Shield,
                 index = 2,
-                count = 5,
+                count = 6,
+            )
+            M3EToggleRow(
+                title = "VirusTotal hash check",
+                subtitle = "1-tap hash lookup in file menus (never uploads files)",
+                checked = virusTotalEnabled,
+                onCheckedChange = { enabled ->
+                    virusTotalEnabled = enabled
+                    VirusTotalHelper.setEnabled(context, enabled)
+                },
+                icon = KyokoIconName.ShieldCheck,
+                index = 3,
+                count = 6,
             )
             M3EToggleRow(
                 title = "Ephemeral mode",
@@ -170,8 +184,8 @@ fun SettingsSecurityPage(
                 checked = settings.ephemeralMode,
                 onCheckedChange = { onUpdate(settings.copy(ephemeralMode = it), false) },
                 icon = KyokoIconName.Lock,
-                index = 3,
-                count = 5,
+                index = 4,
+                count = 6,
             )
             M3EToggleRow(
                 title = "Skip duplicates",
@@ -179,8 +193,8 @@ fun SettingsSecurityPage(
                 checked = settings.dedupeDownloads,
                 onCheckedChange = { onUpdate(settings.copy(dedupeDownloads = it), false) },
                 icon = KyokoIconName.Filter,
-                index = 4,
-                count = 5,
+                index = 5,
+                count = 6,
             )
         }
 
