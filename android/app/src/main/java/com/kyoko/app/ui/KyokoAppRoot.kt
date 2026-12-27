@@ -132,6 +132,7 @@ fun KyokoAppRoot(
     var showAddDialog by remember(initialShowAddDialog, initialAddText, initialAddNonce) {
         mutableStateOf(initialShowAddDialog || initialAddText.isNotBlank())
     }
+    var showUpdatesDialog by remember(initialShowUpdatesDialog) { mutableStateOf(initialShowUpdatesDialog) }
 
     LaunchedEffect(shortcutNonce) {
         if (shortcutNonce > 0) {
@@ -158,7 +159,6 @@ fun KyokoAppRoot(
     var engineStatsSnapshot by remember { mutableStateOf<EngineStatsUi?>(null) }
     var engineStatsRefreshing by remember { mutableStateOf(false) }
     var showClearRangeDialog by remember { mutableStateOf(false) }
-    var showUpdatesDialog by remember(initialShowUpdatesDialog) { mutableStateOf(initialShowUpdatesDialog) }
 
     var selectedJobIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var filteredLibraryIds by remember { mutableStateOf<Set<String>>(emptySet()) }
