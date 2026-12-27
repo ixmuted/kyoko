@@ -251,9 +251,18 @@
   }
   function renderPalette() {
     var raw = (palInput.value || '').trim(), q = raw.toLowerCase();
-    palFiltered = getCommands(raw).filter(function (c) {
-      return (palCat === 'All' || c.cat === palCat) && (!q || c.label.toLowerCase().indexOf(q) >= 0 || (c.meta && c.meta.toLowerCase().indexOf(q) >= 0));
-    });
+    var cmds = getCommands(raw).filter(function (c) { return palCat === 'All' || c.cat === palCat; });
+    if (!q) {
+      palFiltered = cmds;
+    } else {
+      palFiltered = cmds.map(function (c, idx) {
+        var hay = (c.label || '') + (c.meta ? ' ' + c.meta : '') + (c.grp ? ' ' + c.grp : '');
+        var sc = typeof window.fuzzyScore === 'function' ? window.fuzzyScore(raw, hay) : (hay.toLowerCase().indexOf(q) >= 0 ? 500 : 0);
+        return { c: c, sc: sc, idx: idx };
+      }).filter(function (x) { return x.sc > 0; })
+        .sort(function (a, b) { return (b.sc - a.sc) || (a.idx - b.idx); })
+        .map(function (x) { return x.c; });
+    }
     palIdx = 0;
     if (!palFiltered.length) {
       palList.innerHTML = '<div class="empty" style="padding:28px;text-align:center;color:var(--ink-muted)">No matching results.</div>';

@@ -41,6 +41,18 @@ import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.ui.screens.workstation.StatusPill
 import com.kyoko.app.util.Formatters
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.LaunchedEffect
+import com.kyoko.app.ui.components.M3ETextField
+import com.kyoko.app.util.FuzzySearch
+
 
 @Composable
 fun UploadScreen(
@@ -68,10 +80,27 @@ fun UploadScreen(
     seedingHashes: Set<String> = emptySet(),
     busy: Map<String, Float> = emptyMap(),
     advancedMode: Boolean = false,
+    onFilteredIdsChanged: (Set<String>) -> Unit = {},
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
     val selectionMode = selectedUploadIds.isNotEmpty()
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredUploads = remember(uploads, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) {
+            uploads
+        } else {
+            uploads.mapIndexedNotNull { idx, u ->
+                val sc = FuzzySearch.score(q, u.name, u.infoHash, u.targetPath)
+                if (sc > 0) Triple(sc, -idx, u) else null
+            }.sortedWith(compareByDescending<Triple<Int, Int, UploadRecordUi>> { it.first }.thenByDescending { it.second })
+                .map { it.third }
+        }
+    }
+    LaunchedEffect(filteredUploads) {
+        onFilteredIdsChanged(filteredUploads.map { it.id }.toSet())
+    }
 
     LazyColumn(
         state = listState,
@@ -101,10 +130,41 @@ fun UploadScreen(
         }
 
         item(key = "pub_header") {
-            M3ESectionLabel("Published Torrents (${uploads.size})")
+            M3ESectionLabel("Published Torrents (${filteredUploads.size})")
         }
 
-        if (uploads.isEmpty()) {
+        if (uploads.isNotEmpty() || searchQuery.isNotEmpty()) {
+            item(key = "pub_search") {
+                M3ETextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = "Search published torrents…",
+                    leadingIcon = KyokoIconName.Search,
+                    trailingContent = {
+                        AnimatedVisibility(
+                            visible = searchQuery.isNotEmpty(),
+                            enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) + scaleIn(initialScale = 0.78f, animationSpec = tween(160, easing = FastOutSlowInEasing)),
+                            exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) + scaleOut(targetScale = 0.78f, animationSpec = tween(130, easing = FastOutSlowInEasing)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(KyokoShapes.Pill)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) { searchQuery = "" },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                KyokoIcon(KyokoIconName.X, size = 14.dp, tint = palette.inkMuted)
+                            }
+                        }
+                    },
+                )
+            }
+        }
+
+        if (filteredUploads.isEmpty()) {
             item(key = "empty") {
                 Column(
                     modifier = Modifier
@@ -116,22 +176,30 @@ fun UploadScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     EmptyStateIllustration("upload")
-                    Text("No published torrents yet", style = typo.sheetTitle, color = palette.inkPrimary)
                     Text(
-                        "Pick a folder or media file above to generate a BitTorrent manifest and magnet URI.",
+                        if (searchQuery.isNotBlank()) "No matching torrents" else "No published torrents yet",
+                        style = typo.sheetTitle,
+                        color = palette.inkPrimary,
+                    )
+                    Text(
+                        if (searchQuery.isNotBlank()) {
+                            "Try a different search term."
+                        } else {
+                            "Pick a folder or media file above to generate a BitTorrent manifest and magnet URI."
+                        },
                         style = typo.caption,
                         color = palette.inkMuted,
                     )
                 }
             }
         } else {
-            itemsIndexed(uploads, key = { _, u -> u.id }) { idx, u ->
+            itemsIndexed(filteredUploads, key = { _, u -> u.id }) { idx, u ->
                 val isSelected = u.id in selectedUploadIds
                 BusyOverlay(progress = busy[u.id], modifier = Modifier.animateItem()) {
                 M3ECardGroup {
                     M3ESegmentedItem(
                         index = idx,
-                        count = uploads.size,
+                        count = filteredUploads.size,
                         selected = isSelected,
                         onClick = {
                             if (selectionMode) onToggleSelectUpload(u.id) else onInspectUpload(u)

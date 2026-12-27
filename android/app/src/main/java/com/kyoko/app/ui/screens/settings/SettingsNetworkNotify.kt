@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import com.kyoko.app.engine.AppSettingsUi
+import com.kyoko.app.service.NotificationHelper
 import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.components.M3EActionTile
 import com.kyoko.app.ui.components.M3ECardGroup
@@ -544,6 +545,7 @@ fun SettingsNotificationsPage(
     onUpdate: (AppSettingsUi, Boolean) -> Unit,
     onOpenNotificationPermission: () -> Unit,
 ) {
+    val ctx = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         M3ESectionLabel("Notifications")
         M3ECardGroup {
@@ -582,7 +584,11 @@ fun SettingsNotificationsPage(
             M3EToggleRow(
                 title = "Sound",
                 checked = settings.notifySound,
-                onCheckedChange = { onUpdate(settings.copy(notifySound = it), false) },
+                onCheckedChange = { enabled ->
+                    onUpdate(settings.copy(notifySound = enabled), false)
+                    NotificationHelper.ensureChannels(ctx)
+                    if (enabled) NotificationHelper.playPreviewSound(ctx)
+                },
                 icon = KyokoIconName.Bell,
                 index = 4,
                 count = 5,

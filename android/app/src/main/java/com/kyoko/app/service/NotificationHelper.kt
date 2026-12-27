@@ -6,6 +6,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.RingtoneManager
 import androidx.core.app.NotificationCompat
 import com.kyoko.app.MainActivity
 import com.kyoko.app.R
@@ -18,10 +21,16 @@ object NotificationHelper {
     const val CHANNEL_ENGINE_BADGE = "kyoko_engine_badge"
     const val CHANNEL_EVENTS_NO_BADGE = "kyoko_events_quiet"
     const val CHANNEL_EVENTS_BADGE = "kyoko_events_badge"
-    const val CHANNEL_EVENTS_SOUND = "kyoko_events_sound"
-    const val CHANNEL_EVENTS_BADGE_SOUND = "kyoko_events_badge_sound"
+    const val CHANNEL_EVENTS_SOUND = "kyoko_events_sound_v2"
+    const val CHANNEL_EVENTS_BADGE_SOUND = "kyoko_events_badge_sound_v2"
+    const val CHANNEL_UPDATES_SILENT = "kyoko_updates_quiet"
+    const val CHANNEL_UPDATES_SOUND = "kyoko_updates_sound"
+
+    private const val LEGACY_CHANNEL_EVENTS_SOUND = "kyoko_events_sound"
+    private const val LEGACY_CHANNEL_EVENTS_BADGE_SOUND = "kyoko_events_badge_sound"
 
     const val ENGINE_NOTIFICATION_ID = 1001
+    private const val UPDATE_NOTIFICATION_ID = 1002
     private const val EVENT_BASE_ID = 2000
 
     private fun truncateName(raw: String, maxChars: Int = 56): String {
@@ -30,8 +39,20 @@ object NotificationHelper {
         return clean.take((maxChars - 1).coerceAtLeast(1)).trimEnd() + "…"
     }
 
+    private fun defaultNotificationAudioAttributes(): AudioAttributes =
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val defaultSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val audioAttrs = defaultNotificationAudioAttributes()
+
+        // Remove legacy sound channels that lacked explicit AudioAttributes so Android recreates them cleanly.
+        runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_EVENTS_SOUND) }
+        runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_EVENTS_BADGE_SOUND) }
 
         val quietEngine = NotificationChannel(
             CHANNEL_ENGINE_NO_BADGE,
@@ -84,6 +105,8 @@ object NotificationHelper {
         ).apply {
             description = "Completion and error alerts with sound"
             setShowBadge(false)
+            setSound(defaultSound, audioAttrs)
+            enableVibration(true)
         }
 
         val badgeSoundEvents = NotificationChannel(
@@ -93,10 +116,43 @@ object NotificationHelper {
         ).apply {
             description = "Completion and error alerts with badge and sound"
             setShowBadge(true)
+            setSound(defaultSound, audioAttrs)
+            enableVibration(true)
+        }
+
+        val silentUpdates = NotificationChannel(
+            CHANNEL_UPDATES_SILENT,
+            "App updates (silent)",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "Software update reminders without sound"
+            setShowBadge(true)
+            setSound(null, null)
+            enableVibration(false)
+        }
+
+        val soundUpdates = NotificationChannel(
+            CHANNEL_UPDATES_SOUND,
+            "App updates (sound)",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "Software update reminders with sound"
+            setShowBadge(true)
+            setSound(defaultSound, audioAttrs)
+            enableVibration(true)
         }
 
         nm.createNotificationChannels(
-            listOf(quietEngine, badgeEngine, quietEvents, badgeEvents, soundEvents, badgeSoundEvents),
+            listOf(
+                quietEngine,
+                badgeEngine,
+                quietEvents,
+                badgeEvents,
+                soundEvents,
+                badgeSoundEvents,
+                silentUpdates,
+                soundUpdates,
+            ),
         )
     }
 
@@ -198,6 +254,7 @@ object NotificationHelper {
         if (!PermissionHelper.hasNotificationPermission(context)) return
         ensureChannels(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val defaultSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -222,7 +279,7 @@ object NotificationHelper {
             .setContentText("Open Kyoko to view details")
             .setAutoCancel(true)
             .apply {
-                if (!playSound) setSilent(true)
+                if (!playSound) setSilent(true) else setSound(defaultSound)
             }
             .build()
 
@@ -234,13 +291,69 @@ object NotificationHelper {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicNotif)
             .setAutoCancel(true)
+            .setPriority(if (playSound) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .apply {
-                if (!playSound) setSilent(true)
+                if (!playSound) {
+                    setSilent(true)
+                } else {
+                    setSound(defaultSound)
+                    setDefaults(NotificationCompat.DEFAULT_VIBRATE)
+                }
             }
             .build()
 
         val key = notificationKey.ifBlank { name }
         val notifId = EVENT_BASE_ID + ((key.hashCode() and 0x7FFFFFFF) % 60_000)
         nm.notify(notifId, notif)
+    }
+
+    fun postUpdateNotification(
+        context: Context,
+        version: String,
+        useBadge: Boolean,
+        playSound: Boolean,
+    ) {
+        if (!PermissionHelper.hasNotificationPermission(context)) return
+        ensureChannels(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val defaultSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_OPEN_UPDATES
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPi = PendingIntent.getActivity(
+            context,
+            20,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val channelId = if (playSound) CHANNEL_UPDATES_SOUND else CHANNEL_UPDATES_SILENT
+        val cleanVer = version.trim().trimStart('v', 'V')
+        val notif = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_stat_kyoko)
+            .setContentTitle("Kyoko update available")
+            .setContentText("Version $cleanVer is ready to install.")
+            .setContentIntent(openPi)
+            .setAutoCancel(true)
+            .setNumber(if (useBadge) 1 else 0)
+            .apply {
+                if (!playSound) {
+                    setSilent(true)
+                } else {
+                    setSound(defaultSound)
+                    setDefaults(NotificationCompat.DEFAULT_VIBRATE)
+                }
+            }
+            .build()
+        nm.notify(UPDATE_NOTIFICATION_ID, notif)
+    }
+
+    fun playPreviewSound(context: Context) {
+        runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            if (am != null && am.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return
+            RingtoneManager.getRingtone(context.applicationContext, uri)?.play()
+        }
     }
 }

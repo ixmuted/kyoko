@@ -85,8 +85,186 @@ def redact_proxy_url(url):
         return "***"
 
 
+_FUZZY_SEP_RE = re.compile(r"[\s._\-/\\:+()\[\]{},|]+")
+_FUZZY_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+
+
+def _fuzzy_norm(text):
+    """Lowercase and strip diacritics for accent- and case-insensitive matching."""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", str(text or ""))
+    return "".join(ch for ch in s if unicodedata.category(ch) != "Mn").lower()
+
+
+def _osa_distance(a, b, max_dist):
+    """Bounded Optimal String Alignment (Damerau-Levenshtein) distance with early exit."""
+    la, lb = len(a), len(b)
+    if abs(la - lb) > max_dist:
+        return max_dist + 1
+    if a == b:
+        return 0
+    if la == 0:
+        return lb
+    if lb == 0:
+        return la
+    prev2 = None
+    prev = list(range(lb + 1))
+    for i in range(1, la + 1):
+        curr = [i] + [0] * lb
+        ai = a[i - 1]
+        row_min = i
+        for j in range(1, lb + 1):
+            cost = 0 if ai == b[j - 1] else 1
+            val = min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+            if i > 1 and j > 1 and ai == b[j - 2] and a[i - 2] == b[j - 1]:
+                t_val = prev2[j - 2] + 1
+                if t_val < val:
+                    val = t_val
+            curr[j] = val
+            if val < row_min:
+                row_min = val
+        if row_min > max_dist:
+            return max_dist + 1
+        prev2, prev = prev, curr
+    return prev[lb]
+
+
+def _max_typos_for(token_len):
+    if token_len <= 2:
+        return 0
+    if token_len <= 4:
+        return 1
+    if token_len <= 8:
+        return 2
+    return min(3, token_len // 3)
+
+
+def _bigram_dice(a, b):
+    if len(a) < 2 or len(b) < 2:
+        return 0.0
+    ba = {}
+    for i in range(len(a) - 1):
+        g = a[i:i + 2]
+        ba[g] = ba.get(g, 0) + 1
+    inter = 0
+    for i in range(len(b) - 1):
+        g = b[i:i + 2]
+        c = ba.get(g, 0)
+        if c > 0:
+            inter += 1
+            ba[g] = c - 1
+    return (2.0 * inter) / (len(a) - 1 + len(b) - 1)
+
+
+def _token_fuzzy_score(qt, target_tokens, target_low):
+    """Return 0..100 score for how well a single query token matches target text/tokens."""
+    if not qt:
+        return 100
+    best = 0
+    for tt in target_tokens:
+        if tt == qt:
+            return 100
+        if tt.startswith(qt):
+            best = max(best, 92)
+            continue
+        if qt in tt:
+            best = max(best, 84)
+            continue
+        # Prefix-window comparison handles extra trailing letters (e.g. "Window" -> "Windo")
+        if len(qt) >= 3 and len(tt) >= 3:
+            budget = _max_typos_for(max(len(qt), min(len(tt), len(qt))))
+            if budget > 0:
+                d = _osa_distance(qt, tt, budget)
+                if d <= budget:
+                    best = max(best, max(45, 80 - d * 14))
+                    continue
+                if len(tt) > len(qt):
+                    pref = tt[:len(qt) + budget]
+                    dp = _osa_distance(qt, pref, budget)
+                    if dp <= budget:
+                        best = max(best, max(42, 76 - dp * 14))
+                        continue
+                    pref_eq = tt[:len(qt)]
+                    de = _osa_distance(qt, pref_eq, budget)
+                    if de <= budget:
+                        best = max(best, max(44, 78 - de * 14))
+                        continue
+                elif len(qt) > len(tt) and len(qt) - len(tt) <= budget:
+                    # Query slightly longer than target token (e.g. "Window" vs "Windo")
+                    d2 = _osa_distance(qt, tt, budget)
+                    if d2 <= budget:
+                        best = max(best, max(45, 80 - d2 * 14))
+                        continue
+                if len(qt) >= 4 and len(tt) >= 4:
+                    dice = _bigram_dice(qt, tt)
+                    if dice >= 0.58:
+                        best = max(best, int(35 + dice * 35))
+    if best == 0 and qt in target_low:
+        return 80
+    return best
+
+
+def fuzzy_score(query, text):
+    """Score how well query matches text (0 = no match, higher = better match).
+
+    Handles exact/substring matches, separator-agnostic compact matches, multi-token
+    out-of-order matches, and typo-tolerant Damerau-Levenshtein + prefix-window matching
+    (e.g. 'Window' matches 'Windo', 'Wnidow' matches 'Window').
+    """
+    q_norm = _fuzzy_norm(query).strip()
+    if not q_norm:
+        return 1000
+    t_norm = _fuzzy_norm(text)
+    if not t_norm:
+        return 0
+    if q_norm == t_norm:
+        return 1000
+    idx = t_norm.find(q_norm)
+    if idx >= 0:
+        return 940 if idx == 0 else max(860, 920 - min(idx, 60))
+
+    q_compact = _FUZZY_ALNUM_RE.sub("", q_norm)
+    t_compact = _FUZZY_ALNUM_RE.sub("", t_norm)
+    if q_compact and len(q_compact) >= 2 and q_compact in t_compact:
+        return 840
+
+    q_toks = [tok for tok in _FUZZY_SEP_RE.split(q_norm) if tok]
+    if not q_toks:
+        return 1000
+    t_toks = [tok for tok in _FUZZY_SEP_RE.split(t_norm) if tok]
+
+    total = 0
+    matched = 0
+    for qt in q_toks:
+        sc = _token_fuzzy_score(qt, t_toks, t_norm)
+        if sc > 0:
+            matched += 1
+            total += sc
+    if matched == len(q_toks):
+        return max(100, int(total / len(q_toks) * 7.5))
+
+    # Multi-token partial tolerance: allow 1 missed minor token when >= 3 query tokens and >= 75% match
+    if len(q_toks) >= 3 and matched >= len(q_toks) - 1 and (matched / len(q_toks)) >= 0.75:
+        return max(60, int((total / len(q_toks)) * 5.0))
+
+    # Compact whole-query typo check (e.g. "win11" vs "win 11" or "windo" vs "window")
+    if q_compact and t_compact and len(q_compact) >= 3:
+        budget = _max_typos_for(len(q_compact))
+        if budget > 0:
+            if len(t_compact) <= len(q_compact) + budget:
+                d = _osa_distance(q_compact, t_compact, budget)
+                if d <= budget:
+                    return max(80, 420 - d * 90)
+            else:
+                pref = t_compact[:len(q_compact)]
+                dp = _osa_distance(q_compact, pref, budget)
+                if dp <= budget:
+                    return max(70, 380 - dp * 90)
+    return 0
+
+
 def _regex_or_words(query, use_regex=False):
-    """Search matcher: defaults to literal/token match; compiles bounded regex only when use_regex=True."""
+    """Search matcher: typo-tolerant fuzzy match by default; bounded regex when use_regex=True."""
     q = str(query or "").strip()
     if not q:
         return lambda text: True
@@ -96,17 +274,12 @@ def _regex_or_words(query, use_regex=False):
             rx = re.compile(q, re.IGNORECASE)
         except re.error:
             rx = None
-    q_low = q.lower()
-    toks = [t for t in re.split(r"[\s._\-/]+", q_low) if t]
 
     def _m(text):
         t = str(text or "")
         if rx is not None:
             return bool(rx.search(t))
-        low = t.lower()
-        if q_low in low:
-            return True
-        return bool(toks) and all(k in low for k in toks)
+        return fuzzy_score(q, t) > 0
 
     return _m
 

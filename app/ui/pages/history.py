@@ -85,12 +85,28 @@ HISTORY_JS = r"""
   function find(id) { return items.filter(function (h) { return h.id === id; })[0]; }
   function copied(ok, what) { toast(ok ? what + ' copied' : 'Copy failed', ok ? 'success' : 'error'); }
 
+  var readdBusy = new Set();
   async function readd(h) {
     if (navigator.onLine === false) { toast('No internet connection', 'error'); return; }
     var s = source(h);
     if (!s) { toast('No source link saved for this transfer', 'error'); return; }
-    var r = await api('add', { text: s, category: h.category || 'Default' });
-    toast(r.ok ? 'Added to Workstation' : (r.error || 'Could not add transfer'), r.ok ? 'success' : 'error');
+    var key = (itemHash(h) || h.id || s).toLowerCase();
+    if (readdBusy.has(key)) return;
+    readdBusy.add(key);
+    try {
+      var r = await api('add', { text: s, category: h.category || 'Default' });
+      if (r.ok) {
+        if ((r.duplicates || 0) > 0 && !(r.added > 0)) {
+          toast('Already in Workstation', 'info');
+        } else {
+          toast('Added to Workstation', 'success');
+        }
+      } else {
+        toast(r.error || 'Could not add transfer', 'error');
+      }
+    } finally {
+      readdBusy.delete(key);
+    }
   }
   async function openFolder(h) {
     if (!h.save_path) return;
@@ -158,8 +174,9 @@ HISTORY_JS = r"""
     var meta = [];
     if (h.category && h.category !== 'Default') meta.push('<span class="m">' + esc(h.category) + '</span>');
     if (h.size) meta.push('<span class="m lib-mob-size"><b>' + esc(fmtBytes(h.size)) + '</b></span>');
+    var isBm = h.status === 'bookmarked';
     var cls = st[1] === 'plain' ? '' : ' st-' + st[1];
-    return '<div class="job lib-row' + cls + (sel.has(h.id) ? ' selected' : '') + '" data-hid="' + esc(h.id) + '">' +
+    return '<div class="job lib-row' + cls + (isBm ? ' bm-row' : '') + (sel.has(h.id) ? ' selected' : '') + '" data-hid="' + esc(h.id) + '">' +
       '<span class="job-check"><input type="checkbox" data-hsel="' + esc(h.id) + '"' + (sel.has(h.id) ? ' checked' : '') + ' aria-label="Select entry"></span>' +
       '<span class="job-ico" data-tip="' + esc(st[0]) + '" aria-label="' + esc(st[0]) + '">' + I(st[2], 18) + '</span>' +
       '<div class="job-info"><div class="job-line"><span class="job-name" title="' + esc(h.name) + '">' + esc(h.name || 'Untitled transfer') + '</span></div>' +
@@ -167,8 +184,8 @@ HISTORY_JS = r"""
       '<span class="job-sel-size">' + esc(h.size ? fmtBytes(h.size) : '--') + '</span>' +
       '<span class="job-time"' + (d ? ' data-tip="' + esc(fmtFullDateTime(d)) + '"' : '') + '>' + esc(fmtTime(d)) + '</span>' +
       '<div class="job-actions">' +
-        (src && !(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone()) ? '<button class="icon-btn sm" type="button" data-readd="' + esc(h.id) + '" title="' + (h.files_present === false ? 'Add again' : 'Restore') + '" aria-label="' + (h.files_present === false ? 'Add again' : 'Restore') + '">' + I(h.files_present === false ? 'download' : 'refresh-cw', 16) + '</button>' : '') +
-        (h.files_present !== false && h.save_path && !K.inColab ? '<button class="icon-btn sm" type="button" data-open-dir="' + esc(h.id) + '" data-tip="Open folder" aria-label="Open folder">' + I('folder-open', 16) + '</button>' : '') +
+        (!isBm && src && !(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone()) ? '<button class="icon-btn sm" type="button" data-readd="' + esc(h.id) + '" title="' + (h.files_present === false ? 'Add again' : 'Restore') + '" aria-label="' + (h.files_present === false ? 'Add again' : 'Restore') + '">' + I(h.files_present === false ? 'download' : 'refresh-cw', 16) + '</button>' : '') +
+        (!isBm && h.files_present !== false && h.save_path && !K.inColab ? '<button class="icon-btn sm" type="button" data-open-dir="' + esc(h.id) + '" data-tip="Open folder" aria-label="Open folder">' + I('folder-open', 16) + '</button>' : '') +
         '<button class="icon-btn sm" type="button" data-hk="' + esc(h.id) + '" title="More actions" aria-label="More actions">' + KEBAB_ICO + '</button>' +
       '</div></div>';
   }
@@ -180,12 +197,22 @@ HISTORY_JS = r"""
       box.className = '';
       var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());
       if (statusFilter === 'bookmarked' && !q) {
-        box.innerHTML = '<div class="empty">' + (isMob ? '<div class="empty-ico-circle">' + I('bookmark', 24) + '</div>' : ILL) + '<h3>No bookmarked torrents</h3><p>Bookmark torrents from Search to save them here without starting a download.</p></div>';
+        box.innerHTML = '<div class="bm-container"><div class="empty">' + (isMob ? '<div class="empty-ico-circle">' + I('bookmark', 24) + '</div>' : ILL) + '<h3>No bookmarked torrents</h3><p>Bookmark torrents from Search to save them here without starting a download.</p></div></div>';
         return;
       }
       box.innerHTML = isMob && !filtered
         ? '<div class="empty"><div class="empty-ico-circle">' + I('library', 24) + '</div><h3>Your library is empty</h3><p>Finished and past transfers will appear here.</p></div>'
         : '<div class="empty">' + ILL + '<h3>' + (filtered ? 'No matching entries' : 'Your library is empty') + '</h3><p>' + (filtered ? 'Try a different filter or search term.' : 'Finished, failed and removed transfers are kept here so you can find or re-add them later.') + '</p></div>';
+      return;
+    }
+    if (statusFilter === 'bookmarked') {
+      box.className = 'bm-container' + (selecting ? ' selecting' : '');
+      if (animate) { box.classList.remove('ky-page-swap'); void box.offsetWidth; box.classList.add('ky-page-swap'); }
+      var bmCount = items.length;
+      box.innerHTML = '<div class="bm-container-head">' +
+        '<div class="bm-head-left"><span class="bm-head-ico">' + I('bookmark-filled', 16) + '</span><span class="bm-head-title">Bookmarks</span></div>' +
+        '<span class="bm-head-badge">' + bmCount + ' saved</span></div>' +
+        '<div class="bm-list">' + items.map(rowHtml).join('') + '</div>';
       return;
     }
     box.className = 'list-card' + (selecting ? ' selecting' : '');
@@ -257,10 +284,20 @@ HISTORY_JS = r"""
     renderList(isReset);
     syncToolbar();
     syncSentinel(false);
+    if (hasMore && typeof checkLazySentinel === 'function') {
+      requestAnimationFrame(checkLazySentinel);
+    }
   }
 
-  /* Infinite lazy loading observer */
+  /* Infinite lazy loading observer (desktop window + mobile #mSheetScroll) */
   var sentinelEl = el('libSentinel');
+  function checkLazySentinel() {
+    if (!hasMore || loading || !sentinelEl || sentinelEl.classList.contains('hidden')) return;
+    var rect = sentinelEl.getBoundingClientRect();
+    var sheet = el('mSheetScroll');
+    var viewBottom = sheet && sheet.offsetParent !== null ? sheet.getBoundingClientRect().bottom : window.innerHeight;
+    if (rect.top <= viewBottom + 280) load(false);
+  }
   if (sentinelEl && typeof IntersectionObserver !== 'undefined') {
     var io = new IntersectionObserver(function (entries) {
       for (var i = 0; i < entries.length; i++) {
@@ -271,12 +308,10 @@ HISTORY_JS = r"""
       }
     }, { rootMargin: '260px 0px' });
     io.observe(sentinelEl);
-  } else {
-    window.addEventListener('scroll', function () {
-      if (!hasMore || loading) return;
-      if ((window.innerHeight + window.scrollY) >= (document.documentElement.scrollHeight - 280)) load(false);
-    }, { passive: true });
   }
+  window.addEventListener('scroll', checkLazySentinel, { passive: true });
+  var mSheetEl = el('mSheetScroll');
+  if (mSheetEl) mSheetEl.addEventListener('scroll', checkLazySentinel, { passive: true });
 
   function openLibraryDetails(h) {
     window.__kyOpenLibraryDetails(h, { source: source, hash: itemHash, ts: itemTs, fmtDate: fmtFullDateTime, states: LIB_ST });
@@ -361,6 +396,20 @@ HISTORY_JS = r"""
       var h = find(k.dataset.hk);
       if (!h) return;
       var src = source(h), ih = itemHash(h), hasFiles = h.files_present !== false;
+      if (h.status === 'bookmarked') {
+        KMenu.open(k, [
+          { label: 'Add', icon: 'download', hidden: !src, onClick: function () { readd(h); } },
+          { label: 'Delete', icon: 'trash-2', danger: true, onClick: async function () {
+            var ok = await dialog({ title: 'Delete bookmark?', text: h.name + ' will be removed from your bookmarks.', danger: true, confirm: 'Delete' });
+            if (!ok) return;
+            var res = await act('delete_history', { entry_id: h.id });
+            toast(res.ok ? 'Bookmark deleted' : (res.error || 'Delete failed'), res.ok ? 'success' : 'error');
+            load(true);
+            if (window.refreshSidebarRecents) window.refreshSidebarRecents();
+          } }
+        ]);
+        return;
+      }
       KMenu.open(k, [
         { label: 'Transfer details', icon: 'info', onClick: function () { openLibraryDetails(h); } },
         { sep: true },
@@ -382,7 +431,10 @@ HISTORY_JS = r"""
         { label: 'Select', icon: 'list-checks', onClick: function () { selecting = true; sel.add(h.id); syncToolbar(); renderList(false); syncSelDom(); } },
         { sep: true },
         { label: 'Delete', icon: 'trash-2', danger: true, onClick: async function () {
-          var ok = await dialog({ title: 'Delete history entry?', text: h.name, danger: true, confirm: 'Delete' });
+          var delText = h.seeding
+            ? (h.name + ' will be removed from your library and stop seeding.')
+            : (h.name + ' will be removed from your library. Downloaded files stay on disk.');
+          var ok = await dialog({ title: 'Delete history entry?', text: delText, danger: true, confirm: 'Delete' });
           if (!ok) return;
           var res = await act('delete_history', { entry_id: h.id });
           toast(res.ok ? 'Entry deleted' : (res.error || 'Delete failed'), res.ok ? 'success' : 'error');

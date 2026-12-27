@@ -82,6 +82,15 @@
 .lib-det-sheet .hash { min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
 .lib-det-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .lib-det-acts .btn { flex: 1 1 auto; min-width: 112px; justify-content: center; }
+.bm-container { border: 1px solid var(--border-subtle); border-radius: var(--rad-xl); background: var(--bg-surface); overflow: hidden; box-shadow: var(--shadow-sm); }
+.bm-container-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--border-hairline); background: var(--bg-surface-1); }
+.bm-head-left { display: flex; align-items: center; gap: 10px; }
+.bm-head-ico { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--accent-brand-soft); color: var(--accent-brand-ink); }
+.bm-head-title { font-size: 14.5px; font-weight: 600; color: var(--ink-primary); letter-spacing: -0.01em; }
+.bm-head-badge { padding: 3px 10px; border-radius: 999px; background: var(--bg-surface-2); color: var(--ink-muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.bm-list .job:last-child { border-bottom: 0; }
+.bm-row .job-actions { width: auto; }
+@media (max-width: 640px) { .bm-container-head { padding: 12px 14px; } }
 
 /* ============================ Upload ============================ */
 .dropzone { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 30px 20px; border: 1.5px dashed var(--border-strong); border-radius: var(--rad-xl); background: var(--bg-surface-1); text-align: center; transition: border-color 180ms var(--ease), background-color 180ms var(--ease); }

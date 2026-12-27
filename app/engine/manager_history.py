@@ -60,7 +60,8 @@ from app.core.config import (
     reset_settings_to_defaults,
 )
 from app.engine.helpers import (
-    ENGINE_RESTART_KEYS, SERVER_RESTART_KEYS, _regex_or_words, _plain_query,
+    ENGINE_RESTART_KEYS, SERVER_RESTART_KEYS, _regex_or_words,
+    fuzzy_score, _plain_query,
 )
 
 from app.core.guards import clamp_page, sanitize_display_name
@@ -140,13 +141,12 @@ class HistoryUploadsMixin:
 
     def get_history(self, query="", category="all", status="all", page=1, page_size=15, use_regex=False, sort="newest"):
         q_raw = str(query or "").strip()
-        match = _regex_or_words(q_raw)
         cat = str(category or "all")
         st = str(status or "all")
         raw_pg, raw_ps = page, page_size
         with self.lock:
             items = list(self.history)
-        filtered = []
+        scored = []
         for it in items:
             if cat != "all" and (it.get("category") or "Default") != cat:
                 continue
@@ -156,18 +156,23 @@ class HistoryUploadsMixin:
                     continue
             elif it_st != st:
                 continue
-            hay = f"{it.get('name') or ''} {it.get('category') or ''}"
-            if q_raw and not match(hay):
-                continue
-            filtered.append(it)
+            if q_raw:
+                hay = f"{it.get('name') or ''} {it.get('category') or ''} {it.get('info_hash') or ''}"
+                sc = fuzzy_score(q_raw, hay)
+                if sc <= 0:
+                    continue
+            else:
+                sc = 0
+            scored.append((sc, it))
         if sort == "oldest":
-            filtered.sort(key=lambda x: float(x.get("finished_at") or x.get("ts") or x.get("added_at") or 0))
+            scored.sort(key=lambda pair: (-(pair[0] if q_raw else 0), float(pair[1].get("finished_at") or pair[1].get("ts") or pair[1].get("added_at") or 0)))
         elif sort == "largest":
-            filtered.sort(key=lambda x: int(x.get("size") or 0), reverse=True)
+            scored.sort(key=lambda pair: (pair[0] if q_raw else 0, int(pair[1].get("size") or 0)), reverse=True)
         elif sort == "name":
-            filtered.sort(key=lambda x: str(x.get("name") or "").lower())
+            scored.sort(key=lambda pair: (-(pair[0] if q_raw else 0), str(pair[1].get("name") or "").lower()))
         else:
-            filtered.sort(key=lambda x: float(x.get("finished_at") or x.get("ts") or x.get("added_at") or 0), reverse=True)
+            scored.sort(key=lambda pair: (pair[0] if q_raw else 0, float(pair[1].get("finished_at") or pair[1].get("ts") or pair[1].get("added_at") or 0)), reverse=True)
+        filtered = [pair[1] for pair in scored]
         total = len(filtered)
         pg, ps, total_pages, start = clamp_page(raw_pg, raw_ps, total, min_ps=5, max_ps=100, default_ps=15)
         chunk = [dict(x) for x in filtered[start:start + ps]]
@@ -564,16 +569,20 @@ class HistoryUploadsMixin:
 
     def get_uploads(self, query="", page=1, page_size=12, use_regex=False):
         q_raw = str(query or "").strip()
-        match = _regex_or_words(q_raw)
         raw_pg, raw_ps = page, page_size
         from app.engine.helpers import annotate_upload_seeding
         items = annotate_upload_seeding(self, load_uploads())
-        filtered = []
-        for it in items:
-            hay = f"{it.get('name','')} {it.get('info_hash','')} {it.get('source_path','')}"
-            if q_raw and not match(hay):
-                continue
-            filtered.append(it)
+        if q_raw:
+            scored = []
+            for idx, it in enumerate(items):
+                hay = f"{it.get('name','')} {it.get('info_hash','')} {it.get('source_path','')}"
+                sc = fuzzy_score(q_raw, hay)
+                if sc > 0:
+                    scored.append((sc, -idx, it))
+            scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+            filtered = [x[2] for x in scored]
+        else:
+            filtered = list(items)
         total = len(filtered)
         pg, ps, total_pages, start = clamp_page(raw_pg, raw_ps, total, min_ps=5, max_ps=100, default_ps=12)
         return {

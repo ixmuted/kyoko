@@ -205,7 +205,7 @@ SECTIONS = [
         "id": "privacy", "icon": "shield", "title": "Privacy & Security",
         "sub": "Loopback auth token, privacy preferences, backups, and network hardening.",
         "rows": [
-            ("ephemeral_mode", "switch", "Don't save search history", "Keep torrent searches in memory only.", {}),
+            ("ephemeral_mode", "switch", "Ephemeral mode", "Keep searches, logs, and session traces in memory only without writing them to disk.", {}),
             ("dedupe_downloads", "switch", "Skip duplicate transfers", "Ignore magnets already present in the queue.", {}),
             ("safe_search", "switch", "Safe Search & unsafe torrent filter", "Hide inappropriate/NSFW results and suspicious malware-lure torrents in search. Off by default.", {}),
             ("security_protection_level", "select", "Security protection level", "Normal blocks disguised executables and lures; Strict also blocks .exe/.apk/installers and encrypted ZIPs.", {

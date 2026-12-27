@@ -249,12 +249,28 @@ internal fun KyokoAppConfirmDialogs(
 ) {
     pendingHistoryDelete?.takeIf { it.isNotEmpty() }?.let { doomed ->
         val anyFiles = doomed.any { contentOf(it.jobDir, it.name) != null }
+        val allBookmarks = doomed.all { it.status.equals("bookmarked", ignoreCase = true) }
+        val anySeeding = doomed.any {
+            liveJobFor(it.infoHash)?.status.equals("seeding", ignoreCase = true) == true ||
+                it.status.equals("seeding", ignoreCase = true)
+        }
         KyokoConfirmDialog(
-            title = if (doomed.size == 1) "Delete this entry?" else "Delete ${doomed.size} entries?",
-            body = if (doomed.size == 1) {
-                "\"${Formatters.truncateName(doomed.first().name)}\" leaves your library and stops seeding."
-            } else {
-                "They leave your library and stop seeding."
+            title = when {
+                allBookmarks && doomed.size == 1 -> "Delete this bookmark?"
+                allBookmarks -> "Delete ${doomed.size} bookmarks?"
+                doomed.size == 1 -> "Delete this entry?"
+                else -> "Delete ${doomed.size} entries?"
+            },
+            body = when {
+                allBookmarks && doomed.size == 1 ->
+                    "\"${Formatters.truncateName(doomed.first().name)}\" will be removed from your bookmarks."
+                allBookmarks -> "These bookmarks will be removed from your library."
+                doomed.size == 1 && anySeeding ->
+                    "\"${Formatters.truncateName(doomed.first().name)}\" leaves your library and stops seeding."
+                doomed.size == 1 ->
+                    "\"${Formatters.truncateName(doomed.first().name)}\" will be removed from your library."
+                anySeeding -> "They leave your library and stop seeding."
+                else -> "These entries will be removed from your library."
             },
             confirmLabel = "Delete",
             danger = true,
@@ -316,9 +332,16 @@ internal fun KyokoAppConfirmDialogs(
     }
 
     pendingUploadDelete?.takeIf { it.isNotEmpty() }?.let { doomed ->
+        val anySeeding = doomed.any {
+            liveJobFor(it.infoHash)?.status.equals("seeding", ignoreCase = true) == true
+        }
         KyokoConfirmDialog(
             title = if (doomed.size == 1) "Remove published torrent?" else "Remove ${doomed.size} published torrents?",
-            body = "Seeding stops and the entry is removed. Your source files stay unless you tick the box.",
+            body = if (anySeeding) {
+                "Seeding stops and the entry is removed. Your source files stay unless you tick the box."
+            } else {
+                "The entry is removed. Your source files stay unless you tick the box."
+            },
             confirmLabel = "Remove",
             danger = true,
             checkboxLabel = "Also delete the original source files",
@@ -754,24 +777,38 @@ internal fun buildLibraryHandlers(
         }
     },
     redownload = { item ->
-        scope.launch {
+        if (item.id in actions.busy) {
+            // Prevent duplicate submissions on rapid double-tap.
+        } else {
             val magnet = item.magnet.ifBlank {
                 if (item.infoHash.isNotBlank()) "magnet:?xt=urn:btih:${item.infoHash}" else ""
             }
             if (magnet.isBlank()) {
                 showToast("No magnet link saved for this transfer", true)
-                return@launch
-            }
-            liveJobFor(item.infoHash)?.let { stale ->
-                client.removeJob(stale.id, false)
-            }
-            val cat = item.category.takeIf { it.isNotBlank() && it != "Default" } ?: ""
-            val res = client.addBatch(magnet, category = cat)
-            if (res.ok) {
+            } else if (item.status.equals("bookmarked", ignoreCase = true) && liveJobFor(item.infoHash) != null) {
                 onSwitchToWorkstation()
-                showToast("Added to Workstation", false)
+                showToast("Already in Workstation", false)
             } else {
-                showToast(res.error ?: "Could not add transfer", true)
+                actions.runBusy(listOf(item.id)) {
+                    val isBookmark = item.status.equals("bookmarked", ignoreCase = true)
+                    if (!isBookmark) {
+                        liveJobFor(item.infoHash)?.let { stale ->
+                            client.removeJob(stale.id, false)
+                        }
+                    } else if (liveJobFor(item.infoHash) != null) {
+                        onSwitchToWorkstation()
+                        showToast("Already in Workstation", false)
+                        return@runBusy
+                    }
+                    val cat = item.category.takeIf { it.isNotBlank() && it != "Default" } ?: ""
+                    val res = client.addBatch(magnet, category = cat)
+                    if (res.ok) {
+                        onSwitchToWorkstation()
+                        showToast("Added to Workstation", false)
+                    } else {
+                        showToast(res.error ?: "Could not add transfer", true)
+                    }
+                }
             }
         }
     },

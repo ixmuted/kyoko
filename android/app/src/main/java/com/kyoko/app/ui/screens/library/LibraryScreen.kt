@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,7 @@ import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.ui.files.KebabButton
 import com.kyoko.app.ui.screens.workstation.StatusPill
 import com.kyoko.app.util.Formatters
+import com.kyoko.app.util.FuzzySearch
 
 /** Finished and seeding transfers first (they carry live state), then everything from history. */
 fun mergeLibrary(items: List<HistoryItemUi>, liveJobs: List<JobUi>): List<HistoryItemUi> {
@@ -109,6 +111,7 @@ fun LibraryScreen(
     onEnterSelection: (String) -> Unit,
     onOpenItem: (HistoryItemUi) -> Unit,
     itemMenu: (HistoryItemUi) -> List<KyokoMenuItem>,
+    onFilteredIdsChanged: (Set<String>) -> Unit = {},
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -122,30 +125,53 @@ fun LibraryScreen(
     val mergedItems = remember(items, liveJobs) { mergeLibrary(items, liveJobs) }
 
     val filtered = remember(mergedItems, query, categoryFilter, statusFilter, sortMode) {
-        val q = query.trim().lowercase()
-        val list = mergedItems.filter { it ->
-            (q.isEmpty() || it.name.lowercase().contains(q) || it.infoHash.lowercase().contains(q)) &&
-                (categoryFilter == "all" || it.category.equals(categoryFilter, ignoreCase = true)) &&
-                (if (statusFilter == "all") !it.status.equals("bookmarked", ignoreCase = true) else it.status.equals(statusFilter, ignoreCase = true))
+        val q = query.trim()
+        val scored = mergedItems.mapNotNull { it ->
+            val catOk = categoryFilter == "all" || it.category.equals(categoryFilter, ignoreCase = true)
+            val stOk = if (statusFilter == "all") {
+                !it.status.equals("bookmarked", ignoreCase = true)
+            } else {
+                it.status.equals(statusFilter, ignoreCase = true)
+            }
+            if (!catOk || !stOk) return@mapNotNull null
+            val sc = if (q.isEmpty()) 0 else FuzzySearch.score(q, it.name, it.infoHash, it.category)
+            if (q.isNotEmpty() && sc <= 0) return@mapNotNull null
+            it to sc
         }
-        when (sortMode) {
-            "oldest" -> list.sortedBy { it.finishedAt }
-            "name" -> list.sortedBy { it.name.lowercase() }
-            "largest" -> list.sortedByDescending { it.totalBytes }
-            else -> list.sortedByDescending { it.finishedAt }
+        val sorted = when (sortMode) {
+            "oldest" -> scored.sortedWith(compareByDescending<Pair<HistoryItemUi, Int>> { if (q.isNotEmpty()) it.second else 0 }.thenBy { it.first.finishedAt })
+            "name" -> scored.sortedWith(compareByDescending<Pair<HistoryItemUi, Int>> { if (q.isNotEmpty()) it.second else 0 }.thenBy { it.first.name.lowercase() })
+            "largest" -> scored.sortedWith(compareByDescending<Pair<HistoryItemUi, Int>> { if (q.isNotEmpty()) it.second else 0 }.thenByDescending { it.first.totalBytes })
+            else -> scored.sortedWith(compareByDescending<Pair<HistoryItemUi, Int>> { if (q.isNotEmpty()) it.second else 0 }.thenByDescending { it.first.finishedAt })
         }
+        sorted.map { it.first }
     }
 
-    // Infinite lazy loading (no pagination buttons — reveals next batch automatically)
+    LaunchedEffect(filtered) {
+        onFilteredIdsChanged(filtered.map { it.id }.toSet())
+    }
+
+    LaunchedEffect(query, categoryFilter, statusFilter, sortMode) {
+        visibleLimit = 20
+    }
+
+    // Infinite lazy loading (uses latest filtered.size & visibleLimit so it never stalls at 20 items)
+    val latestFilteredSize by rememberUpdatedState(filtered.size)
+    val latestVisibleLimit by rememberUpdatedState(visibleLimit)
     val shouldLoadMore by remember {
         derivedStateOf {
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            lastVisible >= visibleLimit - 4 && visibleLimit < filtered.size
+            val total = latestFilteredSize
+            val limit = latestVisibleLimit
+            if (limit >= total) return@derivedStateOf false
+            val layout = listState.layoutInfo
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val totalListItems = layout.totalItemsCount
+            totalListItems > 0 && lastVisible >= (totalListItems - 4).coerceAtLeast(0)
         }
     }
-    LaunchedEffect(shouldLoadMore, filtered.size) {
+    LaunchedEffect(shouldLoadMore, visibleLimit, filtered.size) {
         if (shouldLoadMore) {
-            kotlinx.coroutines.delay(180L)
+            kotlinx.coroutines.delay(140L)
             visibleLimit = (visibleLimit + 20).coerceAtMost(filtered.size)
         }
     }
@@ -257,6 +283,49 @@ fun LibraryScreen(
                 }
             }
         } else {
+            if (statusFilter == "bookmarked") {
+                item(key = "bookmarks_container_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(palette.bgSurface)
+                            .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.accentTint),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                KyokoIcon(KyokoIconName.Bookmark, size = 16.dp, tint = palette.accent)
+                            }
+                            Text(
+                                text = "Bookmarks",
+                                style = typo.cardTitle,
+                                color = palette.inkPrimary,
+                            )
+                        }
+                        Text(
+                            text = "${filtered.size} saved",
+                            style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
+                            color = palette.inkMuted,
+                            modifier = Modifier
+                                .clip(KyokoShapes.Pill)
+                                .background(palette.bgSurface2)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
             itemsIndexed(displayed, key = { _, item -> "${item.id}_${item.infoHash}" }) { idx, item ->
                 val isSelected = item.id in selectedIds
                 BusyOverlay(progress = busy[item.id], modifier = Modifier.animateItem()) {

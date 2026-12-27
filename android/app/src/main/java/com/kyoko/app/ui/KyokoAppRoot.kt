@@ -144,6 +144,9 @@ fun KyokoAppRoot(
                     selectedTab = KyokoTab.Workstation
                     showSearchSheet = true
                 }
+                MainActivity.ACTION_OPEN_UPDATES -> {
+                    showUpdatesDialog = true
+                }
             }
         }
     }
@@ -158,6 +161,8 @@ fun KyokoAppRoot(
     var showUpdatesDialog by remember(initialShowUpdatesDialog) { mutableStateOf(initialShowUpdatesDialog) }
 
     var selectedJobIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var filteredLibraryIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var filteredUploadIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedUploadIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedHistoryIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -480,10 +485,15 @@ fun KyokoAppRoot(
                                     icon = KyokoIconName.CheckAll,
                                     contentDescription = "Select all",
                                     onClick = {
-                                        selectedJobIds = snapshot.jobs.filter {
+                                        val allActive = snapshot.jobs.filter {
                                             val st = it.status.lowercase()
                                             st != "seeding" && st != "complete" && st != "completed" && it.pct < 99.9
                                         }.map { it.id }.toSet()
+                                        selectedJobIds = if (allActive.isNotEmpty() && selectedJobIds.containsAll(allActive)) {
+                                            emptySet()
+                                        } else {
+                                            allActive
+                                        }
                                     },
                                 ),
                                 HeaderSegmentedAction(
@@ -502,7 +512,14 @@ fun KyokoAppRoot(
                                 HeaderSegmentedAction(
                                     icon = KyokoIconName.CheckAll,
                                     contentDescription = "Select all",
-                                    onClick = { selectedUploadIds = uploads.map { it.id }.toSet() },
+                                    onClick = {
+                                        val targetIds = filteredUploadIds.ifEmpty { uploads.map { it.id }.toSet() }
+                                        selectedUploadIds = if (targetIds.isNotEmpty() && selectedUploadIds.containsAll(targetIds)) {
+                                            emptySet()
+                                        } else {
+                                            targetIds
+                                        }
+                                    },
                                 ),
                                 HeaderSegmentedAction(
                                     icon = KyokoIconName.Trash,
@@ -519,21 +536,15 @@ fun KyokoAppRoot(
                             actions = listOf(
                                 HeaderSegmentedAction(
                                     icon = KyokoIconName.CheckAll,
-                                    contentDescription = "Select visible",
+                                    contentDescription = "Select all",
                                     onClick = {
-                                        val merged = mergeLibrary(historyItems, snapshot.jobs)
-                                        val visibleKeys = libListState.layoutInfo.visibleItemsInfo
-                                            .mapNotNull { it.key as? String }
-                                            .toSet()
-                                        val visibleIds = merged
-                                            .filter { "${it.id}_${it.infoHash}" in visibleKeys }
-                                            .map { it.id }
-                                            .toSet()
-                                        val targetIds = if (visibleIds.isNotEmpty()) visibleIds else merged.map { it.id }.toSet()
+                                        val targetIds = filteredLibraryIds.ifEmpty {
+                                            mergeLibrary(historyItems, snapshot.jobs).map { it.id }.toSet()
+                                        }
                                         selectedHistoryIds = if (targetIds.isNotEmpty() && selectedHistoryIds.containsAll(targetIds)) {
-                                            selectedHistoryIds - targetIds
+                                            emptySet()
                                         } else {
-                                            selectedHistoryIds + targetIds
+                                            targetIds
                                         }
                                     },
                                 ),
@@ -745,6 +756,7 @@ fun KyokoAppRoot(
                             onInspectUpload = { inspectUpload = it },
                             busy = actions.busy,
                             advancedMode = advancedSettings,
+                            onFilteredIdsChanged = { filteredUploadIds = it },
                         )
 
                         KyokoTab.Library -> LibraryScreen(
@@ -761,6 +773,7 @@ fun KyokoAppRoot(
                             },
                             onEnterSelection = { id -> selectedHistoryIds = setOf(id) },
                             onOpenItem = { libraryDetail = it },
+                            onFilteredIdsChanged = { filteredLibraryIds = it },
                             itemMenu = { item ->
                                 val live = liveJobFor(item.infoHash)
                                 val _rev = actions.revision

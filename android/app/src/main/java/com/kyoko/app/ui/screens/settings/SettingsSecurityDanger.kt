@@ -294,7 +294,7 @@ fun SettingsSecurityPage(
             )
             M3EToggleRow(
                 title = "Ephemeral mode",
-                subtitle = "Don't save search history",
+                subtitle = "Keep searches, logs, and session traces in memory only, and redact names in notifications and widgets",
                 checked = settings.ephemeralMode,
                 onCheckedChange = { onUpdate(settings.copy(ephemeralMode = it), false) },
                 icon = KyokoIconName.Lock,

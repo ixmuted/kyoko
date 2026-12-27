@@ -26,7 +26,7 @@ class _DummyManager:
 class TestUiAndBootstrapFixes(unittest.TestCase):
     def test_readme_quick_start_avoids_pep668_pip_error(self):
         readme = Path("README.md").read_text(encoding="utf-8")
-        quick_start = readme.split("## Quick Start", 1)[1].split("## ", 1)[0]
+        quick_start = readme.split("## Quick start by platform", 1)[1].split("\n## ", 1)[0]
         first_code_block = quick_start.split("```bash", 1)[1].split("```", 1)[0]
         self.assertIn("python3 main.py --web", first_code_block)
         self.assertNotIn("pip install -r requirements.txt", first_code_block)

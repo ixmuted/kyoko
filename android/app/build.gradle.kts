@@ -57,7 +57,7 @@ android {
             dimension = "store"
             buildConfigField("boolean", "PLAY_BUILD", "true")
             // Play rejects a version code it has already seen, so each CI run gets a higher one.
-            versionCode = 13000 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
+            versionCode = 14000 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
         }
     }
 

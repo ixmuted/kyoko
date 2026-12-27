@@ -43,6 +43,7 @@ import com.kyoko.app.theme.KyokoFontPreset
 import com.kyoko.app.theme.KyokoMotion
 import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
+import com.kyoko.app.util.FuzzySearch
 import com.kyoko.app.ui.components.KyokoConfirmDialog
 import com.kyoko.app.ui.components.M3EActionTile
 import com.kyoko.app.ui.components.M3ECardGroup
@@ -233,9 +234,9 @@ fun SettingsScreen(
                         icon = KyokoIconName.Bell,
                         keywords = "notifications alerts badge sound complete error",
                     ),
-                ).filter { q.isEmpty() || it.title.lowercase().contains(q) || it.keywords.contains(q) }
+                ).filter { q.isEmpty() || FuzzySearch.matches(q, it.title, it.subtitle, it.keywords) }
 
-                val showAdvToggle = q.isEmpty() || "advanced".contains(q) || "options".contains(q)
+                val showAdvToggle = q.isEmpty() || FuzzySearch.matches(q, "Advanced options", "queue proxy port torrent controls")
                 if (menuSections.isNotEmpty() || showAdvToggle) {
                     item(key = "sec_primary") {
                         M3ESectionLabel("General")
@@ -287,7 +288,7 @@ fun SettingsScreen(
                         icon = KyokoIconName.Info,
                         keywords = "terms privacy security info about legal license",
                     ),
-                ).filter { q.isEmpty() || it.title.lowercase().contains(q) || it.keywords.contains(q) }
+                ).filter { q.isEmpty() || FuzzySearch.matches(q, it.title, it.subtitle, it.keywords) }
 
                 if (secondarySections.isNotEmpty()) {
                     item(key = "sec_safety") {
@@ -307,7 +308,7 @@ fun SettingsScreen(
                     }
                 }
 
-                if (q.isEmpty() || "help docs github support".contains(q)) {
+                if (q.isEmpty() || FuzzySearch.matches(q, "Help", "docs github support documentation issues")) {
                     item(key = "sec_help") {
                         M3ECardGroup {
                             M3EActionTile(

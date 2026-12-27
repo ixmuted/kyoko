@@ -431,10 +431,16 @@ UPLOAD_JS = r"""
 
   function upSelected() { return (window.__ups || []).filter(function (u) { return upSel.has(u.id); }); }
   function syncUpToolbar() {
+    var ups = window.__ups || [];
     el('upToolbar').classList.toggle('is-select', upSelecting);
+    document.body.classList.toggle('is-selecting', upSelecting);
     el('upSelN').textContent = upSel.size + ' selected';
+    var msc = el('mbSelCount'); if (msc) msc.textContent = upSel.size + ' selected';
+    var msd = el('mbSelDel'), mst = el('mbSelToggleLbl');
+    if (msd) msd.disabled = upSel.size === 0;
+    if (mst) mst.textContent = (ups.length > 0 && upSel.size >= ups.length) ? 'Deselect all' : 'Select all';
     var ubs = el('upBulkStop'); if (ubs) ubs.disabled = upSel.size === 0;
-    el('upSelectMode').classList.toggle('hidden', !(window.__ups || []).length && !upSelecting);
+    el('upSelectMode').classList.toggle('hidden', !ups.length && !upSelecting);
   }
   function syncUpSelDom() {
     var box = el('list');
@@ -524,6 +530,14 @@ UPLOAD_JS = r"""
   el('upSelDone').addEventListener('click', function () { setUpSelecting(false); });
   el('upSelAll').addEventListener('click', function () { (window.__ups || []).forEach(function (u) { upSel.add(u.id); }); syncUpToolbar(); syncUpSelDom(); });
   el('upSelNone').addEventListener('click', function () { upSel.clear(); syncUpToolbar(); syncUpSelDom(); });
+  if (el('mbSelClose')) el('mbSelClose').addEventListener('click', function () { setUpSelecting(false); });
+  if (el('mbSelDel')) el('mbSelDel').addEventListener('click', function () { if (el('upBulkStop')) el('upBulkStop').click(); });
+  if (el('mbSelToggleAll')) el('mbSelToggleAll').addEventListener('click', function () {
+    var ups = window.__ups || [];
+    if (ups.length > 0 && upSel.size >= ups.length) upSel.clear();
+    else ups.forEach(function (u) { upSel.add(u.id); });
+    syncUpToolbar(); syncUpSelDom();
+  });
   el('upBulkStop').addEventListener('click', async function () {
     var ids = Array.from(upSel), n = ids.length;
     if (!n) return;

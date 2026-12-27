@@ -102,6 +102,129 @@
     return true;
   }
   window._isSafeRegex = _isSafeRegex;
+  function _fuzzyNorm(str) {
+    var s = String(str == null ? '' : str);
+    if (s.normalize) {
+      try { s = s.normalize('NFKD').replace(/[\u0300-\u036f]/g, ''); } catch (e) {}
+    }
+    return s.toLowerCase();
+  }
+  function _osaDist(a, b, maxD) {
+    var la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > maxD) return maxD + 1;
+    if (a === b) return 0;
+    if (!la) return lb;
+    if (!lb) return la;
+    var prev2 = null, prev = new Array(lb + 1);
+    for (var j = 0; j <= lb; j++) prev[j] = j;
+    for (var i = 1; i <= la; i++) {
+      var curr = new Array(lb + 1);
+      curr[0] = i;
+      var ai = a.charCodeAt(i - 1), rowMin = i;
+      for (var k = 1; k <= lb; k++) {
+        var cost = ai === b.charCodeAt(k - 1) ? 0 : 1;
+        var v = prev[k] + 1;
+        if (curr[k - 1] + 1 < v) v = curr[k - 1] + 1;
+        if (prev[k - 1] + cost < v) v = prev[k - 1] + cost;
+        if (i > 1 && k > 1 && ai === b.charCodeAt(k - 2) && a.charCodeAt(i - 2) === b.charCodeAt(k - 1)) {
+          var tv = prev2[k - 2] + 1;
+          if (tv < v) v = tv;
+        }
+        curr[k] = v;
+        if (v < rowMin) rowMin = v;
+      }
+      if (rowMin > maxD) return maxD + 1;
+      prev2 = prev;
+      prev = curr;
+    }
+    return prev[lb];
+  }
+  function _maxTyposFor(len) {
+    if (len <= 2) return 0;
+    if (len <= 4) return 1;
+    if (len <= 8) return 2;
+    return Math.min(3, Math.floor(len / 3));
+  }
+  function _bigramDice(a, b) {
+    if (a.length < 2 || b.length < 2) return 0;
+    var map = Object.create(null);
+    for (var i = 0; i < a.length - 1; i++) {
+      var g = a.slice(i, i + 2);
+      map[g] = (map[g] || 0) + 1;
+    }
+    var inter = 0;
+    for (var j = 0; j < b.length - 1; j++) {
+      var bg = b.slice(j, j + 2);
+      if (map[bg] > 0) { inter++; map[bg]--; }
+    }
+    return (2 * inter) / (a.length - 1 + b.length - 1);
+  }
+  function _tokFuzzyScore(qt, tToks, tNorm) {
+    if (!qt) return 100;
+    var best = 0;
+    for (var i = 0; i < tToks.length; i++) {
+      var tt = tToks[i];
+      if (tt === qt) return 100;
+      if (tt.indexOf(qt) === 0) { if (92 > best) best = 92; continue; }
+      if (tt.indexOf(qt) !== -1) { if (84 > best) best = 84; continue; }
+      if (qt.length >= 3 && tt.length >= 3) {
+        var budget = _maxTyposFor(Math.max(qt.length, Math.min(tt.length, qt.length)));
+        if (budget > 0) {
+          var d = _osaDist(qt, tt, budget);
+          if (d <= budget) { var s1 = Math.max(45, 80 - d * 14); if (s1 > best) best = s1; continue; }
+          if (tt.length > qt.length) {
+            var dp = _osaDist(qt, tt.slice(0, qt.length + budget), budget);
+            if (dp <= budget) { var s2 = Math.max(42, 76 - dp * 14); if (s2 > best) best = s2; continue; }
+            var de = _osaDist(qt, tt.slice(0, qt.length), budget);
+            if (de <= budget) { var s3 = Math.max(44, 78 - de * 14); if (s3 > best) best = s3; continue; }
+          }
+          if (qt.length >= 4 && tt.length >= 4) {
+            var dice = _bigramDice(qt, tt);
+            if (dice >= 0.58) { var s4 = Math.floor(35 + dice * 35); if (s4 > best) best = s4; }
+          }
+        }
+      }
+    }
+    if (best === 0 && tNorm.indexOf(qt) !== -1) return 80;
+    return best;
+  }
+  window.fuzzyScore = function (query, text) {
+    var qNorm = _fuzzyNorm(query).trim();
+    if (!qNorm) return 1000;
+    var tNorm = _fuzzyNorm(text);
+    if (!tNorm) return 0;
+    if (qNorm === tNorm) return 1000;
+    var idx = tNorm.indexOf(qNorm);
+    if (idx !== -1) return idx === 0 ? 940 : Math.max(860, 920 - Math.min(idx, 60));
+    var qComp = qNorm.replace(/[^a-z0-9]+/g, '');
+    var tComp = tNorm.replace(/[^a-z0-9]+/g, '');
+    if (qComp.length >= 2 && tComp.indexOf(qComp) !== -1) return 840;
+    var qToks = qNorm.split(/[\s._\-\/\\:+()\[\]{},|]+/).filter(Boolean);
+    if (!qToks.length) return 1000;
+    var tToks = tNorm.split(/[\s._\-\/\\:+()\[\]{},|]+/).filter(Boolean);
+    var total = 0, matched = 0;
+    for (var i = 0; i < qToks.length; i++) {
+      var sc = _tokFuzzyScore(qToks[i], tToks, tNorm);
+      if (sc > 0) { matched++; total += sc; }
+    }
+    if (matched === qToks.length) return Math.max(100, Math.floor((total / qToks.length) * 7.5));
+    if (qToks.length >= 3 && matched >= qToks.length - 1 && (matched / qToks.length) >= 0.75) {
+      return Math.max(60, Math.floor((total / qToks.length) * 5.0));
+    }
+    if (qComp.length >= 3 && tComp.length >= 3) {
+      var budget = _maxTyposFor(qComp.length);
+      if (budget > 0) {
+        if (tComp.length <= qComp.length + budget) {
+          var d = _osaDist(qComp, tComp, budget);
+          if (d <= budget) return Math.max(80, 420 - d * 90);
+        } else {
+          var dp = _osaDist(qComp, tComp.slice(0, qComp.length), budget);
+          if (dp <= budget) return Math.max(70, 380 - dp * 90);
+        }
+      }
+    }
+    return 0;
+  };
   window.makeMatcher = function (q) {
     q = String(q || '').trim();
     if (!q) return function () { return true; };
@@ -109,15 +232,10 @@
     if (/[.*+?^${}()|[\]\\]/.test(q) && _isSafeRegex(q)) {
       try { rx = new RegExp(q, 'i'); } catch (e) { rx = null; }
     }
-    var lowQ = q.toLowerCase();
-    var toks = lowQ.split(/[\s._\-\/]+/).filter(Boolean);
     return function (text) {
       var s = String(text == null ? '' : text);
-      var low = s.toLowerCase();
-      if (low.indexOf(lowQ) !== -1) return true;
       if (rx && s.length <= 4096 && rx.test(s)) return true;
-      for (var i = 0; i < toks.length; i++) if (low.indexOf(toks[i]) === -1) return false;
-      return true;
+      return window.fuzzyScore(q, s) > 0;
     };
   };
 

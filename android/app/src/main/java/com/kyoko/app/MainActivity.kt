@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_ADD_TORRENT = "com.kyoko.app.ACTION_ADD_TORRENT"
         const val ACTION_SEARCH_TORRENTS = "com.kyoko.app.ACTION_SEARCH_TORRENTS"
+        const val ACTION_OPEN_UPDATES = "com.kyoko.app.ACTION_OPEN_UPDATES"
         private val BIDI_CHARS = setOf('\u200E', '\u200F', '\u061C')
 
         private fun sanitizeUploadFileName(raw: String): String {
@@ -300,6 +301,12 @@ class MainActivity : ComponentActivity() {
             ACTION_SEARCH_TORRENTS -> {
                 initialTab = KyokoTab.Workstation
                 shortcutAction = ACTION_SEARCH_TORRENTS
+                shortcutNonce++
+                intent.action = null
+                return
+            }
+            ACTION_OPEN_UPDATES -> {
+                shortcutAction = ACTION_OPEN_UPDATES
                 shortcutNonce++
                 intent.action = null
                 return

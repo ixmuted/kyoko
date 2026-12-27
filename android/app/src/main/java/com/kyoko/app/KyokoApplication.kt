@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import com.kyoko.app.util.ContentFiles
 import com.kyoko.app.util.StorageRoots
 import com.kyoko.app.util.MediaExportHelper
+import com.kyoko.app.util.UpdateNotifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -123,6 +124,18 @@ class KyokoApplication : Application() {
             private var startedCount = 0
             override fun onActivityStarted(activity: Activity) {
                 startedCount++
+                if (startedCount == 1 && !_isOffline.value) {
+                    appScope.launch(Dispatchers.IO) {
+                        val cfg = runCatching { client.snapshot.value.settings }.getOrNull()
+                        runCatching {
+                            UpdateNotifier.checkAndNotifyIfDue(
+                                context = this@KyokoApplication,
+                                useBadge = cfg?.notifyBadge ?: true,
+                                playSound = cfg?.notifySound ?: false,
+                            )
+                        }
+                    }
+                }
             }
             override fun onActivityStopped(activity: Activity) {
                 startedCount = (startedCount - 1).coerceAtLeast(0)

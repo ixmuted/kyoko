@@ -172,7 +172,7 @@ def apply_recents_cache_patch(core_js):
   function drawSidebarRecents(force) {
     var ul = $('#sbRecentsList'), va = $('#sbViewAll'); if (!ul) return;
     var all = mergedRecents(), q = sbRecentQuery.trim().toLowerCase();
-    var filtered = q ? all.filter(function (j) { return String(j.name || '').toLowerCase().indexOf(q) >= 0; }) : all;
+    var filtered = q ? all.map(function (j, i) { var sc = typeof window.fuzzyScore === 'function' ? window.fuzzyScore(sbRecentQuery, String(j.name || '')) : (String(j.name || '').toLowerCase().indexOf(q) >= 0 ? 500 : 0); return { j: j, sc: sc, i: i }; }).filter(function (x) { return x.sc > 0; }).sort(function (a, b) { return (b.sc - a.sc) || (a.i - b.i); }).map(function (x) { return x.j; }) : all;
     var slice = filtered.slice(0, SB_RECENT_MAX);
     var renderSig = q + '::' + (filtered.length > SB_RECENT_MAX ? '1' : '0') + '::' + sbListSig(slice);
     if (!force && renderSig === sbLastRenderSig && ul.childNodes.length > 0) return;

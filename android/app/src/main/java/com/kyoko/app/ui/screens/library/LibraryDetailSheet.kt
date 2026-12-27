@@ -69,6 +69,13 @@ fun libraryMenu(
     isSeeding: Boolean,
     handlers: LibraryHandlers,
 ): List<KyokoMenuItem> = buildList {
+    if (item.status.equals("bookmarked", ignoreCase = true)) {
+        if (item.magnet.isNotBlank() || item.infoHash.isNotBlank()) {
+            add(KyokoMenuItem("redownload", "Add", KyokoIconName.Download) { handlers.redownload(item) })
+        }
+        add(KyokoMenuItem("delete", "Delete", KyokoIconName.Trash, danger = true, dividerBefore = isNotEmpty()) { handlers.delete(item) })
+        return@buildList
+    }
     if (hasFiles) {
         add(KyokoMenuItem("play", "Open", KyokoIconName.FolderOpen) { handlers.play(item) })
         add(KyokoMenuItem("files", "Files", KyokoIconName.Files) { handlers.files(item) })
