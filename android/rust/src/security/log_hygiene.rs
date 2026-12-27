@@ -4,7 +4,7 @@ use std::sync::{Once, OnceLock};
 fn proxy_creds_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?i)\b(https?|socks5h?|socks4a?|ftp)://([^/\s:@\"'<>]+):([^/\s@\"'<>]+)@")
+        Regex::new(r#"(?i)\b(https?|socks5h?|socks4a?|ftp)://([^/\s:@"<>']+):([^/\s@"<>']+)@"#)
             .expect("valid proxy_creds_re")
     })
 }
@@ -12,14 +12,14 @@ fn proxy_creds_re() -> &'static Regex {
 fn proxy_url_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?i)\b(socks5h?|socks4a?)://[^\s\"'<>]+").expect("valid proxy_url_re")
+        Regex::new(r#"(?i)\b(socks5h?|socks4a?)://[^\s"'<>]+"#).expect("valid proxy_url_re")
     })
 }
 
 fn proxy_field_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?i)(\b(?:proxy_url|tor_socks5_proxy|http_proxy|https_proxy|all_proxy)\s*[:=]\s*)([^\s,;'\"&}]+)")
+        Regex::new(r#"(?i)(\b(?:proxy_url|tor_socks5_proxy|http_proxy|https_proxy|all_proxy)\s*[:=]\s*)([^\s,;'"&}]+)"#)
             .expect("valid proxy_field_re")
     })
 }
@@ -27,7 +27,7 @@ fn proxy_field_re() -> &'static Regex {
 fn token_field_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?i)(\b(?:kyoko_session|x-kyoko-token|authorization|bearer|api[_-]?token|ext[_-]?token|passphrase|password|secret(?:_key)?|access_token|refresh_token)\s*[:=]\s*)(?:bearer\s+)?([^\s,;'\"&}]+)")
+        Regex::new(r#"(?i)(\b(?:kyoko_session|x-kyoko-token|authorization|bearer|api[_-]?token|ext[_-]?token|passphrase|password|secret(?:_key)?|access_token|refresh_token)\s*[:=]\s*)(?:bearer\s+)?([^\s,;'"&}]+)"#)
             .expect("valid token_field_re")
     })
 }
@@ -35,7 +35,7 @@ fn token_field_re() -> &'static Regex {
 fn query_param_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?i)([?&](?:q|query|search|search_query|keyword|token|key|secret|pass|password|auth|dn)=)([^&#\s\"']+)")
+        Regex::new(r#"(?i)([?&](?:q|query|search|search_query|keyword|token|key|secret|pass|password|auth|dn)=)([^&#\s"']+)"#)
             .expect("valid query_param_re")
     })
 }
