@@ -813,7 +813,8 @@ def _refresh_import_paths():
 
 
 def _deps_skip_cache(update_key=None):
-    path = os.path.join(CONFIG["CACHE_DIR"], "deps_skip.json")
+    cache_dir = CONFIG.get("CACHE_DIR") or os.path.join(CONFIG.get("STATE_DIR", os.path.expanduser("~/.kyoko")), "cache")
+    path = os.path.join(cache_dir, "deps_skip.json")
     try:
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
@@ -824,7 +825,7 @@ def _deps_skip_cache(update_key=None):
     if update_key:
         data[update_key] = True
         try:
-            os.makedirs(CONFIG["CACHE_DIR"], exist_ok=True)
+            os.makedirs(cache_dir, exist_ok=True)
             with open(path, "w", encoding="utf-8") as fh:
                 json.dump(data, fh)
         except Exception:
