@@ -815,6 +815,7 @@ def _refresh_import_paths():
 def ensure_package_installed(import_name, pip_spec=None, apt_package=None, silent=False, log_fn=None, timeout=90):
     """Auto-install a Python package safely across venvs, PEP 668 systems, and Debian/Ubuntu."""
     import importlib
+    _refresh_import_paths()
     try:
         importlib.import_module(import_name)
         return True
@@ -877,7 +878,8 @@ def ensure_requirements_installed(include_rich=True, silent=False, log_fn=None):
     req_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "requirements.txt")
     if os.path.isfile(req_path):
         import re
-        pkg_map = {"libtorrent": "libtorrent", "rich": "rich"}
+        handled = {"libtorrent", "rich"}
+        import_aliases = {"pysocks": "socks", "pyyaml": "yaml", "pillow": "PIL"}
         try:
             with open(req_path, "r", encoding="utf-8") as fh:
                 for raw in fh:
@@ -888,9 +890,9 @@ def ensure_requirements_installed(include_rich=True, silent=False, log_fn=None):
                     if not m:
                         continue
                     name = m.group(1).lower()
-                    if name in pkg_map:
+                    if name in handled:
                         continue
-                    mod = name.replace("-", "_")
+                    mod = import_aliases.get(name, name.replace("-", "_"))
                     results[name] = ensure_package_installed(mod, pip_spec=line, silent=silent, log_fn=log_fn)
         except Exception:
             pass
