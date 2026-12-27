@@ -26,6 +26,7 @@ import base64
 import hashlib
 import threading
 
+from app.core.security import validate_safe_external_url
 from app.core.config import (
     CONFIG,
     parse_batch_text_inputs,

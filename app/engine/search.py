@@ -657,5 +657,16 @@ def run_parallel_wave(pool, fns, sess, filter_fn, need, deadline_sec=3.0, grace_
 
 
 
+
+def _extract_hash_from_uri(uri):
+    s = str(uri or "")
+    m = re.search(r"urn:btih:([a-fA-F0-9]{40}|[A-Za-z2-7]{32})", s, re.IGNORECASE)
+    if m:
+        return m.group(1).lower()
+    m2 = re.search(r"urn:btmh:1220([a-fA-F0-9]{64})", s, re.IGNORECASE)
+    if m2:
+        return m2.group(1).lower()
+    return ""
+
 from app.engine.search_core import SearchCoreMixin, _TorrentLinkParser  # noqa: E402, F401
 from app.engine.search_custom import SearchCustomMixin, _extract_hash_from_uri  # noqa: E402, F401

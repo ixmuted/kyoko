@@ -1,10 +1,12 @@
 """Core torrent search providers and result normalization (split from app/engine/search.py)."""
 from app.engine.search import *
+from app.engine.helpers import _plain_query, _regex_or_words
 from app.engine.search import (
-    _fetch_json, _fetch_xml, _host_is_cooling, _is_safe_archive_ident,
-    _is_safe_result_link, _is_valid_infohash, _parse_xml_safe, _race_mirrors,
-    _read_resp, _record_host_fail, _record_host_ok, _tokens_match,
-    _urlopen_proxied,
+    _CACHE_FALLBACK_LOCK, _MAX_HTTP_READ_BYTES, _SEARCH_NET_CFG, _cf_wait,
+    _clear_host_health, _extract_hash_from_uri, _fetch_json, _fetch_xml,
+    _host_is_cooling, _is_safe_archive_ident, _is_safe_result_link,
+    _is_valid_infohash, _parse_xml_safe, _race_mirrors, _read_resp,
+    _record_host_fail, _record_host_ok, _tokens_match, _urlopen_proxied,
 )
 
 class _TorrentLinkParser(HTMLParser):

@@ -2,6 +2,7 @@ package com.kyoko.app.ui.sheets
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -145,7 +146,10 @@ fun KyokoSnapBottomSheet(
                 isDismissing.value = true
                 scope.launch {
                     try {
-                        sheetTopPx.animateTo(screenHeightPx, animationSpec = KyokoMotion.sheetSnapSpring())
+                        sheetTopPx.animateTo(
+                            screenHeightPx,
+                            animationSpec = tween(durationMillis = 160, easing = KyokoMotion.EaseSheetOut),
+                        )
                         isDismissing.value = false
                         onDismiss()
                     } catch (ce: kotlinx.coroutines.CancellationException) {

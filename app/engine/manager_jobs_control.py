@@ -37,6 +37,7 @@ import xml.etree.ElementTree as ET
 from collections import deque, OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
+from app.core.guards import filter_tracker_urls, is_within_dir, sanitize_display_name
 from app.core.security import (
     scan_path_security, create_safe_zip, get_crypto,
     encrypt_e2ee_vault, decrypt_e2ee_vault,

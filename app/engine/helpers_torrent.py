@@ -1,6 +1,10 @@
 """Torrent parsing, details inspection, and Drive/ZIP helpers (split from app/engine/helpers.py)."""
 from app.engine.helpers import *
-from app.engine.helpers import _is_path_in_state_sub, _is_safe_seed_dir
+from app.engine.helpers import (
+    _BENCODE_INT_RE, _BTIH_B32_RE, _BTIH_HEX_RE, _MAX_BDECODE_DEPTH,
+    _MAX_DECOMPRESSED_TORRENT_BYTES, _MAX_RAW_TORRENT_FETCH_BYTES, _UA,
+    _is_path_in_state_sub, _is_safe_seed_dir,
+)
 
 
 def open_folder_target(mgr, path=None, job_id=None):

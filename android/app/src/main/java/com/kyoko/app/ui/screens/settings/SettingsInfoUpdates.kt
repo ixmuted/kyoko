@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -115,22 +117,51 @@ fun UpdatesDialog(
     val context = LocalContext.current
 
     var loading by remember { mutableStateOf(true) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var page by remember { mutableIntStateOf(1) }
+    var hasMore by remember { mutableStateOf(false) }
     var releases by remember { mutableStateOf<List<ReleaseInfo>>(emptyList()) }
     var hasUpdate by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
 
     LaunchedEffect(visible) {
         if (visible) {
             loading = true
+            loadingMore = false
+            page = 1
+            hasMore = false
             errorMsg = null
-            UpdateChecker.fetchReleases(currentVersion)
-                .onSuccess { (list, upd) ->
-                    releases = list
-                    hasUpdate = upd
+            UpdateChecker.fetchReleasesPage(currentVersion, page = 1, perPage = 6)
+                .onSuccess { res ->
+                    releases = res.items
+                    hasUpdate = res.hasUpdate
+                    hasMore = res.hasMore
                 }
                 .onFailure { errorMsg = it.message ?: "Unable to fetch GitHub releases" }
             loading = false
         }
+    }
+
+    LaunchedEffect(listState, releases.size, hasMore, loading, loadingMore) {
+        if (loading || loadingMore || !hasMore || releases.isEmpty()) return@LaunchedEffect
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .collect { lastVisible ->
+                if (lastVisible >= releases.lastIndex - 1 && hasMore && !loadingMore) {
+                    loadingMore = true
+                    val nextPage = page + 1
+                    UpdateChecker.fetchReleasesPage(currentVersion, page = nextPage, perPage = 6)
+                        .onSuccess { res ->
+                            val existingTags = releases.mapTo(HashSet()) { it.tag }
+                            val fresh = res.items.filter { it.tag !in existingTags }
+                            releases = releases + fresh
+                            page = nextPage
+                            hasMore = res.hasMore && fresh.isNotEmpty()
+                        }
+                        .onFailure { hasMore = false }
+                    loadingMore = false
+                }
+            }
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -149,8 +180,8 @@ fun UpdatesDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SkeletonBlock(alpha = shimmerAlpha, width = 180.dp, height = 14.dp, corner = 7.dp)
                     M3ECardGroup {
-                        repeat(2) { idx ->
-                            M3ESegmentedItem(index = idx, count = 2) {
+                        repeat(3) { idx ->
+                            M3ESegmentedItem(index = idx, count = 3) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -183,12 +214,15 @@ fun UpdatesDialog(
                 )
 
                 if (releases.isNotEmpty()) {
+                    val shimmerAlpha = rememberSkeletonAlpha()
+                    val totalRows = releases.size + if (loadingMore) 2 else 0
                     LazyColumn(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                        state = listState,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
                         verticalArrangement = Arrangement.spacedBy(KyokoShapes.CardGroupGap),
                     ) {
-                        itemsIndexed(releases) { idx, rel ->
-                            M3ESegmentedItem(index = idx, count = releases.size) {
+                        itemsIndexed(releases, key = { _, r -> r.tag.ifBlank { r.name } }) { idx, rel ->
+                            M3ESegmentedItem(index = idx, count = totalRows) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -199,6 +233,24 @@ fun UpdatesDialog(
                                     }
                                     if (rel.notes.isNotBlank()) {
                                         Text(UpdateChecker.summarize(rel.notes), style = typo.caption, color = palette.inkSecondary)
+                                    }
+                                }
+                            }
+                        }
+                        if (loadingMore) {
+                            items(2, key = { "rel_skel_$it" }) { sIdx ->
+                                M3ESegmentedItem(index = releases.size + sIdx, count = totalRows) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            SkeletonBlock(alpha = shimmerAlpha, width = 110.dp, height = 14.dp, corner = 7.dp)
+                                            SkeletonBlock(alpha = shimmerAlpha, width = 64.dp, height = 11.dp, corner = 6.dp)
+                                        }
+                                        SkeletonBlock(alpha = shimmerAlpha, height = 11.dp, corner = 6.dp)
+                                        SkeletonBlock(alpha = shimmerAlpha, width = 180.dp, height = 11.dp, corner = 6.dp)
                                     }
                                 }
                             }

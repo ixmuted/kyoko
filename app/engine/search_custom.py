@@ -1,8 +1,8 @@
 """Custom tracker & RSS/HTML torrent search (split from app/engine/search.py)."""
 from app.engine.search import *
 from app.engine.search import (
-    _is_safe_result_link, _is_valid_infohash, _parse_xml_safe, _read_resp,
-    _tokens_match, _urlopen_proxied,
+    _is_safe_archive_ident, _is_safe_result_link, _is_valid_infohash,
+    _parse_xml_safe, _read_resp, _tokens_match, _urlopen_proxied,
 )
 from app.engine.search_core import _TorrentLinkParser
 

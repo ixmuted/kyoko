@@ -17,8 +17,15 @@ data class ReleaseInfo(
     val apkDownloadUrl: String?,
 )
 
+data class ReleasesPage(
+    val items: List<ReleaseInfo>,
+    val hasMore: Boolean,
+    val hasUpdate: Boolean,
+)
+
 object UpdateChecker {
-    private const val RELEASES_URL = "https://api.github.com/repos/ixmuted/kyoko/releases?per_page=8"
+    private const val RELEASES_API_BASE = "https://api.github.com/repos/ixmuted/kyoko/releases"
+    private const val DEFAULT_PER_PAGE = 6
     private const val ALLOWED_RELEASE_PREFIX = "https://github.com/ixmuted/kyoko/"
     private const val DEFAULT_RELEASES_HTML_URL = "https://github.com/ixmuted/kyoko/releases"
     private const val MAX_BODY_BYTES = 1024 * 1024
@@ -35,15 +42,26 @@ object UpdateChecker {
     }
 
     suspend fun fetchReleases(currentVersion: String): Result<Pair<List<ReleaseInfo>, Boolean>> =
+        fetchReleasesPage(currentVersion, page = 1, perPage = DEFAULT_PER_PAGE).map { it.items to it.hasUpdate }
+
+    suspend fun fetchReleasesPage(
+        currentVersion: String,
+        page: Int = 1,
+        perPage: Int = DEFAULT_PER_PAGE,
+    ): Result<ReleasesPage> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val conn = (URL(RELEASES_URL).openConnection() as HttpURLConnection).apply {
+                val safePage = page.coerceAtLeast(1)
+                val safePerPage = perPage.coerceIn(1, 20)
+                val reqUrl = "$RELEASES_API_BASE?per_page=$safePerPage&page=$safePage"
+                val conn = (URL(reqUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 8000
                     readTimeout = 8000
                     setRequestProperty("Accept", "application/vnd.github+json")
                     setRequestProperty("User-Agent", "Kyoko-Android/$currentVersion")
                 }
+                var linkHeader: String? = null
                 val body = try {
                     val code = conn.responseCode
                     if (code !in 200..299) {
@@ -54,6 +72,7 @@ object UpdateChecker {
                         }
                         error(msg)
                     }
+                    linkHeader = conn.getHeaderField("Link")
                     conn.inputStream.use { input ->
                         val out = ByteArrayOutputStream()
                         val buf = ByteArray(16 * 1024)
@@ -96,9 +115,11 @@ object UpdateChecker {
                         add(ReleaseInfo(tag, title, published, notes, htmlUrl, apkUrl))
                     }
                 }
-                val latestTag = list.firstOrNull()?.tag?.trimStart('v', 'V') ?: ""
+                val hasNextFromLink = linkHeader?.contains("rel="next"", ignoreCase = true)
+                val hasMore = hasNextFromLink ?: (list.size >= safePerPage)
+                val latestTag = if (safePage == 1) list.firstOrNull()?.tag?.trimStart('v', 'V') ?: "" else ""
                 val hasUpdate = latestTag.isNotEmpty() && compareSemVer(latestTag, currentVersion.trimStart('v', 'V')) > 0
-                list to hasUpdate
+                ReleasesPage(items = list, hasMore = hasMore, hasUpdate = hasUpdate)
             }
         }
 

@@ -398,50 +398,77 @@ fun InspectorSheet(
 
                     InspectorPage.FILES -> {
                         val files = det?.files ?: emptyList()
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Row(
+                        if (det != null && files.isEmpty()) {
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .fillMaxSize()
+                                    .padding(horizontal = 28.dp, vertical = 32.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                M3EPillButton(
-                                    text = if (selectedIndices.size == files.size && files.isNotEmpty()) "Unselect" else "Select all",
-                                    compact = true,
-                                    enabled = files.isNotEmpty(),
-                                    onClick = {
-                                        selectedIndices = if (selectedIndices.size == files.size) emptySet() else files.map { it.index }.toSet()
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (!offline) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    KyokoIcon(KyokoIconName.Files, size = 28.dp, tint = palette.inkMuted)
+                                    Text(
+                                        text = "No files available",
+                                        style = typo.cardTitle,
+                                        color = palette.inkPrimary,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    Text(
+                                        text = "These files may have been moved or deleted from storage.",
+                                        style = typo.caption,
+                                        color = palette.inkMuted,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                        } else {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            if (files.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     M3EPillButton(
-                                        text = "Apply (${selectedIndices.size})",
+                                        text = if (selectedIndices.size == files.size) "Unselect" else "Select all",
                                         compact = true,
-                                        primary = true,
-                                        enabled = files.isNotEmpty(),
-                                        onClick = { onSelectFiles(j.id, selectedIndices.sorted()) },
+                                        onClick = {
+                                            selectedIndices = if (selectedIndices.size == files.size) emptySet() else files.map { it.index }.toSet()
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (!offline) {
+                                        M3EPillButton(
+                                            text = "Apply (${selectedIndices.size})",
+                                            compact = true,
+                                            primary = true,
+                                            onClick = { onSelectFiles(j.id, selectedIndices.sorted()) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    var readyFiles by remember(files, fileActionsRevision) { mutableStateOf<List<FileUi>>(emptyList()) }
+                                    LaunchedEffect(files, fileActionsRevision) {
+                                        readyFiles = withContext(Dispatchers.IO) {
+                                            files.filter { it.full.isNotBlank() && it.pct >= 100.0 && java.io.File(it.full).isFile }
+                                        }
+                                    }
+                                    M3EPillButton(
+                                        text = "Zip & Save",
+                                        compact = true,
+                                        enabled = readyFiles.isNotEmpty(),
+                                        onClick = {
+                                            val chosen = readyFiles.filter { it.index in selectedIndices }.map { it.full }
+                                                .ifEmpty { readyFiles.map { it.full } }
+                                            onZipAndExport(chosen, j.name)
+                                        },
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
-                                var readyFiles by remember(files, fileActionsRevision) { mutableStateOf<List<FileUi>>(emptyList()) }
-                                LaunchedEffect(files, fileActionsRevision) {
-                                    readyFiles = withContext(Dispatchers.IO) {
-                                        files.filter { it.full.isNotBlank() && it.pct >= 100.0 && java.io.File(it.full).isFile }
-                                    }
-                                }
-                                M3EPillButton(
-                                    text = "Zip & Save",
-                                    compact = true,
-                                    enabled = files.isNotEmpty() && readyFiles.isNotEmpty(),
-                                    onClick = {
-                                        val chosen = readyFiles.filter { it.index in selectedIndices }.map { it.full }
-                                            .ifEmpty { readyFiles.map { it.full } }
-                                        onZipAndExport(chosen, j.name)
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
                             }
 
                             LazyColumn(
@@ -503,6 +530,7 @@ fun InspectorSheet(
                                     }
                                 }
                             }
+                        }
                         }
                     }
 

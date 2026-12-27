@@ -54,6 +54,7 @@ from app.core.config import (
 )
 from app.engine.helpers import (
     ENGINE_RESTART_KEYS, SERVER_RESTART_KEYS, _regex_or_words, _plain_query,
+    effective_proxy_url,
 )
 
 class RssSecurityMixin:
