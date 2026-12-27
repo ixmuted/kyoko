@@ -46,6 +46,7 @@ import com.kyoko.app.util.ContentFiles
 import com.kyoko.app.util.Formatters
 import com.kyoko.app.util.MediaExportHelper
 import com.kyoko.app.util.MediaKind
+import com.kyoko.app.util.VirusTotalHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -186,20 +187,34 @@ fun FilesSheet(
                                         Text(Formatters.formatBytes(file.length()), style = typo.monoMetric, color = palette.inkMuted)
                                     }
                                     KebabButton(items = {
-                                        listOf(
-                                            KyokoMenuItem("open", "Open", KyokoIconName.FolderOpen) {
+                                        buildList {
+                                            add(KyokoMenuItem("open", "Open", KyokoIconName.FolderOpen) {
                                                 openSafely(file)
-                                            },
-                                            KyokoMenuItem("save", "Save to…", KyokoIconName.Save) {
+                                            })
+                                            add(KyokoMenuItem("save", "Save to…", KyokoIconName.Save) {
                                                 actions.requestSave(SaveRequest(key, file.name, file, current.releaseSource))
-                                            },
-                                            KyokoMenuItem("share", "Share", KyokoIconName.UploadDrop) {
+                                            })
+                                            add(KyokoMenuItem("share", "Share", KyokoIconName.UploadDrop) {
                                                 if (!MediaExportHelper.shareFileOrFolder(context, key)) onToast("Cannot share this file", true)
-                                            },
-                                            KyokoMenuItem("delete", "Delete", KyokoIconName.Trash, danger = true, dividerBefore = true) {
+                                            })
+                                            if (VirusTotalHelper.isEnabled(context)) {
+                                                add(KyokoMenuItem("virustotal", "Check on VirusTotal", KyokoIconName.ShieldCheck) {
+                                                    actions.runBusy(listOf(key)) {
+                                                        val hash = withContext(Dispatchers.IO) {
+                                                            runCatching { VirusTotalHelper.sha256(file) }.getOrNull()
+                                                        }
+                                                        if (hash == null) {
+                                                            onToast("Could not read file for hash check", true)
+                                                        } else if (!VirusTotalHelper.openHashReport(context, hash)) {
+                                                            onToast("No browser available to open VirusTotal", true)
+                                                        }
+                                                    }
+                                                })
+                                            }
+                                            add(KyokoMenuItem("delete", "Delete", KyokoIconName.Trash, danger = true, dividerBefore = true) {
                                                 pendingDelete = file
-                                            },
-                                        )
+                                            })
+                                        }
                                     })
                                 }
                             }
