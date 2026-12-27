@@ -37,7 +37,7 @@ class TestUpdater(unittest.TestCase):
 
     def test_version_and_desktop_asset_matching(self):
         self.assertEqual(APP_VERSION, "1.4.0")
-        self.assertEqual(updater.APP_VERSION, "1.3.0")
+        self.assertEqual(updater.APP_VERSION, "1.4.0")
         self.assertGreater(updater.parse_version("v1.2.0"), updater.parse_version("1.0.0"))
         assets = [
             {"name": "Kyoko-Windows.zip", "browser_download_url": "https://github.com/ixmuted/kyoko/releases/download/v1.2.0/Kyoko-Windows.zip"},

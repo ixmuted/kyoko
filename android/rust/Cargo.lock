@@ -1736,7 +1736,7 @@ dependencies = [
 
 [[package]]
 name = "kyoko_core"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "aes-gcm",
  "android_logger",

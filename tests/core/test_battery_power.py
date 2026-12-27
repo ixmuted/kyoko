@@ -94,8 +94,11 @@ class BatteryPowerOptimizationTests(unittest.TestCase):
                 sample["proxy_url"] = "socks5://user:secret@127.0.0.1:9050"
                 save_settings(sample)
                 with open(CONFIG["SETTINGS_FILE"], encoding="utf-8") as fh:
-                    raw = json.loads(fh.read())
-                self.assertTrue(str(raw["proxy_url"]).startswith("aes256gcm:"))
+                    raw_text = fh.read()
+                raw = json.loads(raw_text)
+                self.assertNotIn("secret", raw_text)
+                self.assertEqual(raw.get("_kyoko_enc"), 1)
+                self.assertEqual(raw.get("alg"), "AES-256-GCM")
                 loaded = load_settings()
                 self.assertEqual(loaded["proxy_url"], "socks5://user:secret@127.0.0.1:9050")
             finally:
