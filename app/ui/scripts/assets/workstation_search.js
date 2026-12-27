@@ -174,7 +174,28 @@
     return false;
   });
 
-  var sPage = 1, sSeq = 0, searchItems = [], added = Object.create(null), sMemPages = Object.create(null), sPrefetching = Object.create(null);
+  var sPage = 1, sSeq = 0, searchItems = [], added = Object.create(null), bookmarked = Object.create(null), bmHydrated = false, sMemPages = Object.create(null), sPrefetching = Object.create(null);
+  function syncBookmarkButtons() {
+    var box = el('sResults'); if (!box) return;
+    box.querySelectorAll('[data-bm-idx]').forEach(function (btn) {
+      var it = searchItems[Number(btn.dataset.bmIdx)]; if (!it) return;
+      var on = !!bookmarked[_itemDedupeKey(it)];
+      btn.classList.toggle('is-bookmarked', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.title = on ? 'Remove bookmark' : 'Bookmark torrent';
+      var ico = btn.querySelector('.sr-bm-ico'); if (ico) ico.innerHTML = I(on ? 'bookmark-filled' : 'bookmark', 14);
+      var lbl = btn.querySelector('.sr-bm-lbl'); if (lbl) lbl.textContent = on ? 'Saved' : 'Bookmark';
+    });
+  }
+  function hydrateBookmarks() {
+    if (bmHydrated) return;
+    bmHydrated = true;
+    act('get_history', { query: '', category: 'all', status: 'bookmarked', sort: 'newest', page: 1, page_size: 100 }).then(function (r) {
+      if (!r || !r.ok || !Array.isArray(r.items)) return;
+      r.items.forEach(function (h) { var k = _itemDedupeKey(h); if (k) bookmarked[k] = 1; });
+      syncBookmarkButtons();
+    }).catch(function () { bmHydrated = false; });
+  }
   function sQueryBaseKey(q, src, sort, minSeeds) { return [q.toLowerCase(), src, sort, minSeeds].join('|'); }
   function getMemPage(baseKey, pg) {
     var bucket = Object.prototype.hasOwnProperty.call(sMemPages, baseKey) ? sMemPages[baseKey] : null;
@@ -218,7 +239,7 @@
     if (el('sClearBtn')) el('sClearBtn').hidden = !(el('sInput') && el('sInput').value.length > 0);
     showDrawer('searchDrawer');
     requestAnimationFrame(function () { requestAnimationFrame(function () {
-      renderSHist(); buildSourceMenu();
+      renderSHist(); buildSourceMenu(); hydrateBookmarks();
       if (!(el('sInput') && el('sInput').value.trim())) runSearch(0, { recordHistory: false });
     }); });
     if (!isMob) setTimeout(function () { if (el('sInput') && window.safeFocus) safeFocus(el('sInput')); }, 340);
@@ -229,10 +250,11 @@
     return '<div class="sr-skel">' + one + one + one + one + '</div>';
   }
   function resultHtml(it, idx) {
-    var key = _itemDedupeKey(it), done = !!added[key];
+    var key = _itemDedupeKey(it), done = !!added[key], isBm = !!bookmarked[key];
     var meta = [it.size ? fmtBytes(it.size) : '--', (it.seeders || 0) + ' seeds', (it.leechers || 0) + ' peers', it.source || 'Web'].map(esc).join(' \u00b7 ');
     return '<div class="sr-item"><div class="sr-row"><div class="grow" style="min-width:0"><div class="sr-title">' + esc(it.name) + '</div><div class="sr-meta">' + meta + '</div></div><div class="sr-acts">' +
       (it.magnet ? '<button class="icon-btn sm" type="button" data-sr-copy="' + esc(it.magnet) + '" title="Copy magnet" aria-label="Copy magnet">' + I('torrent', 14) + '</button>' : '') +
+      '<button class="btn sm sr-bm-btn' + (isBm ? ' is-bookmarked' : '') + '" type="button" data-bm-idx="' + idx + '" aria-pressed="' + (isBm ? 'true' : 'false') + '" title="' + (isBm ? 'Remove bookmark' : 'Bookmark torrent') + '"><span class="sr-bm-ico">' + I(isBm ? 'bookmark-filled' : 'bookmark', 14) + '</span><span class="sr-bm-lbl">' + (isBm ? 'Saved' : 'Bookmark') + '</span></button>' +
       '<button class="btn sm ' + (done ? '' : 'btn-primary') + '" type="button" data-add-idx="' + idx + '"' + (done ? ' disabled' : '') + '>' + I(done ? 'check' : 'plus', 14) + '<span>' + (done ? 'Added' : 'Add') + '</span></button></div></div></div>';
   }
   function syncSourceDropdown() {

@@ -495,6 +495,30 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         runCatching { core.listHistory(query, category, status, sort).map { it.toUi() } }.getOrDefault(emptyList())
     }
 
+    override suspend fun toggleBookmark(
+        name: String,
+        magnet: String,
+        infoHash: String,
+        sizeBytes: Long,
+        category: String,
+        source: String,
+    ): ActionOutcome = withContext(Dispatchers.IO) {
+        try {
+            val res = core.toggleBookmark(
+                name = name,
+                magnet = magnet,
+                infoHash = infoHash,
+                sizeBytes = sizeBytes.coerceAtLeast(0L).toULong(),
+                category = category,
+                source = source,
+            ).toUi()
+            _snapshot.value = core.snapshot().toUi()
+            res
+        } catch (e: Exception) {
+            ActionOutcome(ok = false, error = friendlyError(e.message, "Could not update bookmark"))
+        }
+    }
+
     override suspend fun renameHistoryEntry(entryId: String, newName: String): ActionOutcome = withContext(Dispatchers.IO) {
         try {
             val res = core.renameHistoryEntry(entryId, newName).toUi()

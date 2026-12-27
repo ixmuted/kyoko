@@ -859,6 +859,7 @@ fun KyokoAppRoot(
                 onDismissSearchSheet = { showSearchSheet = false },
                 initialSearchResults = initialSearchResults,
                 initialSearchQuery = initialSearchQuery,
+                historyItems = historyItems,
                 libraryDetail = libraryDetail,
                 onDismissLibraryDetail = { libraryDetail = null },
                 libraryHandlers = libraryHandlers,

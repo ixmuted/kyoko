@@ -149,7 +149,11 @@ class HistoryUploadsMixin:
         for it in items:
             if cat != "all" and (it.get("category") or "Default") != cat:
                 continue
-            if st != "all" and (it.get("status") or "") != st:
+            it_st = str(it.get("status") or "")
+            if st == "all":
+                if it_st == "bookmarked":
+                    continue
+            elif it_st != st:
                 continue
             hay = f"{it.get('name') or ''} {it.get('category') or ''}"
             if q_raw and not match(hay):
@@ -199,6 +203,69 @@ class HistoryUploadsMixin:
             "page_size": ps,
             "total_pages": total_pages,
         }
+
+    def toggle_bookmark(self, name="", magnet="", info_hash="", size=0, category="Default", source=""):
+        """Toggle a bookmarked torrent entry stored in history under status='bookmarked'."""
+        mag = str(magnet or "").strip()
+        ih = str(info_hash or "").strip()
+        if ih:
+            ih = normalize_btih_hex(ih) or ih.lower()
+        if not ih and mag:
+            m = re.search(r"btih:([a-fA-F0-9]{40}|[A-Za-z2-7]{32})", mag, re.I)
+            if m:
+                ih = normalize_btih_hex(m.group(1)) or m.group(1).lower()
+        if ih and not mag:
+            dn = urllib.parse.quote(str(name or "Torrent"))
+            mag = f"magnet:?xt=urn:btih:{ih}&dn={dn}"
+        if not mag and not ih:
+            return {"ok": False, "error": "Missing magnet link or infohash."}
+        ih_low = ih.lower() if ih else ""
+        mag_low = mag.lower()
+        clean_name = sanitize_display_name(name) or "Bookmarked torrent"
+        try:
+            size_b = max(0, int(size or 0))
+        except Exception:
+            size_b = 0
+        cat = str(category or "Default").strip() or "Default"
+        src_lbl = str(source or "").strip()
+        now = time.time()
+        with self.lock:
+            existing_idx = None
+            for idx, h in enumerate(self.history):
+                if str(h.get("status") or "") != "bookmarked":
+                    continue
+                h_ih = str(h.get("info_hash") or "").strip().lower()
+                h_mag = str(h.get("magnet") or h.get("source_uri") or "").strip().lower()
+                if (ih_low and h_ih == ih_low) or (mag_low and h_mag == mag_low):
+                    existing_idx = idx
+                    break
+            if existing_idx is not None:
+                removed = self.history.pop(existing_idx)
+                snap = list(self.history)
+                _mgr_call('save_history', snap)
+                return {"ok": True, "bookmarked": False, "id": removed.get("id", "")}
+            entry = {
+                "id": "bm_" + uuid.uuid4().hex[:8],
+                "name": clean_name,
+                "category": cat,
+                "tags": [src_lbl] if src_lbl else [],
+                "status": "bookmarked",
+                "size": size_b,
+                "size_h": fmt_bytes(size_b) if size_b > 0 else "",
+                "source_uri": mag,
+                "magnet": mag,
+                "info_hash": ih_low,
+                "save_path": "",
+                "added_at": now,
+                "finished_at": now,
+                "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "ts": now,
+            }
+            self.history.insert(0, entry)
+            self.history = self.history[:500]
+            snap = list(self.history)
+        _mgr_call('save_history', snap)
+        return {"ok": True, "bookmarked": True, "id": entry["id"], "entry": entry}
 
     def rename_history_entry(self, entry_id, new_name):
         eid = str(entry_id or "").strip()

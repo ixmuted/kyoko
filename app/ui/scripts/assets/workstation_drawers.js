@@ -280,7 +280,7 @@
 
   /* ---------- Event Wiring (Null-Safe for Colab) ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-job],[data-inspect],[data-kebab],[data-add-idx],[data-sr-copy],[data-use-src],[data-rm-src],[data-i],[data-itab],[data-iback],[data-tab]');
+    var t = e.target.closest('[data-job],[data-inspect],[data-kebab],[data-add-idx],[data-bm-idx],[data-sr-copy],[data-use-src],[data-rm-src],[data-i],[data-itab],[data-iback],[data-tab]');
     if (!t) return;
     if (t.dataset.rmSrc) { e.stopPropagation(); act('remove_custom_search', { id: t.dataset.rmSrc }).then(function (r) { if (r.state) apply(r.state); toast(r && r.ok ? 'Source removed' : ((r && r.error) || 'Failed to remove source'), r && r.ok ? 'success' : 'error'); }); return; }
     if (t.dataset.useSrc) { el('sUrl').value = t.dataset.useSrc; runCustom(); return; }
@@ -304,6 +304,37 @@
     if (t.dataset.i) return inspAction(t.dataset.i);
     if (t.dataset.tab) { tab = t.dataset.tab; page = 1; $$('[data-tab]').forEach(function (b) { var on = b.dataset.tab === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); }); renderQueue(); return; }
     if (t.dataset.srCopy) { if (el('sInput') && el('sInput').value.trim()) commitSHist(el('sInput').value); copyText(t.dataset.srCopy).then(function (ok) { toast(ok ? 'Magnet copied' : 'Copy failed', ok ? 'success' : 'error'); }); return; }
+    if (t.dataset.bmIdx != null) {
+      if (t.disabled) return;
+      var bmItem = searchItems[Number(t.dataset.bmIdx)];
+      if (!bmItem || (!bmItem.magnet && !bmItem.info_hash)) { toast('Missing magnet link', 'error'); return; }
+      t.disabled = true;
+      act('bookmark_torrent', {
+        name: bmItem.name || '',
+        magnet: bmItem.magnet || '',
+        info_hash: bmItem.info_hash || '',
+        size: bmItem.size || 0,
+        category: bmItem.category || 'Default',
+        source: bmItem.source || ''
+      }).then(function (r) {
+        t.disabled = false;
+        if (!r || !r.ok) { toast((r && r.error) || 'Could not update bookmark', 'error'); return; }
+        var k = _itemDedupeKey(bmItem);
+        if (r.bookmarked) bookmarked[k] = 1; else delete bookmarked[k];
+        var on = !!r.bookmarked;
+        t.classList.toggle('is-bookmarked', on);
+        t.setAttribute('aria-pressed', on ? 'true' : 'false');
+        t.title = on ? 'Remove bookmark' : 'Bookmark torrent';
+        var ico = t.querySelector('.sr-bm-ico'); if (ico) ico.innerHTML = I(on ? 'bookmark-filled' : 'bookmark', 14);
+        var lbl = t.querySelector('.sr-bm-lbl'); if (lbl) lbl.textContent = on ? 'Saved' : 'Bookmark';
+        t.classList.remove('sr-bm-pop'); void t.offsetWidth; t.classList.add('sr-bm-pop');
+        toast(on ? 'Saved to Bookmarks' : 'Removed from Bookmarks', 'success');
+      }).catch(function () {
+        t.disabled = false;
+        toast('Could not update bookmark', 'error');
+      });
+      return;
+    }
     if (t.dataset.addIdx != null) {
       if (t.disabled || t.classList.contains('is-adding') || t.classList.contains('is-added')) return;
       var item = searchItems[Number(t.dataset.addIdx)];

@@ -737,7 +737,7 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         # 2. High-throughput libtorrent rate limiting avoids ACK/uTP starvation under upload caps
         pack = build_speed_settings_pack(DEFAULT_SETTINGS)
         self.assertFalse(pack["rate_limit_ip_overhead"])
-        self.assertFalse(pack["rate_limit_utp"])
+        self.assertTrue(pack["rate_limit_utp"])
         self.assertEqual(pack["mixed_mode_algorithm"], 0)
         self.assertFalse(pack["ignore_limits_on_local_network"])
 

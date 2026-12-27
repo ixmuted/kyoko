@@ -126,7 +126,7 @@ fun LibraryScreen(
         val list = mergedItems.filter { it ->
             (q.isEmpty() || it.name.lowercase().contains(q) || it.infoHash.lowercase().contains(q)) &&
                 (categoryFilter == "all" || it.category.equals(categoryFilter, ignoreCase = true)) &&
-                (statusFilter == "all" || it.status.equals(statusFilter, ignoreCase = true))
+                (if (statusFilter == "all") !it.status.equals("bookmarked", ignoreCase = true) else it.status.equals(statusFilter, ignoreCase = true))
         }
         when (sortMode) {
             "oldest" -> list.sortedBy { it.finishedAt }
@@ -209,7 +209,7 @@ fun LibraryScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        listOf("all" to "All", "seeding" to "Seeding", "complete" to "Complete", "error" to "Failed", "removed" to "Removed").forEach { (k, label) ->
+                        listOf("all" to "All", "bookmarked" to "Bookmarks", "seeding" to "Seeding", "complete" to "Complete", "error" to "Failed", "removed" to "Removed").forEach { (k, label) ->
                             FilterChipPill(
                                 text = label,
                                 active = statusFilter == k,
@@ -240,9 +240,17 @@ fun LibraryScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     EmptyStateIllustration("library")
-                    Text("No history entries", style = typo.sheetTitle, color = palette.inkPrimary)
                     Text(
-                        text = if (mergedItems.isEmpty()) "Completed, seeding, and removed transfers appear here." else "Clear your search or category filter to view other items.",
+                        text = if (statusFilter == "bookmarked") "No bookmarked torrents" else "No history entries",
+                        style = typo.sheetTitle,
+                        color = palette.inkPrimary,
+                    )
+                    Text(
+                        text = when {
+                            statusFilter == "bookmarked" -> "Bookmark torrents from Search to save them here without starting a download."
+                            mergedItems.isEmpty() -> "Completed, seeding, and removed transfers appear here."
+                            else -> "Clear your search or category filter to view other items."
+                        },
                         style = typo.caption,
                         color = palette.inkMuted,
                     )

@@ -101,35 +101,61 @@ def apply_recents_cache_patch(core_js):
     }).catch(function () {});
   };"""
 
-    new_recents = r"""  /* ---------- Sidebar recents search, sessionStorage cache & View all threshold ---------- */
-  var SB_RECENTS_CACHE_KEY = 'kyoko-sb-recents-v1';
+    new_recents = r"""  /* ---------- Sidebar recents search, persistent cache (only refetch when something changes) ---------- */
+  var SB_RECENTS_CACHE_KEY = 'kyoko-sb-recents-v2';
   var sbRecentJobs = [], sbRecentHist = [], SB_RECENT_MAX = 10, sbRecentQuery = '', sbRecentsBound = false, sbHistFetched = false;
-  var sbLastJobsSig = '', sbLastHistSig = '', sbLastRenderSig = '';
+  var sbLastJobsSig = '', sbLastJobsStateSig = '', sbLastHistSig = '', sbLastRenderSig = '', sbCacheHydrated = false;
+  function sbReadStorage() {
+    try { return localStorage.getItem(SB_RECENTS_CACHE_KEY) || sessionStorage.getItem(SB_RECENTS_CACHE_KEY); } catch (e) {
+      try { return sessionStorage.getItem(SB_RECENTS_CACHE_KEY); } catch (e2) { return null; }
+    }
+  }
+  function sbWriteStorage(raw) {
+    try { localStorage.setItem(SB_RECENTS_CACHE_KEY, raw); } catch (e) {}
+    try { sessionStorage.setItem(SB_RECENTS_CACHE_KEY, raw); } catch (e2) {}
+  }
   function trimSbList(arr, isHist) {
     return (Array.isArray(arr) ? arr : []).slice(0, 30).map(function (x) {
       if (!x || !x.name) return null;
-      return { id: x.id || '', name: String(x.name), info_hash: x.info_hash || '', _hist: !!isHist };
+      return { id: x.id || '', name: String(x.name), info_hash: x.info_hash || '', status: x.status || '', _hist: !!isHist };
     }).filter(Boolean);
   }
   function sbListSig(arr) {
     return (Array.isArray(arr) ? arr : []).map(function (x) { return (x.id || '') + '|' + (x.name || '') + '|' + (x._hist ? 'h' : 'j'); }).join('\n');
   }
+  function sbJobsStateSig(arr) {
+    return (Array.isArray(arr) ? arr : []).map(function (x) {
+      var st = String(x.status || '').toLowerCase();
+      var bucket = (st === 'complete' || st === 'completed' || st === 'error' || st === 'failed' || st === 'removed') ? st : 'live';
+      return (x.id || '') + '|' + bucket;
+    }).join('\n');
+  }
   function loadSbRecentsCache() {
     try {
-      var raw = sessionStorage.getItem(SB_RECENTS_CACHE_KEY);
+      var raw = sbReadStorage();
       if (!raw) return false;
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return false;
-      if (Array.isArray(parsed.jobs)) { sbRecentJobs = trimSbList(parsed.jobs, false); sbLastJobsSig = sbListSig(sbRecentJobs); }
-      if (Array.isArray(parsed.hist)) { sbRecentHist = trimSbList(parsed.hist, true); sbLastHistSig = sbListSig(sbRecentHist); }
+      if (Array.isArray(parsed.jobs)) {
+        sbRecentJobs = trimSbList(parsed.jobs, false);
+        sbLastJobsSig = sbListSig(sbRecentJobs);
+        sbLastJobsStateSig = sbJobsStateSig(sbRecentJobs);
+      }
+      if (Array.isArray(parsed.hist)) {
+        sbRecentHist = trimSbList(parsed.hist, true);
+        sbLastHistSig = sbListSig(sbRecentHist);
+      }
+      if (parsed.histLoaded) sbHistFetched = true;
+      sbCacheHydrated = true;
       return true;
     } catch (e) { return false; }
   }
   function saveSbRecentsCache() {
     try {
-      sessionStorage.setItem(SB_RECENTS_CACHE_KEY, JSON.stringify({
+      sbWriteStorage(JSON.stringify({
         jobs: trimSbList(sbRecentJobs, false),
         hist: trimSbList(sbRecentHist, true),
+        histLoaded: !!sbHistFetched,
         ts: Date.now()
       }));
     } catch (e) {}
@@ -222,14 +248,19 @@ def apply_recents_cache_patch(core_js):
   }
   window.renderSidebarRecents = function (jobs) {
     bindSidebarRecentsUi();
+    if (!sbCacheHydrated) loadSbRecentsCache();
     var nextJobs = trimSbList(jobs, false);
     var nextSig = sbListSig(nextJobs);
-    if (nextSig !== sbLastJobsSig) {
+    var nextStateSig = sbJobsStateSig(nextJobs);
+    var jobsChanged = nextSig !== sbLastJobsSig;
+    var histRelevantChange = sbHistFetched && nextStateSig !== sbLastJobsStateSig;
+    if (jobsChanged || nextStateSig !== sbLastJobsStateSig) {
       sbRecentJobs = nextJobs;
       sbLastJobsSig = nextSig;
+      sbLastJobsStateSig = nextStateSig;
       saveSbRecentsCache();
     }
-    if (!sbHistFetched) {
+    if (!sbHistFetched || histRelevantChange) {
       window.refreshSidebarRecents();
     }
     drawSidebarRecents(false);
@@ -245,11 +276,17 @@ def apply_recents_cache_patch(core_js):
         sbLastHistSig = nextSig;
         saveSbRecentsCache();
         drawSidebarRecents(false);
-      } else if ($('#sbRecentsList') && !$('#sbRecentsList').childNodes.length) {
-        drawSidebarRecents(true);
+      } else {
+        saveSbRecentsCache();
+        if ($('#sbRecentsList') && !$('#sbRecentsList').childNodes.length) drawSidebarRecents(true);
       }
     }).catch(function () {});
   };
+  window.addEventListener('storage', function (ev) {
+    if (ev && ev.key === SB_RECENTS_CACHE_KEY && loadSbRecentsCache()) {
+      drawSidebarRecents(false);
+    }
+  });
   document.addEventListener('DOMContentLoaded', function () {
     if ($('#sbRecentsList')) {
       bindSidebarRecentsUi();

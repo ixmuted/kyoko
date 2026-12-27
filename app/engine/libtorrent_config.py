@@ -411,7 +411,7 @@ def build_speed_settings_pack(cfg):
         "upload_rate_limit": ul_lim,
         "allow_multiple_connections_per_ip": False,
         "rate_limit_ip_overhead": False,
-        "rate_limit_utp": False,
+        "rate_limit_utp": True,
         "ignore_limits_on_local_network": False,
     }
     if req_crypto and _lt is not None and hasattr(_lt, "enc_policy"):

@@ -130,6 +130,11 @@ def render_help_page(settings=None, port=8080, token=""):
          '<ul><li><strong>Auto-Sync</strong> — discovers your local daemon on localhost and pairs the session token and engine mode automatically.</li>'
          '<li><strong>Unified search</strong> — enter keywords to search public indexes or paste an <code class="inline-code">https://</code> custom feed URL directly, then press <kbd>Enter</kbd>.</li>'
          '<li><strong>Magnet interception</strong> — optionally capture clicked <code class="inline-code">magnet:</code> links and send them straight to your queue.</li></ul>'),
+        ("bookmarks", "Search & bookmarks",
+         '<p>Use the <strong>Bookmark</strong> button on any result inside <strong>Search torrents</strong> to save it for later without starting a transfer immediately.</p>'
+         '<ul><li><strong>Dedicated Bookmarks view</strong> — saved torrents live exclusively under <a href="/history">Library → Bookmarks</a> and stay separate from your normal <strong>All</strong> transfer history.</li>'
+         '<li><strong>Cross-platform parity</strong> — works identically on Web and Android with instant toggle feedback.</li>'
+         '<li><strong>Quick actions</strong> — re-add a bookmarked torrent straight to your Workstation queue, copy its magnet link, or remove the bookmark anytime.</li></ul>'),
         ("upload", "Creating & seeding",
          '<p>Open <a href="/upload">Upload</a> to package local files or folders into a standard <code class="inline-code">.torrent</code> file and magnet URI. Browser batches support up to 2 GB; select a local path for arbitrarily large files.</p>'
          '<p>Expand <strong>Advanced options</strong> to set custom piece sizes, private torrent flags, tracker announce URLs, and comments.</p>'),
@@ -146,6 +151,7 @@ def render_help_page(settings=None, port=8080, token=""):
         ("quickstart", "zap", "Getting started", "Launch the web workspace, headless daemon, or Colab runtime."),
         ("engine", "cpu", "Engine & speed", "Normal BitTorrent, WebRTC fallback, sequential mode, and limits."),
         ("extension", "globe", "Browser extension", "Auto-sync local hub pairing, unified search, and magnet capture."),
+        ("bookmarks", "bookmark", "Search & bookmarks", "Save torrents from Search into Library → Bookmarks without cluttering history."),
         ("upload", "upload", "Creating & seeding", "Package local files or folders into .torrent files and magnets."),
         ("privacy-sec", "shield-check", "Privacy & security", "Loopback isolation, token auth, SHA-512 checks, and local storage."),
         ("troubleshooting", "triangle-alert", "Troubleshooting", "Fix metadata stalls, port conflicts, and PEP 668 terminals."),

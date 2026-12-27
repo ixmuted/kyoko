@@ -14,7 +14,8 @@ HISTORY_JS = r"""
     error: ['Failed', 'err', 'triangle-alert'],
     removed: ['Removed', 'plain', 'trash-2'],
     added: ['Added', 'active', 'plus'],
-    uploaded: ['Published', 'active', 'upload']
+    uploaded: ['Published', 'active', 'upload'],
+    bookmarked: ['Bookmarked', 'active', 'bookmark-filled']
   };
   var KEBAB_ICO = '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">' +
     '<circle cx="5" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/>' +
@@ -178,6 +179,10 @@ HISTORY_JS = r"""
     if (!items.length) {
       box.className = '';
       var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());
+      if (statusFilter === 'bookmarked' && !q) {
+        box.innerHTML = '<div class="empty">' + (isMob ? '<div class="empty-ico-circle">' + I('bookmark', 24) + '</div>' : ILL) + '<h3>No bookmarked torrents</h3><p>Bookmark torrents from Search to save them here without starting a download.</p></div>';
+        return;
+      }
       box.innerHTML = isMob && !filtered
         ? '<div class="empty"><div class="empty-ico-circle">' + I('library', 24) + '</div><h3>Your library is empty</h3><p>Finished and past transfers will appear here.</p></div>'
         : '<div class="empty">' + ILL + '<h3>' + (filtered ? 'No matching entries' : 'Your library is empty') + '</h3><p>' + (filtered ? 'Try a different filter or search term.' : 'Finished, failed and removed transfers are kept here so you can find or re-add them later.') + '</p></div>';
@@ -580,6 +585,7 @@ def render_history_page(manager, port, token, search_box_fn=None, pager_fn=None)
     <div class="tb-group" data-when="normal">
       <div class="utabs" role="tablist" aria-label="Filter library">
         <button type="button" class="utab active" role="tab" aria-selected="true" data-lib-status="all">All</button>
+        <button type="button" class="utab" role="tab" aria-selected="false" data-lib-status="bookmarked">Bookmarks</button>
         <button type="button" class="utab" role="tab" aria-selected="false" data-lib-status="complete">Completed</button>
         <button type="button" class="utab" role="tab" aria-selected="false" data-lib-status="error">Failed</button>
         <button type="button" class="utab" role="tab" aria-selected="false" data-lib-status="removed">Removed</button>

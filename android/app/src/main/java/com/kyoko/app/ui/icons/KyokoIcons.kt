@@ -118,6 +118,8 @@ enum class KyokoIconName {
     Save,
     Help,
     Book,
+    Bookmark,
+    BookmarkFilled,
     SkipPrev,
     SkipNext,
     Rewind,
@@ -411,6 +413,8 @@ fun KyokoIconName.toImageVector(): ImageVector = iconCache.getOrPut(this) {
             KyokoIconName.Save -> stroke("M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7M7 3v4a1 1 0 0 0 1 1h7")
             KyokoIconName.Help -> stroke("M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01")
             KyokoIconName.Book -> stroke("M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4a4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3a3 3 0 0 0-3-3z")
+            KyokoIconName.Bookmark -> stroke("m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z")
+            KyokoIconName.BookmarkFilled -> fillAndStroke("m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z", 1.8f)
             KyokoIconName.SkipPrev -> fillAndStroke("M18 6v12l-9-6 9-6ZM6 6v12", 1.8f)
             KyokoIconName.SkipNext -> fillAndStroke("M6 6v12l9-6-9-6ZM18 6v12", 1.8f)
             KyokoIconName.Rewind -> fillAndStroke("M11 7l-7 5 7 5V7ZM20 7l-7 5 7 5V7Z", 1.6f)

@@ -7,6 +7,10 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -51,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -87,7 +92,9 @@ fun SearchTorrentsSheet(
     onDismiss: () -> Unit,
     onExecuteSearch: suspend (query: String, source: String, sortBy: String, minSeeders: Int, page: Int) -> Result<SearchResponseUi>,
     onSearchCustomUrl: suspend (url: String, query: String, name: String, saveSource: Boolean) -> Result<List<SearchResultUi>>,
+    bookmarkedKeys: Set<String> = emptySet(),
     onAddResultMagnet: suspend (SearchResultUi) -> Boolean,
+    onToggleBookmark: suspend (SearchResultUi) -> Boolean? = { null },
     onCopyMagnet: (String) -> Unit,
     onRecordSearchHistory: (String) -> Unit = {},
 ) {
@@ -154,6 +161,8 @@ fun SearchTorrentsSheet(
     var searchGen by remember { mutableIntStateOf(0) }
     var addedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var addingKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var localBookmarked by remember(bookmarkedKeys) { mutableStateOf(bookmarkedKeys) }
+    var bookmarkingKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sourceMenuOpen by remember { mutableStateOf(false) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var seedsMenuOpen by remember { mutableStateOf(false) }
@@ -790,9 +799,11 @@ fun SearchTorrentsSheet(
                                     items = snap.items,
                                     key = { idx, item -> "${item.infoHash}_${item.magnet.hashCode()}_$idx" },
                                 ) { _, item ->
-                                    val itemKey = item.infoHash.ifBlank { item.magnet }
+                                    val itemKey = item.infoHash.ifBlank { item.magnet }.lowercase()
                                     val isAdded = itemKey in addedKeys
                                     val isAdding = itemKey in addingKeys
+                                    val isBookmarked = itemKey in localBookmarked
+                                    val isBookmarking = itemKey in bookmarkingKeys
                                     val btnState = when {
                                         isAdded -> "added"
                                         isAdding -> "adding"
@@ -860,6 +871,77 @@ fun SearchTorrentsSheet(
                                                         contentDescription = "Potentially unsafe file type",
                                                     )
                                                 }
+                                            }
+                                            val bmBg by animateColorAsState(
+                                                targetValue = if (isBookmarked) palette.accentTint else palette.bgSurface2,
+                                                animationSpec = tween(180),
+                                                label = "bmBg",
+                                            )
+                                            val bmBorder by animateColorAsState(
+                                                targetValue = if (isBookmarked) palette.accent.copy(alpha = 0.45f) else palette.borderSubtle,
+                                                animationSpec = tween(180),
+                                                label = "bmBorder",
+                                            )
+                                            val bmInk by animateColorAsState(
+                                                targetValue = if (isBookmarked) palette.accent else palette.inkSecondary,
+                                                animationSpec = tween(180),
+                                                label = "bmInk",
+                                            )
+                                            val bmScale by animateFloatAsState(
+                                                targetValue = if (isBookmarked) 1.0f else 0.98f,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                    stiffness = Spring.StiffnessMedium,
+                                                ),
+                                                label = "bmScale",
+                                            )
+                                            Row(
+                                                modifier = Modifier
+                                                    .padding(top = 4.dp)
+                                                    .scale(bmScale)
+                                                    .clip(KyokoShapes.Pill)
+                                                    .background(bmBg)
+                                                    .border(0.75.dp, bmBorder, KyokoShapes.Pill)
+                                                    .clickable(enabled = !isBookmarking) {
+                                                        bookmarkingKeys = bookmarkingKeys + itemKey
+                                                        scope.launch {
+                                                            val nextState = try {
+                                                                onToggleBookmark(item)
+                                                            } catch (_: Throwable) {
+                                                                null
+                                                            }
+                                                            bookmarkingKeys = bookmarkingKeys - itemKey
+                                                            if (nextState == true) {
+                                                                localBookmarked = localBookmarked + itemKey
+                                                            } else if (nextState == false) {
+                                                                localBookmarked = localBookmarked - itemKey
+                                                            }
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            ) {
+                                                AnimatedContent(
+                                                    targetState = isBookmarked,
+                                                    transitionSpec = {
+                                                        (fadeIn(tween(140)) + scaleIn(tween(180), initialScale = 0.72f)) togetherWith
+                                                            (fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.72f))
+                                                    },
+                                                    label = "bmIcon",
+                                                ) { saved ->
+                                                    KyokoIcon(
+                                                        icon = if (saved) KyokoIconName.BookmarkFilled else KyokoIconName.Bookmark,
+                                                        size = 13.dp,
+                                                        tint = bmInk,
+                                                    )
+                                                }
+                                                Text(
+                                                    text = if (isBookmarked) "Saved" else "Bookmark",
+                                                    style = typo.caption.copy(fontWeight = FontWeight.Medium),
+                                                    color = bmInk,
+                                                    maxLines = 1,
+                                                )
                                             }
                                         }
 

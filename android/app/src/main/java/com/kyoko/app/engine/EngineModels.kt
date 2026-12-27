@@ -459,9 +459,18 @@ interface KyokoEngineClient {
     suspend fun listHistory(
         query: String = "",
         category: String = "all",
-        status: String = "all",
+        status: String = "*",
         sort: String = "newest",
     ): List<HistoryItemUi>
+
+    suspend fun toggleBookmark(
+        name: String,
+        magnet: String,
+        infoHash: String,
+        sizeBytes: Long,
+        category: String = "Default",
+        source: String = "",
+    ): ActionOutcome
 
     suspend fun renameHistoryEntry(entryId: String, newName: String): ActionOutcome
     suspend fun deleteHistoryItems(ids: List<String>): ActionOutcome

@@ -255,7 +255,7 @@
       return { ok: false, offline: true, error: 'Cannot reach the local Kyoko server.' };
     }
   };
-  var _HIST_MUT_ACTS = { delete_history: 1, bulk_delete_history: 1, delete_history_range: 1, clear_history: 1, panic_wipe: 1, delete_all_user_data: 1 };
+  var _HIST_MUT_ACTS = { delete_history: 1, bulk_delete_history: 1, delete_history_range: 1, clear_history: 1, rename_history: 1, panic_wipe: 1, delete_all_user_data: 1 };
   window.act = function (action, extra, opts) {
     return api('action', Object.assign({ action: action }, extra || {}), opts).then(function (r) {
       if ((action === 'delete_all_user_data' || action === 'panic_wipe') && r && r.ok && window.clearKyokoClientStorage) {

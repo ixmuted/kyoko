@@ -298,7 +298,7 @@ fun StatusPill(status: String) {
     val norm = status.lowercase()
     val (bg, fg) = when (norm) {
         "seeding", "completed" -> palette.statusOkSoft to palette.statusOk
-        "downloading" -> palette.accentTint to palette.accent
+        "downloading", "bookmarked" -> palette.accentTint to palette.accent
         "error", "failed" -> palette.statusDangerSoft to palette.statusDanger
         "resolving", "checking", "queued" -> palette.statusWarnSoft to palette.statusWarn
         else -> palette.bgSurface2 to palette.inkMuted

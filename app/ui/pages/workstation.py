@@ -89,7 +89,7 @@ def _drawers_html():
         <option value="leechers">Most peers</option>
       </select>
       <input type="hidden" id="sSeedersMode" value="auto">
-      <button class="sr-tool-btn" id="sUrlBtn" type="button" title="Search a custom index or RSS feed">{icon("link", 14)}<span>Custom URL</span></button>
+      <button class="sr-tool-btn" id="sUrlBtn" type="button" title="Search a custom index or RSS feed"><span>Custom URL</span></button>
     </div>
     <div class="shist-wrap" id="sHistWrap" hidden>
       <div class="shist-head">

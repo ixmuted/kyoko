@@ -113,6 +113,7 @@ object Formatters {
         "checking" -> "Checking"
         "metadata" -> "Fetching metadata"
         "completed" -> "Completed"
+        "bookmarked" -> "Bookmarked"
         "error", "failed" -> "Error"
         else -> state.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
     }

@@ -453,7 +453,7 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
             "sessionDownloadLength": str(int(getattr(st, "total_download", 0) or 0)),
             "sessionUploadLength": str(int(getattr(st, "total_upload", 0) or 0)),
             "downloadSpeed": str(int(getattr(st, "download_rate", 0) or 0)),
-            "uploadSpeed": str(int(getattr(st, "upload_rate", 0) or 0)),
+            "uploadSpeed": str(int(getattr(st, "upload_payload_rate", None) if getattr(st, "upload_payload_rate", None) is not None else (getattr(st, "upload_rate", 0) or 0))),
             "connections": str(int(getattr(st, "num_peers", 0) or 0)),
             "numSeeders": str(int(getattr(st, "num_seeds", 0) or 0)),
             "dir": save_dir,
@@ -568,7 +568,7 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
                 patch["upload_rate_limit"] = _parse_speed_bytes(opts["max-overall-upload-limit"])
             if "download_rate_limit" in patch or "upload_rate_limit" in patch:
                 patch["rate_limit_ip_overhead"] = False
-                patch["rate_limit_utp"] = False
+                patch["rate_limit_utp"] = True
                 patch["mixed_mode_algorithm"] = 0
                 patch["choking_algorithm"] = 0
             if "max-concurrent-downloads" in opts:

@@ -719,7 +719,9 @@ impl KyokoCore {
             .filter(|h| {
                 (q.is_empty() || h.name.to_ascii_lowercase().contains(&q) || h.info_hash.contains(&q))
                     && (category == "all" || category.is_empty() || h.category == category)
-                    && (status == "all" || status.is_empty() || h.status == status)
+                    && (status == "*"
+                        || ((status == "all" || status.is_empty()) && h.status != "bookmarked")
+                        || h.status == status)
             })
             .cloned()
             .collect();
@@ -730,6 +732,94 @@ impl KyokoCore {
             _ => out.sort_by(|a, b| b.finished_at.cmp(&a.finished_at)),
         }
         out
+    }
+
+    pub fn toggle_bookmark(
+        &self,
+        name: String,
+        magnet: String,
+        info_hash: String,
+        size_bytes: u64,
+        category: String,
+        source: String,
+    ) -> ActionResult {
+        let mut mag = magnet.trim().to_string();
+        let mut ih = info_hash.trim().to_ascii_lowercase();
+        if ih.is_empty() && !mag.is_empty() {
+            if let Some(pos) = mag.to_ascii_lowercase().find("btih:") {
+                let tail = &mag[pos + 5..];
+                let end = tail.find('&').unwrap_or(tail.len());
+                ih = tail[..end].trim().to_ascii_lowercase();
+            }
+        }
+        if !ih.is_empty() && mag.is_empty() {
+            mag = format!("magnet:?xt=urn:btih:{ih}");
+        }
+        if mag.is_empty() && ih.is_empty() {
+            return ActionResult::fail("Missing magnet link or infohash.");
+        }
+        let clean_name: String = name
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(180)
+            .collect();
+        let display_name = if clean_name.is_empty() {
+            "Bookmarked torrent".to_string()
+        } else {
+            clean_name
+        };
+        let cat = if category.trim().is_empty() {
+            "Default".to_string()
+        } else {
+            category.trim().to_string()
+        };
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let mag_low = mag.to_ascii_lowercase();
+        let mut hist = self.engine.history.write();
+        if let Some(pos) = hist.iter().position(|h| {
+            h.status == "bookmarked"
+                && ((!ih.is_empty() && h.info_hash.eq_ignore_ascii_case(&ih))
+                    || (!mag_low.is_empty() && h.magnet.eq_ignore_ascii_case(&mag_low)))
+        }) {
+            hist.remove(pos);
+            self.engine.save_history_if_persistent(&hist);
+            let mut res = ActionResult::success("Removed from Bookmarks");
+            res.count = 0;
+            return res;
+        }
+        let id_suffix = if ih.len() >= 8 {
+            ih[..8].to_string()
+        } else {
+            format!("{:x}", now)
+        };
+        hist.insert(
+            0,
+            HistoryItem {
+                id: format!("bm_{id_suffix}_{}", now & 0xffff),
+                name: display_name,
+                category: cat,
+                status: "bookmarked".to_string(),
+                total_bytes: size_bytes,
+                done_bytes: 0,
+                info_hash: ih,
+                magnet: mag,
+                job_dir: String::new(),
+                added_at: now,
+                finished_at: now,
+                note: source.trim().to_string(),
+            },
+        );
+        if hist.len() > 500 {
+            hist.truncate(500);
+        }
+        self.engine.save_history_if_persistent(&hist);
+        let mut res = ActionResult::success("Saved to Bookmarks");
+        res.count = 1;
+        res
     }
 
     pub fn rename_history_entry(&self, entry_id: String, new_name: String) -> ActionResult {

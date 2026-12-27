@@ -162,6 +162,15 @@ def dispatch_api(manager, endpoint, payload):
                     use_regex=bool(payload.get("regex", False)),
                     sort=payload.get("sort", "newest"),
                 )
+            elif act == "bookmark_torrent":
+                res = manager.toggle_bookmark(
+                    name=payload.get("name", ""),
+                    magnet=payload.get("magnet", ""),
+                    info_hash=payload.get("info_hash", ""),
+                    size=payload.get("size", 0),
+                    category=payload.get("category", "Default"),
+                    source=payload.get("source", ""),
+                )
             elif act == "rename_history":
                 res = manager.rename_history_entry(payload.get("entry_id", ""), payload.get("name", ""))
             elif act == "delete_history":

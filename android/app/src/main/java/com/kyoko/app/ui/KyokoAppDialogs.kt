@@ -480,6 +480,7 @@ internal fun KyokoSecondarySheetsOverlay(
     onDismissSearchSheet: () -> Unit,
     initialSearchResults: List<SearchResultUi>,
     initialSearchQuery: String,
+    historyItems: List<HistoryItemUi> = emptyList(),
     libraryDetail: HistoryItemUi?,
     onDismissLibraryDetail: () -> Unit,
     libraryHandlers: LibraryHandlers,
@@ -532,6 +533,29 @@ internal fun KyokoSecondarySheetsOverlay(
             val resp = client.searchCustomUrl(url, q, name, save)
             if (resp.ok) Result.success(resp.results)
             else Result.failure(IllegalStateException(resp.error ?: "Custom URL error"))
+        },
+        bookmarkedKeys = historyItems
+            .filter { it.status.equals("bookmarked", ignoreCase = true) }
+            .map { it.infoHash.ifBlank { it.magnet }.lowercase() }
+            .toSet(),
+        onToggleBookmark = { item ->
+            val res = client.toggleBookmark(
+                name = item.name,
+                magnet = item.magnet,
+                infoHash = item.infoHash,
+                sizeBytes = item.sizeBytes,
+                category = item.category.ifBlank { "Default" },
+                source = item.source,
+            )
+            if (res.ok) {
+                val saved = res.count > 0
+                showToast(if (saved) "Saved to Bookmarks" else "Removed from Bookmarks", false)
+                onHistoryRefreshed(client.listHistory())
+                saved
+            } else {
+                showToast(res.error ?: "Could not update bookmark", true)
+                null
+            }
         },
         onAddResultMagnet = { item ->
             val free = snapshot.vmFree

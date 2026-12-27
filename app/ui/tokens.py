@@ -139,7 +139,7 @@ def _history_menu_html():
         _kebab_item(lbl, "arrow-up-down", f'data-hsort="{val}"', " is-active" if val == "added_desc" else "")
         for val, lbl in sorts
     )
-    filters = (("all", "All", "list"), ("complete", "Completed", "circle-check"))
+    filters = (("all", "All", "list"), ("bookmarked", "Bookmarks", "bookmark"), ("complete", "Completed", "circle-check"))
     filter_items = "".join(
         _kebab_item(lbl, ico, f'data-hfilter="{val}"', " is-active" if val == "all" else "")
         for val, lbl, ico in filters
