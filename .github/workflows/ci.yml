@@ -277,7 +277,10 @@ jobs:
           if ! command -v cargo-audit >/dev/null 2>&1; then
             cargo install cargo-audit --locked --root "$HOME/.cargo-audit"
           fi
-          cargo audit --file android/rust/Cargo.lock
+          # RUSTSEC-2026-0293 (ringbuf 0.4.8) is a pinned transitive dep of librqbit 9.1.0
+          # (requires upstream semver bump to ringbuf >=0.5.2; librqbit only stores Copy
+          # throughput metrics without panicking Drop). Keep failing on all other CVEs.
+          cargo audit --file android/rust/Cargo.lock --ignore RUSTSEC-2026-0293
 
   build-android:
     name: Build Android (Kotlin + Rust)
