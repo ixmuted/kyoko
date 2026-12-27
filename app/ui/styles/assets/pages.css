@@ -39,8 +39,9 @@
 .job.st-warn .job-ico { background: var(--status-warn-soft); color: var(--status-warn); }
 .job.st-err .job-ico { background: var(--status-danger-soft); color: var(--status-danger); }
 .job-info { flex: 1; min-width: 0; }
-.job-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.job-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 500; line-height: 1.35; }
+.job-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.job-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 500; line-height: 1.35; }
+.job-line .pill, .job-line .badge { flex: none; }
 .job-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 3px; font-size: 12.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .job-meta b { font-weight: 500; color: var(--ink-secondary); }
 .job-meta .m { display: inline-flex; align-items: center; gap: 5px; }
@@ -63,7 +64,7 @@
   .composer input { flex: 1 1 70%; }
   .composer-actions { flex: 1 1 100%; }
   .composer-actions .btn { flex: 1; }
-  .job-line { flex-wrap: wrap; row-gap: 5px; }
+  .job-line { flex-wrap: wrap; justify-content: flex-start; row-gap: 5px; }
   .job-name { flex: 1 1 100%; }
   .job-actions [data-inspect] { display: none; }
   .job { gap: 12px; padding: 14px; }
