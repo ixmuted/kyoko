@@ -326,6 +326,15 @@ class FakeKyokoClient(
         ),
     )
 
+    override suspend fun toggleBookmark(
+        name: String,
+        magnet: String,
+        infoHash: String,
+        sizeBytes: Long,
+        category: String,
+        source: String,
+    ) = ActionOutcome(ok = true, message = "Bookmarked")
+
     override suspend fun renameHistoryEntry(entryId: String, newName: String) = ActionOutcome(ok = true, message = "Renamed")
     override suspend fun deleteHistoryItems(ids: List<String>) = ActionOutcome(ok = true, message = "Deleted")
     override suspend fun deleteHistoryRange(hours: Long) = ActionOutcome(ok = true, message = "Cleared")
