@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
+import com.kyoko.app.util.LogHygiene
 import androidx.core.app.ServiceCompat
 import com.kyoko.app.KyokoApplication
 import com.kyoko.app.engine.EngineSnapshotUi
@@ -52,7 +53,7 @@ class KyokoService : Service() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
                     timedOutUntilMs = System.currentTimeMillis() + TIMEOUT_COOLDOWN_MS
                 }
-                Log.w(TAG, "Unable to start foreground service: ${e.javaClass.simpleName}: ${e.message}")
+                Log.w(TAG, "Unable to start foreground service: ${e.javaClass.simpleName}: ${LogHygiene.sanitize(e.message)}")
             }
         }
     }
@@ -214,13 +215,13 @@ class KyokoService : Service() {
             )
             true
         } catch (e: SecurityException) {
-            Log.w(TAG, "Foreground promotion denied: ${e.message}")
+            Log.w(TAG, "Foreground promotion denied: ${LogHygiene.sanitize(e.message)}")
             false
         } catch (e: Exception) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
                 timedOutUntilMs = System.currentTimeMillis() + TIMEOUT_COOLDOWN_MS
             }
-            Log.w(TAG, "Foreground promotion failed: ${e.javaClass.simpleName}: ${e.message}")
+            Log.w(TAG, "Foreground promotion failed: ${e.javaClass.simpleName}: ${LogHygiene.sanitize(e.message)}")
             false
         }
     }

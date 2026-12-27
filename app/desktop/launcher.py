@@ -185,7 +185,7 @@ def forward_uris(state_dir, existing_url, uris, token=""):
         with urllib.request.urlopen(req, timeout=8) as resp:
             return 200 <= resp.status < 300
     except Exception as exc:
-        print(f"[{APP_NAME}] Could not forward link to running instance: {exc}", file=sys.stderr)
+        from app.core.security import sanitize_log_text; print(f"[{APP_NAME}] Could not forward link to running instance: {sanitize_log_text(exc)}", file=sys.stderr)
         return False
 
 def start_desktop_backend(work_dir, state_dir, aria2_bin="", port=DEFAULT_PORT, exe_name="aria2c"):
@@ -208,7 +208,7 @@ def start_desktop_backend(work_dir, state_dir, aria2_bin="", port=DEFAULT_PORT, 
     try:
         engine.start(settings=settings)
     except Exception as exc:
-        print(f"[{APP_NAME}] Engine startup warning: {exc}", file=sys.stderr)
+        from app.core.security import sanitize_log_text; print(f"[{APP_NAME}] Engine startup warning: {sanitize_log_text(exc)}", file=sys.stderr)
 
     manager = ParallelTorrentManager(engine, [], settings=settings)
 

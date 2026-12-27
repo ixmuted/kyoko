@@ -712,28 +712,65 @@ def create_safe_zip(paths, allowed_roots, archive_name="kyoko_bundle.zip", max_t
         "size": zip_size,
     }
 
+_VAULT_ARGON2ID_MEM_KIB = 65536
+_VAULT_ARGON2ID_TIME = 3
+_VAULT_ARGON2ID_PAR = 4
+
+
+def _derive_argon2id_key(passphrase: str, salt: bytes, memory_kib: int, iterations: int, parallelism: int):
+    """Derive a 32-byte key with Argon2id (v0x13) via argon2-cffi or cryptography>=44."""
+    pw_bytes = str(passphrase or "").encode("utf-8")
+    try:
+        from argon2.low_level import Type, hash_secret_raw
+        return hash_secret_raw(
+            secret=pw_bytes,
+            salt=salt,
+            time_cost=iterations,
+            memory_cost=memory_kib,
+            parallelism=parallelism,
+            hash_len=32,
+            type=Type.ID,
+        )
+    except ImportError:
+        pass
+    try:
+        from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
+        return Argon2id(
+            salt=salt,
+            length=32,
+            iterations=iterations,
+            lanes=parallelism,
+            memory_cost=memory_kib,
+        ).derive(pw_bytes)
+    except Exception:
+        return None
+
+
 def encrypt_e2ee_vault(data_obj, passphrase):
-    """Encrypt any JSON-serializable object end-to-end with AES-256-GCM + PBKDF2-SHA512."""
+    """Encrypt any JSON-serializable object end-to-end with AES-256-GCM + Argon2id (PBKDF2 fallback)."""
     pw = str(passphrase or "")
     if len(pw) < 12:
         return {"ok": False, "error": "Passphrase must be at least 12 characters."}
     raw = json.dumps(data_obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
     salt = secrets.token_bytes(16)
     nonce = secrets.token_bytes(12)
-    key = hashlib.pbkdf2_hmac("sha512", pw.encode("utf-8"), salt, 210000, dklen=32)
+    key = _derive_argon2id_key(pw, salt, _VAULT_ARGON2ID_MEM_KIB, _VAULT_ARGON2ID_TIME, _VAULT_ARGON2ID_PAR)
+    use_argon2 = key is not None
+    if not use_argon2:
+        key = hashlib.pbkdf2_hmac("sha512", pw.encode("utf-8"), salt, 210000, dklen=32)
     try:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         ct = AESGCM(key).encrypt(nonce, raw, b"KYOKO-E2EE-V1")
-        algo = "AES-256-GCM+PBKDF2-SHA512"
+        algo = "AES-256-GCM+ARGON2ID" if use_argon2 else "AES-256-GCM+PBKDF2-SHA512"
     except Exception as e:
         return {"ok": False, "error": f"AES-256-GCM unavailable: {e}"}
     crypto = get_crypto()
     sig = crypto.sign_sha512(salt + nonce + ct)
-    return {
+    out = {
         "ok": True,
         "format": "KYOKO-E2EE-VAULT-1",
         "algorithm": algo,
-        "kdf_iterations": 210000,
+        "kdf_iterations": _VAULT_ARGON2ID_TIME if use_argon2 else 210000,
         "salt_b64": base64.b64encode(salt).decode("ascii"),
         "nonce_b64": base64.b64encode(nonce).decode("ascii"),
         "ciphertext_b64": base64.b64encode(ct).decode("ascii"),
@@ -741,15 +778,21 @@ def encrypt_e2ee_vault(data_obj, passphrase):
         "rsa_signature_sha512": sig,
         "rsa_fingerprint": crypto.get_public_info().get("fingerprint_short", ""),
     }
+    if use_argon2:
+        out["kdf"] = "argon2id"
+        out["kdf_memory_kib"] = _VAULT_ARGON2ID_MEM_KIB
+        out["kdf_parallelism"] = _VAULT_ARGON2ID_PAR
+    return out
+
 
 def decrypt_e2ee_vault(vault_obj, passphrase):
-    """Decrypt an AES-256-GCM + PBKDF2-SHA512 vault back into JSON."""
+    """Decrypt an AES-256-GCM vault (Argon2id or legacy PBKDF2-HMAC-SHA512) back into JSON."""
     if not isinstance(vault_obj, dict) or not vault_obj.get("ciphertext_b64"):
         return {"ok": False, "error": "Invalid E2EE vault object."}
     if vault_obj.get("format") != "KYOKO-E2EE-VAULT-1":
         return {"ok": False, "error": "Unsupported E2EE vault format."}
     algo = vault_obj.get("algorithm")
-    if algo is not None and algo != "AES-256-GCM+PBKDF2-SHA512":
+    if algo is not None and algo not in ("AES-256-GCM+ARGON2ID", "AES-256-GCM+PBKDF2-SHA512"):
         return {"ok": False, "error": "Unsupported E2EE vault algorithm."}
     try:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -758,11 +801,21 @@ def decrypt_e2ee_vault(vault_obj, passphrase):
         ct = base64.b64decode(vault_obj["ciphertext_b64"], validate=True)
         if len(salt) != 16 or len(nonce) != 12:
             return {"ok": False, "error": "Invalid E2EE vault parameters."}
-        raw_iters = vault_obj.get("kdf_iterations")
-        iters = int(210000 if raw_iters is None else raw_iters)
-        if iters < 100_000 or iters > 500_000:
-            return {"ok": False, "error": "E2EE vault KDF iterations out of allowed range (100000..500000)."}
-        key = hashlib.pbkdf2_hmac("sha512", str(passphrase or "").encode("utf-8"), salt, iters, dklen=32)
+        if algo == "AES-256-GCM+ARGON2ID":
+            iters = int(vault_obj.get("kdf_iterations") or _VAULT_ARGON2ID_TIME)
+            mem_kib = int(vault_obj.get("kdf_memory_kib") or _VAULT_ARGON2ID_MEM_KIB)
+            par = int(vault_obj.get("kdf_parallelism") or _VAULT_ARGON2ID_PAR)
+            if not (2 <= iters <= 10 and 16_384 <= mem_kib <= 262_144 and 1 <= par <= 8):
+                return {"ok": False, "error": "E2EE vault Argon2id parameters out of allowed range."}
+            key = _derive_argon2id_key(str(passphrase or ""), salt, mem_kib, iters, par)
+            if key is None:
+                return {"ok": False, "error": "Argon2id KDF unavailable; install argon2-cffi or cryptography>=44."}
+        else:
+            raw_iters = vault_obj.get("kdf_iterations")
+            iters = int(210000 if raw_iters is None else raw_iters)
+            if iters < 100_000 or iters > 500_000:
+                return {"ok": False, "error": "E2EE vault KDF iterations out of allowed range (100000..500000)."}
+            key = hashlib.pbkdf2_hmac("sha512", str(passphrase or "").encode("utf-8"), salt, iters, dklen=32)
         pt = AESGCM(key).decrypt(nonce, ct, b"KYOKO-E2EE-V1")
         return {"ok": True, "data": json.loads(pt.decode("utf-8"))}
     except Exception:
@@ -779,6 +832,9 @@ from app.core.security_net import (  # noqa: E402, F401
     decrypt_secret_at_rest,
     encrypt_json_at_rest,
     encrypt_secret_at_rest,
+    get_at_rest_key_storage_backend,
+    install_sanitized_excepthook,
+    sanitize_log_text,
     open_safe_external_url,
     panic_wipe_traces,
     validate_safe_external_url,

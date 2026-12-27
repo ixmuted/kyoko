@@ -41,6 +41,7 @@ sha2 = "0.11"
 sha1 = "0.10"
 aes-gcm = "0.11"
 pbkdf2 = { version = "0.13", features = ["hmac"] }
+argon2 = "0.5"
 hmac = "0.13"
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
 qrcodegen = "1.8"

@@ -1,6 +1,7 @@
 package com.kyoko.app.engine
 
 import android.content.Context
+import com.kyoko.app.util.AndroidKeystoreSealer
 import com.kyoko.app.util.PermissionHelper
 import com.kyoko.app.util.StorageRoots
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,7 @@ import uniffi.kyoko_core.HistoryItem
 import uniffi.kyoko_core.JobDetails
 import uniffi.kyoko_core.JobSummary
 import uniffi.kyoko_core.KyokoCore
+import uniffi.kyoko_core.installAtRestKey
 import uniffi.kyoko_core.KyokoEventListener
 import uniffi.kyoko_core.PeerEntry
 import uniffi.kyoko_core.QrMatrix
@@ -45,7 +47,16 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
     private val stateDir: String = File(appContext.filesDir, "kyoko_state").apply { mkdirs() }.absolutePath
     private val defaultDownloadDir: String = PermissionHelper.defaultPublicDownloadDir(appContext).absolutePath
 
-    private val core: KyokoCore = KyokoCore(stateDir, defaultDownloadDir)
+    private val core: KyokoCore = run {
+        AndroidKeystoreSealer.loadOrCreateMasterKey(stateDir)?.let { key ->
+            try {
+                installAtRestKey(stateDir, key)
+            } finally {
+                key.fill(0)
+            }
+        }
+        KyokoCore(stateDir, defaultDownloadDir)
+    }
 
     private val _snapshot = MutableStateFlow(core.snapshot().toUi())
     override val snapshot: StateFlow<EngineSnapshotUi> = _snapshot

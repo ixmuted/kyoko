@@ -66,10 +66,11 @@ from app.engine.helpers import (
 from app.core.guards import clamp_page, sanitize_display_name
 class HistoryUploadsMixin:
     def _log(self, level, message):
+        from app.core.security import sanitize_log_text
         self.logs.append({
             "ts": time.strftime("%H:%M:%S"),
             "level": str(level or "info"),
-            "msg": str(message or ""),
+            "msg": sanitize_log_text(message),
         })
 
     def get_logs(self):

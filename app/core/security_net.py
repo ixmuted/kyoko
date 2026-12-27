@@ -1,3 +1,10 @@
+import hashlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import traceback
 """SSRF-safe external URL fetching, panic wipe, and at-rest secret encryption (split from app/core/security.py)."""
 from app.core.security import *
 from app.core.security import _atomic_write_private, _chmod_private, _ensure_private_dir
@@ -380,10 +387,254 @@ def panic_wipe_traces():
 
 
 _AT_REST_KEY_LOCK = threading.Lock()
+_DPAPI_MAGIC = b"KYOKO-DPAPI-V1:"
+_DPAPI_ENTROPY = b"KYOKO-AT-REST-DPAPI-V1"
+_KEYCHAIN_MAGIC = b"KYOKO-KEYCHAIN-V1:"
+_SECRET_SERVICE_MAGIC = b"KYOKO-SECRET-SERVICE-V1:"
+_AT_REST_KEY_BACKEND = "file-0600"
+
+_LOG_PROXY_CREDS_RE = re.compile(
+    r"""\b(https?|socks5h?|socks4a?|ftp)://([^/\s:@"'<>]+):([^/\s@"'<>]+)@""",
+    re.IGNORECASE,
+)
+_LOG_PROXY_URL_RE = re.compile(
+    r"""\b(socks5h?|socks4a?)://[^\s"'<>]+""",
+    re.IGNORECASE,
+)
+_LOG_PROXY_FIELD_RE = re.compile(
+    r"""(?i)(\b(?:proxy_url|tor_socks5_proxy|http_proxy|https_proxy|all_proxy)\s*[:=]\s*)([^\s,;'"&}]+)"""
+)
+_LOG_TOKEN_FIELD_RE = re.compile(
+    r"""(?i)(\b(?:kyoko_session|x-kyoko-token|authorization|bearer|api[_-]?token|ext[_-]?token|passphrase|password|secret(?:_key)?|access_token|refresh_token)\s*[:=]\s*)(?:bearer\s+)?([^\s,;'"&}]+)"""
+)
+_LOG_QUERY_PARAM_RE = re.compile(
+    r"""(?i)([?&](?:q|query|search|search_query|keyword|token|key|secret|pass|password|auth|dn)=)([^&#\s"']+)"""
+)
+_LOG_SEARCH_FIELD_RE = re.compile(
+    r"""(?i)(\b(?:search_query|search\s+query)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)"""
+)
+
+
+def sanitize_log_text(text) -> str:
+    """Redact proxy URLs, search queries, and auth/session tokens before writing to logs."""
+    s = str(text or "")
+    if not s:
+        return ""
+    s = _LOG_PROXY_CREDS_RE.sub(r"\1://[REDACTED]@", s)
+    s = _LOG_PROXY_URL_RE.sub(r"\1://[REDACTED_PROXY]", s)
+    s = _LOG_PROXY_FIELD_RE.sub(r"\1[REDACTED_PROXY]", s)
+    s = _LOG_TOKEN_FIELD_RE.sub(r"\1[REDACTED]", s)
+    s = _LOG_QUERY_PARAM_RE.sub(r"\1[REDACTED]", s)
+    s = _LOG_SEARCH_FIELD_RE.sub(r"\1[REDACTED_QUERY]", s)
+    return s
+
+
+_EXCEPTHOOK_INSTALLED = False
+
+
+def install_sanitized_excepthook():
+    """Install a crash excepthook that redacts sensitive URLs, queries, and tokens from tracebacks."""
+    global _EXCEPTHOOK_INSTALLED
+    if _EXCEPTHOOK_INSTALLED:
+        return
+    _EXCEPTHOOK_INSTALLED = True
+
+    def _safe_hook(exc_type, exc_value, exc_tb):
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc_value, exc_tb)
+            return
+        formatted = "".join(traceback.format_exception(exc_type, exc_value, exc_tb))
+        try:
+            sys.stderr.write(sanitize_log_text(formatted))
+            sys.stderr.flush()
+        except Exception:
+            pass
+
+    sys.excepthook = _safe_hook
+
+
+def _atomic_write_private_bytes(key_path: Path, data: bytes):
+    """Atomically write private bytes to key_path with 0600 permissions and fsync."""
+    _ensure_private_dir(str(key_path.parent))
+    fd, tmp_name = tempfile.mkstemp(prefix=".kyoko_key_", dir=str(key_path.parent))
+    try:
+        try:
+            os.chmod(tmp_name, 0o600)
+        except OSError:
+            pass
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, str(key_path))
+        _chmod_private(key_path, 0o600)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def _key_account_id(key_path: Path) -> str:
+    try:
+        resolved = str(key_path.resolve())
+    except OSError:
+        resolved = str(key_path)
+    return "kyoko-" + hashlib.sha256(resolved.encode("utf-8")).hexdigest()[:24]
+
+
+def _dpapi_protect(raw: bytes):
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class DATA_BLOB(ctypes.Structure):
+            _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+        crypt32 = ctypes.windll.crypt32
+        kernel32 = ctypes.windll.kernel32
+        in_buf = ctypes.create_string_buffer(raw, len(raw))
+        ent_buf = ctypes.create_string_buffer(_DPAPI_ENTROPY, len(_DPAPI_ENTROPY))
+        in_blob = DATA_BLOB(len(raw), in_buf)
+        ent_blob = DATA_BLOB(len(_DPAPI_ENTROPY), ent_buf)
+        out_blob = DATA_BLOB()
+        # CRYPTPROTECT_UI_FORBIDDEN = 0x01
+        if not crypt32.CryptProtectData(
+            ctypes.byref(in_blob), "Kyoko At-Rest Master Key", ctypes.byref(ent_blob), None, None, 0x01, ctypes.byref(out_blob)
+        ):
+            return None
+        try:
+            return ctypes.string_at(out_blob.pbData, out_blob.cbData)
+        finally:
+            kernel32.LocalFree(out_blob.pbData)
+    except Exception:
+        return None
+
+
+def _dpapi_unprotect(protected: bytes):
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class DATA_BLOB(ctypes.Structure):
+            _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+        crypt32 = ctypes.windll.crypt32
+        kernel32 = ctypes.windll.kernel32
+        in_buf = ctypes.create_string_buffer(protected, len(protected))
+        ent_buf = ctypes.create_string_buffer(_DPAPI_ENTROPY, len(_DPAPI_ENTROPY))
+        in_blob = DATA_BLOB(len(protected), in_buf)
+        ent_blob = DATA_BLOB(len(_DPAPI_ENTROPY), ent_buf)
+        out_blob = DATA_BLOB()
+        if not crypt32.CryptUnprotectData(
+            ctypes.byref(in_blob), None, ctypes.byref(ent_blob), None, None, 0x01, ctypes.byref(out_blob)
+        ):
+            return None
+        try:
+            return ctypes.string_at(out_blob.pbData, out_blob.cbData)
+        finally:
+            kernel32.LocalFree(out_blob.pbData)
+    except Exception:
+        return None
+
+
+def _macos_keychain_store(account: str, raw: bytes) -> bool:
+    if sys.platform != "darwin" or not shutil.which("security"):
+        return False
+    try:
+        res = subprocess.run(
+            ["security", "add-generic-password", "-U", "-s", "com.kyoko.at_rest", "-a", account, "-w", raw.hex()],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def _macos_keychain_load(account: str):
+    if sys.platform != "darwin" or not shutil.which("security"):
+        return None
+    try:
+        res = subprocess.run(
+            ["security", "find-generic-password", "-s", "com.kyoko.at_rest", "-a", account, "-w"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        if res.returncode == 0:
+            raw = bytes.fromhex(res.stdout.strip())
+            if len(raw) == 32:
+                return raw
+    except Exception:
+        pass
+    return None
+
+
+def _linux_secret_service_store(account: str, raw: bytes) -> bool:
+    if not sys.platform.startswith("linux"):
+        return False
+    if not os.environ.get("DBUS_SESSION_BUS_ADDRESS") or not shutil.which("secret-tool"):
+        return False
+    try:
+        res = subprocess.run(
+            ["secret-tool", "store", "--label=Kyoko At-Rest Master Key", "service", "kyoko-at-rest", "account", account],
+            input=raw.hex(), capture_output=True, text=True, timeout=5, check=False,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def _linux_secret_service_load(account: str):
+    if not sys.platform.startswith("linux"):
+        return None
+    if not os.environ.get("DBUS_SESSION_BUS_ADDRESS") or not shutil.which("secret-tool"):
+        return None
+    try:
+        res = subprocess.run(
+            ["secret-tool", "lookup", "service", "kyoko-at-rest", "account", account],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        if res.returncode == 0:
+            raw = bytes.fromhex(res.stdout.strip())
+            if len(raw) == 32:
+                return raw
+    except Exception:
+        pass
+    return None
+
+
+def _seal_key_to_os_keystore(key_path: Path, raw_key: bytes) -> str:
+    """Seal raw_key using the strongest OS keystore available, writing marker/sealed blob atomically."""
+    if sys.platform == "win32":
+        blob = _dpapi_protect(raw_key)
+        if blob:
+            _atomic_write_private_bytes(key_path, _DPAPI_MAGIC + blob)
+            return "windows-dpapi"
+    elif sys.platform == "darwin":
+        acct = _key_account_id(key_path)
+        if _macos_keychain_store(acct, raw_key):
+            _atomic_write_private_bytes(key_path, _KEYCHAIN_MAGIC + acct.encode("ascii"))
+            return "macos-keychain"
+    elif sys.platform.startswith("linux"):
+        acct = _key_account_id(key_path)
+        if _linux_secret_service_store(acct, raw_key):
+            _atomic_write_private_bytes(key_path, _SECRET_SERVICE_MAGIC + acct.encode("ascii"))
+            return "linux-secret-service"
+    return "file-0600"
+
+
+def get_at_rest_key_storage_backend() -> str:
+    """Return the active at-rest master key storage backend identifier."""
+    return _AT_REST_KEY_BACKEND
 
 
 def _get_or_create_at_rest_key():
-    """Load or generate a machine-local 256-bit AES-GCM key atomically with 0600 permissions."""
+    """Load or generate a machine-local 256-bit AES-GCM key, sealed via OS keystore when available."""
+    global _AT_REST_KEY_BACKEND
     key_path = Path(CONFIG.get("AES_KEY_FILE") or (Path(CONFIG["STATE_DIR"]) / "security" / "keys" / ".kyoko_aes256.key"))
     with _AT_REST_KEY_LOCK:
         _ensure_private_dir(str(key_path.parent))
@@ -391,10 +642,44 @@ def _get_or_create_at_rest_key():
             raise OSError(f"Refusing to use symlinked at-rest key file: {key_path}")
         if key_path.is_file():
             raw = key_path.read_bytes()
+            if raw.startswith(_DPAPI_MAGIC):
+                unsealed = _dpapi_unprotect(raw[len(_DPAPI_MAGIC):])
+                if unsealed and len(unsealed) == 32:
+                    _AT_REST_KEY_BACKEND = "windows-dpapi"
+                    _chmod_private(key_path, 0o600)
+                    return unsealed
+                raise OSError(f"Failed to unseal DPAPI at-rest key file: {key_path}")
+            if raw.startswith(_KEYCHAIN_MAGIC):
+                acct = raw[len(_KEYCHAIN_MAGIC):].decode("ascii", errors="ignore").strip()
+                unsealed = _macos_keychain_load(acct)
+                if unsealed and len(unsealed) == 32:
+                    _AT_REST_KEY_BACKEND = "macos-keychain"
+                    return unsealed
+                raise OSError(f"Failed to load at-rest key from macOS Keychain: {acct}")
+            if raw.startswith(_SECRET_SERVICE_MAGIC):
+                acct = raw[len(_SECRET_SERVICE_MAGIC):].decode("ascii", errors="ignore").strip()
+                unsealed = _linux_secret_service_load(acct)
+                if unsealed and len(unsealed) == 32:
+                    _AT_REST_KEY_BACKEND = "linux-secret-service"
+                    return unsealed
+                raise OSError(f"Failed to load at-rest key from Linux Secret Service: {acct}")
             if len(raw) == 32:
                 _chmod_private(key_path, 0o600)
+                # Transparently upgrade legacy plaintext 0600 key into OS keystore when available.
+                try:
+                    _AT_REST_KEY_BACKEND = _seal_key_to_os_keystore(key_path, raw)
+                except Exception:
+                    _AT_REST_KEY_BACKEND = "file-0600"
                 return raw
         key = os.urandom(32)
+        sealed_backend = "file-0600"
+        try:
+            sealed_backend = _seal_key_to_os_keystore(key_path, key)
+        except Exception:
+            sealed_backend = "file-0600"
+        if sealed_backend != "file-0600":
+            _AT_REST_KEY_BACKEND = sealed_backend
+            return key
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
         if hasattr(os, "O_BINARY"):
             flags |= os.O_BINARY
@@ -406,6 +691,7 @@ def _get_or_create_at_rest_key():
             raw = key_path.read_bytes()
             if len(raw) == 32:
                 _chmod_private(key_path, 0o600)
+                _AT_REST_KEY_BACKEND = "file-0600"
                 return raw
             raise OSError(f"Existing at-rest key file has invalid length ({len(raw)} bytes): {key_path}")
         try:
@@ -420,6 +706,7 @@ def _get_or_create_at_rest_key():
             except OSError:
                 pass
             raise
+        _AT_REST_KEY_BACKEND = "file-0600"
         return key
 
 

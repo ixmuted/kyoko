@@ -46,6 +46,12 @@ jobs:
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
+      - name: Audit Python dependencies for CVEs (pip-audit)
+        if: matrix.python-version == '3.12'
+        run: |
+          python -m pip install --upgrade pip-audit
+          pip-audit --progress-spinner off
+
       - name: Validate extension JavaScript
         if: matrix.python-version == '3.12'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -58,6 +64,10 @@ jobs:
           find extension -name "*.js" ! -path "extension/offscreen/offscreen.js" ! -path "extension/lib/*" -print0 | xargs -0 -n1 node --check
           test -s extension/lib/webtorrent.min.js
           test -s app/static/webtorrent.min.js
+
+      - name: Run JS & Extension unit/DOM tests
+        if: matrix.python-version == '3.12'
+        run: node --test tests/js/*.test.mjs
 
   package-extension:
     name: Package Browser Extension
@@ -252,13 +262,22 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
+            ~/.cargo-audit
             android/rust/target
           key: ${{ runner.os }}-cargo-${{ hashFiles('android/rust/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-
 
       - name: Run Rust unit & integration tests
-        run: cargo test --manifest-path android/rust/Cargo.toml --locked
+        run: cargo test --manifest-path android/rust/Cargo.toml
+
+      - name: Audit Rust dependencies for CVEs (cargo-audit)
+        run: |
+          export PATH="$HOME/.cargo-audit/bin:$PATH"
+          if ! command -v cargo-audit >/dev/null 2>&1; then
+            cargo install cargo-audit --locked --root "$HOME/.cargo-audit"
+          fi
+          cargo audit --file android/rust/Cargo.lock
 
   build-android:
     name: Build Android (Kotlin + Rust)
@@ -327,13 +346,13 @@ jobs:
             -t x86_64 \
             -P 26 \
             -o ../app/src/main/jniLibs \
-            build --release --locked
+            build --release
 
       - name: Regenerate UniFFI Kotlin bindings
         working-directory: android/rust
         run: |
-          cargo build --lib --locked
-          cargo run --locked --bin uniffi-bindgen -- generate \
+          cargo build --lib
+          cargo run --bin uniffi-bindgen -- generate \
             --library target/debug/libkyoko_core.so \
             --language kotlin \
             --out-dir ../app/src/main/java

@@ -2,6 +2,7 @@ package com.kyoko.app.engine
 
 import android.content.Context
 import android.util.Log
+import com.kyoko.app.util.LogHygiene
 
 object AndroidTlsInit {
     private const val TAG = "AndroidTlsInit"
@@ -18,7 +19,7 @@ object AndroidTlsInit {
                 nativeInit(context.applicationContext)
                 initialized = true
             } catch (t: Throwable) {
-                Log.e(TAG, "TLS init failed: ${t.javaClass.simpleName}: ${t.message}")
+                Log.e(TAG, "TLS init failed: ${t.javaClass.simpleName}: ${LogHygiene.sanitize(t.message)}")
             }
         }
     }

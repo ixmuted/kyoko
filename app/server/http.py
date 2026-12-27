@@ -108,8 +108,9 @@ class KyokoHttpServer:
 
     def audit(self, event, detail=""):
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
+        from app.core.security import sanitize_log_text
         clean_ev = _LOG_CTRL_RE.sub(" ", str(event or "")).strip()[:64]
-        clean_dt = _LOG_CTRL_RE.sub(" ", str(detail or "")).strip()[:1024]
+        clean_dt = _LOG_CTRL_RE.sub(" ", sanitize_log_text(detail)).strip()[:1024]
         line = f"[{ts}] {clean_ev}: {clean_dt}" if clean_dt else f"[{ts}] {clean_ev}"
         with self._lock:
             self._sec_log.append(line)

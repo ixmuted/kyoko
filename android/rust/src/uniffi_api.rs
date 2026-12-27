@@ -114,6 +114,11 @@ fn safe_download_roots(cfg: &AppSettings, default_dl: &str, state_dir: &Path) ->
 }
 
 #[uniffi::export]
+pub fn install_at_rest_key(state_dir: String, key_bytes: Vec<u8>) -> bool {
+    crate::security::register_keystore_at_rest_key(std::path::Path::new(&state_dir), &key_bytes)
+}
+
+#[uniffi::export]
 impl KyokoCore {
     #[uniffi::constructor]
     pub fn new(state_dir: String, download_dir: String) -> Arc<Self> {
@@ -125,6 +130,7 @@ impl KyokoCore {
                     .with_tag("KyokoRust"),
             );
         }
+        crate::security::install_sanitized_panic_hook();
         Arc::new(Self {
             engine: KyokoEngine::init_new(state_dir, download_dir),
         })
