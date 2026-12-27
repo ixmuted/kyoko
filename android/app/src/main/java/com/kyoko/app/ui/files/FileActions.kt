@@ -339,7 +339,7 @@ fun FileActionsHost(
         ) {
             Text("Save to…", style = typo.sheetTitle, color = palette.inkPrimary)
             Text(
-                "Move saves to your destination and deletes Kyoko's original copy once verified so no duplicate is left behind.",
+                "Move saves to your destination and permanently deletes Kyoko's original copy once verified.",
                 style = typo.body,
                 color = palette.inkSecondary,
             )
@@ -357,13 +357,13 @@ fun FileActionsHost(
                 modifier = Modifier.fillMaxWidth(),
             )
             M3EPillButton(
-                text = "Move to custom folder…",
+                text = "Move to folder…",
                 icon = KyokoIconName.FolderOpen,
                 onClick = { launch(request, move = true) },
                 modifier = Modifier.fillMaxWidth(),
             )
             M3EPillButton(
-                text = "Copy to custom folder…",
+                text = "Copy to folder…",
                 icon = KyokoIconName.FolderOpen,
                 onClick = { launch(request, move = false) },
                 modifier = Modifier.fillMaxWidth(),
