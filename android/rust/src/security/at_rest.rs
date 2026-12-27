@@ -81,17 +81,24 @@ fn load_or_create_at_rest_key(state_dir: &Path) -> anyhow::Result<[u8; 32]> {
             f.sync_all()?;
             Ok(key)
         }
-        Err(_) => {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             // Concurrent initializer won the race; read the persisted key.
             let bytes = fs::read(&path)?;
+            wipe_bytes(&mut key);
             if bytes.len() == 32 {
                 let mut existing = [0u8; 32];
                 existing.copy_from_slice(&bytes);
-                wipe_bytes(&mut key);
                 Ok(existing)
             } else {
-                Ok(key)
+                Err(anyhow::anyhow!(
+                    "Existing at-rest key file has invalid length ({} bytes)",
+                    bytes.len()
+                ))
             }
+        }
+        Err(e) => {
+            wipe_bytes(&mut key);
+            Err(e.into())
         }
     }
 }

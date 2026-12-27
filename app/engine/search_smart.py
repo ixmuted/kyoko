@@ -159,7 +159,7 @@ def _token_match_strength(q_tok: str, title_norm: str, title_toks: list) -> floa
     """Return match strength in [0.0, 1.0] for a single query token against a title."""
     if q_tok in title_toks:
         return 1.0
-    if q_tok in title_norm:
+    if len(q_tok) >= 4 and q_tok in title_norm:
         return 0.92
     if len(q_tok) >= 4:
         for tt in title_toks:

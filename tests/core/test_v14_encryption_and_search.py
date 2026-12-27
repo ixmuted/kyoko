@@ -69,5 +69,56 @@ class TestV14EncryptionAndSmartSearch(unittest.TestCase):
         self.assertGreater(typo_score, 40.0)
 
 
+    def test_at_rest_key_creation_is_thread_safe_and_fails_closed(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from app.core.security_net import _get_or_create_at_rest_key
+
+        orig_work = cfg.CONFIG["WORK_DIR"]
+        orig_state = cfg.CONFIG["STATE_DIR"]
+        orig_key = cfg.CONFIG.get("AES_KEY_FILE")
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                cfg.configure_paths(work_dir=os.path.join(td, "dl"), state_dir=os.path.join(td, "st"))
+                with ThreadPoolExecutor(max_workers=8) as pool:
+                    keys = list(pool.map(lambda _: _get_or_create_at_rest_key(), range(16)))
+                self.assertEqual(len(set(keys)), 1)
+                self.assertEqual(len(keys[0]), 32)
+
+                # Corrupt existing key file must raise rather than returning an ephemeral key
+                key_file = os.path.join(cfg.CONFIG["STATE_DIR"], "security", "keys", ".kyoko_aes256.key")
+                with open(key_file, "wb") as fh:
+                    fh.write(b"short")
+                with self.assertRaises(OSError):
+                    _get_or_create_at_rest_key()
+        finally:
+            cfg.configure_paths(work_dir=orig_work, state_dir=orig_state)
+            if orig_key is not None:
+                cfg.CONFIG["AES_KEY_FILE"] = orig_key
+
+    def test_socks5h_skips_local_dns_while_blocking_literal_ssrf(self):
+        from unittest import mock
+        from app.core.security_net import validate_safe_external_url
+
+        with mock.patch("socket.getaddrinfo", side_effect=AssertionError("local DNS leaked")):
+            ok, clean, err = validate_safe_external_url("https://example.org/search", skip_dns_resolve=True)
+            self.assertTrue(ok, err)
+            self.assertEqual(clean, "https://example.org/search")
+
+            ok_loc, _, _ = validate_safe_external_url("http://127.0.0.1/admin", skip_dns_resolve=True)
+            self.assertFalse(ok_loc)
+            ok_meta, _, _ = validate_safe_external_url("http://169.254.169.254/latest", skip_dns_resolve=True)
+            self.assertFalse(ok_meta)
+
+    def test_short_token_does_not_false_positive_substring(self):
+        plan = analyze_smart_query("go")
+        self.assertGreater(score_result_relevance({"name": "Go Programming Language", "seeders": 10}, plan), 0.0)
+        self.assertEqual(score_result_relevance({"name": "Good Morning Algorithm", "seeders": 999}, plan), 0.0)
+
+    def test_search_core_shares_apibay_and_knaben_helpers(self):
+        import app.engine.search  # noqa: F401
+        from app.engine import search_core
+        self.assertTrue(callable(search_core._fetch_apibay_results))
+        self.assertTrue(callable(search_core._fetch_knaben_results))
+
 if __name__ == "__main__":
     unittest.main()

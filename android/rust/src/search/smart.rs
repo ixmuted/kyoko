@@ -227,7 +227,7 @@ fn token_match_strength(q_tok: &str, title_norm: &str, title_toks: &[String]) ->
     if title_toks.iter().any(|t| t == q_tok) {
         return 1.0;
     }
-    if title_norm.contains(q_tok) {
+    if q_tok.len() >= 4 && title_norm.contains(q_tok) {
         return 0.92;
     }
     if q_tok.len() >= 4 {

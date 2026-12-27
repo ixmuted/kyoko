@@ -10,6 +10,76 @@ from app.engine.search import (
     _record_host_fail, _record_host_ok, _tokens_match, _urlopen_proxied,
 )
 
+def _fetch_apibay_results(enc_query, headers, timeout=3.8, limit=100):
+    """Shared APIBay indexer fetch used by both primary and smart-fallback waves."""
+    out = []
+    try:
+        req = urllib.request.Request(f"https://apibay.org/q.php?q={enc_query}", headers=headers)
+        with _urlopen_proxied(req, timeout=timeout) as r:
+            raw = _read_resp(r, _MAX_HTTP_READ_BYTES).lstrip()
+        if not raw.startswith(("[", "{")):
+            return out
+        data = json.loads(raw)
+        if isinstance(data, list):
+            for row in data[:limit]:
+                ih = str(row.get("info_hash") or "").strip()
+                name = str(row.get("name") or "").strip()
+                if not _is_valid_infohash(ih) or not name:
+                    continue
+                mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}"
+                out.append({
+                    "name": name,
+                    "magnet": mag,
+                    "info_hash": ih.lower(),
+                    "size": int(row.get("size") or 0),
+                    "seeders": int(row.get("seeders") or 0),
+                    "leechers": int(row.get("leechers") or 0),
+                    "source": "APIBay",
+                })
+    except Exception:
+        pass
+    return out
+
+
+def _fetch_knaben_results(query_str, headers, offset=0, size=100, timeout=4.2):
+    """Shared Knaben API fetch used by both primary and smart-fallback waves."""
+    out = []
+    try:
+        body = json.dumps({
+            "query": query_str,
+            "size": size,
+            "from": max(0, int(offset or 0)),
+            "order_by": "seeders",
+            "order_direction": "desc",
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.knaben.org/v1",
+            data=body,
+            headers={**headers, "Content-Type": "application/json"},
+        )
+        with _urlopen_proxied(req, timeout=timeout) as r:
+            data = json.loads(_read_resp(r, _MAX_HTTP_READ_BYTES))
+        for row in (data.get("hits") or [])[:size]:
+            name = str(row.get("title") or "").strip()
+            mag = str(row.get("magnetUrl") or "").strip()
+            ih = str(row.get("hash") or "").strip()
+            if not mag and _is_valid_infohash(ih):
+                mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}"
+            if name and mag and _is_safe_result_link(mag):
+                out.append({
+                    "name": name,
+                    "magnet": mag,
+                    "info_hash": ih.lower() if _is_valid_infohash(ih) else _extract_hash_from_uri(mag),
+                    "size": int(row.get("bytes") or 0),
+                    "seeders": int(row.get("seeders") or 0),
+                    "leechers": int(row.get("peers") or 0),
+                    "source": "Knaben",
+                })
+    except Exception:
+        pass
+    return out
+
+
 class _TorrentLinkParser(HTMLParser):
     """Safe linear-time HTML parser for extracting magnet and .torrent links without ReDoS."""
 
@@ -100,33 +170,7 @@ class SearchCoreMixin:
                 return _read_resp(resp, _MAX_HTTP_READ_BYTES)
 
             def _fetch_apibay():
-                out = []
-                try:
-                    req = urllib.request.Request(f"https://apibay.org/q.php?q={enc}", headers=ua)
-                    with _urlopen_proxied(req, timeout=3.8) as r:
-                        raw = _read_text(r).lstrip()
-                    if not raw.startswith(("[", "{")):
-                        return out
-                    data = json.loads(raw)
-                    if isinstance(data, list):
-                        for row in data[:100]:
-                            ih = str(row.get("info_hash") or "").strip()
-                            name = str(row.get("name") or "").strip()
-                            if not _is_valid_infohash(ih) or not name:
-                                continue
-                            mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}"
-                            out.append({
-                                "name": name,
-                                "magnet": mag,
-                                "info_hash": ih.lower(),
-                                "size": int(row.get("size") or 0),
-                                "seeders": int(row.get("seeders") or 0),
-                                "leechers": int(row.get("leechers") or 0),
-                                "source": "APIBay",
-                            })
-                except Exception:
-                    pass
-                return out
+                return _fetch_apibay_results(enc, ua, timeout=3.8, limit=100)
 
             def _fetch_archive(page=1):
                 out = []
@@ -318,37 +362,7 @@ class SearchCoreMixin:
                 return out
 
             def _fetch_knaben(offset=0):
-                out = []
-                try:
-                    body = json.dumps({
-                        "query": q,
-                        "size": 100,
-                        "from": max(0, int(offset or 0)),
-                        "order_by": "seeders",
-                        "order_direction": "desc",
-                    }).encode("utf-8")
-                    req = urllib.request.Request("https://api.knaben.org/v1", data=body, headers={**ua, "Content-Type": "application/json"})
-                    with _urlopen_proxied(req, timeout=4.2) as r:
-                        data = json.loads(_read_text(r))
-                    for row in (data.get("hits") or [])[:100]:
-                        name = str(row.get("title") or "").strip()
-                        mag = str(row.get("magnetUrl") or "").strip()
-                        ih = str(row.get("hash") or "").strip()
-                        if not mag and _is_valid_infohash(ih):
-                            mag = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(name, safe='')}"
-                        if name and mag and _is_safe_result_link(mag):
-                            out.append({
-                                "name": name,
-                                "magnet": mag,
-                                "info_hash": ih.lower() if _is_valid_infohash(ih) else _extract_hash_from_uri(mag),
-                                "size": int(row.get("bytes") or 0),
-                                "seeders": int(row.get("seeders") or 0),
-                                "leechers": int(row.get("peers") or 0),
-                                "source": "Knaben",
-                            })
-                except Exception:
-                    pass
-                return out
+                return _fetch_knaben_results(q, ua, offset=offset, size=100, timeout=4.2)
 
             customs = list(self.settings.get("custom_search_urls") or [])
             by_src = {
@@ -532,42 +546,11 @@ class SearchCoreMixin:
                 if len(filtered) >= 6:
                     break
                 alt_enc = urllib.parse.quote(alt_q, safe="")
-                def _fb_knaben(aq=alt_q):
-                    out = []
-                    try:
-                        body = json.dumps({"query": aq, "size": 60, "from": 0, "order_by": "seeders", "order_direction": "desc"}).encode("utf-8")
-                        req = urllib.request.Request("https://api.knaben.org/v1", data=body, headers={**ua_fb, "Content-Type": "application/json"})
-                        with _urlopen_proxied(req, timeout=3.5) as r:
-                            data = json.loads(_read_resp(r, _MAX_HTTP_READ_BYTES))
-                        for row in (data.get("hits") or [])[:60]:
-                            nm = str(row.get("title") or "").strip()
-                            mg = str(row.get("magnetUrl") or "").strip()
-                            ih = str(row.get("hash") or "").strip()
-                            if not mg and _is_valid_infohash(ih):
-                                mg = f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(nm, safe='')}"
-                            if nm and mg and _is_safe_result_link(mg):
-                                out.append({"name": nm, "magnet": mg, "info_hash": ih.lower() if _is_valid_infohash(ih) else _extract_hash_from_uri(mg), "size": int(row.get("bytes") or 0), "seeders": int(row.get("seeders") or 0), "leechers": int(row.get("peers") or 0), "source": "Knaben"})
-                    except Exception:
-                        pass
-                    return out
-                def _fb_apibay(ae=alt_enc):
-                    out = []
-                    try:
-                        req = urllib.request.Request(f"https://apibay.org/q.php?q={ae}", headers=ua_fb)
-                        with _urlopen_proxied(req, timeout=3.5) as r:
-                            raw = _read_resp(r, _MAX_HTTP_READ_BYTES).lstrip()
-                        if raw.startswith(("[", "{")):
-                            data = json.loads(raw)
-                            if isinstance(data, list):
-                                for row in data[:60]:
-                                    ih = str(row.get("info_hash") or "").strip()
-                                    nm = str(row.get("name") or "").strip()
-                                    if _is_valid_infohash(ih) and nm:
-                                        out.append({"name": nm, "magnet": f"magnet:?xt=urn:btih:{ih}&dn={urllib.parse.quote(nm, safe='')}", "info_hash": ih.lower(), "size": int(row.get("size") or 0), "seeders": int(row.get("seeders") or 0), "leechers": int(row.get("leechers") or 0), "source": "APIBay"})
-                    except Exception:
-                        pass
-                    return out
-                fb_wave = [_fb_knaben, _fb_apibay, (lambda ae=alt_enc: fetch_bitsearch(ae, ua_fb, page=1, limit=50))]
+                fb_wave = [
+                    (lambda aq=alt_q: _fetch_knaben_results(aq, ua_fb, offset=0, size=60, timeout=3.5)),
+                    (lambda ae=alt_enc: _fetch_apibay_results(ae, ua_fb, timeout=3.5, limit=60)),
+                    (lambda ae=alt_enc: fetch_bitsearch(ae, ua_fb, page=1, limit=50)),
+                ]
                 filtered = run_parallel_wave(pool, fb_wave, sess, _filter_sort, need)
 
         with slock:

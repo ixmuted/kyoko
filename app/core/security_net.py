@@ -47,7 +47,7 @@ def _is_ip_allowed_for_policy(ip, allow_lan=False, allow_loopback=False):
         return bool(allow_lan)
     return not _is_non_public_ip(uip)
 
-def validate_safe_external_url(url, allow_lan=False, allow_loopback=False, blocked_ports=None):
+def validate_safe_external_url(url, allow_lan=False, allow_loopback=False, blocked_ports=None, skip_dns_resolve=False):
     """Block file://, metadata, and non-public IPs unless explicitly scoped to LAN/loopback custom indexers."""
     raw = str(url or "").strip()
     if raw.lower().startswith("magnet:?"):
@@ -77,17 +77,7 @@ def validate_safe_external_url(url, allow_lan=False, allow_loopback=False, block
             return False, "", "Blocked loopback request targeting Kyoko's own port (SSRF protection)."
     except OSError:
         pass
-    try:
-        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
-        if not infos:
-            return False, "", "Could not resolve hostname (SSRF protection)."
-        for info in infos:
-            ip = ipaddress.ip_address(info[4][0])
-            if not _is_ip_allowed_for_policy(ip, allow_lan=allow_lan, allow_loopback=allow_loopback):
-                return False, "", f"Blocked non-public IP address ({ip}) by SSRF guard."
-            if _unwrap_ip(ip).is_loopback and port in bports:
-                return False, "", "Blocked loopback request targeting Kyoko's own port (SSRF protection)."
-    except socket.gaierror:
+    if skip_dns_resolve:
         try:
             ip = ipaddress.ip_address(host)
             if not _is_ip_allowed_for_policy(ip, allow_lan=allow_lan, allow_loopback=allow_loopback):
@@ -95,9 +85,29 @@ def validate_safe_external_url(url, allow_lan=False, allow_loopback=False, block
             if _unwrap_ip(ip).is_loopback and port in bports:
                 return False, "", "Blocked loopback request targeting Kyoko's own port (SSRF protection)."
         except ValueError:
-            return False, "", "Could not resolve hostname (SSRF protection)."
-    except Exception as e:
-        return False, "", f"Invalid URL: {e}"
+            pass
+    else:
+        try:
+            infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+            if not infos:
+                return False, "", "Could not resolve hostname (SSRF protection)."
+            for info in infos:
+                ip = ipaddress.ip_address(info[4][0])
+                if not _is_ip_allowed_for_policy(ip, allow_lan=allow_lan, allow_loopback=allow_loopback):
+                    return False, "", f"Blocked non-public IP address ({ip}) by SSRF guard."
+                if _unwrap_ip(ip).is_loopback and port in bports:
+                    return False, "", "Blocked loopback request targeting Kyoko's own port (SSRF protection)."
+        except socket.gaierror:
+            try:
+                ip = ipaddress.ip_address(host)
+                if not _is_ip_allowed_for_policy(ip, allow_lan=allow_lan, allow_loopback=allow_loopback):
+                    return False, "", f"Blocked non-public IP ({ip}) by SSRF guard."
+                if _unwrap_ip(ip).is_loopback and port in bports:
+                    return False, "", "Blocked loopback request targeting Kyoko's own port (SSRF protection)."
+            except ValueError:
+                return False, "", "Could not resolve hostname (SSRF protection)."
+        except Exception as e:
+            return False, "", f"Invalid URL: {e}"
     return True, raw, ""
 
 def _resolve_pinned_public_ip(host, port, allow_lan=False, allow_loopback=False):
@@ -134,6 +144,7 @@ def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5, proxy
                 raise urllib.error.URLError("SOCKS proxy requires PySocks (fail-closed).")
         proxy_parsed = p
 
+    use_remote_dns = proxy_parsed is not None and (proxy_parsed.scheme or "").lower() in ("socks5h", "socks4a")
     initial_origin = None
     started_local = False
     for hop in range(max_redirects + 1):
@@ -144,6 +155,7 @@ def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5, proxy
             allow_lan=hop_lan,
             allow_loopback=hop_loop,
             blocked_ports=blocked_ports,
+            skip_dns_resolve=use_remote_dns,
         )
         if not ok:
             raise urllib.error.URLError(err or "Blocked URL")
@@ -154,11 +166,17 @@ def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5, proxy
         port = parsed.port or (443 if scheme == "https" else 80)
         if hop == 0:
             initial_origin = (host, port)
-            try:
-                _p_ip, _ = _resolve_pinned_public_ip(host, port, allow_lan=hop_lan, allow_loopback=hop_loop)
-                started_local = _is_non_public_ip(ipaddress.ip_address(_p_ip))
-            except Exception:
-                started_local = False
+            if use_remote_dns:
+                try:
+                    started_local = _is_non_public_ip(ipaddress.ip_address(host))
+                except ValueError:
+                    started_local = False
+            else:
+                try:
+                    _p_ip, _ = _resolve_pinned_public_ip(host, port, allow_lan=hop_lan, allow_loopback=hop_loop)
+                    started_local = _is_non_public_ip(ipaddress.ip_address(_p_ip))
+                except Exception:
+                    started_local = False
         elif started_local and (host, port) != initial_origin:
             raise urllib.error.URLError("Blocked cross-host redirect from local/LAN custom indexer (SSRF protection).")
         target = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
@@ -361,24 +379,48 @@ def panic_wipe_traces():
     return {"ok": True, "wiped": removed}
 
 
+_AT_REST_KEY_LOCK = threading.Lock()
+
+
 def _get_or_create_at_rest_key():
     """Load or generate a machine-local 256-bit AES-GCM key atomically with 0600 permissions."""
     key_path = Path(CONFIG.get("AES_KEY_FILE") or (Path(CONFIG["STATE_DIR"]) / "security" / "keys" / ".kyoko_aes256.key"))
-    _ensure_private_dir(str(key_path.parent))
-    try:
-        if key_path.is_file() and not key_path.is_symlink():
+    with _AT_REST_KEY_LOCK:
+        _ensure_private_dir(str(key_path.parent))
+        if key_path.is_symlink():
+            raise OSError(f"Refusing to use symlinked at-rest key file: {key_path}")
+        if key_path.is_file():
             raw = key_path.read_bytes()
             if len(raw) == 32:
                 _chmod_private(key_path, 0o600)
                 return raw
-    except OSError:
-        pass
-    key = os.urandom(32)
-    try:
-        _atomic_write_private(str(key_path), key)
-    except OSError:
-        pass
-    return key
+        key = os.urandom(32)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_BINARY"):
+            flags |= os.O_BINARY
+        try:
+            fd = os.open(str(key_path), flags, 0o600)
+        except FileExistsError:
+            if key_path.is_symlink():
+                raise OSError(f"Refusing to use symlinked at-rest key file: {key_path}")
+            raw = key_path.read_bytes()
+            if len(raw) == 32:
+                _chmod_private(key_path, 0o600)
+                return raw
+            raise OSError(f"Existing at-rest key file has invalid length ({len(raw)} bytes): {key_path}")
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(key)
+                fh.flush()
+                os.fsync(fh.fileno())
+            _chmod_private(key_path, 0o600)
+        except Exception:
+            try:
+                os.unlink(str(key_path))
+            except OSError:
+                pass
+            raise
+        return key
 
 
 def encrypt_secret_at_rest(plaintext: str) -> str:
