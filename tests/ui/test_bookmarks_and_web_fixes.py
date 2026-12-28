@@ -159,6 +159,68 @@ class TestBookmarksAndWebFixes(unittest.TestCase):
         lib_sheet = (root / "android/app/src/main/java/com/kyoko/app/ui/screens/library/LibraryDetailSheet.kt").read_text(encoding="utf-8")
         self.assertIn('if (isBookmarkedInLibrary) "Remove bookmark" else "Bookmark"', lib_sheet)
 
+    def test_deleting_bookmark_preserves_normal_history_and_vice_versa(self):
+        from pathlib import Path
+        with patch("app.engine.manager.save_history"):
+            mgr = self._make_manager()
+            mgr.logs = []
+            ih = "fedcba9876543210fedcba9876543210fedcba98"
+            mag = f"magnet:?xt=urn:btih:{ih}&dn=Debian+ISO"
+
+            # Create both a normal completed history entry and a bookmark for the same info_hash
+            mgr._record_history({
+                "id": "job_deb1",
+                "name": "Debian ISO",
+                "category": "Default",
+                "info_hash": ih,
+                "magnet": mag,
+                "source_uri": mag,
+                "total_bytes": 8192,
+                "done_bytes": 8192,
+            }, event="complete")
+            r_bm = mgr.toggle_bookmark(name="Debian ISO", magnet=mag, info_hash=ih, size=8192, source="Search")
+            self.assertTrue(r_bm["ok"] and r_bm["bookmarked"])
+            bm_id = r_bm["id"]
+
+            # Deleting the bookmark by ID must keep the normal history entry intact
+            mgr.delete_history_entry(bm_id)
+            self.assertEqual(mgr.get_history(status="bookmarked")["items"], [])
+            all_items = mgr.get_history(status="all")["items"]
+            self.assertEqual(len(all_items), 1)
+            self.assertEqual(all_items[0]["id"], "job_deb1")
+            self.assertFalse(all_items[0]["bookmarked"])
+
+            # Re-bookmark, then delete the normal history entry — bookmark must survive
+            r_bm2 = mgr.toggle_bookmark(name="Debian ISO", magnet=mag, info_hash=ih, size=8192, source="Library")
+            self.assertTrue(r_bm2["ok"] and r_bm2["bookmarked"])
+            mgr.delete_history_entry("job_deb1")
+            self.assertEqual(mgr.get_history(status="all")["items"], [])
+            self.assertEqual(len(mgr.get_history(status="bookmarked")["items"]), 1)
+
+            # Re-add normal history entry and clear_history() — bookmark must survive
+            mgr._record_history({
+                "id": "job_deb2",
+                "name": "Debian ISO",
+                "category": "Default",
+                "info_hash": ih,
+                "magnet": mag,
+                "source_uri": mag,
+                "total_bytes": 8192,
+                "done_bytes": 8192,
+            }, event="complete")
+            mgr.clear_history()
+            self.assertEqual(mgr.get_history(status="all")["items"], [])
+            self.assertEqual(len(mgr.get_history(status="bookmarked")["items"]), 1)
+
+        # Android Kotlin & Rust regression guards
+        root = Path(__file__).resolve().parents[2]
+        dialogs_kt = (root / "android/app/src/main/java/com/kyoko/app/ui/KyokoAppDialogs.kt").read_text(encoding="utf-8")
+        self.assertIn('val nonBookmarks = doomed.filterNot { it.status.equals("bookmarked", ignoreCase = true) }', dialogs_kt)
+        self.assertIn('!h.status.equals("bookmarked", ignoreCase = true)', dialogs_kt)
+        uniffi_rs = (root / "android/rust/src/uniffi_api.rs").read_text(encoding="utf-8")
+        self.assertIn('hist.retain(|h| h.status == "bookmarked")', uniffi_rs)
+        self.assertIn('hist.retain(|h| h.status == "bookmarked" || h.finished_at < cutoff)', uniffi_rs)
+
 
 if __name__ == "__main__":
     unittest.main()

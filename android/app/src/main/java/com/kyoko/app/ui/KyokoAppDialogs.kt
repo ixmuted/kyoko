@@ -248,9 +248,10 @@ internal fun KyokoAppConfirmDialogs(
     showToast: (String, Boolean) -> Unit,
 ) {
     pendingHistoryDelete?.takeIf { it.isNotEmpty() }?.let { doomed ->
-        val anyFiles = doomed.any { contentOf(it.jobDir, it.name) != null }
-        val allBookmarks = doomed.all { it.status.equals("bookmarked", ignoreCase = true) }
-        val anySeeding = doomed.any {
+        val nonBookmarks = doomed.filterNot { it.status.equals("bookmarked", ignoreCase = true) }
+        val anyFiles = nonBookmarks.any { contentOf(it.jobDir, it.name) != null }
+        val allBookmarks = nonBookmarks.isEmpty()
+        val anySeeding = nonBookmarks.any {
             liveJobFor(it.infoHash)?.status.equals("seeding", ignoreCase = true) == true ||
                 it.status.equals("seeding", ignoreCase = true)
         }
@@ -276,7 +277,7 @@ internal fun KyokoAppConfirmDialogs(
             danger = true,
             checkboxLabel = when {
                 !anyFiles -> null
-                doomed.any { it.category == "Uploads" } -> "Also delete the files, including your own originals"
+                nonBookmarks.any { it.category == "Uploads" } -> "Also delete the files, including your own originals"
                 else -> "Also delete downloaded files"
             },
             onDismiss = onDismissHistoryDelete,
@@ -284,7 +285,7 @@ internal fun KyokoAppConfirmDialogs(
                 onDismissHistoryDelete()
                 actions.runBusy(doomed.map { it.id }) {
                     var failed = 0
-                    doomed.forEach { entry ->
+                    nonBookmarks.forEach { entry ->
                         val root = contentOf(entry.jobDir, entry.name)
                         liveJobFor(entry.infoHash)?.let { client.removeJob(it.id, deleteFiles) }
                         if (deleteFiles && root != null) {
@@ -298,16 +299,26 @@ internal fun KyokoAppConfirmDialogs(
                         }
                     }
                     val ids = doomed.map { it.id }.toSet()
-                    val hashes = doomed.map { it.infoHash.lowercase() }.filter { it.isNotBlank() }.toSet()
+                    val nonBmHashes = nonBookmarks
+                        .map { it.infoHash.lowercase() }
+                        .filter { it.isNotBlank() }
+                        .toSet()
                     val matching = client.listHistory()
-                        .filter { it.id in ids || it.infoHash.lowercase() in hashes }
+                        .filter { h ->
+                            h.id in ids || (
+                                !h.status.equals("bookmarked", ignoreCase = true) &&
+                                    h.infoHash.lowercase() in nonBmHashes
+                                )
+                        }
                         .map { it.id }
-                    delay(350)
+                    if (nonBookmarks.isNotEmpty()) {
+                        delay(350)
+                    }
                     client.deleteHistoryItems(matching)
                     var updatedUploads: List<UploadRecordUi>? = null
-                    if (deleteFiles && hashes.isNotEmpty()) {
+                    if (deleteFiles && nonBmHashes.isNotEmpty()) {
                         val danglingUploadIds = client.listUploads()
-                            .filter { it.infoHash.lowercase() in hashes }
+                            .filter { it.infoHash.lowercase() in nonBmHashes }
                             .map { it.id }
                         if (danglingUploadIds.isNotEmpty()) {
                             client.removeUploads(danglingUploadIds)

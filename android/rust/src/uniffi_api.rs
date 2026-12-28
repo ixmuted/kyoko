@@ -772,9 +772,13 @@ impl KyokoCore {
         {
             let mut hist = self.engine.history.write();
             for h in hist.iter_mut() {
-                if h.id == entry_id || (!h.info_hash.is_empty() && h.info_hash.eq_ignore_ascii_case(&entry_id)) {
+                if h.id == entry_id
+                    || (h.status != "bookmarked"
+                        && !h.info_hash.is_empty()
+                        && h.info_hash.eq_ignore_ascii_case(&entry_id))
+                {
                     h.name = cleaned.clone();
-                    if !h.info_hash.is_empty() {
+                    if h.status != "bookmarked" && !h.info_hash.is_empty() {
                         matched_hash = h.info_hash.clone();
                     }
                     updated = true;
@@ -826,7 +830,7 @@ impl KyokoCore {
         let cutoff = now.saturating_sub(hours.saturating_mul(3600));
         let mut hist = self.engine.history.write();
         let before = hist.len();
-        hist.retain(|h| h.finished_at < cutoff);
+        hist.retain(|h| h.status == "bookmarked" || h.finished_at < cutoff);
         let removed = before.saturating_sub(hist.len()) as u32;
         self.engine.save_history_if_persistent(&hist);
         let mut res = ActionResult::success(format!("Cleared {removed} recent item(s)"));
@@ -836,9 +840,10 @@ impl KyokoCore {
 
     pub fn clear_history(&self) -> ActionResult {
         let mut hist = self.engine.history.write();
-        let n = hist.len() as u32;
-        hist.clear();
-        self.engine.save_history_if_persistent(&[]);
+        let before = hist.len();
+        hist.retain(|h| h.status == "bookmarked");
+        let n = before.saturating_sub(hist.len()) as u32;
+        self.engine.save_history_if_persistent(&hist);
         let mut res = ActionResult::success("Library cleared");
         res.count = n;
         res
