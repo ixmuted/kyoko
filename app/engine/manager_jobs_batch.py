@@ -467,6 +467,7 @@ class JobsBatchMixin:
                 if job_id in self.jobs:
                     self.jobs[job_id].update(
                         status="paused",
+                        user_paused=True,
                         paused_by_battery=False,
                         battery_override=False,
                         dl_speed=0,
@@ -523,6 +524,7 @@ class JobsBatchMixin:
                     self.jobs[job_id].update(
                         gid=new_gid,
                         status="resolving",
+                        user_paused=False,
                         paused_by_battery=False,
                         battery_override=bool(low_bat),
                         error="",
@@ -535,6 +537,7 @@ class JobsBatchMixin:
                 if job_id in self.jobs:
                     self.jobs[job_id].update(
                         status="downloading",
+                        user_paused=False,
                         paused_by_battery=False,
                         battery_override=bool(low_bat),
                         error="",
@@ -566,6 +569,7 @@ class JobsBatchMixin:
                     if j.get("status") in ("resolving", "downloading", "queued", "seeding"):
                         j.update(
                             status="paused",
+                            user_paused=True,
                             paused_by_battery=False,
                             battery_override=False,
                             dl_speed=0,
@@ -607,6 +611,7 @@ class JobsBatchMixin:
                 for j in self.jobs.values():
                     if j.get("status") == "paused":
                         j["status"] = "downloading"
+                        j["user_paused"] = False
                         j["paused_by_battery"] = False
                         if low_bat:
                             j["battery_override"] = True

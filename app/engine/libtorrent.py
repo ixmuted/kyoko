@@ -243,10 +243,13 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         try:
             tf = getattr(self._lt, "torrent_flags", None)
             am = getattr(tf, "auto_managed", None) if tf is not None else None
+            pf = getattr(tf, "paused", None) if tf is not None else None
             if am is not None and hasattr(handle, "unset_flags"):
                 handle.unset_flags(am)
             elif hasattr(handle, "auto_managed"):
                 handle.auto_managed(False)
+            if pf is not None and hasattr(handle, "set_flags"):
+                handle.set_flags(pf)
         except Exception as e:
             if self._is_invalid_handle_err(e):
                 return False
@@ -698,6 +701,10 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
                 raise RuntimeError(f"GID {params[0]} is not found")
             if hasattr(h, "resume"):
                 try:
+                    tf = getattr(self._lt, "torrent_flags", None)
+                    pf = getattr(tf, "paused", None) if tf is not None else None
+                    if pf is not None and hasattr(h, "unset_flags"):
+                        h.unset_flags(pf)
                     h.resume()
                     self._check_missing_files_and_recheck(
                         params[0], h, self._get_files(params[0]), False, force=True
@@ -711,9 +718,21 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
             return params[0]
         if method == "aria2.unpauseAll":
             with self._lock:
+                handles = list(self._handles.values())
                 fb = self._http_fallback
             if self.session and hasattr(self.session, "resume"):
                 self.session.resume()
+            tf = getattr(self._lt, "torrent_flags", None)
+            pf = getattr(tf, "paused", None) if tf is not None else None
+            for h in handles:
+                if self._handle_is_valid(h):
+                    try:
+                        if pf is not None and hasattr(h, "unset_flags"):
+                            h.unset_flags(pf)
+                        if hasattr(h, "resume"):
+                            h.resume()
+                    except Exception:
+                        pass
             if fb is not None:
                 try:
                     fb.rpc("aria2.unpauseAll")

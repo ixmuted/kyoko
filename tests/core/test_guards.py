@@ -110,7 +110,8 @@ class GuardsAndUploadsTest(unittest.TestCase):
 
             promoted = guards.consume_upload_batch(bid, td)
             self.assertTrue(os.path.isfile(promoted))
-            self.assertTrue(promoted.endswith("_movie.mkv"))
+            self.assertEqual(os.path.basename(promoted), "movie.mkv")
+            self.assertEqual(os.path.dirname(os.path.dirname(promoted)), td)
             self.assertFalse(os.path.exists(bdir))
             self.assertFalse(os.path.exists(old_dir))
 

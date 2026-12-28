@@ -326,6 +326,15 @@ def _state_to_aria2(st):
     states = getattr(st, "state", None)
     if getattr(st, "paused", False):
         return "paused"
+    if _lt is not None:
+        try:
+            tf = getattr(_lt, "torrent_flags", None)
+            pf = getattr(tf, "paused", None) if tf is not None else None
+            st_flags = getattr(st, "flags", None)
+            if pf is not None and st_flags is not None and (int(st_flags) & int(pf)):
+                return "paused"
+        except Exception:
+            pass
     err = getattr(st, "error", "")
     if err:
         return "error"

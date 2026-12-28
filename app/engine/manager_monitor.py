@@ -532,7 +532,15 @@ class MonitorMixin(SnapshotStorageMixin):
                         job["dl_speed"] = 0
                         job["eta"] = None
 
-                    if is_seeding_now:
+                    if job.get("user_paused") and status != "error":
+                        job["status"] = "paused"
+                        job["dl_speed"] = 0
+                        job["ul_speed"] = 0
+                        job["eta"] = None
+                        job["indeterminate"] = False
+                        if status == "active":
+                            pause_completed_seed = True
+                    elif is_seeding_now:
                         job["status"] = "seeding"
                         job["indeterminate"] = False
                         seed_start = float(job.get("seed_started_at") or job.get("created_at") or time.time())

@@ -428,7 +428,9 @@ def consume_upload_batch(upload_batch, up_base):
     digest = h.hexdigest()[:12]
     os.makedirs(up_base, exist_ok=True)
     if len(files) == 1:
-        dest = os.path.join(up_base, f"{digest}_{files[0]}")
+        item_dir = os.path.join(up_base, digest)
+        os.makedirs(item_dir, exist_ok=True)
+        dest = os.path.join(item_dir, files[0])
         if not os.path.isfile(dest):
             shutil.move(os.path.join(batch_dir, files[0]), dest)
         shutil.rmtree(batch_dir, ignore_errors=True)

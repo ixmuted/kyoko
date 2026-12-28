@@ -383,7 +383,9 @@ class HistoryUploadsMixin:
                 fn = sanitize_filename(os.path.basename(str(uf.get("name") or "file.bin")))
                 raw = base64.b64decode(str(uf.get("content_b64") or ""))
                 digest = hashlib.sha256(raw).hexdigest()[:12]
-                dest = os.path.join(up_base, f"{digest}_{fn}")
+                item_dir = os.path.join(up_base, digest)
+                os.makedirs(item_dir, exist_ok=True)
+                dest = os.path.join(item_dir, fn)
                 if not os.path.isfile(dest):
                     with open(dest, "wb") as f:
                         f.write(raw)
@@ -653,6 +655,12 @@ class HistoryUploadsMixin:
                         shutil.rmtree(sp, ignore_errors=True)
                     else:
                         os.remove(sp)
+                        parent_dir = os.path.dirname(os.path.realpath(sp))
+                        if parent_dir != up_base and parent_dir.startswith(up_base + os.sep):
+                            try:
+                                os.rmdir(parent_dir)
+                            except OSError:
+                                pass
                 except OSError:
                     pass
         save_uploads(kept)

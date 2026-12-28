@@ -201,7 +201,7 @@ fun CreateTorrentCard(
 
         M3ETextField(
             value = customName,
-            onValueChange = { customName = it },
+            onValueChange = { customName = it.take(120) },
             label = "Torrent name (optional)",
             placeholder = "Defaults to folder or file name",
         )
