@@ -535,20 +535,19 @@ HISTORY_JS = r"""
     var opts = CLEAR_RANGES.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === 'all' ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
     var ok = await dialog({
       title: 'Clear history', danger: true, confirm: 'Clear history',
-      text: 'Choose how much of your library to remove. Downloaded files stay on disk.',
+      text: 'Choose how much of your library (including bookmarks) to remove. Downloaded files stay on disk.',
       html: '<div class="field"><label for="clrRange">Time range</label><select id="clrRange">' + opts + '</select></div>' +
         '<div class="field" id="clrTypeWrap"><label for="clearConfirmIn">Type CLEAR to confirm</label><input id="clearConfirmIn" class="input mono" placeholder="CLEAR" autocomplete="off"></div>',
       onOpen: function (card) {
-        var rs = card.querySelector('#clrRange'), inp = card.querySelector('#clearConfirmIn'), wrap = card.querySelector('#clrTypeWrap'), btn = card.querySelector('.modal-actions .danger');
+        var rs = card.querySelector('#clrRange'), inp = card.querySelector('#clearConfirmIn'), btn = card.querySelector('.modal-actions .danger');
         function sync() {
           range = rs.value; typed = inp.value.trim();
-          wrap.classList.toggle('hidden', range !== 'all');
-          if (btn) btn.disabled = range === 'all' && typed !== 'CLEAR';
+          if (btn) btn.disabled = typed.toUpperCase() !== 'CLEAR';
         }
         rs.addEventListener('change', sync); inp.addEventListener('input', sync); sync();
       }
     });
-    if (!ok || (range === 'all' && typed !== 'CLEAR')) return;
+    if (!ok || typed.toUpperCase() !== 'CLEAR') return;
     var now = Date.now() / 1000, r;
     if (range === 'all') r = await act('clear_history', {});
     else {

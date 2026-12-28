@@ -9,12 +9,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
+import com.kyoko.app.ui.components.KyokoConfirmDialog
 import com.kyoko.app.ui.components.M3EActionTile
 import com.kyoko.app.ui.components.M3ECardGroup
 import com.kyoko.app.ui.components.M3EPillButton
@@ -29,6 +34,28 @@ fun ClearRangeDialog(
     if (!visible) return
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
+    var pendingChoice by remember(visible) { mutableStateOf<Pair<Long, String>?>(null) }
+
+    pendingChoice?.let { (hours, label) ->
+        KyokoConfirmDialog(
+            title = "Clear $label?",
+            body = if (hours <= 0L) {
+                "All library entries and bookmarks will be permanently removed. Downloaded files stay on disk."
+            } else {
+                "Entries (including bookmarks) from the ${label.lowercase()} will be permanently removed. Downloaded files stay on disk."
+            },
+            confirmLabel = "Clear",
+            danger = true,
+            requiredTypeWord = "CLEAR",
+            onDismiss = { pendingChoice = null },
+            onConfirm = {
+                pendingChoice = null
+                onDismiss()
+                onClearRange(hours)
+            },
+        )
+        return
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -41,7 +68,7 @@ fun ClearRangeDialog(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("Clear Library History", style = typo.sheetTitle, color = palette.inkPrimary)
-            Text("Remove recorded transfer entries by timeframe.", style = typo.body, color = palette.inkSecondary)
+            Text("Remove recorded transfer entries and bookmarks by timeframe.", style = typo.body, color = palette.inkSecondary)
 
             M3ECardGroup {
                 M3EActionTile(
@@ -49,42 +76,30 @@ fun ClearRangeDialog(
                     icon = KyokoIconName.History,
                     index = 0,
                     count = 4,
-                    onClick = {
-                        onDismiss()
-                        onClearRange(1L)
-                    },
+                    onClick = { pendingChoice = 1L to "Last hour" },
                 )
                 M3EActionTile(
                     title = "Last 24 hours",
                     icon = KyokoIconName.History,
                     index = 1,
                     count = 4,
-                    onClick = {
-                        onDismiss()
-                        onClearRange(24L)
-                    },
+                    onClick = { pendingChoice = 24L to "Last 24 hours" },
                 )
                 M3EActionTile(
                     title = "Last 7 days",
                     icon = KyokoIconName.History,
                     index = 2,
                     count = 4,
-                    onClick = {
-                        onDismiss()
-                        onClearRange(168L)
-                    },
+                    onClick = { pendingChoice = 168L to "Last 7 days" },
                 )
                 M3EActionTile(
                     title = "All time",
-                    subtitle = "Clears entire local history ledger",
+                    subtitle = "Clears entire local history ledger & bookmarks",
                     icon = KyokoIconName.Trash,
                     danger = true,
                     index = 3,
                     count = 4,
-                    onClick = {
-                        onDismiss()
-                        onClearRange(0L)
-                    },
+                    onClick = { pendingChoice = 0L to "All time" },
                 )
             }
 
