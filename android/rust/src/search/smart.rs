@@ -481,8 +481,6 @@ pub fn smart_matches(text: &str, plan: &SmartQueryPlan) -> bool {
         leechers: 0,
         source: String::new(),
         category: String::new(),
-        date: String::new(),
-        verified: false,
     };
     score_result_relevance(&dummy, plan) > 0.0
 }
