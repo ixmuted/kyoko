@@ -292,7 +292,7 @@ fun RenameHistoryDialog(
                     if (isBm) {
                         "Updates the display name of this saved bookmark."
                     } else {
-                        "Updates the display name in your library. Downloaded files on disk are not renamed."
+                        "Renames this entry and its file or folder on disk."
                     },
                     style = typo.caption,
                     color = palette.inkMuted,

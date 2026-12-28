@@ -296,21 +296,97 @@ class HistoryUploadsMixin:
         _mgr_call('save_history', snap)
         return {"ok": True, "bookmarked": True, "id": entry["id"], "entry": entry}
 
+    @staticmethod
+    def _safe_rename_on_disk(save_path, old_name, new_name, protected_roots=()):
+        """Rename the file or folder for an entry on disk inside its own parent directory.
+
+        Returns (new_save_path_or_none, renamed_bool, error_or_none).
+        """
+        sp = str(save_path or "").strip()
+        if not sp or "\x00" in sp or not new_name or new_name in (".", "..") or "/" in new_name or "\\" in new_name:
+            return None, False, None
+        if not os.path.lexists(sp) or os.path.islink(sp):
+            return None, False, None
+        prot = {os.path.realpath(r) for r in protected_roots if r}
+        src = None
+        is_self = False
+        if os.path.isfile(sp):
+            if os.path.realpath(sp) not in prot:
+                src, is_self = sp, True
+        elif os.path.isdir(sp):
+            if old_name and old_name not in (".", "..") and "/" not in old_name and "\\" not in old_name:
+                child = os.path.join(sp, old_name)
+                if os.path.lexists(child) and not os.path.islink(child):
+                    real_sp = os.path.realpath(sp)
+                    real_child = os.path.realpath(child)
+                    if (real_child == real_sp or real_child.startswith(real_sp + os.sep)) and real_child not in prot:
+                        src, is_self = child, False
+            if src is None and os.path.basename(os.path.normpath(sp)) == old_name and os.path.realpath(sp) not in prot:
+                src, is_self = sp, True
+        if not src:
+            return None, False, None
+        parent = os.path.dirname(os.path.abspath(src))
+        dst = os.path.join(parent, new_name)
+        if os.path.abspath(src) == os.path.abspath(dst):
+            return None, False, None
+        if os.path.lexists(dst):
+            return None, False, "A file or folder with that name already exists."
+        try:
+            os.rename(src, dst)
+        except OSError as exc:
+            return None, False, f"Could not rename file on disk: {exc}"
+        return (dst if is_self else sp), True, None
+
     def rename_history_entry(self, entry_id, new_name):
         eid = str(entry_id or "").strip()
         name = sanitize_display_name(new_name)
         if not eid or not name:
             return {"ok": False, "error": "Please enter a valid name."}
-        found = False
+        if name in (".", "..") or "/" in name or "\\" in name:
+            return {"ok": False, "error": "Name cannot contain slashes."}
+        with self.lock:
+            target = next((h for h in self.history if str(h.get("id")) == eid), None)
+            if not target:
+                return {"ok": False, "error": "History entry not found."}
+            is_bm = str(target.get("status") or "").lower() == "bookmarked"
+            old_name = str(target.get("name") or "")
+            save_path = str(target.get("save_path") or "")
+            ih = str(target.get("info_hash") or "").strip().lower()
+        new_sp, renamed, err = (None, False, None)
+        if not is_bm and save_path:
+            dl_dir = str((self.settings or {}).get("download_dir") or "")
+            new_sp, renamed, err = self._safe_rename_on_disk(save_path, old_name, name, (dl_dir,))
+            if err:
+                return {"ok": False, "error": err}
         with self.lock:
             for h in self.history:
-                if str(h.get("id")) == eid:
+                if str(h.get("id")) == eid or (
+                    not is_bm and ih and str(h.get("status") or "").lower() != "bookmarked"
+                    and str(h.get("info_hash") or "").strip().lower() == ih
+                ):
                     h["name"] = name
-                    found = True
-                    break
-            if found:
-                _mgr_call('save_history', self.history)
-        return {"ok": True, "name": name} if found else {"ok": False, "error": "History entry not found."}
+                    if new_sp:
+                        h["save_path"] = new_sp
+            _mgr_call('save_history', self.history)
+            if not is_bm and ih:
+                for j in self.jobs.values():
+                    if str(j.get("id")) == eid or str(j.get("info_hash") or "").strip().lower() == ih:
+                        j["name"] = name
+                        j["custom_name"] = True
+                        if new_sp:
+                            j["save_path"] = new_sp
+        if not is_bm and ih:
+            items = load_uploads()
+            changed = False
+            for u in items:
+                if str(u.get("info_hash") or "").strip().lower() == ih:
+                    u["name"] = name
+                    if new_sp and os.path.abspath(str(u.get("target_path") or "")) == os.path.abspath(save_path):
+                        u["target_path"] = new_sp
+                    changed = True
+            if changed:
+                save_uploads(items)
+        return {"ok": True, "name": name, "renamed_on_disk": renamed}
 
     def delete_history_entry(self, entry_id):
         with self.lock:
@@ -685,22 +761,43 @@ class HistoryUploadsMixin:
         name = sanitize_display_name(new_name)
         if not uid or not name:
             return {"ok": False, "error": "Please enter a valid name."}
+        if name in (".", "..") or "/" in name or "\\" in name:
+            return {"ok": False, "error": "Name cannot contain slashes."}
         items = load_uploads()
-        found = False
+        target = next((u for u in items if str(u.get("id")) == uid), None)
+        if not target:
+            return {"ok": False, "error": "Publication not found."}
+        old_name = str(target.get("name") or "")
+        tpath = str(target.get("target_path") or target.get("save_path") or "")
+        ih = str(target.get("info_hash") or "").strip().lower()
+        dl_dir = str((self.settings or {}).get("download_dir") or "")
+        new_tp, renamed, err = self._safe_rename_on_disk(tpath, old_name, name, (dl_dir,)) if tpath else (None, False, None)
+        if err:
+            return {"ok": False, "error": err}
         for u in items:
             if str(u.get("id")) == uid:
                 u["name"] = name
-                found = True
-                break
-        if not found:
-            return {"ok": False, "error": "Publication not found."}
+                if new_tp:
+                    if "target_path" in u:
+                        u["target_path"] = new_tp
+                    if "save_path" in u:
+                        u["save_path"] = new_tp
         save_uploads(items)
         with self.lock:
             for h in self.history:
-                if str(h.get("id")) == uid:
+                if str(h.get("id")) == uid or (ih and str(h.get("status") or "").lower() != "bookmarked" and str(h.get("info_hash") or "").strip().lower() == ih):
                     h["name"] = name
+                    if new_tp:
+                        h["save_path"] = new_tp
             _mgr_call('save_history', self.history)
-        return {"ok": True, "name": name}
+            if ih:
+                for j in self.jobs.values():
+                    if str(j.get("info_hash") or "").strip().lower() == ih:
+                        j["name"] = name
+                        j["custom_name"] = True
+                        if new_tp:
+                            j["save_path"] = new_tp
+        return {"ok": True, "name": name, "renamed_on_disk": renamed}
 
     def bulk_delete_uploads(self, upload_ids, delete_files=True):
         removed = 0

@@ -800,25 +800,153 @@ impl KyokoCore {
         if cleaned.is_empty() {
             return ActionResult::fail("Name cannot be empty.");
         }
+        if cleaned == "." || cleaned == ".." {
+            return ActionResult::fail("Invalid file name.");
+        }
         if cleaned.chars().count() > 120 {
             return ActionResult::fail("Name must be 120 characters or fewer.");
         }
         if cleaned.contains('/') || cleaned.contains('\\') {
             return ActionResult::fail("Name cannot contain slashes.");
         }
-        let mut matched_hash = String::new();
+
+        // Snapshot matching non-bookmark entry metadata before touching disk.
+        let hist_snap = {
+            let hist = self.engine.history.read();
+            hist.iter()
+                .find(|h| {
+                    h.id == entry_id
+                        || (h.status != "bookmarked"
+                            && !h.info_hash.is_empty()
+                            && h.info_hash.eq_ignore_ascii_case(&entry_id))
+                })
+                .cloned()
+        };
+        let is_bookmark = hist_snap
+            .as_ref()
+            .map(|h| h.status.eq_ignore_ascii_case("bookmarked"))
+            .unwrap_or(false);
+
+        let mut matched_hash = hist_snap
+            .as_ref()
+            .filter(|h| !is_bookmark && !h.info_hash.is_empty())
+            .map(|h| h.info_hash.to_ascii_lowercase())
+            .unwrap_or_default();
+
+        if matched_hash.is_empty() {
+            if let Some(jm) = self.engine.jobs.read().iter().find(|j| j.id == entry_id) {
+                if !jm.info_hash.is_empty() {
+                    matched_hash = jm.info_hash.to_ascii_lowercase();
+                }
+            }
+        }
+
+        // Rename actual file/folder on disk for non-bookmark entries when present.
+        let mut renamed_src: Option<PathBuf> = None;
+        let mut renamed_dst: Option<PathBuf> = None;
+        let mut renamed_job_dir: Option<String> = None;
+        if !is_bookmark {
+            let dl_root = self.engine.settings.read().download_dir.clone();
+            let dl_root_canon = std::fs::canonicalize(&dl_root).ok();
+            let staging_root_canon = self
+                .engine
+                .state_dir
+                .parent()
+                .map(|p| p.join("upload_staging"))
+                .and_then(|p| std::fs::canonicalize(p).ok());
+            let protected_roots: Vec<PathBuf> = [dl_root_canon, staging_root_canon]
+                .into_iter()
+                .flatten()
+                .collect();
+
+            let old_name = hist_snap
+                .as_ref()
+                .map(|h| h.name.clone())
+                .or_else(|| {
+                    self.engine
+                        .jobs
+                        .read()
+                        .iter()
+                        .find(|j| j.id == entry_id || (!matched_hash.is_empty() && j.info_hash.eq_ignore_ascii_case(&matched_hash)))
+                        .map(|j| j.name.clone())
+                })
+                .unwrap_or_default();
+
+            let job_dir_str = hist_snap
+                .as_ref()
+                .map(|h| h.job_dir.clone())
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    self.engine
+                        .uploads
+                        .read()
+                        .iter()
+                        .find(|u| !matched_hash.is_empty() && u.info_hash.eq_ignore_ascii_case(&matched_hash))
+                        .map(|u| u.target_path.clone())
+                        .filter(|s| !s.is_empty())
+                })
+                .or_else(|| {
+                    self.engine
+                        .jobs
+                        .read()
+                        .iter()
+                        .find(|j| j.id == entry_id || (!matched_hash.is_empty() && j.info_hash.eq_ignore_ascii_case(&matched_hash)))
+                        .map(|j| j.job_dir.clone())
+                        .filter(|s| !s.is_empty())
+                })
+                .unwrap_or_default();
+
+            let candidate = find_rename_target(&job_dir_str, &old_name, &protected_roots);
+            if let Some((src, is_self_path)) = candidate {
+                let Some(parent) = src.parent() else {
+                    return ActionResult::fail("Cannot determine parent folder for rename.");
+                };
+                let dst = parent.join(&cleaned);
+                if src != dst {
+                    if dst.exists() || std::fs::symlink_metadata(&dst).is_ok() {
+                        return ActionResult::fail("A file or folder with that name already exists.");
+                    }
+                    // Release any live torrent handle pointing at the old path before renaming on disk.
+                    let live_ids: Vec<String> = self
+                        .engine
+                        .jobs
+                        .read()
+                        .iter()
+                        .filter(|j| {
+                            j.id == entry_id
+                                || (!matched_hash.is_empty()
+                                    && j.info_hash.eq_ignore_ascii_case(&matched_hash))
+                        })
+                        .map(|j| j.id.clone())
+                        .collect();
+                    for lid in live_ids {
+                        let _ = self.engine.pause_job(&lid);
+                    }
+                    if let Err(e) = std::fs::rename(&src, &dst) {
+                        return ActionResult::fail(format!("Could not rename file on disk: {e}"));
+                    }
+                    if is_self_path {
+                        renamed_job_dir = Some(dst.to_string_lossy().to_string());
+                    }
+                    renamed_src = Some(src);
+                    renamed_dst = Some(dst);
+                }
+            }
+        }
+
         let mut updated = false;
         {
             let mut hist = self.engine.history.write();
             for h in hist.iter_mut() {
                 if h.id == entry_id
-                    || (h.status != "bookmarked"
-                        && !h.info_hash.is_empty()
-                        && h.info_hash.eq_ignore_ascii_case(&entry_id))
+                    || (!is_bookmark
+                        && h.status != "bookmarked"
+                        && !matched_hash.is_empty()
+                        && h.info_hash.eq_ignore_ascii_case(&matched_hash))
                 {
                     h.name = cleaned.clone();
-                    if h.status != "bookmarked" && !h.info_hash.is_empty() {
-                        matched_hash = h.info_hash.clone();
+                    if let Some(ref new_dir) = renamed_job_dir {
+                        h.job_dir = new_dir.clone();
                     }
                     updated = true;
                 }
@@ -827,6 +955,28 @@ impl KyokoCore {
                 self.engine.save_history_if_persistent(&hist);
             }
         }
+
+        if !is_bookmark && !matched_hash.is_empty() {
+            let mut ups_updated = false;
+            let mut ups = self.engine.uploads.write();
+            for u in ups.iter_mut() {
+                if u.info_hash.eq_ignore_ascii_case(&matched_hash) {
+                    u.name = cleaned.clone();
+                    if let Some(ref new_dir) = renamed_job_dir {
+                        u.target_path = new_dir.clone();
+                    } else if let (Some(src), Some(dst)) = (&renamed_src, &renamed_dst) {
+                        if Path::new(&u.target_path) == src.as_path() {
+                            u.target_path = dst.to_string_lossy().to_string();
+                        }
+                    }
+                    ups_updated = true;
+                }
+            }
+            if ups_updated {
+                self.engine.save_uploads_if_persistent(&ups);
+            }
+        }
+
         let mut job_updated = false;
         {
             let mut jobs = self.engine.jobs.write();
@@ -836,6 +986,9 @@ impl KyokoCore {
                 {
                     j.name = cleaned.clone();
                     j.manual_name = true;
+                    if let Some(ref new_dir) = renamed_job_dir {
+                        j.job_dir = new_dir.clone();
+                    }
                     job_updated = true;
                 }
             }
@@ -844,7 +997,11 @@ impl KyokoCore {
             self.engine.persist_queue();
         }
         if updated || job_updated {
-            ActionResult::success("Renamed")
+            ActionResult::success(if renamed_dst.is_some() {
+                "Renamed file on disk"
+            } else {
+                "Renamed"
+            })
         } else {
             ActionResult::fail("Entry not found.")
         }
@@ -1094,4 +1251,58 @@ fn prune_orphan_manifests(engine: &KyokoEngine, candidate_hashes: &[String]) {
             }
         }
     }
+}
+
+fn find_rename_target(
+    job_dir_str: &str,
+    old_name: &str,
+    protected_roots: &[PathBuf],
+) -> Option<(PathBuf, bool)> {
+    if job_dir_str.is_empty() || job_dir_str.contains('\0') {
+        return None;
+    }
+    let dir = PathBuf::from(job_dir_str);
+    let dir_meta = std::fs::symlink_metadata(&dir).ok()?;
+    if dir_meta.file_type().is_symlink() {
+        return None;
+    }
+    let dir_canon = std::fs::canonicalize(&dir).ok()?;
+    let is_protected = |p: &Path| {
+        let Ok(c) = std::fs::canonicalize(p) else {
+            return true;
+        };
+        protected_roots.iter().any(|r| r == &c)
+    };
+
+    // Single-file torrent whose job_dir points directly to the file.
+    if dir_meta.is_file() {
+        if !is_protected(&dir) {
+            return Some((dir, true));
+        }
+        return None;
+    }
+
+    // Standard case: job_dir/<old_name> exists inside job_dir.
+    if !old_name.is_empty()
+        && old_name != "."
+        && old_name != ".."
+        && !old_name.contains('/')
+        && !old_name.contains('\\')
+    {
+        let child = dir.join(old_name);
+        if let Ok(cm) = std::fs::symlink_metadata(&child) {
+            if !cm.file_type().is_symlink() {
+                if let Ok(child_canon) = std::fs::canonicalize(&child) {
+                    if child_canon.starts_with(&dir_canon) && !is_protected(&child) {
+                        return Some((child, false));
+                    }
+                }
+            }
+        }
+        // Multi-file torrent whose job_dir itself is named <old_name>.
+        if dir.file_name().and_then(|n| n.to_str()) == Some(old_name) && !is_protected(&dir) {
+            return Some((dir, true));
+        }
+    }
+    None
 }

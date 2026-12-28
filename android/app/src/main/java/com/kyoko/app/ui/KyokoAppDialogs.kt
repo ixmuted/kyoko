@@ -649,10 +649,21 @@ internal fun KyokoSecondarySheetsOverlay(
             onConfirm = { newName ->
                 onDismissHistoryRename()
                 scope.launch {
+                    val isBm = target.status.equals("bookmarked", ignoreCase = true)
+                    val oldRoot = if (!isBm) contentOf(target.jobDir, target.name) else null
                     val res = client.renameHistoryEntry(target.id, newName)
                     if (res.ok) {
+                        if (oldRoot != null) {
+                            val newRoot = oldRoot.parentFile?.let { File(it, newName) }
+                            val scanPaths = buildList {
+                                add(oldRoot.absolutePath)
+                                if (newRoot != null) add(newRoot.absolutePath)
+                            }
+                            withContext(Dispatchers.IO) { MediaExportHelper.scan(context, scanPaths) }
+                        }
+                        actions.notifyChanged()
                         onHistoryRefreshed(client.listHistory())
-                        showToast("Renamed", false)
+                        showToast(res.message ?: "Renamed", false)
                     } else {
                         showToast(res.error ?: "Could not rename entry", true)
                     }
