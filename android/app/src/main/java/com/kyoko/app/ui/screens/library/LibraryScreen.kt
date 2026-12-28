@@ -91,10 +91,14 @@ fun mergeLibrary(items: List<HistoryItemUi>, liveJobs: List<JobUi>): List<Histor
             )
         }
         items.forEach { item ->
-            val h = item.infoHash.lowercase()
-            if (h.isEmpty() || seenHashes.add(h)) add(item)
+            if (item.status.equals("bookmarked", ignoreCase = true)) {
+                add(item)
+            } else {
+                val h = item.infoHash.lowercase()
+                if (h.isEmpty() || seenHashes.add(h)) add(item)
+            }
         }
-    }.distinctBy { "${it.id}_${it.infoHash}" }
+    }.distinctBy { "${it.id}_${it.status.lowercase()}_${it.infoHash.lowercase()}" }
 }
 
 @Composable

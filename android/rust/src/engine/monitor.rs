@@ -237,9 +237,10 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                 let mut hist = core.history.write();
                 for (jid, _, name, out_dir, jsum) in &completed_events {
                     hist.retain(|existing| {
-                        !(existing.id == *jid
-                            || (!jsum.info_hash.is_empty()
-                                && existing.info_hash.eq_ignore_ascii_case(&jsum.info_hash)))
+                        existing.status == "bookmarked"
+                            || !(existing.id == *jid
+                                || (!jsum.info_hash.is_empty()
+                                    && existing.info_hash.eq_ignore_ascii_case(&jsum.info_hash)))
                     });
                     hist.insert(
                         0,

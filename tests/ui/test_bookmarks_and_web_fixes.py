@@ -91,6 +91,74 @@ class TestBookmarksAndWebFixes(unittest.TestCase):
         self.assertFalse(pack["rate_limit_utp"])
         self.assertFalse(pack["rate_limit_ip_overhead"])
 
+    def test_downloading_bookmarked_torrent_preserves_bookmark_and_history_bookmark_toggle(self):
+        mgr = self._make_manager()
+        ih = "c" * 40
+        mag = f"magnet:?xt=urn:btih:{ih}&dn=Ubuntu+ISO"
+
+        with patch("app.engine.manager.save_history"):
+            # 1. Bookmark a torrent first
+            r_bm = mgr.toggle_bookmark(name="Ubuntu ISO", magnet=mag, info_hash=ih, size=4096, source="Search")
+            self.assertTrue(r_bm["ok"] and r_bm["bookmarked"])
+
+            # 2. Download, complete, and remove the same torrent — bookmark must survive
+            job = {
+                "id": "job1",
+                "name": "Ubuntu ISO",
+                "category": "Default",
+                "info_hash": ih,
+                "magnet": mag,
+                "total_bytes": 4096,
+                "done_bytes": 4096,
+                "created_at": 100.0,
+            }
+            for ev in ("added", "complete", "removed"):
+                mgr._record_history(job, event=ev)
+                bm_items = mgr.get_history(status="bookmarked")["items"]
+                self.assertEqual(len(bm_items), 1, f"Bookmark vanished after event={ev}")
+                self.assertEqual(bm_items[0]["info_hash"], ih)
+
+            # 3. Normal history entry should report bookmarked=True and allow toggling off/on
+            all_items = mgr.get_history(status="all")["items"]
+            self.assertEqual(len(all_items), 1)
+            self.assertTrue(all_items[0]["bookmarked"])
+
+            r_off = mgr.toggle_bookmark(name="Ubuntu ISO", magnet=mag, info_hash=ih, source="Library")
+            self.assertTrue(r_off["ok"] and not r_off["bookmarked"])
+            self.assertEqual(mgr.get_history(status="bookmarked")["items"], [])
+            all_after_off = mgr.get_history(status="all")["items"]
+            self.assertEqual(len(all_after_off), 1)
+            self.assertFalse(all_after_off[0]["bookmarked"])
+
+            r_on = mgr.toggle_bookmark(name="Ubuntu ISO", magnet=mag, info_hash=ih, size=4096, source="Library")
+            self.assertTrue(r_on["ok"] and r_on["bookmarked"])
+            self.assertEqual(len(mgr.get_history(status="bookmarked")["items"]), 1)
+            self.assertTrue(mgr.get_history(status="all")["items"][0]["bookmarked"])
+
+    def test_web_and_android_history_bookmark_actions_and_preservation(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[2]
+        hist_py = (root / "app/ui/pages/history.py").read_text(encoding="utf-8")
+        details_js = (root / "app/ui/scripts/assets/details.js").read_text(encoding="utf-8")
+        self.assertIn("function toggleBookmark(h)", hist_py)
+        self.assertIn("data-lib-det-bm", hist_py)
+        self.assertIn("Remove bookmark", hist_py)
+        self.assertIn("data-lib-det-bm", details_js)
+
+        for rel in (
+            "android/rust/src/engine/handle_ops.rs",
+            "android/rust/src/engine/monitor.rs",
+            "android/rust/src/uniffi_api.rs",
+        ):
+            src = (root / rel).read_text(encoding="utf-8")
+            self.assertIn('existing.status == "bookmarked"', src, f"Missing bookmark guard in {rel}")
+
+        lib_screen = (root / "android/app/src/main/java/com/kyoko/app/ui/screens/library/LibraryScreen.kt").read_text(encoding="utf-8")
+        self.assertIn('if (item.status.equals("bookmarked", ignoreCase = true))', lib_screen)
+
+        lib_sheet = (root / "android/app/src/main/java/com/kyoko/app/ui/screens/library/LibraryDetailSheet.kt").read_text(encoding="utf-8")
+        self.assertIn('if (isBookmarkedInLibrary) "Remove bookmark" else "Bookmark"', lib_sheet)
+
 
 if __name__ == "__main__":
     unittest.main()

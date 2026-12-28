@@ -312,6 +312,28 @@ HISTORY_JS = r"""
     window.__kyOpenLibraryDetails(h, { source: source, hash: itemHash, ts: itemTs, fmtDate: fmtFullDateTime, states: LIB_ST });
   }
 
+  async function toggleBookmark(h) {
+    var src = source(h), ih = itemHash(h);
+    if (!src && !ih) { toast('No magnet link or infohash saved for this entry', 'error'); return null; }
+    var res = await act('bookmark_torrent', {
+      name: h.name || 'Torrent',
+      magnet: src,
+      info_hash: ih,
+      size: h.size || 0,
+      category: h.category || 'Default',
+      source: 'Library'
+    });
+    if (res && res.ok) {
+      h.bookmarked = !!res.bookmarked;
+      toast(res.bookmarked ? 'Saved to Bookmarks' : 'Removed from Bookmarks', 'success');
+      load(true);
+      if (window.refreshSidebarRecents) window.refreshSidebarRecents();
+    } else {
+      toast((res && res.error) || 'Could not update bookmark', 'error');
+    }
+    return res;
+  }
+
   /* ---------- Events ---------- */
   document.addEventListener('change', function (e) {
     var c = e.target.getAttribute && e.target.getAttribute('data-hsel');
@@ -376,6 +398,20 @@ HISTORY_JS = r"""
     }
     var re = e.target.closest('[data-readd], [data-lib-det-readd]');
     if (re) { var h1 = find(re.dataset.readd || re.dataset.libDetReadd); if (h1) { var dm = document.querySelector('.modal-backdrop [data-dlg-close]'); if (dm) dm.click(); readd(h1); } return; }
+    var bmL = e.target.closest('[data-lib-det-bm]');
+    if (bmL) {
+      var hbm = find(bmL.dataset.libDetBm);
+      if (hbm) {
+        toggleBookmark(hbm).then(function (r) {
+          if (r && r.ok) {
+            var on = !!r.bookmarked;
+            bmL.classList.toggle('is-bookmarked', on);
+            bmL.innerHTML = I(on ? 'bookmark-filled' : 'bookmark', 15) + '<span>' + (on ? 'Remove bookmark' : 'Bookmark') + '</span>';
+          }
+        });
+      }
+      return;
+    }
     var cpL = e.target.closest('[data-lib-det-copy]');
     if (cpL) { var hc = find(cpL.dataset.libDetCopy); if (hc) copyText(source(hc)).then(function (ok) { copied(ok, 'Magnet'); }); return; }
     var odL = e.target.closest('[data-lib-det-open]');
@@ -433,6 +469,7 @@ HISTORY_JS = r"""
           if (r.ok) load(true);
         } },
         { label: hasFiles ? 'Restore' : 'Add again', icon: hasFiles ? 'refresh-cw' : 'download', hidden: !src, onClick: function () { readd(h); } },
+        { label: h.bookmarked ? 'Remove bookmark' : 'Bookmark', icon: h.bookmarked ? 'bookmark-filled' : 'bookmark', hidden: !src && !ih, onClick: function () { toggleBookmark(h); } },
         { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename entry', label: 'Name', value: h.name, maxlength: 180 }); if (n && n.trim()) { var res = await act('rename_history', { entry_id: h.id, name: n.trim() }); toast(res.ok ? 'Renamed' : (res.error || 'Rename failed'), res.ok ? 'success' : 'error'); if (res.ok) { load(true); if (window.refreshSidebarRecents) window.refreshSidebarRecents(); } } } },
         { label: 'Open folder', icon: 'folder-open', hidden: !hasFiles || !h.save_path || !!K.inColab, onClick: function () { openFolder(h); } },
         { label: 'Copy magnet', icon: 'torrent', hidden: !src, onClick: function () { copyText(src).then(function (ok) { copied(ok, 'Magnet'); }); } },

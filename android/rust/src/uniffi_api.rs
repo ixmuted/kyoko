@@ -540,7 +540,10 @@ impl KyokoCore {
             {
                 let mut hist = self.engine.history.write();
                 hist.retain(|existing| {
-                    !(existing.id == up_id || (!res.info_hash.is_empty() && existing.info_hash == res.info_hash))
+                    existing.status == "bookmarked"
+                        || !(existing.id == up_id
+                            || (!res.info_hash.is_empty()
+                                && existing.info_hash.eq_ignore_ascii_case(&res.info_hash)))
                 });
                 hist.insert(
                     0,

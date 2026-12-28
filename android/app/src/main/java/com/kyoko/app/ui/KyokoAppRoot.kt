@@ -413,6 +413,7 @@ fun KyokoAppRoot(
         onInspectLive = { inspectJobId = it },
         onInspectOffline = { offlineInspect = it },
         onDelete = { pendingHistoryDelete = listOf(it) },
+        onHistoryRefreshed = { historyItems = it },
         onSwitchToWorkstation = {
             libraryDetail = null
             selectedTab = KyokoTab.Workstation
@@ -778,12 +779,19 @@ fun KyokoAppRoot(
                                 val live = liveJobFor(item.infoHash)
                                 val _rev = actions.revision
                                 val hasRealFiles = ContentFiles.hasAnyFile(contentOf(item.jobDir, item.name))
+                                val isBmInLib = historyItems.any { h ->
+                                    h.status.equals("bookmarked", ignoreCase = true) && (
+                                        (item.infoHash.isNotBlank() && h.infoHash.equals(item.infoHash, ignoreCase = true)) ||
+                                            (item.magnet.isNotBlank() && h.magnet.equals(item.magnet, ignoreCase = true))
+                                        )
+                                }
                                 libraryMenu(
                                     item = item,
                                     hasFiles = hasRealFiles,
                                     isLive = live != null,
                                     isSeeding = live?.status.equals("seeding", ignoreCase = true) && hasRealFiles,
                                     handlers = libraryHandlers,
+                                    isBookmarkedInLibrary = isBmInLib,
                                 )
                             },
                         )

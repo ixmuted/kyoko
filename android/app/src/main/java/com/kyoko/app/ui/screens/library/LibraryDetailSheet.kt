@@ -50,6 +50,7 @@ data class LibraryHandlers(
     val share: (HistoryItemUi) -> Unit,
     val seed: (HistoryItemUi) -> Unit,
     val redownload: (HistoryItemUi) -> Unit,
+    val bookmark: (HistoryItemUi) -> Unit = {},
     val copyMagnet: (HistoryItemUi) -> Unit,
     val copyInfoHash: (HistoryItemUi) -> Unit = copyMagnet,
     val shareMagnet: (HistoryItemUi) -> Unit,
@@ -68,6 +69,7 @@ fun libraryMenu(
     isLive: Boolean,
     isSeeding: Boolean,
     handlers: LibraryHandlers,
+    isBookmarkedInLibrary: Boolean = false,
 ): List<KyokoMenuItem> = buildList {
     if (item.status.equals("bookmarked", ignoreCase = true)) {
         if (item.magnet.isNotBlank() || item.infoHash.isNotBlank()) {
@@ -99,6 +101,15 @@ fun libraryMenu(
             },
         )
     }
+    if (item.magnet.isNotBlank() || item.infoHash.isNotBlank()) {
+        add(
+            KyokoMenuItem(
+                id = "bookmark",
+                label = if (isBookmarkedInLibrary) "Remove bookmark" else "Bookmark",
+                icon = if (isBookmarkedInLibrary) KyokoIconName.BookmarkFilled else KyokoIconName.Bookmark,
+            ) { handlers.bookmark(item) },
+        )
+    }
     add(KyokoMenuItem("magnet", "Copy magnet", KyokoIconName.Copy) { handlers.copyMagnet(item) })
     add(KyokoMenuItem("link", "Share link", KyokoIconName.Link) { handlers.shareMagnet(item) })
     add(KyokoMenuItem("qr", "QR code", KyokoIconName.QrCode) { handlers.qr(item) })
@@ -115,6 +126,7 @@ fun LibraryDetailSheet(
     isSeeding: Boolean,
     handlers: LibraryHandlers,
     onDismiss: () -> Unit,
+    isBookmarkedInLibrary: Boolean = false,
 ) {
     val density = LocalDensity.current
     val chromePx = with(density) { 88.dp.toPx() }
@@ -194,6 +206,17 @@ fun LibraryDetailSheet(
                 }
                 if (isBookmarked) {
                     M3EPillButton("Rename", { handlers.rename(entry) }, Modifier.fillMaxWidth(), KyokoIconName.Edit, compact = true)
+                } else if (entry.magnet.isNotBlank() || entry.infoHash.isNotBlank()) {
+                    ButtonRow {
+                        M3EPillButton(
+                            if (isBookmarkedInLibrary) "Remove bookmark" else "Bookmark",
+                            { handlers.bookmark(entry) },
+                            Modifier.weight(1f),
+                            if (isBookmarkedInLibrary) KyokoIconName.BookmarkFilled else KyokoIconName.Bookmark,
+                            compact = true,
+                        )
+                        M3EPillButton("Transfer details", { handlers.details(entry) }, Modifier.weight(1f), KyokoIconName.Info, compact = true)
+                    }
                 } else {
                     M3EPillButton("Transfer details", { handlers.details(entry) }, Modifier.fillMaxWidth(), KyokoIconName.Info, compact = true)
                 }

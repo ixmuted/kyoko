@@ -607,6 +607,12 @@ internal fun KyokoSecondarySheetsOverlay(
     val detailLive = detailEntry?.let { liveJobFor(it.infoHash) }
     val _detailRev = actions.revision
     val detailHasFiles = detailEntry != null && ContentFiles.hasAnyFile(contentOf(detailEntry.jobDir, detailEntry.name))
+    val detailBookmarked = detailEntry != null && historyItems.any { h ->
+        h.status.equals("bookmarked", ignoreCase = true) && (
+            (detailEntry.infoHash.isNotBlank() && h.infoHash.equals(detailEntry.infoHash, ignoreCase = true)) ||
+                (detailEntry.magnet.isNotBlank() && h.magnet.equals(detailEntry.magnet, ignoreCase = true))
+            )
+    }
     LibraryDetailSheet(
         item = detailEntry,
         hasFiles = detailHasFiles,
@@ -614,6 +620,7 @@ internal fun KyokoSecondarySheetsOverlay(
         isSeeding = detailLive?.status.equals("seeding", ignoreCase = true) && detailHasFiles,
         handlers = libraryHandlers,
         onDismiss = onDismissLibraryDetail,
+        isBookmarkedInLibrary = detailBookmarked,
     )
 
     pendingHistoryRename?.let { target ->
@@ -725,6 +732,7 @@ internal fun buildLibraryHandlers(
     onInspectLive: (String) -> Unit,
     onInspectOffline: (HistoryItemUi) -> Unit,
     onDelete: (HistoryItemUi) -> Unit,
+    onHistoryRefreshed: (List<HistoryItemUi>) -> Unit,
     onSwitchToWorkstation: () -> Unit,
     showToast: (String, Boolean) -> Unit,
 ): LibraryHandlers = LibraryHandlers(
@@ -815,6 +823,25 @@ internal fun buildLibraryHandlers(
     copyMagnet = { item ->
         MediaExportHelper.copySensitiveToClipboard(context, "Magnet URI", item.magnet)
         showToast("Magnet URI copied", false)
+    },
+    bookmark = { item ->
+        scope.launch {
+            val res = client.toggleBookmark(
+                name = item.name,
+                magnet = item.magnet,
+                infoHash = item.infoHash,
+                sizeBytes = item.totalBytes,
+                category = item.category.ifBlank { "Default" },
+                source = "Library",
+            )
+            if (res.ok) {
+                val saved = res.count > 0
+                showToast(if (saved) "Saved to Bookmarks" else "Removed from Bookmarks", false)
+                onHistoryRefreshed(client.listHistory())
+            } else {
+                showToast(res.error ?: "Could not update bookmark", true)
+            }
+        }
     },
     copyInfoHash = { item ->
         MediaExportHelper.copySensitiveToClipboard(context, "InfoHash", item.infoHash)

@@ -486,9 +486,10 @@ impl KyokoEngine {
                 .unwrap_or(0);
             let mut hist = self.history.write();
             hist.retain(|existing| {
-                !(existing.id == jm.id
-                    || (!jm.info_hash.is_empty()
-                        && existing.info_hash.eq_ignore_ascii_case(&jm.info_hash)))
+                existing.status == "bookmarked"
+                    || !(existing.id == jm.id
+                        || (!jm.info_hash.is_empty()
+                            && existing.info_hash.eq_ignore_ascii_case(&jm.info_hash)))
             });
             hist.insert(
                 0,

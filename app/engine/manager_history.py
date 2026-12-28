@@ -99,8 +99,11 @@ class HistoryUploadsMixin:
                 prev = next(
                     (
                         h for h in self.history
-                        if h.get("id") == jid
-                        or (ih_low and str(h.get("info_hash") or "").strip().lower() == ih_low)
+                        if str(h.get("status") or "") != "bookmarked"
+                        and (
+                            h.get("id") == jid
+                            or (ih_low and str(h.get("info_hash") or "").strip().lower() == ih_low)
+                        )
                     ),
                     None,
                 )
@@ -126,8 +129,11 @@ class HistoryUploadsMixin:
                 }
                 self.history = [
                     h for h in self.history
-                    if h.get("id") != jid
-                    and not (eff_ih_low and str(h.get("info_hash") or "").strip().lower() == eff_ih_low)
+                    if str(h.get("status") or "") == "bookmarked"
+                    or (
+                        h.get("id") != jid
+                        and not (eff_ih_low and str(h.get("info_hash") or "").strip().lower() == eff_ih_low)
+                    )
                 ]
                 self.history.insert(0, entry)
                 self.history = self.history[:500]
@@ -188,6 +194,17 @@ class HistoryUploadsMixin:
                 ih_j = str(j.get("info_hash") or "").strip().lower()
                 if ih_j:
                     active_seed_hashes.add(ih_j)
+        bookmarked_hashes = set()
+        bookmarked_magnets = set()
+        for it in items:
+            if str(it.get("status") or "") != "bookmarked":
+                continue
+            bm_ih = str(it.get("info_hash") or "").strip().lower()
+            bm_mag = str(it.get("magnet") or it.get("source_uri") or "").strip().lower()
+            if bm_ih:
+                bookmarked_hashes.add(bm_ih)
+            if bm_mag:
+                bookmarked_magnets.add(bm_mag)
         from app.engine.helpers import has_real_payload_files
         for it in chunk:
             ih_h = str(it.get("info_hash") or "").strip().lower()
@@ -196,7 +213,13 @@ class HistoryUploadsMixin:
                 m_ih = re.search(r"btih:([a-fA-F0-9]{40}|[A-Za-z2-7]{32})", mag_h, re.I)
                 if m_ih:
                     ih_h = (normalize_btih_hex(m_ih.group(1)) or m_ih.group(1)).lower()
+            mag_h_low = str(it.get("magnet") or it.get("source_uri") or "").strip().lower()
             it["seeding"] = bool(ih_h and ih_h in active_seed_hashes)
+            it["bookmarked"] = bool(
+                str(it.get("status") or "") == "bookmarked"
+                or (ih_h and ih_h in bookmarked_hashes)
+                or (mag_h_low and mag_h_low in bookmarked_magnets)
+            )
             sp = str(it.get("save_path") or "").strip()
             it["files_present"] = bool(
                 sp and (os.path.isfile(sp) or (os.path.isdir(sp) and has_real_payload_files(sp)))
