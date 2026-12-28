@@ -732,7 +732,7 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         from app.ui.styles.pages import UI_CSS_PAGES
 
         # 1. Default dl_ul_limit is intentionally 64K to save user upload data during downloads
-        self.assertEqual(DEFAULT_SETTINGS["dl_ul_limit"], "0")
+        self.assertEqual(DEFAULT_SETTINGS["dl_ul_limit"], "64K")
 
         # 2. High-throughput libtorrent rate limiting avoids ACK/uTP starvation under upload caps
         pack = build_speed_settings_pack(DEFAULT_SETTINGS)
