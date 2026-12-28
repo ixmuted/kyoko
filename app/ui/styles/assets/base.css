@@ -62,8 +62,8 @@ html.dark {
   --status-ok-soft: rgba(99, 188, 148, 0.15);
   --status-warn: #E2A84B;
   --status-warn-soft: rgba(226, 168, 75, 0.15);
-  --status-danger: #E5736B;
-  --status-danger-soft: rgba(229, 115, 107, 0.14);
+  --status-danger: #EF4444;
+  --status-danger-soft: rgba(239, 68, 68, 0.14);
 
   --il-line: #77746C;
   --il-fill: #383836;

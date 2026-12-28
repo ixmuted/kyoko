@@ -252,7 +252,7 @@
   function resultHtml(it, idx) {
     var key = _itemDedupeKey(it), done = !!added[key], isBm = !!bookmarked[key];
     var meta = [it.size ? fmtBytes(it.size) : '--', (it.seeders || 0) + ' seeds', (it.leechers || 0) + ' peers', it.source || 'Web'].map(esc).join(' \u00b7 ');
-    return '<div class="sr-item"><div class="sr-row"><div class="grow" style="min-width:0"><div class="sr-title">' + esc(it.name) + '</div><div class="sr-meta">' + meta + '</div></div><div class="sr-acts">' +
+    return '<div class="sr-item"><div class="sr-row"><div class="grow" style="min-width:0"><div class="sr-title" title="' + esc(it.name) + '">' + esc(it.name) + '</div><div class="sr-meta">' + meta + '</div></div><div class="sr-acts">' +
       (it.magnet ? '<button class="icon-btn sm" type="button" data-sr-copy="' + esc(it.magnet) + '" title="Copy magnet" aria-label="Copy magnet">' + I('torrent', 14) + '</button>' : '') +
       '<button class="icon-btn sm sr-bm-btn' + (isBm ? ' is-bookmarked' : '') + '" type="button" data-bm-idx="' + idx + '" aria-pressed="' + (isBm ? 'true' : 'false') + '" title="' + (isBm ? 'Remove bookmark' : 'Bookmark torrent') + '" aria-label="' + (isBm ? 'Remove bookmark' : 'Bookmark torrent') + '"><span class="sr-bm-ico">' + I(isBm ? 'bookmark-filled' : 'bookmark', 15) + '</span></button>' +
       '<button class="btn sm ' + (done ? '' : 'btn-primary') + '" type="button" data-add-idx="' + idx + '"' + (done ? ' disabled' : '') + '>' + I(done ? 'check' : 'plus', 14) + '<span>' + (done ? 'Added' : 'Add') + '</span></button></div></div></div>';
