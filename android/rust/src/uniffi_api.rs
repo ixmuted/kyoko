@@ -958,6 +958,9 @@ impl KyokoCore {
         self.engine.daily_data_used.store(0, Ordering::Relaxed);
         self.engine.last_total_transferred.store(0, Ordering::Relaxed);
         let _ = std::fs::remove_file(self.engine.state_dir.join("engine.log"));
+        // Re-encrypt persisted settings under the rotated master key after panic wipe.
+        let cfg = self.engine.settings.read().clone();
+        let _ = save_settings_file(&self.engine.state_dir, &cfg);
         ActionResult::success("Local traces wiped")
     }
 

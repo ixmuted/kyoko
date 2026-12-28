@@ -665,6 +665,13 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
 
     override suspend fun panicWipe(): ActionOutcome = withContext(Dispatchers.IO) {
         runCatching {
+            AndroidKeystoreSealer.cryptoShredAndRotate(stateDir)?.let { newKey ->
+                try {
+                    installAtRestKey(stateDir, newKey)
+                } finally {
+                    newKey.fill(0)
+                }
+            }
             val res = core.panicWipe().toUi()
             com.kyoko.app.util.MediaExportHelper.wipeAllLocalCaches(appContext)
             _snapshot.value = readSnapshot()

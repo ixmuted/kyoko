@@ -29,42 +29,92 @@ object AndroidKeystoreSealer {
     private const val GCM_IV_LEN = 12
     private const val GCM_TAG_BITS = 128
 
+    private const val KEYSTORE_MAX_ATTEMPTS = 3
+    private const val KEYSTORE_RETRY_DELAY_MS = 50L
+
     @Synchronized
     fun loadOrCreateMasterKey(stateDir: String): ByteArray? {
-        return try {
-            val keysDir = File(File(stateDir, "security"), "keys").apply { mkdirs() }
-            val sealedFile = File(keysDir, ".kyoko_aes256.key.sealed")
-            val legacyFile = File(keysDir, ".kyoko_aes256.key")
+        val keysDir = File(File(stateDir, "security"), "keys").apply { mkdirs() }
+        val sealedFile = File(keysDir, ".kyoko_aes256.key.sealed")
+        val legacyFile = File(keysDir, ".kyoko_aes256.key")
 
-            val wrapKey = getOrCreateKeystoreKey() ?: return null
+        var lastError: Throwable? = null
+        for (attempt in 1..KEYSTORE_MAX_ATTEMPTS) {
+            var masterKey: ByteArray? = null
+            try {
+                val wrapKey = getOrCreateKeystoreKey() ?: return null
 
-            if (sealedFile.isFile) {
-                val blob = sealedFile.readBytes()
-                val unsealed = unseal(wrapKey, blob)
-                if (unsealed != null && unsealed.size == 32) {
-                    if (legacyFile.isFile) wipeAndDelete(legacyFile)
-                    return unsealed
+                if (sealedFile.isFile) {
+                    val blob = sealedFile.readBytes()
+                    val unsealed = unseal(wrapKey, blob)
+                    if (unsealed != null && unsealed.size == 32) {
+                        if (legacyFile.isFile) wipeAndDelete(legacyFile)
+                        return unsealed
+                    }
+                    // Fail closed: never overwrite an existing sealed key blob with a fresh key,
+                    // which would permanently lock out existing encrypted state files.
+                    Log.e(TAG, "Existing sealed at-rest key could not be unsealed (attempt $attempt/$KEYSTORE_MAX_ATTEMPTS); refusing to overwrite")
+                    if (attempt < KEYSTORE_MAX_ATTEMPTS) {
+                        Thread.sleep(KEYSTORE_RETRY_DELAY_MS)
+                        continue
+                    }
+                    return null
+                }
+
+                // Migrate legacy raw 32-byte key if present, else generate a fresh 256-bit key.
+                masterKey = if (legacyFile.isFile) {
+                    val raw = legacyFile.readBytes()
+                    if (raw.size == 32) raw else generateRandomKey()
+                } else {
+                    generateRandomKey()
+                }
+
+                val sealedBlob = seal(wrapKey, masterKey)
+                atomicWritePrivate(sealedFile, sealedBlob)
+                if (legacyFile.isFile) {
+                    wipeAndDelete(legacyFile)
+                }
+                return masterKey
+            } catch (t: Throwable) {
+                masterKey?.fill(0)
+                lastError = t
+                if (attempt < KEYSTORE_MAX_ATTEMPTS) {
+                    try {
+                        Thread.sleep(KEYSTORE_RETRY_DELAY_MS)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
                 }
             }
-
-            // Migrate legacy raw 32-byte key if present, else generate a fresh 256-bit key.
-            val masterKey: ByteArray = if (legacyFile.isFile) {
-                val raw = legacyFile.readBytes()
-                if (raw.size == 32) raw else generateRandomKey()
-            } else {
-                generateRandomKey()
-            }
-
-            val sealedBlob = seal(wrapKey, masterKey)
-            atomicWritePrivate(sealedFile, sealedBlob)
-            if (legacyFile.isFile) {
-                wipeAndDelete(legacyFile)
-            }
-            masterKey
-        } catch (t: Throwable) {
-            Log.w(TAG, "Keystore sealing unavailable (${t.javaClass.simpleName}); falling back to sandbox key file")
-            null
         }
+        Log.w(TAG, "Keystore sealing unavailable after $KEYSTORE_MAX_ATTEMPTS attempts (${lastError?.javaClass?.simpleName})")
+        return null
+    }
+
+    /**
+     * Cryptographically shreds the existing Android Keystore wrapping key and sealed master key,
+     * then generates and seals a brand-new 256-bit master key for post-wipe state.
+     */
+    @Synchronized
+    fun cryptoShredAndRotate(stateDir: String): ByteArray? {
+        val keysDir = File(File(stateDir, "security"), "keys").apply { mkdirs() }
+        val sealedFile = File(keysDir, ".kyoko_aes256.key.sealed")
+        val legacyFile = File(keysDir, ".kyoko_aes256.key")
+
+        try {
+            val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            if (ks.containsAlias(KEY_ALIAS)) {
+                ks.deleteEntry(KEY_ALIAS)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to delete Android Keystore alias during panic wipe (${t.javaClass.simpleName})")
+        }
+
+        if (sealedFile.isFile) wipeAndDelete(sealedFile)
+        if (legacyFile.isFile) wipeAndDelete(legacyFile)
+
+        return loadOrCreateMasterKey(stateDir)
     }
 
     private fun generateRandomKey(): ByteArray = ByteArray(32).also { SecureRandom().nextBytes(it) }

@@ -30,8 +30,12 @@ pub fn register_keystore_at_rest_key(state_dir: &Path, key_bytes: &[u8]) -> bool
     let raw_path = state_dir.to_path_buf();
     let map = KEYSTORE_KEYS.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(mut guard) = map.lock() {
-        guard.insert(canon, key);
-        guard.insert(raw_path, key);
+        if let Some(mut prev) = guard.insert(canon, key) {
+            wipe_bytes(&mut prev);
+        }
+        if let Some(mut prev) = guard.insert(raw_path, key) {
+            wipe_bytes(&mut prev);
+        }
         wipe_bytes(&mut key);
         return true;
     }
@@ -69,6 +73,10 @@ fn key_file_path(state_dir: &Path) -> PathBuf {
     state_dir.join("security").join("keys").join(".kyoko_aes256.key")
 }
 
+fn sealed_key_file_path(state_dir: &Path) -> PathBuf {
+    state_dir.join("security").join("keys").join(".kyoko_aes256.key.sealed")
+}
+
 fn load_or_create_at_rest_key(state_dir: &Path) -> anyhow::Result<[u8; 32]> {
     if let Some(map) = KEYSTORE_KEYS.get() {
         if let Ok(guard) = map.lock() {
@@ -79,6 +87,11 @@ fn load_or_create_at_rest_key(state_dir: &Path) -> anyhow::Result<[u8; 32]> {
                 return Ok(*k);
             }
         }
+    }
+    if sealed_key_file_path(state_dir).is_file() {
+        return Err(anyhow::anyhow!(
+            "Hardware-sealed at-rest key exists but is not unlocked in memory; refusing plaintext fallback"
+        ));
     }
     let path = key_file_path(state_dir);
     if let Some(parent) = path.parent() {
@@ -280,6 +293,32 @@ mod tests {
         assert!(!key_file_path(&dir).exists());
         let decoded: Vec<String> = decrypt_json_at_rest(&dir, "settings.json", &serialized).unwrap();
         assert_eq!(decoded, payload);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sealed_key_file_refuses_plaintext_fallback_when_unregistered() {
+        let dir = tmp_state_dir("sealed_fail_closed");
+        let sealed = sealed_key_file_path(&dir);
+        fs::create_dir_all(sealed.parent().unwrap()).unwrap();
+        fs::write(&sealed, b"KYOKO-AKS-V1:dummysealedbytes").unwrap();
+        let payload = vec!["secret".to_string()];
+        assert!(encrypt_json_at_rest(&dir, "settings.json", &payload).is_err());
+        assert!(!key_file_path(&dir).exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rotating_keystore_key_invalidates_prior_ciphertext() {
+        let dir = tmp_state_dir("keystore_rotate");
+        let key_v1 = [0x11u8; 32];
+        let key_v2 = [0x22u8; 32];
+        assert!(register_keystore_at_rest_key(&dir, &key_v1));
+        let payload = vec!["before-wipe".to_string()];
+        let env = encrypt_json_at_rest(&dir, "history.json", &payload).unwrap();
+        let serialized = serde_json::to_string(&env).unwrap();
+        assert!(register_keystore_at_rest_key(&dir, &key_v2));
+        assert!(decrypt_json_at_rest::<Vec<String>>(&dir, "history.json", &serialized).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 }
