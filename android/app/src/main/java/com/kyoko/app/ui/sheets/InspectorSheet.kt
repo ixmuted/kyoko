@@ -339,7 +339,7 @@ fun InspectorSheet(
                                         text = "Copy magnet",
                                         icon = KyokoIconName.Copy,
                                         onClick = {
-                                            MediaExportHelper.copySensitiveToClipboard(context, "Magnet URI", det?.magnet ?: j.magnet)
+                                            MediaExportHelper.copyToClipboard(context, "Magnet URI", det?.magnet ?: j.magnet)
                                             onNotifyToast("Magnet URI copied")
                                         },
                                         modifier = Modifier.weight(1f),
@@ -382,7 +382,7 @@ fun InspectorSheet(
                                 M3ESectionLabel("Metadata & Storage")
                                 M3ECardGroup {
                                     M3ESegmentedItem(index = 0, count = 2, onClick = {
-                                        MediaExportHelper.copySensitiveToClipboard(context, "InfoHash", j.infoHash)
+                                        MediaExportHelper.copyToClipboard(context, "InfoHash", j.infoHash)
                                         onNotifyToast("InfoHash copied")
                                     }) {
                                         Text("InfoHash", style = typo.caption, color = palette.inkMuted)

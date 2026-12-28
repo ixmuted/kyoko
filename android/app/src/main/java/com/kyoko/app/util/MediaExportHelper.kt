@@ -38,6 +38,11 @@ object MediaExportHelper {
     private const val MAX_SHARE_FILES = 100
     private val publishLock = Mutex()
 
+    fun copyToClipboard(context: Context, label: String, text: String) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    }
+
     fun copySensitiveToClipboard(context: Context, label: String, text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         val clip = ClipData.newPlainText(label, text).apply {

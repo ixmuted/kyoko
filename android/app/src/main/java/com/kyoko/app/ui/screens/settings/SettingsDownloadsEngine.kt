@@ -156,8 +156,12 @@ fun SettingsStorageEnginePage(
                         selectedIndex = selectedIdx,
                         onSelect = { idx ->
                             val presetVal = presets[idx].first
-                            maxStorageDraft = SettingsValidators.formatSizeDisplay(presetVal)
-                            onUpdate(settings.copy(maxStorageLimit = presetVal), false)
+                            val curNorm = settings.maxStorageLimit.trim().uppercase().let { if (it.isEmpty()) "0" else it }
+                            if (presetVal.uppercase() == curNorm) {
+                                maxStorageDraft = SettingsValidators.formatSizeDisplay(presetVal)
+                            } else {
+                                onUpdate(settings.copy(maxStorageLimit = presetVal), false)
+                            }
                         },
                     )
                 }

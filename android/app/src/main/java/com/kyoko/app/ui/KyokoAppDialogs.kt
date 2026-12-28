@@ -613,7 +613,7 @@ internal fun KyokoSecondarySheetsOverlay(
             }
         },
         onCopyMagnet = { mag ->
-            MediaExportHelper.copySensitiveToClipboard(context, "Magnet URI", mag)
+            MediaExportHelper.copyToClipboard(context, "Magnet URI", mag)
             showToast("Magnet URI copied", false)
         },
     )
@@ -706,7 +706,7 @@ internal fun KyokoSecondarySheetsOverlay(
             }
         },
         onCopyInfoHash = { hash ->
-            MediaExportHelper.copySensitiveToClipboard(context, "InfoHash", hash)
+            MediaExportHelper.copyToClipboard(context, "InfoHash", hash)
             showToast("InfoHash copied", false)
         },
         onDismiss = onDismissInspectUpload,
@@ -870,7 +870,7 @@ internal fun buildLibraryHandlers(
         }
     },
     copyMagnet = { item ->
-        MediaExportHelper.copySensitiveToClipboard(context, "Magnet URI", item.magnet)
+        MediaExportHelper.copyToClipboard(context, "Magnet URI", item.magnet)
         showToast("Magnet URI copied", false)
     },
     bookmark = { item ->
@@ -893,7 +893,7 @@ internal fun buildLibraryHandlers(
         }
     },
     copyInfoHash = { item ->
-        MediaExportHelper.copySensitiveToClipboard(context, "InfoHash", item.infoHash)
+        MediaExportHelper.copyToClipboard(context, "InfoHash", item.infoHash)
         showToast("InfoHash copied", false)
     },
     shareMagnet = { item -> MediaExportHelper.shareText(context, item.magnet) },

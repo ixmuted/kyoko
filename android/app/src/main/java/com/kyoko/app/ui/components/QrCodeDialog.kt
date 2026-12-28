@@ -135,7 +135,7 @@ fun QrCodeDialog(
                     icon = KyokoIconName.Copy,
                     primary = true,
                     onClick = {
-                        MediaExportHelper.copySensitiveToClipboard(context, "Magnet URI", magnet)
+                        MediaExportHelper.copyToClipboard(context, "Magnet URI", magnet)
                         onCopied()
                     },
                     modifier = Modifier.weight(1f),

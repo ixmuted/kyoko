@@ -111,7 +111,7 @@ fun UploadDetailSheet(
                             compact = true,
                             enabled = rec.magnet.isNotBlank(),
                             onClick = {
-                                MediaExportHelper.copySensitiveToClipboard(context, "Magnet URI", rec.magnet)
+                                MediaExportHelper.copyToClipboard(context, "Magnet URI", rec.magnet)
                                 onCopied()
                             },
                             modifier = Modifier.weight(1f),

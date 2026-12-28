@@ -169,8 +169,12 @@ fun SettingsNetworkPage(
                         selectedIndex = selectedIdx,
                         onSelect = { idx ->
                             val presetVal = presets[idx].first
-                            dlUlDraft = SettingsValidators.formatSpeedDisplay(presetVal)
-                            onUpdate(settings.copy(dlUlLimit = presetVal), false)
+                            val curNorm = settings.dlUlLimit.trim().uppercase().let { if (it.isEmpty()) "0" else it }
+                            if (presetVal.uppercase() == curNorm) {
+                                dlUlDraft = SettingsValidators.formatSpeedDisplay(presetVal)
+                            } else {
+                                onUpdate(settings.copy(dlUlLimit = presetVal), false)
+                            }
                         },
                     )
                 }
@@ -364,8 +368,12 @@ fun SettingsNetworkPage(
                         selectedIndex = selectedIdx,
                         onSelect = { idx ->
                             val presetVal = presets[idx].first
-                            dailyDataDraft = SettingsValidators.formatSizeDisplay(presetVal)
-                            onUpdate(settings.copy(dailyDataLimit = presetVal), false)
+                            val curNorm = settings.dailyDataLimit.trim().uppercase().let { if (it.isEmpty()) "0" else it }
+                            if (presetVal.uppercase() == curNorm) {
+                                dailyDataDraft = SettingsValidators.formatSizeDisplay(presetVal)
+                            } else {
+                                onUpdate(settings.copy(dailyDataLimit = presetVal), false)
+                            }
                         },
                     )
                 }
@@ -406,8 +414,11 @@ fun SettingsNetworkPage(
                         selectedIndex = presets.indexOfFirst { it.first == settings.minBatteryPercent },
                         onSelect = { idx ->
                             val presetVal = presets[idx].first
-                            minBatDraft = presetVal.toString()
-                            onUpdate(settings.copy(minBatteryPercent = presetVal), false)
+                            if (presetVal == settings.minBatteryPercent) {
+                                minBatDraft = presetVal.toString()
+                            } else {
+                                onUpdate(settings.copy(minBatteryPercent = presetVal), false)
+                            }
                         },
                     )
                 }
