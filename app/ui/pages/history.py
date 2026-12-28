@@ -87,7 +87,6 @@ HISTORY_JS = r"""
 
   var readdBusy = new Set();
   async function readd(h) {
-    if (navigator.onLine === false) { toast('No internet connection', 'error'); return; }
     var s = source(h);
     if (!s) { toast('No source link saved for this transfer', 'error'); return; }
     var key = (itemHash(h) || h.id || s).toLowerCase();
@@ -99,7 +98,7 @@ HISTORY_JS = r"""
         if ((r.duplicates || 0) > 0 && !(r.added > 0)) {
           toast('Already in Workstation', 'info');
         } else {
-          toast('Added to Workstation', 'success');
+          toast(navigator.onLine === false ? 'Added to queue' : 'Added to Workstation', 'success');
         }
       } else {
         toast(r.error || 'Could not add transfer', 'error');
