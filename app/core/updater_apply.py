@@ -575,7 +575,10 @@ def apply_update(asset_url="", asset_name="", on_before_exit=None):
         elif low.endswith((".tar.gz", ".tgz")):
             with tarfile.open(archive_path, "r:gz") as tf:
                 _safe_extract_tar(tf, extract_dir)
-        elif (plat == "linux" and low.endswith(".appimage")) or (plat == "windows" and low.endswith(".exe")):
+        elif (
+            (plat == "linux" and os.path.splitext(os.path.basename(low))[1] in ("", ".appimage", ".bin"))
+            or (plat == "windows" and low.endswith(".exe"))
+        ):
             single_file_replace = True
         else:
             return {"ok": True, "manual": True, "open_url": asset_url, "msg": "Downloaded installer — opening release page…"}

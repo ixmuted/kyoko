@@ -1,5 +1,6 @@
 package com.kyoko.app.util
 
+import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -39,6 +40,34 @@ object UpdateChecker {
                 uri.host.equals("github.com", ignoreCase = true) &&
                 (uri.path ?: "").startsWith("/ixmuted/kyoko/")
         }.getOrDefault(false)
+    }
+
+    internal fun pickBestApkUrl(
+        apkUrls: List<String>,
+        supportedAbis: Array<String> = Build.SUPPORTED_ABIS ?: emptyArray(),
+    ): String? {
+        if (apkUrls.isEmpty()) return null
+        val releaseApks = apkUrls.filterNot { url ->
+            val fname = url.substringAfterLast('/').lowercase()
+            fname.contains("debug")
+        }.ifEmpty { apkUrls }
+
+        for (abi in supportedAbis) {
+            val cleanAbi = abi.trim().lowercase()
+            if (cleanAbi.isEmpty()) continue
+            val matched = releaseApks.firstOrNull { url ->
+                val fname = url.substringAfterLast('/').lowercase()
+                fname.contains("-$cleanAbi.apk") || fname.contains("_$cleanAbi.apk")
+            }
+            if (matched != null) return matched
+        }
+
+        // Fall back to universal APK (e.g. Kyoko.apk), avoiding mismatched ABI splits.
+        val knownAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+        return releaseApks.firstOrNull { url ->
+            val fname = url.substringAfterLast('/').lowercase()
+            knownAbis.none { abi -> fname.contains("-$abi.apk") || fname.contains("_$abi.apk") }
+        } ?: releaseApks.firstOrNull()
     }
 
     suspend fun fetchReleases(currentVersion: String): Result<Pair<List<ReleaseInfo>, Boolean>> =
@@ -100,18 +129,18 @@ object UpdateChecker {
                         val notes = stripHtmlAndMarkdown(obj.optString("body", ""))
                         val rawHtmlUrl = obj.optString("html_url", DEFAULT_RELEASES_HTML_URL)
                         val htmlUrl = if (isAllowedRepoUrl(rawHtmlUrl)) rawHtmlUrl else DEFAULT_RELEASES_HTML_URL
-                        var apkUrl: String? = null
+                        val apkCandidates = mutableListOf<String>()
                         val assets = obj.optJSONArray("assets")
                         if (assets != null) {
                             for (a in 0 until assets.length()) {
                                 val asset = assets.getJSONObject(a)
                                 val url = asset.optString("browser_download_url", "")
                                 if (url.endsWith(".apk", ignoreCase = true) && isAllowedRepoUrl(url)) {
-                                    apkUrl = url
-                                    break
+                                    apkCandidates.add(url)
                                 }
                             }
                         }
+                        val apkUrl = pickBestApkUrl(apkCandidates)
                         add(ReleaseInfo(tag, title, published, notes, htmlUrl, apkUrl))
                     }
                 }

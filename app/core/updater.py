@@ -458,7 +458,7 @@ def _asset_match(assets, plat):
         name = str(a.get("name") or "").lower()
         if plat == "windows" and "windows" in name and (name.endswith(".zip") or name.endswith(".exe")):
             return a
-        if plat == "linux" and "linux" in name and (name.endswith(".tar.gz") or name.endswith(".zip") or name.endswith(".appimage")):
+        if plat == "linux" and "linux" in name and not name.endswith((".sha256", ".sig", ".asc", ".txt", ".md", ".apk", ".aab", ".exe")):
             return a
     excluded = ("web-slim", "android", ".apk", "linux" if plat == "windows" else "windows")
     for a in assets or []:
