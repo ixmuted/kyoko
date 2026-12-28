@@ -69,8 +69,8 @@ fun UploadDetailSheet(
         onDismiss = onDismiss,
     ) { _, _ ->
         val rec = record ?: return@KyokoSnapBottomSheet
-        val fileLabel = if (rec.fileCount == 1) "file" else "files"
-        val pieceLabel = if (rec.pieceCount == 1) "piece" else "pieces"
+        val fileLabel = if (rec.fileCount == 1L) "file" else "files"
+        val pieceLabel = if (rec.pieceCount == 1L) "piece" else "pieces"
         Column(
             modifier = Modifier
                 .fillMaxSize()
