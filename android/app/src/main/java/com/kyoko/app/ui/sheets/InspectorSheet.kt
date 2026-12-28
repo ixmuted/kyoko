@@ -448,6 +448,7 @@ fun InspectorSheet(
                                             text = "Apply (${selectedIndices.size})",
                                             compact = true,
                                             primary = true,
+                                            enabled = selectedIndices.isNotEmpty(),
                                             onClick = { onSelectFiles(j.id, selectedIndices.sorted()) },
                                             modifier = Modifier.weight(1f),
                                         )

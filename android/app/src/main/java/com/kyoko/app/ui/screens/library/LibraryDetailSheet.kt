@@ -110,9 +110,10 @@ fun libraryMenu(
             ) { handlers.bookmark(item) },
         )
     }
-    add(KyokoMenuItem("magnet", "Copy magnet", KyokoIconName.Copy) { handlers.copyMagnet(item) })
-    add(KyokoMenuItem("link", "Share link", KyokoIconName.Link) { handlers.shareMagnet(item) })
-    add(KyokoMenuItem("qr", "QR code", KyokoIconName.QrCode) { handlers.qr(item) })
+    val hasMagnet = item.magnet.isNotBlank()
+    add(KyokoMenuItem("magnet", "Copy magnet", KyokoIconName.Copy, enabled = hasMagnet) { handlers.copyMagnet(item) })
+    add(KyokoMenuItem("link", "Share link", KyokoIconName.Link, enabled = hasMagnet) { handlers.shareMagnet(item) })
+    add(KyokoMenuItem("qr", "QR code", KyokoIconName.QrCode, enabled = hasMagnet) { handlers.qr(item) })
     add(KyokoMenuItem("rename", "Rename", KyokoIconName.Edit) { handlers.rename(item) })
     add(KyokoMenuItem("details", "Transfer details", KyokoIconName.Info) { handlers.details(item) })
     add(KyokoMenuItem("delete", "Delete", KyokoIconName.Trash, danger = true, dividerBefore = true) { handlers.delete(item) })
@@ -201,11 +202,13 @@ fun LibraryDetailSheet(
                             compact = true,
                         )
                     }
-                    M3EPillButton("Copy magnet", { handlers.copyMagnet(entry) }, Modifier.weight(1f), KyokoIconName.Copy, compact = true)
+                    val hasMagnet = entry.magnet.isNotBlank()
+                    M3EPillButton("Copy magnet", { handlers.copyMagnet(entry) }, Modifier.weight(1f), KyokoIconName.Copy, enabled = hasMagnet, compact = true)
                 }
                 ButtonRow {
-                    M3EPillButton("QR code", { handlers.qr(entry) }, Modifier.weight(1f), KyokoIconName.QrCode, compact = true)
-                    M3EPillButton("Share link", { handlers.shareMagnet(entry) }, Modifier.weight(1f), KyokoIconName.Link, compact = true)
+                    val hasMagnet = entry.magnet.isNotBlank()
+                    M3EPillButton("QR code", { handlers.qr(entry) }, Modifier.weight(1f), KyokoIconName.QrCode, enabled = hasMagnet, compact = true)
+                    M3EPillButton("Share link", { handlers.shareMagnet(entry) }, Modifier.weight(1f), KyokoIconName.Link, enabled = hasMagnet, compact = true)
                 }
                 if (isBookmarked) {
                     M3EPillButton("Rename", { handlers.rename(entry) }, Modifier.fillMaxWidth(), KyokoIconName.Edit, compact = true)

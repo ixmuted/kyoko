@@ -109,6 +109,7 @@ fun UploadDetailSheet(
                             icon = KyokoIconName.Copy,
                             primary = true,
                             compact = true,
+                            enabled = rec.magnet.isNotBlank(),
                             onClick = {
                                 MediaExportHelper.copySensitiveToClipboard(context, "Magnet URI", rec.magnet)
                                 onCopied()
@@ -133,6 +134,7 @@ fun UploadDetailSheet(
                             text = "QR",
                             icon = KyokoIconName.QrCode,
                             compact = true,
+                            enabled = rec.magnet.isNotBlank(),
                             onClick = { onShowQr(rec.name, rec.magnet) },
                             modifier = Modifier.weight(1f),
                         )

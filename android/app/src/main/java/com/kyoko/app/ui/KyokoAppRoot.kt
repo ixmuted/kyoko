@@ -570,18 +570,24 @@ fun KyokoAppRoot(
             trailingActions = {
                 when (selectedTab) {
                     KyokoTab.Workstation -> {
-                        val hasJobs = snapshot.jobs.isNotEmpty()
-                        val hasActive = snapshot.jobs.any {
-                            val st = it.status.lowercase()
-                            st == "downloading" || st == "seeding" || st == "resolving" || st == "checking"
+                        val wsQueueJobs = snapshot.jobs.filter { job ->
+                            val st = job.status.lowercase()
+                            val isUpload = job.category.equals("Uploads", ignoreCase = true)
+                            val isDoneOrSeeding = st == "seeding" || st == "complete" || st == "completed" || job.pct >= 99.9
+                            !isUpload && !isDoneOrSeeding
                         }
-                        val hasPaused = snapshot.jobs.any {
+                        val hasJobs = wsQueueJobs.isNotEmpty()
+                        val hasActive = wsQueueJobs.any {
                             val st = it.status.lowercase()
-                            st == "paused" || st == "queued" || st == "error"
+                            st == "downloading" || st == "resolving" || st == "checking"
                         }
-                        val hasDone = snapshot.jobs.any {
+                        val hasPaused = wsQueueJobs.any {
                             val st = it.status.lowercase()
-                            st == "complete" || st == "error"
+                            st == "paused" || st == "queued" || st == "error" || st == "failed"
+                        }
+                        val hasDone = wsQueueJobs.any {
+                            val st = it.status.lowercase()
+                            st == "error" || st == "failed"
                         }
                         WorkstationTopActions(
                             menuOpen = workstationMenuOpen,
@@ -602,7 +608,7 @@ fun KyokoAppRoot(
                                 }
                             },
                             onResumeAll = {
-                                val pausedJobs = snapshot.jobs.filter { it.status.equals("paused", ignoreCase = true) }
+                                val pausedJobs = wsQueueJobs.filter { it.status.equals("paused", ignoreCase = true) }
                                 runWithMalwareConfirm(pausedJobs) {
                                     runWithBatteryConfirm {
                                         scope.launch {
@@ -614,7 +620,7 @@ fun KyokoAppRoot(
                             },
                             onClearFinished = { confirmClearFinished = true },
                             onSelectMultiple = {
-                                snapshot.jobs.firstOrNull()?.let { selectedJobIds = setOf(it.id) }
+                                wsQueueJobs.firstOrNull()?.let { selectedJobIds = setOf(it.id) }
                             },
                             onPollRss = {
                                 scope.launch {
@@ -650,7 +656,7 @@ fun KyokoAppRoot(
                         endIcon = KyokoIconName.Eraser,
                         endContentDescription = "Clear history range",
                         onEndClick = { showClearRangeDialog = true },
-                        startEnabled = historyItems.isNotEmpty(),
+                        startEnabled = mergeLibrary(historyItems, snapshot.jobs).isNotEmpty(),
                         endEnabled = historyItems.isNotEmpty(),
                     )
                     KyokoTab.Settings -> Unit
@@ -661,12 +667,6 @@ fun KyokoAppRoot(
             renderToastInsideShell = false,
             hideDock = showSearchSheet || inspectJobId != null || inspectUpload != null ||
                 libraryDetail != null || offlineInspect != null || filesTarget != null,
-            leadingBadgeAction = {
-                scope.launch {
-                    engineStatsSnapshot = client.getEngineStats()
-                    showEngineStatsDialog = true
-                }
-            },
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 AnimatedContent(
