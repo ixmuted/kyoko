@@ -318,14 +318,50 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
         save_path = opts.get("dir") or CONFIG["WORK_DIR"]
         os.makedirs(save_path, exist_ok=True)
         ti = self._lt.torrent_info(self._lt.bdecode(raw_bytes))
+        seed_unverified = str((opts or {}).get("bt-seed-unverified", "")).lower() == "true"
+        seed_src = str((opts or {}).get("kyoko-seed-src") or "").strip()
+        if seed_unverified and seed_src and os.path.exists(seed_src) and hasattr(ti, "rename_file"):
+            try:
+                src_abs = os.path.abspath(seed_src)
+                src_base = os.path.basename(src_abs.rstrip(os.sep))
+                ti_name = ti.name() if hasattr(ti, "name") else ""
+                if src_base and ti_name and src_base != ti_name:
+                    if os.path.isfile(src_abs) and ti.num_files() == 1:
+                        ti.rename_file(0, src_base)
+                    elif os.path.isdir(src_abs) and hasattr(ti, "files"):
+                        fs = ti.files()
+                        for idx in range(ti.num_files()):
+                            old_p = str(fs.file_path(idx)).replace("\\", "/")
+                            if old_p == ti_name:
+                                ti.rename_file(idx, src_base)
+                            elif old_p.startswith(ti_name + "/"):
+                                ti.rename_file(idx, src_base + old_p[len(ti_name):])
+            except Exception:
+                pass
         params = {"ti": ti, "save_path": save_path}
+        if seed_unverified:
+            try:
+                tf = getattr(self._lt, "torrent_flags", None)
+                sm = getattr(tf, "seed_mode", None) if tf is not None else None
+                if sm is not None:
+                    params["flags"] = int(params.get("flags", 0)) | int(sm)
+            except Exception:
+                pass
         self._apply_pex_flag_to_params(params)
         t_ih = str(ti.info_hash()).lower() if hasattr(ti, "info_hash") else ""
-        if t_ih:
+        if t_ih and not seed_unverified:
             params = self._load_resume_into_params(params, t_ih)
         handle = self.session.add_torrent(params)
         gid = self._new_gid()
         self._apply_opts_to_handle(handle, opts)
+        if str((opts or {}).get("pause", "")).lower() != "true":
+            try:
+                if hasattr(handle, "force_reannounce"):
+                    handle.force_reannounce()
+                if hasattr(handle, "force_dht_announce"):
+                    handle.force_dht_announce()
+            except Exception:
+                pass
         with self._lock:
             self._handles[gid] = handle
             self._meta_opts[gid] = dict(opts)

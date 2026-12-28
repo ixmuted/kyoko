@@ -429,11 +429,14 @@ class HistoryUploadsMixin:
             tr_list = filter_tracker_urls(list(self.trackers[:16]) or list(CONFIG["FALLBACK_TRACKERS"][:12]))
         ws_list = filter_web_seeds(re.split(r"[\r\n,]+", str(web_seeds or "")))
         out_dir = CONFIG.get("CREATED_DIR") or os.path.join(CONFIG["STATE_DIR"], "engine", "created")
+        custom_name = str(name).strip()[:180] if name and str(name).strip() else None
+        # For a single file, keep its real filename in info.name so downloaders keep the extension and seeding matches disk.
+        torrent_name_arg = None if os.path.isfile(src_path) else custom_name
         try:
             res = build_torrent_from_path(
                 src_path,
                 out_dir,
-                name=(str(name).strip()[:180] if name and str(name).strip() else None),
+                name=torrent_name_arg,
                 trackers=tr_list,
                 comment=comment or "",
                 piece_length=clamp_piece_length(piece_length),
@@ -451,7 +454,7 @@ class HistoryUploadsMixin:
         up_id = "up_" + uuid.uuid4().hex[:10]
         rec = {
             "id": up_id,
-            "name": res.get("name") or os.path.basename(src_path),
+            "name": custom_name or res.get("name") or os.path.basename(src_path),
             "info_hash": res.get("info_hash", ""),
             "magnet": res.get("magnet", ""),
             "torrent_path": res.get("torrent_path", ""),

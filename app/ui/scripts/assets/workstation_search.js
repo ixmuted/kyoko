@@ -349,8 +349,9 @@
           + '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg>'
           + '</button>'
         : '';
+      var dispQ = cleanQ.length > 48 ? cleanQ.slice(0, 48).trimEnd() + '\u2026' : cleanQ;
       var subHtml = cleanQ
-        ? '<p class="sr-empty-sub">No matches across active indexes for <strong>' + esc(cleanQ) + '</strong>. Search the web directly instead.</p>'
+        ? '<p class="sr-empty-sub">No matches across active indexes for <strong title="' + esc(cleanQ) + '">' + esc(dispQ) + '</strong>. Search the web directly instead.</p>'
         : '<p class="sr-empty-sub">Try broadening your keywords or switching sources.</p>';
       return '<div class="empty sr-empty-card"><div class="sr-empty-ico">' + svgIcon + '</div><h3>' + esc(titleText || 'No results found') + '</h3>' + subHtml + btnHtml + '</div>';
     }

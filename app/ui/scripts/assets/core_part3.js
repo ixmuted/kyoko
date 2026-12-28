@@ -499,7 +499,7 @@
   function sbRender(r) {
     var jobs = (r && r.jobs) || [];
     window.__kyokoJobs = jobs; K.jobs = jobs;
-    var act = jobs.filter(function (j) { return ['downloading', 'resolving', 'syncing_drive', 'packaging'].indexOf(j.status) > -1; }).length;
+    var act = jobs.filter(function (j) { return !(j.is_published_seed || j.category === 'Uploads') && ['downloading', 'resolving', 'syncing_drive', 'packaging'].indexOf(j.status) > -1; }).length;
     var b = $('#sbActiveCount'); if (b) { b.textContent = String(act); b.hidden = act === 0; }
     var d = $('#sbConnDot'); if (d) d.setAttribute('data-state', 'ok');
     var st = $('#sbStatusText'); if (st && st.textContent === 'Engine offline') st.textContent = 'Your Desktop';

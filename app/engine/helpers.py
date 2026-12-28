@@ -345,6 +345,7 @@ def seed_created_torrent(mgr, torrent_path, src_path, rec, seed_minutes=0):
     opts = {
         "dir": seed_dir,
         "bt-seed-unverified": "true",
+        "kyoko-seed-src": os.path.abspath(src_path),
         "seed-ratio": "0.0",
         "seed-time": str(max(0, int(seed_minutes or 0))),
         "max-upload-limit": "0",

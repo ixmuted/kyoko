@@ -179,13 +179,14 @@
       return;
     }
     var wr = loadWr(), pref = getEnginePref();
-    var merged = pref === 'webtorrent' ? [] : r.jobs.slice();
+    var visibleJobs = r.jobs.filter(function (j) { return !(j.is_published_seed || j.category === 'Uploads'); });
+    var merged = pref === 'webtorrent' ? [] : visibleJobs.slice();
     if (pref !== 'normal' && wr.length) {
       announceActiveWr(wr);
       wr.forEach(function (w) { merged.push(Object.assign({ is_webrtc: true }, w)); });
     }
     st = Object.assign({}, r, { jobs: merged });
-    r.jobs.forEach(function (j) {
+    visibleJobs.forEach(function (j) {
       var p = prevStatus[j.id];
       if (!firstPoll && p && p !== 'complete' && j.status === 'complete') notifyEvent('Download complete', j.name, 'success');
       else if (!firstPoll && p && p !== 'error' && j.status === 'error') notifyEvent('Transfer failed', j.name, 'error');
@@ -321,9 +322,10 @@
       (j.is_webrtc ? '' : '<span class="job-check"><input type="checkbox" data-sel="' + esc(j.id) + '"' + (selected.has(j.id) ? ' checked' : '') + ' aria-label="Select transfer"></span>') +
       '<span class="job-ico">' + I(kindIcon(j), 18) + '</span>' +
       '<div class="job-info">' +
-        '<div class="job-line"><span class="job-name" title="' + esc(j.name) + '">' + esc(j.name) + '</span><span class="pill ' + stt[1] + '">' + esc(stt[0]) + '</span></div>' +
+        '<div class="job-line"><span class="job-name" title="' + esc(j.name) + '">' + esc(j.name) + '</span></div>' +
         '<div class="job-meta">' + jobMetaHtml(j, pct) + '</div>' + prog + pathHtml + note +
       '</div>' +
+      '<div class="job-status"><span class="pill ' + stt[1] + '">' + esc(stt[0]) + '</span></div>' +
       '<span class="job-sel-size">' + esc(j.total_bytes ? fmtBytes(j.total_bytes) : (j.done_bytes ? fmtBytes(j.done_bytes) : '--')) + '</span>' +
       '<div class="job-actions">' + toggleBtn + inspBtn +
         '<button class="icon-btn sm" type="button" data-kebab="' + esc(j.id) + '" aria-label="More actions" aria-expanded="false">' + KEBAB_SVG + '</button>' +
@@ -346,7 +348,7 @@
     var cb = rowEl.querySelector('input[data-sel]'); if (cb && cb.checked !== on) cb.checked = on;
     var nameEl = rowEl.querySelector('.job-name');
     if (nameEl && nameEl.textContent !== String(j.name || '')) { nameEl.textContent = j.name || ''; nameEl.setAttribute('title', j.name || ''); }
-    var pill = rowEl.querySelector('.job-line .pill');
+    var pill = rowEl.querySelector('.job-status .pill');
     if (pill) { var pC = 'pill ' + stt[1]; if (pill.className !== pC) pill.className = pC; if (pill.textContent !== stt[0]) pill.textContent = stt[0]; }
     var metaEl = rowEl.querySelector('.job-meta');
     if (metaEl) { var mh = jobMetaHtml(j, pct); if (metaEl._lastHtml !== mh) { metaEl.innerHTML = mh; metaEl._lastHtml = mh; } }

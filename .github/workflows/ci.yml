@@ -300,17 +300,17 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
 
-      - name: Install Android SDK 37.2, Build-Tools 37.0.0 & NDK 29
+      - name: Install Android SDK 37.2, Build-Tools 37.0.0 & NDK 30 LTS
         run: |
           ANDROID_CLI="$(command -v android || true)"
           if [ -z "$ANDROID_CLI" ] && [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/android" ]; then
             ANDROID_CLI="${ANDROID_HOME}/cmdline-tools/latest/bin/android"
           fi
           if [ -n "$ANDROID_CLI" ]; then
-            { yes || true; } | "$ANDROID_CLI" --no-metrics sdk install "platforms/android-37.2" "build-tools/37.0.0" "ndk/29.0.14206865"
+            { yes || true; } | "$ANDROID_CLI" --no-metrics sdk install "platforms/android-37.2" "build-tools/37.0.0" "ndk/30.0.16248370"
           else
             { yes || true; } | sdkmanager --licenses >/dev/null 2>&1 || true
-            sdkmanager "platforms;android-37.2" "build-tools;37.0.0" "ndk;29.0.14206865"
+            sdkmanager "platforms;android-37.2" "build-tools;37.0.0" "ndk;30.0.16248370"
           fi
 
       - name: Ensure cmake & Rust Android targets
@@ -342,7 +342,8 @@ jobs:
           if ! command -v cargo-ndk >/dev/null 2>&1; then
             cargo install cargo-ndk --version 4.1.2 --locked --root "$HOME/.cargo-ndk"
           fi
-          export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/29.0.14206865"
+          export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/30.0.16248370"
+          export ANDROID_NDK_ROOT="${ANDROID_HOME}/ndk/30.0.16248370"
           cargo ndk \
             -t arm64-v8a \
             -t armeabi-v7a \

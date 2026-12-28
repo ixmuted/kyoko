@@ -38,10 +38,12 @@
 .job.st-ok .job-ico { background: var(--status-ok-soft); color: var(--status-ok); }
 .job.st-warn .job-ico { background: var(--status-warn-soft); color: var(--status-warn); }
 .job.st-err .job-ico { background: var(--status-danger-soft); color: var(--status-danger); }
-.job-info { flex: 1; min-width: 0; }
+.job-info { flex: 1 1 auto; min-width: 0; }
 .job-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
 .job-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 500; line-height: 1.35; }
 .job-line .pill, .job-line .badge { flex: none; }
+.job-status { display: flex; align-items: center; gap: 6px; flex: none; align-self: center; }
+.job-status .pill, .job-status .badge { flex: none; white-space: nowrap; }
 .job-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 3px; font-size: 12.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .job-meta b { font-weight: 500; color: var(--ink-secondary); }
 .job-meta .m { display: inline-flex; align-items: center; gap: 5px; }
@@ -407,9 +409,12 @@ body.mode-standard .adv-only { display: none !important; }
 .sr-empty-sub {
   margin: 0;
   max-width: 340px;
+  width: 100%;
   font-size: 13px;
   line-height: 1.5;
   color: var(--ink-muted, var(--muted, #64748b));
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .sr-web-btn {
   margin-top: 8px;

@@ -477,8 +477,8 @@ UPLOAD_JS = r"""
       return '<div class="job ' + (isSeed ? 'st-ok' : 'st-idle') + (upSel.has(u.id) ? ' selected' : '') + '" data-uid="' + esc(u.id) + '">' +
         '<span class="job-check"><input type="checkbox" data-usel="' + esc(u.id) + '"' + (upSel.has(u.id) ? ' checked' : '') + ' aria-label="Select torrent"></span>' +
         '<span class="job-ico">' + I(u.private ? 'lock' : 'package', 18) + '</span>' +
-        '<div class="job-info"><div class="job-line"><span class="job-name" title="' + esc(u.name) + '">' + esc(u.name) + '</span>' +
-          seedPill + (u.private ? '<span class="badge">Private</span>' : '') + '</div><div class="job-meta">' + meta + '</div></div>' +
+        '<div class="job-info"><div class="job-line"><span class="job-name" title="' + esc(u.name) + '">' + esc(u.name) + '</span></div><div class="job-meta">' + meta + '</div></div>' +
+        '<div class="job-status">' + seedPill + (u.private ? '<span class="badge">Private</span>' : '') + '</div>' +
         '<div class="job-actions">' +
           '<button class="icon-btn sm" type="button" data-up-seed="' + esc(u.id) + '" data-tip="' + (isSeed ? 'Stop seeding' : 'Start seeding') + '" aria-label="' + (isSeed ? 'Stop seeding' : 'Start seeding') + '">' + I(isSeed ? 'pause' : 'sprout', 16) + '</button>' +
           (u.magnet ? '<button class="icon-btn sm" type="button" data-copy="' + esc(u.magnet) + '" data-tip="Copy magnet" aria-label="Copy magnet">' + I('torrent', 16) + '</button>' : '') +

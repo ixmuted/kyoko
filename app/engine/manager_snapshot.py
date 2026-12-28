@@ -74,12 +74,15 @@ class SnapshotStorageMixin:
 
             for j in self.jobs.values():
                 st = j["status"]
+                is_pub_seed = bool(str(j.get("dedupe_key") or "").startswith("seed:") and str(j.get("category") or "") == "Uploads")
                 if st in ("resolving", "downloading", "syncing_drive", "packaging", "seeding"):
-                    active_cnt += 1
+                    if not is_pub_seed:
+                        active_cnt += 1
                     agg_dl += j["dl_speed"]
                     agg_ul += j["ul_speed"]
                 elif st == "queued":
-                    queued_cnt += 1
+                    if not is_pub_seed:
+                        queued_cnt += 1
                 elif st == "complete":
                     done_cnt += 1
                     if j["files"] and not j.get("drive_path"):
@@ -89,6 +92,7 @@ class SnapshotStorageMixin:
                     "id": j["id"],
                     "name": j["name"],
                     "category": j.get("category", "Default"),
+                    "is_published_seed": is_pub_seed,
                     "tags": list(j.get("tags") or []),
                     "status": st,
                     "done_bytes": j["done_bytes"],

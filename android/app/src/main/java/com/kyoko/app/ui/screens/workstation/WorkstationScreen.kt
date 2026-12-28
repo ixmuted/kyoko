@@ -88,8 +88,9 @@ fun WorkstationScreen(
     val activeQueueJobs = remember(snapshot.jobs) {
         snapshot.jobs.filter { job ->
             val st = job.status.lowercase()
+            val isUpload = job.category.equals("Uploads", ignoreCase = true)
             val isDoneOrSeeding = st == "seeding" || st == "complete" || st == "completed" || job.pct >= 99.9
-            !isDoneOrSeeding
+            !isUpload && !isDoneOrSeeding
         }
     }
 
