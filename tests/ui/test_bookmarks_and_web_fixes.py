@@ -197,7 +197,7 @@ class TestBookmarksAndWebFixes(unittest.TestCase):
             self.assertEqual(mgr.get_history(status="all")["items"], [])
             self.assertEqual(len(mgr.get_history(status="bookmarked")["items"]), 1)
 
-            # Re-add normal history entry and clear_history() — bookmark must survive
+            # Re-add normal history entry and clear_history() (eraser) — clears everything including bookmarks
             mgr._record_history({
                 "id": "job_deb2",
                 "name": "Debian ISO",
@@ -210,16 +210,13 @@ class TestBookmarksAndWebFixes(unittest.TestCase):
             }, event="complete")
             mgr.clear_history()
             self.assertEqual(mgr.get_history(status="all")["items"], [])
-            self.assertEqual(len(mgr.get_history(status="bookmarked")["items"]), 1)
+            self.assertEqual(mgr.get_history(status="bookmarked")["items"], [])
 
-        # Android Kotlin & Rust regression guards
+        # Android Kotlin regression guards (per-item delete isolates bookmarks)
         root = Path(__file__).resolve().parents[2]
         dialogs_kt = (root / "android/app/src/main/java/com/kyoko/app/ui/KyokoAppDialogs.kt").read_text(encoding="utf-8")
         self.assertIn('val nonBookmarks = doomed.filterNot { it.status.equals("bookmarked", ignoreCase = true) }', dialogs_kt)
         self.assertIn('!h.status.equals("bookmarked", ignoreCase = true)', dialogs_kt)
-        uniffi_rs = (root / "android/rust/src/uniffi_api.rs").read_text(encoding="utf-8")
-        self.assertIn('hist.retain(|h| h.status == "bookmarked")', uniffi_rs)
-        self.assertIn('hist.retain(|h| h.status == "bookmarked" || h.finished_at < cutoff)', uniffi_rs)
 
 
 if __name__ == "__main__":

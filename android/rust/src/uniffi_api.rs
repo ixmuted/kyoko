@@ -830,7 +830,7 @@ impl KyokoCore {
         let cutoff = now.saturating_sub(hours.saturating_mul(3600));
         let mut hist = self.engine.history.write();
         let before = hist.len();
-        hist.retain(|h| h.status == "bookmarked" || h.finished_at < cutoff);
+        hist.retain(|h| h.finished_at < cutoff);
         let removed = before.saturating_sub(hist.len()) as u32;
         self.engine.save_history_if_persistent(&hist);
         let mut res = ActionResult::success(format!("Cleared {removed} recent item(s)"));
@@ -840,10 +840,9 @@ impl KyokoCore {
 
     pub fn clear_history(&self) -> ActionResult {
         let mut hist = self.engine.history.write();
-        let before = hist.len();
-        hist.retain(|h| h.status == "bookmarked");
-        let n = before.saturating_sub(hist.len()) as u32;
-        self.engine.save_history_if_persistent(&hist);
+        let n = hist.len() as u32;
+        hist.clear();
+        self.engine.save_history_if_persistent(&[]);
         let mut res = ActionResult::success("Library cleared");
         res.count = n;
         res

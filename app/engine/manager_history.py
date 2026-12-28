@@ -321,13 +321,13 @@ class HistoryUploadsMixin:
 
     def clear_history(self):
         with self.lock:
-            self.history = [h for h in self.history if str(h.get("status") or "") == "bookmarked"]
+            self.history = []
         _mgr_call('save_history', self.history)
         self._log("info", "Cleared transfer history")
         return {"ok": True}
 
     def delete_history_range(self, start_ts=None, end_ts=None):
-        """Delete non-bookmarked history entries whose finished_at falls between start_ts and end_ts."""
+        """Delete history entries whose finished_at falls between start_ts and end_ts."""
         try:
             s_ts = float(start_ts) if start_ts not in (None, "") else 0.0
             e_ts = float(end_ts) if end_ts not in (None, "") else float("inf")
@@ -339,9 +339,6 @@ class HistoryUploadsMixin:
             before = len(self.history)
             kept = []
             for h in self.history:
-                if str(h.get("status") or "") == "bookmarked":
-                    kept.append(h)
-                    continue
                 ts = float(h.get("finished_at") or h.get("added_at") or h.get("ts") or 0)
                 if s_ts <= ts <= e_ts:
                     continue
