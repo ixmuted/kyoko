@@ -325,8 +325,8 @@
         t.classList.toggle('is-bookmarked', on);
         t.setAttribute('aria-pressed', on ? 'true' : 'false');
         t.title = on ? 'Remove bookmark' : 'Bookmark torrent';
-        var ico = t.querySelector('.sr-bm-ico'); if (ico) ico.innerHTML = I(on ? 'bookmark-filled' : 'bookmark', 14);
-        var lbl = t.querySelector('.sr-bm-lbl'); if (lbl) lbl.textContent = on ? 'Saved' : 'Bookmark';
+        t.setAttribute('aria-label', on ? 'Remove bookmark' : 'Bookmark torrent');
+        var ico = t.querySelector('.sr-bm-ico'); if (ico) ico.innerHTML = I(on ? 'bookmark-filled' : 'bookmark', 15);
         t.classList.remove('sr-bm-pop'); void t.offsetWidth; t.classList.add('sr-bm-pop');
         toast(on ? 'Saved to Bookmarks' : 'Removed from Bookmarks', 'success');
       }).catch(function () {

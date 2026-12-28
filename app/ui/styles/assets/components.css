@@ -260,7 +260,7 @@ html[data-no-anim="1"] .app-shell, html[data-no-anim="1"] .sidebar, html[data-no
 .sr-acts .btn.is-adding { opacity: 0.85; cursor: progress; }
 .sr-acts .btn.is-adding .sr-add-spin { width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; animation: kSrSpin 680ms linear infinite; }
 .sr-acts .btn.is-added { transition: background-color 180ms var(--ease), color 180ms var(--ease), border-color 180ms var(--ease); }
-.sr-bm-btn { display: inline-flex; align-items: center; gap: 5px; transition: background-color 180ms var(--ease), border-color 180ms var(--ease), color 180ms var(--ease), transform 160ms var(--ease); }
+.sr-bm-btn { display: inline-flex; align-items: center; justify-content: center; transition: background-color 180ms var(--ease), border-color 180ms var(--ease), color 180ms var(--ease), transform 160ms var(--ease); }
 .sr-bm-btn .sr-bm-ico { display: inline-flex; align-items: center; justify-content: center; transition: transform 220ms cubic-bezier(0.22, 1.4, 0.36, 1); }
 .sr-bm-btn:active { transform: scale(0.96); }
 .sr-bm-btn.is-bookmarked { border-color: color-mix(in srgb, var(--accent-brand) 48%, var(--border-subtle)); background: var(--accent-brand-soft); color: var(--accent-brand-ink); }

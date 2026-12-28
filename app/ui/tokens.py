@@ -22,7 +22,7 @@ JS_ICON_NAMES = [
     "rotate-ccw", "circle-dot", "files", "eye", "eye-off", "key-round", "save", "fingerprint", "calendar",
     "hourglass", "shield-check", "list", "torrent", "bittorrent", "google-drive", "colab", "pin", "cookie",
     "music", "wifi-off", "bell", "volume-2", "keyboard", "shield-alert", "qr-code", "hash", "command",
-    "sidebar", "menu", "home", "activity", "settings", "circle-help", "book", "edit",
+    "sidebar", "menu", "home", "activity", "settings", "circle-help", "book", "bookmark", "bookmark-filled", "edit",
     "workstation", "library", "package", "list-checks", "eraser", "arrow-up-down", "inbox", "square", "disc",
     "filter", "sprout", "queue", "check-all", "check-square", "radio-tower", "hard-drive",
     "sort-lines", "more-vertical", "sparkles", "arrow-left", "refresh", "trash", "sliders", "help-circle", "shield",
