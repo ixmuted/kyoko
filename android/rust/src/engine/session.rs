@@ -650,10 +650,12 @@ impl KyokoEngine {
                             if !prev.info_hash.is_empty() {
                                 let ih_low = prev.info_hash.to_ascii_lowercase();
                                 let orphan_id = sess.with_torrents(|iter| {
-                                    iter.find(|(_, m)| {
-                                        m.info_hash().as_string().eq_ignore_ascii_case(&ih_low)
-                                    })
-                                    .map(|(id, _)| id)
+                                    for (id, m) in iter {
+                                        if m.info_hash().as_string().eq_ignore_ascii_case(&ih_low) {
+                                            return Some(id);
+                                        }
+                                    }
+                                    None
                                 });
                                 if let Some(oid) = orphan_id {
                                     let _ = self.runtime.block_on(sess.delete(oid.into(), false));
