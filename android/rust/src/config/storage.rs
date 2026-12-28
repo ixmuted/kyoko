@@ -18,6 +18,7 @@ pub struct HistoryItem {
     pub added_at: i64,
     pub finished_at: i64,
     pub note: String,
+    pub disk_name: String,
 }
 
 impl Default for HistoryItem {
@@ -35,6 +36,7 @@ impl Default for HistoryItem {
             added_at: 0,
             finished_at: 0,
             note: String::new(),
+            disk_name: String::new(),
         }
     }
 }
@@ -125,6 +127,8 @@ pub struct PersistedQueueEntry {
     pub manual_name: bool,
     #[serde(default)]
     pub is_upload_owned: bool,
+    #[serde(default)]
+    pub disk_name: String,
 }
 
 pub fn load_json_vec<T: for<'de> Deserialize<'de>>(state_dir: &Path, filename: &str) -> Vec<T> {

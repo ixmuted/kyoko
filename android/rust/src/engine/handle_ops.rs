@@ -284,11 +284,28 @@ impl KyokoEngine {
                             skipped += 1;
                             continue;
                         }
-                        let nm = handle
+                        let real_nm = handle
                             .name()
                             .or_else(|| extract_magnet_name(&uri))
                             .unwrap_or_else(|| ih.clone());
-                        let cat = self.infer_category(&nm, &category);
+                        let hist_meta = self
+                            .history
+                            .read()
+                            .iter()
+                            .find(|h| {
+                                !h.status.eq_ignore_ascii_case("bookmarked")
+                                    && !ih.is_empty()
+                                    && h.info_hash.eq_ignore_ascii_case(&ih)
+                            })
+                            .map(|h| (h.name.clone(), h.disk_name.clone()));
+                        let (nm, disk_name, keep_manual_name) = match hist_meta {
+                            Some((h_name, h_disk)) if !h_disk.is_empty() && !h_name.is_empty() && h_name != h_disk => {
+                                (h_name, h_disk, true)
+                            }
+                            Some((_, h_disk)) if !h_disk.is_empty() => (real_nm.clone(), h_disk, false),
+                            _ => (real_nm.clone(), real_nm.clone(), false),
+                        };
+                        let cat = self.infer_category(&real_nm, &category);
                         let now = SystemTime::now()
                             .duration_since(UNIX_EPOCH)
                             .map(|d| d.as_secs() as i64)
@@ -313,7 +330,7 @@ impl KyokoEngine {
                             created_at: now,
                             completed_at: if is_seed_readd { now } else { 0 },
                             manual_seed_override: is_seed_readd,
-                            manual_name: false,
+                            manual_name: keep_manual_name,
                             is_upload_owned: is_seed_readd && cat.eq_ignore_ascii_case("Uploads"),
                             notified_complete: is_seed_readd,
                             notified_error: false,
@@ -326,6 +343,7 @@ impl KyokoEngine {
                             } else {
                                 bat_note.clone()
                             },
+                            disk_name,
                         });
                         self.log("info", &format!("Added transfer: {nm}"));
                         added += 1;
@@ -388,6 +406,7 @@ impl KyokoEngine {
                             mw_names_scanned: false,
                             last_mw_scan: 0,
                             last_note: bat_note.clone(),
+                            disk_name: nm.clone(),
                         });
                         self.log("info", &format!("Imported .torrent: {nm}"));
                         added += 1;
@@ -573,7 +592,12 @@ impl KyokoEngine {
 
         if delete_files {
             let dl_root = PathBuf::from(&self.settings.read().download_dir);
-            prune_empty_dirs_after_delete(Path::new(&jm.job_dir), &jm.name, &dl_root);
+            let prune_name = if !jm.disk_name.is_empty() {
+                &jm.disk_name
+            } else {
+                &jm.name
+            };
+            prune_empty_dirs_after_delete(Path::new(&jm.job_dir), prune_name, &dl_root);
         }
 
         self.jobs.write().retain(|j| j.id != job_id);
@@ -600,7 +624,11 @@ impl KyokoEngine {
                     total_bytes: 0,
                     done_bytes: 0,
                     info_hash: jm.info_hash.clone(),
-                    magnet: build_canonical_magnet(&jm.info_hash, &jm.name, &[]),
+                    magnet: build_canonical_magnet(
+                        &jm.info_hash,
+                        if !jm.disk_name.is_empty() { &jm.disk_name } else { &jm.name },
+                        &[],
+                    ),
                     job_dir: jm.job_dir.clone(),
                     added_at: jm.created_at,
                     finished_at: now,
@@ -610,6 +638,13 @@ impl KyokoEngine {
                         "Removed from queue"
                     }
                     .to_string(),
+                    disk_name: if !jm.disk_name.is_empty() {
+                        jm.disk_name.clone()
+                    } else if !jm.manual_name {
+                        jm.name.clone()
+                    } else {
+                        String::new()
+                    },
                 },
             );
             if hist.len() > MAX_HISTORY_ENTRIES {

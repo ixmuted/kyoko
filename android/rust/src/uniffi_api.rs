@@ -583,6 +583,7 @@ impl KyokoCore {
                         added_at: now,
                         finished_at: now,
                         note: "Published".to_string(),
+                        disk_name: res.name.clone(),
                     },
                 );
                 if hist.len() > MAX_HISTORY_ENTRIES {
@@ -780,6 +781,7 @@ impl KyokoCore {
                 added_at: now,
                 finished_at: now,
                 note: source.trim().to_string(),
+                disk_name: String::new(),
             },
         );
         if hist.len() > 500 {
@@ -806,7 +808,15 @@ impl KyokoCore {
         if cleaned.contains('/') || cleaned.contains('\\') {
             return ActionResult::fail("Name cannot contain slashes.");
         }
-        let mut matched_hash = String::new();
+        let mut matched_hash = self
+            .engine
+            .jobs
+            .read()
+            .iter()
+            .find(|j| j.id == entry_id && !j.info_hash.is_empty())
+            .map(|j| j.info_hash.clone())
+            .unwrap_or_default();
+        let mut is_bookmark_match = false;
         let mut updated = false;
         {
             let mut hist = self.engine.history.write();
@@ -814,12 +824,21 @@ impl KyokoCore {
                 if h.id == entry_id
                     || (h.status != "bookmarked"
                         && !h.info_hash.is_empty()
-                        && h.info_hash.eq_ignore_ascii_case(&entry_id))
+                        && (h.info_hash.eq_ignore_ascii_case(&entry_id)
+                            || (!matched_hash.is_empty()
+                                && h.info_hash.eq_ignore_ascii_case(&matched_hash))))
                 {
-                    h.name = cleaned.clone();
-                    if h.status != "bookmarked" && !h.info_hash.is_empty() {
-                        matched_hash = h.info_hash.clone();
+                    if h.status.eq_ignore_ascii_case("bookmarked") {
+                        is_bookmark_match = true;
+                    } else {
+                        if h.disk_name.is_empty() {
+                            h.disk_name = h.name.clone();
+                        }
+                        if !h.info_hash.is_empty() {
+                            matched_hash = h.info_hash.clone();
+                        }
                     }
+                    h.name = cleaned.clone();
                     updated = true;
                 }
             }
@@ -827,13 +846,31 @@ impl KyokoCore {
                 self.engine.save_history_if_persistent(&hist);
             }
         }
+        if !is_bookmark_match && !matched_hash.is_empty() {
+            let mut ups_updated = false;
+            let mut ups = self.engine.uploads.write();
+            for u in ups.iter_mut() {
+                if u.info_hash.eq_ignore_ascii_case(&matched_hash) {
+                    u.name = cleaned.clone();
+                    ups_updated = true;
+                }
+            }
+            if ups_updated {
+                self.engine.save_uploads_if_persistent(&ups);
+            }
+        }
         let mut job_updated = false;
         {
             let mut jobs = self.engine.jobs.write();
             for j in jobs.iter_mut() {
                 if j.id == entry_id
-                    || (!matched_hash.is_empty() && j.info_hash.eq_ignore_ascii_case(&matched_hash))
+                    || (!is_bookmark_match
+                        && !matched_hash.is_empty()
+                        && j.info_hash.eq_ignore_ascii_case(&matched_hash))
                 {
+                    if j.disk_name.is_empty() && !j.manual_name {
+                        j.disk_name = j.name.clone();
+                    }
                     j.name = cleaned.clone();
                     j.manual_name = true;
                     job_updated = true;

@@ -139,6 +139,7 @@ data class JobUi(
     val createdAt: Long,
     val malwareDetected: Boolean = false,
     val malwareReason: String = "",
+    val diskName: String = "",
 )
 
 @Immutable
@@ -365,7 +366,12 @@ data class HistoryItemUi(
     val addedAt: Long,
     val finishedAt: Long,
     val note: String,
-)
+    val diskName: String = "",
+) {
+    /** Real on-disk filename/folder name (falls back to [name] for entries created before cosmetic rename). */
+    val lookupName: String
+        get() = diskName.ifBlank { name }
+}
 
 @Immutable
 data class QrMatrixUi(

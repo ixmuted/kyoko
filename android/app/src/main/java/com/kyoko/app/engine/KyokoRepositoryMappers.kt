@@ -185,6 +185,7 @@ internal fun JobSummary.toUi() = JobUi(
     createdAt = createdAt,
     malwareDetected = malwareDetected,
     malwareReason = malwareReason,
+    diskName = diskName,
 )
 
 internal fun FileEntry.toUi() = FileUi(
@@ -325,6 +326,7 @@ internal fun HistoryItem.toUi() = HistoryItemUi(
     addedAt = addedAt,
     finishedAt = finishedAt,
     note = note,
+    diskName = diskName,
 )
 
 internal fun QrMatrix.toUi() = QrMatrixUi(size = size.toInt(), modules = modules)

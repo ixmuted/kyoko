@@ -301,13 +301,17 @@ fun KyokoAppRoot(
     fun canonicalStr(file: File): String =
         runCatching { file.canonicalPath }.getOrDefault(file.absolutePath).trimEnd('/')
 
-    fun contentOf(jobDir: String, name: String): File? {
+    fun contentOf(jobDir: String, name: String, infoHash: String = ""): File? {
         val roots = protectedRoots()
         val rootCanons = roots.filter { it.isNotBlank() }.map { canonicalStr(File(it)) }.toSet()
         return ContentFiles.contentRoot(jobDir, name, roots)
-            // A shared folder or file can carry a custom torrent name; its upload record knows the real path.
+            // A shared folder or file can carry a custom/renamed display name; its upload record knows the real path.
             ?: uploads.firstOrNull { up ->
-                if (up.name != name || up.targetPath.isBlank()) return@firstOrNull false
+                if (up.targetPath.isBlank()) return@firstOrNull false
+                val hashMatches = infoHash.isNotBlank() && up.infoHash.equals(infoHash, ignoreCase = true)
+                val nameMatches = infoHash.isBlank() && up.name == name
+                if (!hashMatches && !nameMatches) return@firstOrNull false
+                if (hashMatches) return@firstOrNull true
                 val targetCanon = canonicalStr(File(up.targetPath))
                 val jobCanon = if (jobDir.isBlank()) "" else canonicalStr(File(jobDir))
                 targetCanon == jobCanon || (File(up.targetPath).isFile && canonicalStr(File(up.targetPath).parentFile ?: File(jobDir)) == jobCanon)
@@ -320,7 +324,7 @@ fun KyokoAppRoot(
         client.snapshot.value.jobs.find { infoHash.isNotBlank() && it.infoHash.equals(infoHash, ignoreCase = true) }
 
     fun playItem(item: HistoryItemUi) {
-        val root = contentOf(item.jobDir, item.name) ?: return showToast("Files were moved or deleted", true)
+        val root = contentOf(item.jobDir, item.lookupName, item.infoHash) ?: return showToast("Files were moved or deleted", true)
         scope.launch {
             val files = withContext(Dispatchers.IO) { ContentFiles.listFiles(root) }
             val first = files.firstOrNull { ContentFiles.kindOf(it.name) == MediaKind.Video }
@@ -778,7 +782,7 @@ fun KyokoAppRoot(
                             itemMenu = { item ->
                                 val live = liveJobFor(item.infoHash)
                                 val _rev = actions.revision
-                                val hasRealFiles = ContentFiles.hasAnyFile(contentOf(item.jobDir, item.name))
+                                val hasRealFiles = ContentFiles.hasAnyFile(contentOf(item.jobDir, item.lookupName, item.infoHash))
                                 val isBmInLib = historyItems.any { h ->
                                     h.status.equals("bookmarked", ignoreCase = true) && (
                                         (item.infoHash.isNotBlank() && h.infoHash.equals(item.infoHash, ignoreCase = true)) ||
@@ -889,6 +893,7 @@ fun KyokoAppRoot(
                 pendingHistoryRename = pendingHistoryRename,
                 onDismissHistoryRename = { pendingHistoryRename = null },
                 onHistoryRefreshed = { historyItems = it },
+                onUploadsRefreshed = { uploads = it },
                 inspectUpload = inspectUpload,
                 onDismissInspectUpload = { inspectUpload = null },
                 onShareFileOrFolder = onShareFileOrFolder,

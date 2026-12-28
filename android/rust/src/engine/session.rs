@@ -56,6 +56,7 @@ pub struct JobMeta {
     pub mw_names_scanned: bool,
     pub last_mw_scan: i64,
     pub last_note: String,
+    pub disk_name: String,
 }
 
 static STATE_DIR_CACHE: OnceLock<PathBuf> = OnceLock::new();
@@ -334,6 +335,7 @@ impl KyokoEngine {
                 malware_reason: j.malware_reason.clone(),
                 manual_name: j.manual_name,
                 is_upload_owned: j.is_upload_owned,
+                disk_name: j.disk_name.clone(),
             })
             .collect()
     }
@@ -418,6 +420,7 @@ impl KyokoEngine {
                     last_mw_scan: 0,
                     last_note: "Proxy Kill-Switch: configure a proxy before starting transfers."
                         .to_string(),
+                    disk_name: prev.disk_name,
                 });
             }
             *self.jobs.write() = paused_jobs;
@@ -546,6 +549,11 @@ impl KyokoEngine {
                 }
             }
             let manual_name = match_prev.map(|p| p.manual_name).unwrap_or(false);
+            let disk_name = match_prev
+                .map(|p| p.disk_name.clone())
+                .filter(|d| !d.is_empty())
+                .or_else(|| opt_name.clone())
+                .unwrap_or_default();
             let name = if manual_name {
                 match_prev
                     .map(|p| p.name.clone())
@@ -605,6 +613,7 @@ impl KyokoEngine {
                 } else {
                     String::new()
                 },
+                disk_name,
             });
         }
 
@@ -683,10 +692,16 @@ impl KyokoEngine {
                 };
                 if let Ok(resp) = add_res {
                     if let Some(handle) = resp.into_handle() {
+                        let real_name = handle.name();
+                        let disk_name = if !prev.disk_name.is_empty() {
+                            prev.disk_name.clone()
+                        } else {
+                            real_name.clone().unwrap_or_default()
+                        };
                         let name = if prev.manual_name && !prev.name.is_empty() {
                             prev.name.clone()
                         } else {
-                            handle.name().unwrap_or_else(|| prev.name.clone())
+                            real_name.unwrap_or_else(|| prev.name.clone())
                         };
                         let is_upload_owned =
                             prev.is_upload_owned || prev.category.eq_ignore_ascii_case("Uploads");
@@ -724,6 +739,7 @@ impl KyokoEngine {
                             malware_reason: prev.malware_reason,
                             mw_names_scanned: false,
                             last_mw_scan: 0,
+                            disk_name,
                         });
                     }
                 }

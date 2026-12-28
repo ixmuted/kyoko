@@ -301,16 +301,53 @@ class HistoryUploadsMixin:
         name = sanitize_display_name(new_name)
         if not eid or not name:
             return {"ok": False, "error": "Please enter a valid name."}
+        if name in (".", "..") or "/" in name or "\\" in name:
+            return {"ok": False, "error": "Name cannot contain slashes."}
         found = False
+        is_bm = False
+        ih = ""
         with self.lock:
             for h in self.history:
                 if str(h.get("id")) == eid:
+                    is_bm = str(h.get("status") or "").lower() == "bookmarked"
+                    if not is_bm:
+                        ih = str(h.get("info_hash") or "").strip().lower()
+                        if not h.get("disk_name"):
+                            h["disk_name"] = str(h.get("name") or "")
                     h["name"] = name
                     found = True
                     break
+            if found and not is_bm and ih:
+                for h in self.history:
+                    if str(h.get("status") or "").lower() != "bookmarked" and str(h.get("info_hash") or "").strip().lower() == ih:
+                        if not h.get("disk_name"):
+                            h["disk_name"] = str(h.get("name") or "")
+                        h["name"] = name
+                for j in self.jobs.values():
+                    if str(j.get("id")) == eid or str(j.get("info_hash") or "").strip().lower() == ih:
+                        j["name"] = name
+                        j["custom_name"] = True
+            elif found and not is_bm:
+                for j in self.jobs.values():
+                    if str(j.get("id")) == eid:
+                        j["name"] = name
+                        j["custom_name"] = True
             if found:
                 _mgr_call('save_history', self.history)
-        return {"ok": True, "name": name} if found else {"ok": False, "error": "History entry not found."}
+        if not found:
+            return {"ok": False, "error": "History entry not found."}
+        if not is_bm and ih:
+            items = load_uploads()
+            changed = False
+            for u in items:
+                if str(u.get("info_hash") or "").strip().lower() == ih:
+                    if not u.get("disk_name"):
+                        u["disk_name"] = str(u.get("name") or "")
+                    u["name"] = name
+                    changed = True
+            if changed:
+                save_uploads(items)
+        return {"ok": True, "name": name}
 
     def delete_history_entry(self, entry_id):
         with self.lock:
@@ -685,10 +722,16 @@ class HistoryUploadsMixin:
         name = sanitize_display_name(new_name)
         if not uid or not name:
             return {"ok": False, "error": "Please enter a valid name."}
+        if name in (".", "..") or "/" in name or "\\" in name:
+            return {"ok": False, "error": "Name cannot contain slashes."}
         items = load_uploads()
         found = False
+        ih = ""
         for u in items:
             if str(u.get("id")) == uid:
+                ih = str(u.get("info_hash") or "").strip().lower()
+                if not u.get("disk_name"):
+                    u["disk_name"] = str(u.get("name") or "")
                 u["name"] = name
                 found = True
                 break
@@ -697,9 +740,16 @@ class HistoryUploadsMixin:
         save_uploads(items)
         with self.lock:
             for h in self.history:
-                if str(h.get("id")) == uid:
+                if str(h.get("id")) == uid or (ih and str(h.get("status") or "").lower() != "bookmarked" and str(h.get("info_hash") or "").strip().lower() == ih):
+                    if not h.get("disk_name"):
+                        h["disk_name"] = str(h.get("name") or "")
                     h["name"] = name
             _mgr_call('save_history', self.history)
+            if ih:
+                for j in self.jobs.values():
+                    if str(j.get("info_hash") or "").strip().lower() == ih:
+                        j["name"] = name
+                        j["custom_name"] = True
         return {"ok": True, "name": name}
 
     def bulk_delete_uploads(self, upload_ids, delete_files=True):

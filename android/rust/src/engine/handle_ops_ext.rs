@@ -69,10 +69,26 @@ impl KyokoEngine {
                         .unwrap_or(0);
                     let is_upload_owned = category.eq_ignore_ascii_case("Uploads");
                     if !self.jobs.read().iter().any(|j| j.info_hash == ih) {
+                        let hist_meta = self
+                            .history
+                            .read()
+                            .iter()
+                            .find(|h| {
+                                !h.status.eq_ignore_ascii_case("bookmarked")
+                                    && !ih.is_empty()
+                                    && h.info_hash.eq_ignore_ascii_case(&ih)
+                            })
+                            .map(|h| (h.name.clone(), h.disk_name.clone()));
+                        let (display_nm, disk_name, manual_name) = match hist_meta {
+                            Some((h_name, h_disk)) if !h_disk.is_empty() && !h_name.is_empty() && h_name != h_disk => {
+                                (h_name, h_disk, true)
+                            }
+                            _ => (nm.clone(), nm.clone(), false),
+                        };
                         self.jobs.write().push(JobMeta {
                             id: format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
                             rqbit_id: Some(handle.id()),
-                            name: nm.clone(),
+                            name: display_nm.clone(),
                             category,
                             source_uri: String::new(),
                             torrent_path: String::new(),
@@ -88,7 +104,7 @@ impl KyokoEngine {
                             created_at: now,
                             completed_at: now,
                             manual_seed_override: false,
-                            manual_name: false,
+                            manual_name,
                             is_upload_owned,
                             notified_complete: true,
                             notified_error: false,
@@ -97,8 +113,9 @@ impl KyokoEngine {
                             mw_names_scanned: false,
                             last_mw_scan: 0,
                             last_note: "Seeding".to_string(),
+                            disk_name,
                         });
-                        self.log("info", &format!("Seeding created torrent: {nm}"));
+                        self.log("info", &format!("Seeding created torrent: {display_nm}"));
                     }
                     self.persist_queue();
                     ActionResult::success("Seeding started")
@@ -300,7 +317,16 @@ impl KyokoEngine {
                             Ok(resp) => {
                                 if let Some(handle) = resp.into_handle() {
                                     let ih = handle.info_hash().as_string();
-                                    let nm = handle.name().unwrap_or_else(|| hist.name.clone());
+                                    let real_nm = handle.name().unwrap_or_else(|| hist.name.clone());
+                                    let disk_name = if !hist.disk_name.is_empty() {
+                                        hist.disk_name.clone()
+                                    } else {
+                                        real_nm.clone()
+                                    };
+                                    let keep_manual = !hist.disk_name.is_empty()
+                                        && !hist.name.is_empty()
+                                        && hist.name != hist.disk_name;
+                                    let nm = if keep_manual { hist.name.clone() } else { real_nm };
                                     let now = SystemTime::now()
                                         .duration_since(UNIX_EPOCH)
                                         .map(|d| d.as_secs() as i64)
@@ -336,7 +362,7 @@ impl KyokoEngine {
                                             created_at: now,
                                             completed_at: now,
                                             manual_seed_override: true,
-                                            manual_name: false,
+                                            manual_name: keep_manual,
                                             is_upload_owned: false,
                                             notified_complete: true,
                                             notified_error: false,
@@ -345,6 +371,7 @@ impl KyokoEngine {
                                             mw_names_scanned: false,
                                             last_mw_scan: 0,
                                             last_note: "Seeding".to_string(),
+                                            disk_name,
                                         });
                                     }
                                     self.persist_queue();

@@ -158,6 +158,7 @@ pub fn normalize_history_item(val: &Value) -> Result<HistoryItem, String> {
         added_at,
         finished_at,
         note,
+        disk_name: value_to_string(obj.get("disk_name")),
     })
 }
 

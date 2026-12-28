@@ -59,14 +59,16 @@ impl KyokoEngine {
             let mut file_count = 0u32;
             let mut uploaded_bytes = 0u64;
 
+            let mut real_name_opt: Option<String> = None;
             if let (Some(sess), Some(tid)) = (sess_opt, jm.rqbit_id) {
                 if let Some(mgr) = sess.get(tid.into()) {
+                    real_name_opt = mgr.name();
                     if !jm.manual_name {
-                        if let Some(real_name) = mgr.name() {
+                        if let Some(ref real_name) = real_name_opt {
                             if !real_name.is_empty()
                                 && (name.is_empty() || name.eq_ignore_ascii_case(&jm.info_hash))
                             {
-                                name = real_name;
+                                name = real_name.clone();
                             }
                         }
                     }
@@ -240,6 +242,15 @@ impl KyokoEngine {
                 note,
                 file_count,
                 created_at: jm.created_at,
+                disk_name: if !jm.disk_name.is_empty() {
+                    jm.disk_name.clone()
+                } else if let Some(rn) = real_name_opt {
+                    rn
+                } else if !jm.manual_name {
+                    name.clone()
+                } else {
+                    String::new()
+                },
             });
         }
 

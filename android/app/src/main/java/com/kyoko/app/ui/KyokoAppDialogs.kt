@@ -53,7 +53,7 @@ internal fun KyokoInspectorOverlay(
     onSetZipBusy: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     onRequestHistoryDelete: (HistoryItemUi) -> Unit,
-    contentOf: (String, String) -> File?,
+    contentOf: (String, String, String) -> File?,
     liveJobFor: (String) -> JobUi?,
     runWithMalwareConfirm: (List<JobUi>, () -> Unit) -> Unit,
     runWithBatteryConfirm: (() -> Unit) -> Unit,
@@ -78,7 +78,7 @@ internal fun KyokoInspectorOverlay(
         onDismiss = onDismiss,
         onLoadDetails = { id ->
             if (offlineJob != null && offlineJob.id == id && offlineEntry != null) {
-                val root = contentOf(offlineEntry.jobDir, offlineEntry.name)
+                val root = contentOf(offlineEntry.jobDir, offlineEntry.lookupName, offlineEntry.infoHash)
                 withContext(Dispatchers.IO) { offlineEntry.toOfflineDetails(offlineJob, ContentFiles.listFiles(root)) }
             } else {
                 client.getJobDetails(id)
@@ -225,7 +225,7 @@ internal fun KyokoAppConfirmDialogs(
     actions: FileActionsState,
     minBatteryPercent: Int,
     protectedRoots: () -> List<String>,
-    contentOf: (String, String) -> File?,
+    contentOf: (String, String, String) -> File?,
     liveJobFor: (String) -> JobUi?,
     pendingHistoryDelete: List<HistoryItemUi>?,
     onDismissHistoryDelete: () -> Unit,
@@ -251,7 +251,7 @@ internal fun KyokoAppConfirmDialogs(
 ) {
     pendingHistoryDelete?.takeIf { it.isNotEmpty() }?.let { doomed ->
         val nonBookmarks = doomed.filterNot { it.status.equals("bookmarked", ignoreCase = true) }
-        val anyFiles = nonBookmarks.any { contentOf(it.jobDir, it.name) != null }
+        val anyFiles = nonBookmarks.any { contentOf(it.jobDir, it.lookupName, it.infoHash) != null }
         val allBookmarks = nonBookmarks.isEmpty()
         val anySeeding = nonBookmarks.any {
             liveJobFor(it.infoHash)?.status.equals("seeding", ignoreCase = true) == true ||
@@ -288,7 +288,7 @@ internal fun KyokoAppConfirmDialogs(
                 actions.runBusy(doomed.map { it.id }) {
                     var failed = 0
                     nonBookmarks.forEach { entry ->
-                        val root = contentOf(entry.jobDir, entry.name)
+                        val root = contentOf(entry.jobDir, entry.lookupName, entry.infoHash)
                         liveJobFor(entry.infoHash)?.let { client.removeJob(it.id, deleteFiles) }
                         if (deleteFiles && root != null) {
                             val ok = withContext(Dispatchers.IO) {
@@ -523,6 +523,7 @@ internal fun KyokoSecondarySheetsOverlay(
     pendingHistoryRename: HistoryItemUi?,
     onDismissHistoryRename: () -> Unit,
     onHistoryRefreshed: (List<HistoryItemUi>) -> Unit,
+    onUploadsRefreshed: (List<UploadRecordUi>) -> Unit = {},
     inspectUpload: UploadRecordUi?,
     onDismissInspectUpload: () -> Unit,
     onShareFileOrFolder: (String) -> Unit,
@@ -541,7 +542,7 @@ internal fun KyokoSecondarySheetsOverlay(
     onDismissClearRange: () -> Unit,
     showUpdatesDialog: Boolean,
     onDismissUpdates: () -> Unit,
-    contentOf: (String, String) -> File?,
+    contentOf: (String, String, String) -> File?,
     liveJobFor: (String) -> JobUi?,
     onShowQr: (String, String) -> Unit,
     showToast: (String, Boolean) -> Unit,
@@ -620,7 +621,7 @@ internal fun KyokoSecondarySheetsOverlay(
     val detailEntry = libraryDetail
     val detailLive = detailEntry?.let { liveJobFor(it.infoHash) }
     val _detailRev = actions.revision
-    val detailRoot = detailEntry?.let { contentOf(it.jobDir, it.name) }
+    val detailRoot = detailEntry?.let { contentOf(it.jobDir, it.lookupName, it.infoHash) }
     val detailHasFiles = detailEntry != null && ContentFiles.hasAnyFile(detailRoot)
     val detailCanPlay = detailHasFiles && ContentFiles.hasPlayableMedia(detailRoot)
     val detailBookmarked = detailEntry != null && historyItems.any { h ->
@@ -652,7 +653,9 @@ internal fun KyokoSecondarySheetsOverlay(
                     val res = client.renameHistoryEntry(target.id, newName)
                     if (res.ok) {
                         onHistoryRefreshed(client.listHistory())
-                        showToast("Renamed", false)
+                        onUploadsRefreshed(client.listUploads())
+                        actions.notifyChanged()
+                        showToast(res.message ?: "Renamed", false)
                     } else {
                         showToast(res.error ?: "Could not rename entry", true)
                     }
@@ -770,7 +773,7 @@ internal fun buildLibraryHandlers(
     client: KyokoEngineClient,
     actions: FileActionsState,
     playItem: (HistoryItemUi) -> Unit,
-    contentOf: (String, String) -> File?,
+    contentOf: (String, String, String) -> File?,
     liveJobFor: (String) -> JobUi?,
     onOpenFiles: (FilesTarget) -> Unit,
     onOpenQr: (String, String) -> Unit,
@@ -784,7 +787,7 @@ internal fun buildLibraryHandlers(
 ): LibraryHandlers = LibraryHandlers(
     play = playItem,
     files = { item ->
-        val root = contentOf(item.jobDir, item.name)
+        val root = contentOf(item.jobDir, item.lookupName, item.infoHash)
         if (root == null) {
             showToast("Files were moved or deleted", true)
         } else {
@@ -804,7 +807,7 @@ internal fun buildLibraryHandlers(
         }
     },
     save = { item ->
-        val root = contentOf(item.jobDir, item.name)
+        val root = contentOf(item.jobDir, item.lookupName, item.infoHash)
         if (root == null || !ContentFiles.hasAnyFile(root)) {
             showToast("Files were moved or deleted", true)
         } else {
@@ -816,7 +819,7 @@ internal fun buildLibraryHandlers(
         }
     },
     share = { item ->
-        val root = contentOf(item.jobDir, item.name)
+        val root = contentOf(item.jobDir, item.lookupName, item.infoHash)
         if (root == null || !ContentFiles.hasAnyFile(root) || !MediaExportHelper.shareFileOrFolder(context, root.absolutePath)) {
             showToast("Nothing to share", true)
         }

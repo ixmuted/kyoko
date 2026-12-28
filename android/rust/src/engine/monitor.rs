@@ -236,6 +236,24 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                 }
                 let mut hist = core.history.write();
                 for (jid, _, name, out_dir, jsum) in &completed_events {
+                    let prev_disk_name = hist
+                        .iter()
+                        .find(|existing| {
+                            existing.status != "bookmarked"
+                                && (existing.id == *jid
+                                    || (!jsum.info_hash.is_empty()
+                                        && existing.info_hash.eq_ignore_ascii_case(&jsum.info_hash)))
+                                && !existing.disk_name.is_empty()
+                        })
+                        .map(|e| e.disk_name.clone())
+                        .or_else(|| {
+                            if !jsum.disk_name.is_empty() {
+                                Some(jsum.disk_name.clone())
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or_else(|| name.clone());
                     hist.retain(|existing| {
                         existing.status == "bookmarked"
                             || !(existing.id == *jid
@@ -252,11 +270,16 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                             total_bytes: jsum.total_bytes,
                             done_bytes: jsum.done_bytes,
                             info_hash: jsum.info_hash.clone(),
-                            magnet: build_canonical_magnet(&jsum.info_hash, name, &[]),
+                            magnet: build_canonical_magnet(
+                                &jsum.info_hash,
+                                if !prev_disk_name.is_empty() { &prev_disk_name } else { name },
+                                &[],
+                            ),
                             job_dir: out_dir.clone(),
                             added_at: jsum.created_at,
                             finished_at: now,
                             note: "Completed".to_string(),
+                            disk_name: prev_disk_name,
                         },
                     );
                 }

@@ -28,6 +28,8 @@ pub struct JobSummary {
     pub note: String,
     pub file_count: u32,
     pub created_at: i64,
+    #[serde(default)]
+    pub disk_name: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]

@@ -92,6 +92,7 @@ fun mergeLibrary(items: List<HistoryItemUi>, liveJobs: List<JobUi>): List<Histor
                     addedAt = j.createdAt,
                     finishedAt = j.createdAt,
                     note = if (j.status.lowercase() == "seeding" && j.ulSpeed > 0) "↑ ${Formatters.formatSpeed(j.ulSpeed.toDouble())}" else "",
+                    diskName = j.diskName,
                 ),
             )
         }
