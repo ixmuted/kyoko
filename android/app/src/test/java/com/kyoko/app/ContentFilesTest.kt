@@ -89,4 +89,13 @@ class ContentFilesTest {
         File(mixedDir, "song.mp3").writeText("mp3")
         assertTrue(ContentFiles.hasPlayableMedia(mixedDir))
     }
+
+    @Test
+    fun singleFileJobDirResolvesItself() {
+        val root = root()
+        val staging = File(temp.root, "upload_staging/abc123").apply { mkdirs() }
+        val photo = File(staging, "v25tcmx7hi7i1.png").apply { writeText("img") }
+        assertEquals(photo, ContentFiles.contentRoot(photo.path, photo.name, listOf(root.path, File(temp.root, "upload_staging").path)))
+        assertNull(ContentFiles.contentRoot(photo.path, "other.png", listOf(root.path)))
+    }
 }

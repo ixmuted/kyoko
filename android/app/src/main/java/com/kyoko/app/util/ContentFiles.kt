@@ -49,7 +49,7 @@ object ContentFiles {
             if (childCanon.startsWith(dirCanon + File.separator) && child.exists()) {
                 return child.takeUnless { childCanon in roots || isSymlink(it) }
             }
-            if (dir.name == name && dir.isDirectory && !isSymlink(dir) && dirCanon !in roots) return dir
+            if (dir.name == name && (dir.isDirectory || dir.isFile) && !isSymlink(dir) && dirCanon !in roots) return dir
         }
         // No guessing: a wrong answer here could delete files that belong to something else.
         return null

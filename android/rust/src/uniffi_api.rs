@@ -634,10 +634,29 @@ impl KyokoCore {
             .collect();
         drop(ups);
 
+        let history_referenced: std::collections::HashSet<String> = self
+            .engine
+            .history
+            .read()
+            .iter()
+            .filter(|h| {
+                !h.info_hash.is_empty()
+                    && !h.status.eq_ignore_ascii_case("bookmarked")
+                    && !h.job_dir.is_empty()
+                    && PathBuf::from(&h.job_dir).exists()
+            })
+            .map(|h| {
+                created_dir
+                    .join(format!("{}.torrent", h.info_hash.to_ascii_lowercase()))
+                    .to_string_lossy()
+                    .to_string()
+            })
+            .collect();
+
         if let Some(ref cdir) = canon_created {
             for p in removed_paths {
                 let p_str = p.to_string_lossy().to_string();
-                if still_referenced.contains(&p_str) {
+                if still_referenced.contains(&p_str) || history_referenced.contains(&p_str) {
                     continue;
                 }
                 if let Ok(real) = std::fs::canonicalize(&p) {
@@ -834,9 +853,21 @@ impl KyokoCore {
     pub fn delete_history_items(&self, ids: Vec<String>) -> ActionResult {
         let mut hist = self.engine.history.write();
         let before = hist.len();
-        hist.retain(|h| !ids.contains(&h.id));
+        let mut removed_hashes = Vec::new();
+        hist.retain(|h| {
+            if ids.contains(&h.id) {
+                if !h.info_hash.is_empty() {
+                    removed_hashes.push(h.info_hash.to_ascii_lowercase());
+                }
+                false
+            } else {
+                true
+            }
+        });
         let removed = before.saturating_sub(hist.len()) as u32;
         self.engine.save_history_if_persistent(&hist);
+        drop(hist);
+        prune_orphan_manifests(&self.engine, &removed_hashes);
         let mut res = ActionResult::success(format!("Deleted {removed} item(s)"));
         res.count = removed;
         res
@@ -850,9 +881,21 @@ impl KyokoCore {
         let cutoff = now.saturating_sub(hours.saturating_mul(3600));
         let mut hist = self.engine.history.write();
         let before = hist.len();
-        hist.retain(|h| h.finished_at < cutoff);
+        let mut removed_hashes = Vec::new();
+        hist.retain(|h| {
+            if h.finished_at < cutoff {
+                true
+            } else {
+                if !h.info_hash.is_empty() {
+                    removed_hashes.push(h.info_hash.to_ascii_lowercase());
+                }
+                false
+            }
+        });
         let removed = before.saturating_sub(hist.len()) as u32;
         self.engine.save_history_if_persistent(&hist);
+        drop(hist);
+        prune_orphan_manifests(&self.engine, &removed_hashes);
         let mut res = ActionResult::success(format!("Cleared {removed} recent item(s)"));
         res.count = removed;
         res
@@ -860,9 +903,16 @@ impl KyokoCore {
 
     pub fn clear_history(&self) -> ActionResult {
         let mut hist = self.engine.history.write();
+        let removed_hashes: Vec<String> = hist
+            .iter()
+            .filter(|h| !h.info_hash.is_empty())
+            .map(|h| h.info_hash.to_ascii_lowercase())
+            .collect();
         let n = hist.len() as u32;
         hist.clear();
         self.engine.save_history_if_persistent(&[]);
+        drop(hist);
+        prune_orphan_manifests(&self.engine, &removed_hashes);
         let mut res = ActionResult::success("Library cleared");
         res.count = n;
         res
@@ -1007,6 +1057,41 @@ impl KyokoCore {
         let previous = self.engine.session.write().take();
         if let Some(sess) = previous {
             self.engine.runtime.block_on(sess.stop());
+        }
+    }
+}
+
+fn prune_orphan_manifests(engine: &KyokoEngine, candidate_hashes: &[String]) {
+    if candidate_hashes.is_empty() {
+        return;
+    }
+    let created_dir = engine.state_dir.join("created_torrents");
+    let Some(cdir) = std::fs::canonicalize(&created_dir).ok() else {
+        return;
+    };
+    let keep_uploads: std::collections::HashSet<String> = engine
+        .uploads
+        .read()
+        .iter()
+        .filter(|u| !u.info_hash.is_empty())
+        .map(|u| u.info_hash.to_ascii_lowercase())
+        .collect();
+    let keep_history: std::collections::HashSet<String> = engine
+        .history
+        .read()
+        .iter()
+        .filter(|h| !h.info_hash.is_empty() && !h.status.eq_ignore_ascii_case("bookmarked"))
+        .map(|h| h.info_hash.to_ascii_lowercase())
+        .collect();
+    for ih in candidate_hashes {
+        if ih.is_empty() || keep_uploads.contains(ih) || keep_history.contains(ih) {
+            continue;
+        }
+        let p = created_dir.join(format!("{ih}.torrent"));
+        if let Ok(real) = std::fs::canonicalize(&p) {
+            if real.starts_with(&cdir) && real.is_file() {
+                let _ = std::fs::remove_file(&real);
+            }
         }
     }
 }

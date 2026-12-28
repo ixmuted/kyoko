@@ -638,8 +638,30 @@ impl KyokoEngine {
                     ..Default::default()
                 };
                 let add_res = if is_magnet_uri(src_uri) {
-                    self.runtime
-                        .block_on(sess.add_torrent(AddTorrent::from_url(src_uri), Some(add_opts)))
+                    match self.runtime.block_on(async {
+                        tokio::time::timeout(
+                            Duration::from_secs(15),
+                            sess.add_torrent(AddTorrent::from_url(src_uri), Some(add_opts)),
+                        )
+                        .await
+                    }) {
+                        Ok(inner) => inner,
+                        Err(_) => {
+                            if !prev.info_hash.is_empty() {
+                                let ih_low = prev.info_hash.to_ascii_lowercase();
+                                let orphan_id = sess.with_torrents(|iter| {
+                                    iter.find(|(_, m)| {
+                                        m.info_hash().as_string().eq_ignore_ascii_case(&ih_low)
+                                    })
+                                    .map(|(id, _)| id)
+                                });
+                                if let Some(oid) = orphan_id {
+                                    let _ = self.runtime.block_on(sess.delete(oid.into(), false));
+                                }
+                            }
+                            continue;
+                        }
+                    }
                 } else if is_http {
                     match self.runtime.block_on(fetch_url_bytes_hardened(
                         src_uri,

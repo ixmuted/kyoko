@@ -526,6 +526,7 @@ internal fun KyokoSecondarySheetsOverlay(
     inspectUpload: UploadRecordUi?,
     onDismissInspectUpload: () -> Unit,
     onShareFileOrFolder: (String) -> Unit,
+    onOpenFiles: (FilesTarget) -> Unit,
     onRequestUploadDeleteById: (String) -> Unit,
     showAddDialog: Boolean,
     addDialogText: String,
@@ -628,6 +629,7 @@ internal fun KyokoSecondarySheetsOverlay(
                 (detailEntry.magnet.isNotBlank() && h.magnet.equals(detailEntry.magnet, ignoreCase = true))
             )
     }
+    val detailBusy = detailEntry != null && detailEntry.id in actions.busy
     LibraryDetailSheet(
         item = detailEntry,
         hasFiles = detailHasFiles,
@@ -637,6 +639,7 @@ internal fun KyokoSecondarySheetsOverlay(
         onDismiss = onDismissLibraryDetail,
         isBookmarkedInLibrary = detailBookmarked,
         canPlay = detailCanPlay,
+        isBusy = detailBusy,
     )
 
     pendingHistoryRename?.let { target ->
@@ -663,8 +666,11 @@ internal fun KyokoSecondarySheetsOverlay(
             it.infoHash.equals(up.infoHash, ignoreCase = true) && it.status.equals("seeding", ignoreCase = true)
         }
     } ?: false
+    val uploadTargetFile = inspectUpload?.targetPath?.takeIf { it.isNotBlank() }?.let(::File)
+    val uploadHasFiles = uploadTargetFile != null && ContentFiles.hasAnyFile(uploadTargetFile)
     UploadDetailSheet(
         record = inspectUpload,
+        hasFiles = uploadHasFiles,
         isSeeding = uploadSeedingActive,
         onToggleSeeding = { hash, enable ->
             scope.launch {
@@ -675,6 +681,30 @@ internal fun KyokoSecondarySheetsOverlay(
                 } else res
                 showToast(finalRes.message ?: finalRes.error ?: "Updated seeding", !finalRes.ok)
             }
+        },
+        onOpenFiles = { rec ->
+            val root = rec.targetPath.takeIf { it.isNotBlank() }?.let(::File)
+            if (root == null || !ContentFiles.hasAnyFile(root)) {
+                showToast("Source files were moved or deleted", true)
+            } else {
+                onOpenFiles(
+                    FilesTarget(rec.name, root) {
+                        val live = liveJobFor(rec.infoHash)
+                        if (live != null) {
+                            val remaining = ContentFiles.listFiles(root)
+                            if (remaining.size <= 1) {
+                                client.removeJob(live.id, false)
+                            } else {
+                                client.pauseJob(live.id)
+                            }
+                        }
+                    },
+                )
+            }
+        },
+        onCopyInfoHash = { hash ->
+            MediaExportHelper.copySensitiveToClipboard(context, "InfoHash", hash)
+            showToast("InfoHash copied", false)
         },
         onDismiss = onDismissInspectUpload,
         onShowQr = onShowQr,

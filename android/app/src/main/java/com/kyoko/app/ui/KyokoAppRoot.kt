@@ -892,6 +892,7 @@ fun KyokoAppRoot(
                 inspectUpload = inspectUpload,
                 onDismissInspectUpload = { inspectUpload = null },
                 onShareFileOrFolder = onShareFileOrFolder,
+                onOpenFiles = { filesTarget = it },
                 onRequestUploadDeleteById = { id -> pendingUploadDelete = uploads.filter { it.id == id } },
                 showAddDialog = showAddDialog,
                 addDialogText = addDialogText,

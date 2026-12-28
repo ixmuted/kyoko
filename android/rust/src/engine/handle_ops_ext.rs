@@ -252,15 +252,47 @@ impl KyokoEngine {
                 let mag_trim = hist.magnet.trim();
                 if is_magnet_uri(mag_trim) && jdir.is_dir() {
                     if let Some(sess) = self.session.read().clone() {
-                        let add_res = self.runtime.block_on(sess.add_torrent(
-                            AddTorrent::from_url(mag_trim),
-                            Some(AddTorrentOptions {
-                                paused: false,
-                                overwrite: true,
-                                output_folder: Some(hist.job_dir.clone()),
-                                ..Default::default()
-                            }),
-                        ));
+                        let timed_res = self.runtime.block_on(async {
+                            tokio::time::timeout(
+                                Duration::from_secs(20),
+                                sess.add_torrent(
+                                    AddTorrent::from_url(mag_trim),
+                                    Some(AddTorrentOptions {
+                                        paused: false,
+                                        overwrite: true,
+                                        output_folder: Some(hist.job_dir.clone()),
+                                        ..Default::default()
+                                    }),
+                                ),
+                            )
+                            .await
+                        });
+                        let add_res = match timed_res {
+                            Ok(inner) => inner,
+                            Err(_) => {
+                                if !self
+                                    .jobs
+                                    .read()
+                                    .iter()
+                                    .any(|j| j.info_hash.eq_ignore_ascii_case(&target_hash))
+                                {
+                                    let orphan_id = sess.with_torrents(|iter| {
+                                        iter.find(|(_, m)| {
+                                            m.info_hash()
+                                                .as_string()
+                                                .eq_ignore_ascii_case(&target_hash)
+                                        })
+                                        .map(|(id, _)| id)
+                                    });
+                                    if let Some(oid) = orphan_id {
+                                        let _ = self.runtime.block_on(sess.delete(oid.into(), false));
+                                    }
+                                }
+                                return ActionResult::fail(
+                                    "Timed out fetching torrent metadata — no peers or seeders found.",
+                                );
+                            }
+                        };
                         match add_res {
                             Ok(resp) => {
                                 if let Some(handle) = resp.into_handle() {

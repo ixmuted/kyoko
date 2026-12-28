@@ -128,6 +128,7 @@ fun LibraryDetailSheet(
     onDismiss: () -> Unit,
     isBookmarkedInLibrary: Boolean = false,
     canPlay: Boolean = true,
+    isBusy: Boolean = false,
 ) {
     val density = LocalDensity.current
     val chromePx = with(density) { 88.dp.toPx() }
@@ -191,11 +192,12 @@ fun LibraryDetailSheet(
                         )
                     } else if (entry.magnet.isNotBlank() || entry.infoHash.isNotBlank()) {
                         M3EPillButton(
-                            if (isBookmarked) "Add" else "Add again",
+                            if (isBusy) "Adding…" else if (isBookmarked) "Add" else "Add again",
                             { handlers.redownload(entry) },
                             Modifier.weight(1f),
                             KyokoIconName.Download,
                             primary = true,
+                            enabled = !isBusy,
                             compact = true,
                         )
                     }

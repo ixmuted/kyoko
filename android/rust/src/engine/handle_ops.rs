@@ -122,6 +122,7 @@ impl KyokoEngine {
             ..Default::default()
         };
 
+        const MAGNET_METADATA_TIMEOUT: Duration = Duration::from_secs(20);
         for raw in inputs {
             let uri = if raw.len() == 40 && raw.bytes().all(|b| b.is_ascii_hexdigit()) {
                 build_canonical_magnet(&raw, "", &filtered_default_trackers(proxied_or_anon))
@@ -144,13 +145,14 @@ impl KyokoEngine {
             let ih_opt = extract_info_hash(&uri);
             if cfg.dedupe_downloads {
                 if let Some(ref ih) = ih_opt {
-                    if self.jobs.read().iter().any(|j| &j.info_hash == ih) {
+                    if self.jobs.read().iter().any(|j| j.info_hash.eq_ignore_ascii_case(ih)) {
                         skipped += 1;
                         continue;
                     }
                 }
             }
 
+            let mut used_local_seed = false;
             // NEVER pass HTTP(S) URLs to AddTorrent::from_url; fetch through our hardened SSRF/proxy helper.
             let res = if is_http {
                 match fetch_url_bytes_hardened(
@@ -178,8 +180,98 @@ impl KyokoEngine {
                     }
                 }
             } else {
-                sess.add_torrent(AddTorrent::from_url(&uri), Some(make_opts()))
+                // Reuse a local .torrent manifest when the payload still exists on disk so
+                // re-adding a removed published/local torrent works immediately even with 0 peers.
+                let local_seed = ih_opt.as_deref().and_then(|ih| {
+                    let ih_low = ih.to_ascii_lowercase();
+                    let manifest_path = self
+                        .state_dir
+                        .join("created_torrents")
+                        .join(format!("{ih_low}.torrent"));
+                    if !manifest_path.is_file() {
+                        return None;
+                    }
+                    let target_str = self
+                        .uploads
+                        .read()
+                        .iter()
+                        .find(|u| {
+                            u.info_hash.eq_ignore_ascii_case(&ih_low) && !u.target_path.is_empty()
+                        })
+                        .map(|u| u.target_path.clone())
+                        .or_else(|| {
+                            self.history
+                                .read()
+                                .iter()
+                                .find(|h| {
+                                    h.info_hash.eq_ignore_ascii_case(&ih_low)
+                                        && !h.status.eq_ignore_ascii_case("bookmarked")
+                                        && !h.job_dir.is_empty()
+                                })
+                                .map(|h| h.job_dir.clone())
+                        })?;
+                    let target = Path::new(&target_str);
+                    if !target.exists() {
+                        return None;
+                    }
+                    let out_dir = if target.is_dir() {
+                        Some(target.to_string_lossy().to_string())
+                    } else {
+                        target
+                            .parent()
+                            .map(|p| p.to_string_lossy().to_string())
+                            .filter(|s| !s.is_empty())
+                    };
+                    let bytes = std::fs::read(&manifest_path).ok()?;
+                    Some((bytes, out_dir))
+                });
+
+                if let Some((bytes, out_dir)) = local_seed {
+                    used_local_seed = true;
+                    let mut opts = make_opts();
+                    opts.overwrite = true;
+                    opts.output_folder = out_dir;
+                    sess.add_torrent(AddTorrent::from_bytes(bytes), Some(opts))
+                        .await
+                } else {
+                    match tokio::time::timeout(
+                        MAGNET_METADATA_TIMEOUT,
+                        sess.add_torrent(AddTorrent::from_url(&uri), Some(make_opts())),
+                    )
                     .await
+                    {
+                        Ok(inner) => inner,
+                        Err(_) => {
+                            if let Some(ref ih) = ih_opt {
+                                if !self
+                                    .jobs
+                                    .read()
+                                    .iter()
+                                    .any(|j| j.info_hash.eq_ignore_ascii_case(ih))
+                                {
+                                    let orphan_id = sess.with_torrents(|iter| {
+                                        iter.find(|(_, m)| {
+                                            m.info_hash().as_string().eq_ignore_ascii_case(ih)
+                                        })
+                                        .map(|(id, _)| id)
+                                    });
+                                    if let Some(oid) = orphan_id {
+                                        let _ = sess.delete(oid.into(), false).await;
+                                    }
+                                }
+                            }
+                            last_err = Some(
+                                "Timed out fetching torrent metadata — no peers or seeders found."
+                                    .to_string(),
+                            );
+                            self.log(
+                                "warn",
+                                &format!("Magnet metadata timeout (no peers): {uri}"),
+                            );
+                            continue;
+                        }
+                    }
+                }
             };
 
             match res {
@@ -199,11 +291,12 @@ impl KyokoEngine {
                             .duration_since(UNIX_EPOCH)
                             .map(|d| d.as_secs() as i64)
                             .unwrap_or(0);
+                        let is_seed_readd = used_local_seed;
                         self.jobs.write().push(JobMeta {
                             id: format!("ky_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
                             rqbit_id: Some(handle.id()),
                             name: nm.clone(),
-                            category: cat,
+                            category: cat.clone(),
                             source_uri: uri,
                             torrent_path: String::new(),
                             info_hash: ih,
@@ -216,17 +309,21 @@ impl KyokoEngine {
                             paused_by_battery: bat_paused,
                             battery_override: false,
                             created_at: now,
-                            completed_at: 0,
-                            manual_seed_override: false,
+                            completed_at: if is_seed_readd { now } else { 0 },
+                            manual_seed_override: is_seed_readd,
                             manual_name: false,
-                            is_upload_owned: false,
-                            notified_complete: false,
+                            is_upload_owned: is_seed_readd && cat.eq_ignore_ascii_case("Uploads"),
+                            notified_complete: is_seed_readd,
                             notified_error: false,
                             malware_detected: false,
                             malware_reason: String::new(),
                             mw_names_scanned: false,
                             last_mw_scan: 0,
-                            last_note: bat_note.clone(),
+                            last_note: if is_seed_readd {
+                                "Seeding".to_string()
+                            } else {
+                                bat_note.clone()
+                            },
                         });
                         self.log("info", &format!("Added transfer: {nm}"));
                         added += 1;
