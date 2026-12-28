@@ -338,6 +338,31 @@ def seed_created_torrent(mgr, torrent_path, src_path, rec, seed_minutes=0):
     seed_dir = os.path.dirname(os.path.abspath(src_path))
     if not os.path.isdir(seed_dir) or not _is_safe_seed_dir(seed_dir):
         return False
+    ih_low = str(rec.get("info_hash") or "").strip().lower()
+    dedupe_key = f"seed:{ih_low}" if ih_low else ""
+    stale_gids = []
+    if dedupe_key:
+        with mgr.lock:
+            for existing_id, existing in list(mgr.jobs.items()):
+                ex_dk = str(existing.get("dedupe_key") or "").strip().lower()
+                if ex_dk != dedupe_key:
+                    continue
+                ex_st = str(existing.get("status") or "").lower()
+                if ex_st in ("seeding", "active", "queued"):
+                    existing["name"] = rec.get("name") or existing.get("name") or os.path.basename(src_path)
+                    existing["seed_started_at"] = time.time()
+                    existing["note"] = (f"Seeding ({int(seed_minutes // 60)}h timer)." if seed_minutes and seed_minutes >= 60 else "Seeding to peers.")
+                    existing["note_level"] = "ok"
+                    mgr._persist_queue(force=True)
+                    return True
+                if existing.get("gid"):
+                    stale_gids.append(existing["gid"])
+                mgr.jobs.pop(existing_id, None)
+        for sgid in stale_gids:
+            try:
+                mgr.engine.rpc("aria2.forceRemove", [sgid])
+            except Exception:
+                pass
     with open(torrent_path, "rb") as fh:
         raw_tor = fh.read(_MAX_RAW_TORRENT_FETCH_BYTES * 8)
     b64 = base64.b64encode(raw_tor).decode("ascii")

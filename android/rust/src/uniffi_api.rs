@@ -511,6 +511,9 @@ impl KyokoCore {
             let up_id = format!("up_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
             {
                 let mut ups = self.engine.uploads.write();
+                if !res.info_hash.is_empty() {
+                    ups.retain(|existing| !existing.info_hash.eq_ignore_ascii_case(&res.info_hash));
+                }
                 ups.insert(
                     0,
                     UploadRecord {

@@ -470,10 +470,21 @@ class HistoryUploadsMixin:
         res["upload_id"] = up_id
         res["created_at"] = now_ts
         with self.lock:
-            ups = [u for u in load_uploads() if u.get("info_hash") != rec["info_hash"]]
+            ih_low = str(rec.get("info_hash") or "").strip().lower()
+            ups = [
+                u for u in load_uploads()
+                if not (ih_low and str(u.get("info_hash") or "").strip().lower() == ih_low)
+            ]
             ups.insert(0, rec)
             save_uploads(ups[:300])
-            self.history = [h for h in self.history if h.get("id") != up_id]
+            self.history = [
+                h for h in self.history
+                if str(h.get("status") or "").lower() == "bookmarked"
+                or not (
+                    h.get("id") == up_id
+                    or (ih_low and str(h.get("info_hash") or "").strip().lower() == ih_low)
+                )
+            ]
             self.history.insert(0, {
                 "id": up_id,
                 "name": rec["name"],
