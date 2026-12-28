@@ -91,7 +91,7 @@ fun SettingsStorageEnginePage(
     var newFeedUrl by remember { mutableStateOf("") }
     var maxParDraft by remember(settings.maxParallel) { mutableStateOf(settings.maxParallel.toString()) }
     var seedRatioDraft by remember(settings.seedRatio) { mutableStateOf(settings.seedRatio.toString()) }
-    var maxStorageDraft by remember(settings.maxStorageLimit) { mutableStateOf(settings.maxStorageLimit) }
+    var maxStorageDraft by remember(settings.maxStorageLimit) { mutableStateOf(SettingsValidators.formatSizeDisplay(settings.maxStorageLimit)) }
 
     val visibleCategories = remember(settings.categories) {
         settings.categories.filter { it.isNotBlank() && it != "Default" }
@@ -125,10 +125,10 @@ fun SettingsStorageEnginePage(
                         M3ETextField(
                             value = maxStorageDraft,
                             onValueChange = { maxStorageDraft = it },
-                            label = "Storage limit (0 = Off, e.g. 10G)",
+                            label = "Storage limit (0 = Off, e.g. 10 GB)",
                             modifier = Modifier.weight(1f),
                         )
-                        val storDirty = maxStorageDraft.trim().uppercase() != settings.maxStorageLimit.trim().uppercase()
+                        val storDirty = maxStorageDraft.trim().uppercase() != SettingsValidators.formatSizeDisplay(settings.maxStorageLimit).uppercase()
                         M3EPillButton(
                             text = "Save",
                             primary = true,
@@ -137,16 +137,16 @@ fun SettingsStorageEnginePage(
                             onClick = {
                                 val v = SettingsValidators.normalizeSizeLimit(maxStorageDraft)
                                 if (v == null) {
-                                    onNotifyToast("Use 0 (Off) or a valid size like 500M, 10G, or 1T", true)
-                                    maxStorageDraft = settings.maxStorageLimit
+                                    onNotifyToast("Use 0 (Off) or a valid size like 500 MB, 10 GB, or 1 TB", true)
+                                    maxStorageDraft = SettingsValidators.formatSizeDisplay(settings.maxStorageLimit)
                                     return@M3EPillButton
                                 }
-                                maxStorageDraft = v
+                                maxStorageDraft = SettingsValidators.formatSizeDisplay(v)
                                 onUpdate(settings.copy(maxStorageLimit = v), false)
                             },
                         )
                     }
-                    val presets = listOf("10G" to "10G", "25G" to "25G", "50G" to "50G", "100G" to "100G", "0" to "Off")
+                    val presets = listOf("10G" to "10 GB", "25G" to "25 GB", "50G" to "50 GB", "100G" to "100 GB", "0" to "Off")
                     val cur = settings.maxStorageLimit.trim().uppercase()
                     val selectedIdx = presets.indexOfFirst { (presetVal, _) ->
                         cur == presetVal || (presetVal == "0" && (cur.isEmpty() || cur == "0"))
@@ -156,7 +156,7 @@ fun SettingsStorageEnginePage(
                         selectedIndex = selectedIdx,
                         onSelect = { idx ->
                             val presetVal = presets[idx].first
-                            maxStorageDraft = presetVal
+                            maxStorageDraft = SettingsValidators.formatSizeDisplay(presetVal)
                             onUpdate(settings.copy(maxStorageLimit = presetVal), false)
                         },
                     )

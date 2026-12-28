@@ -72,7 +72,7 @@ class TestV13Fixes(unittest.TestCase):
     def test_libtorrent_upload_cap_never_throttles_download(self):
         pack = build_speed_settings_pack({"dl_limit": "0", "ul_limit": "32K"})
         self.assertFalse(pack["rate_limit_ip_overhead"])
-        self.assertTrue(pack["rate_limit_utp"])
+        self.assertFalse(pack["rate_limit_utp"])
         self.assertEqual(pack["mixed_mode_algorithm"], 0)
         self.assertEqual(pack["choking_algorithm"], 0)
 
@@ -91,7 +91,7 @@ class TestV13Fixes(unittest.TestCase):
         eng.rpc("aria2.changeGlobalOption", [{"max-overall-upload-limit": "32K"}])
         self.assertEqual(len(applied), 1)
         self.assertFalse(applied[0]["rate_limit_ip_overhead"])
-        self.assertTrue(applied[0]["rate_limit_utp"])
+        self.assertFalse(applied[0]["rate_limit_utp"])
         self.assertEqual(applied[0]["mixed_mode_algorithm"], 0)
         self.assertEqual(applied[0]["choking_algorithm"], 0)
 

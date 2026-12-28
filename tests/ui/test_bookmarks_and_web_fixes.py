@@ -88,7 +88,7 @@ class TestBookmarksAndWebFixes(unittest.TestCase):
 
     def test_libtorrent_utp_upload_throttling_enabled(self):
         pack = build_speed_settings_pack({"dl_ul_limit": "1K", "ul_limit": "1K"})
-        self.assertTrue(pack["rate_limit_utp"])
+        self.assertFalse(pack["rate_limit_utp"])
         self.assertFalse(pack["rate_limit_ip_overhead"])
 
 

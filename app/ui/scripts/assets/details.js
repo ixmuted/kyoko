@@ -37,6 +37,25 @@ window.__kyOpenLibraryDetails = async function (h, cfg) {
   var reqSeq = ++__kyLibDetSeq;
   var srcL = cfg.source(h), ihL = cfg.hash(h), dL = cfg.ts(h), K = window.KYOKO || {}, isMob = __kyIsPhoneDet();
   var stL = (cfg.states && Object.prototype.hasOwnProperty.call(cfg.states, h.status)) ? cfg.states[h.status] : [h.status || 'Unknown', 'plain', 'file'];
+  var isBm = h.status === 'bookmarked';
+  if (isBm) {
+    var bmHtml = '<div class="lib-det-sheet">' +
+      '<div class="insp-row"><span>Status</span><span class="pill ' + esc(stL[1]) + '">' + esc(stL[0]) + '</span></div>' +
+      '<div class="row-desc" style="margin:6px 0 4px">Saved bookmark — add it anytime to start downloading.</div>' +
+      '<div class="insp-row"><span>Size</span><span class="mono">' + esc(h.size ? fmtBytes(h.size) : '--') + '</span></div>' +
+      (h.category ? '<div class="insp-row"><span>Category</span><span>' + esc(h.category) + '</span></div>' : '') +
+      (dL ? '<div class="insp-row"><span>Saved</span><span class="mono">' + esc(cfg.fmtDate(dL)) + '</span></div>' : '') +
+      (ihL ? '<div class="insp-row"><span>Infohash</span><span class="mono" style="word-break:break-all;font-size:11px">' + esc(ihL) + '</span></div>' : '') +
+      '<div class="lib-det-acts">' +
+        (srcL ? '<button type="button" class="btn primary" data-lib-det-readd="' + esc(h.id) + '">' + I('download', 15) + '<span>Add</span></button>' : '') +
+        (srcL ? '<button type="button" class="btn" data-lib-det-copy="' + esc(h.id) + '">' + I('copy', 15) + '<span>Copy magnet</span></button>' : '') +
+        (srcL || ihL ? '<button type="button" class="btn" data-lib-det-qr="' + esc(h.id) + '">' + I('qr-code', 15) + '<span>QR code</span></button>' : '') +
+        (srcL ? '<button type="button" class="btn" data-lib-det-share="' + esc(h.id) + '">' + I('link', 15) + '<span>Share link</span></button>' : '') +
+        '<button type="button" class="btn" data-lib-det-rename="' + esc(h.id) + '">' + I('edit', 15) + '<span>Rename</span></button>' +
+      '</div></div>';
+    dialog({ title: h.name || 'Bookmark', flushHead: true, hideActions: true, html: bmHtml });
+    return;
+  }
   var hasFiles = h.files_present !== false;
   var allowDir = !!(hasFiles && h.save_path && !K.inColab);
   var detHtml = '<div class="lib-det-sheet">' +

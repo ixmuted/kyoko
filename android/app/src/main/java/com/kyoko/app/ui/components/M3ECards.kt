@@ -492,9 +492,13 @@ fun M3ESegmentedControl(
                     },
                 contentAlignment = Alignment.Center,
             ) {
+                val compactFont = options.size >= 5 && options.any { it.length >= 6 }
                 Text(
                     text = label,
-                    style = typo.caption.copy(fontWeight = FontWeight.Medium),
+                    style = typo.caption.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontSize = if (compactFont) 10.5.sp else typo.caption.fontSize,
+                    ),
                     color = txtColor,
                     maxLines = 1,
                     softWrap = false,

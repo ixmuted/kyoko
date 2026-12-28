@@ -8,6 +8,36 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+fn current_local_hhmm() -> Option<(u32, u32)> {
+    unsafe {
+        let mut t: libc::time_t = 0;
+        libc::time(&mut t);
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&t, &mut tm).is_null() {
+            return None;
+        }
+        Some((tm.tm_hour.clamp(0, 23) as u32, tm.tm_min.clamp(0, 59) as u32))
+    }
+}
+
+fn parse_hhmm(s: &str) -> Option<u32> {
+    let (h, m) = s.trim().split_once(':')?;
+    let hh: u32 = h.parse().ok()?;
+    let mm: u32 = m.parse().ok()?;
+    if hh <= 23 && mm <= 59 { Some(hh * 60 + mm) } else { None }
+}
+
+fn is_in_alt_schedule(start_s: &str, end_s: &str) -> bool {
+    let Some((h, m)) = current_local_hhmm() else { return false; };
+    let (Some(start), Some(end)) = (parse_hhmm(start_s), parse_hhmm(end_s)) else { return false; };
+    let now_m = h * 60 + m;
+    if start <= end {
+        now_m >= start && now_m < end
+    } else {
+        now_m >= start || now_m < end
+    }
+}
+
 const RSS_REGEX_SIZE_LIMIT: usize = 64 * 1024;
 
 async fn check_proxy_reachable(eff_px: &str) -> bool {
@@ -77,6 +107,17 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
             }
 
             let cfg = core.settings.read().clone();
+
+            // Enforce Scheduled alt speed window (every 15s)
+            if cfg.alt_schedule_enabled && (guard_elapsed == 0 || guard_elapsed % 15 == 0) {
+                let want_alt = is_in_alt_schedule(&cfg.alt_schedule_start, &cfg.alt_schedule_end);
+                if want_alt != cfg.alt_speed_enabled {
+                    let mut updated = cfg.clone();
+                    updated.alt_speed_enabled = want_alt;
+                    *core.settings.write() = updated;
+                    core.apply_runtime_limits();
+                }
+            }
 
             // Refresh storage_used off the async runtime every 15s (and on the first tick).
             if guard_elapsed == 0 || guard_elapsed % 15 == 0 {

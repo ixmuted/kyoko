@@ -283,49 +283,6 @@ fun LibraryScreen(
                 }
             }
         } else {
-            if (statusFilter == "bookmarked") {
-                item(key = "bookmarks_container_header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(palette.bgSurface)
-                            .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.accentTint),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                KyokoIcon(KyokoIconName.Bookmark, size = 16.dp, tint = palette.accent)
-                            }
-                            Text(
-                                text = "Bookmarks",
-                                style = typo.cardTitle,
-                                color = palette.inkPrimary,
-                            )
-                        }
-                        Text(
-                            text = "${filtered.size} saved",
-                            style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
-                            color = palette.inkMuted,
-                            modifier = Modifier
-                                .clip(KyokoShapes.Pill)
-                                .background(palette.bgSurface2)
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-            }
             itemsIndexed(displayed, key = { _, item -> "${item.id}_${item.infoHash}" }) { idx, item ->
                 val isSelected = item.id in selectedIds
                 BusyOverlay(progress = busy[item.id], modifier = Modifier.animateItem()) {

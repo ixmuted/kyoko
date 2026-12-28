@@ -106,7 +106,7 @@ class Aria2Engine:
         raw_mp = str(cfg.get("max_peers", "auto") or "auto").strip().lower()
         max_peers = 200 if raw_mp == "auto" else max(10, min(500, int(raw_mp)))
         raw_psl = str(cfg.get("bt_request_peer_speed_limit", "auto") or "auto").strip().lower()
-        peer_speed_limit = "2M" if (not raw_psl or raw_psl == "auto") else _strip_conf_value(raw_psl.upper())
+        peer_speed_limit = "50M" if (not raw_psl or raw_psl == "auto") else _strip_conf_value(raw_psl.upper())
 
         file_alloc = cfg.get("file_allocation") if cfg.get("file_allocation") in ("none", "prealloc", "trunc", "falloc") else "trunc"
         effective_open_files = max(16, min(2048, int(cfg.get("bt_max_open_files", 256) or 256)))

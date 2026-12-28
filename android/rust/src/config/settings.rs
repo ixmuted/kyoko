@@ -182,7 +182,7 @@ impl Default for AppSettings {
             rss_poll_minutes: 15,
             dl_limit: "0".to_string(),
             ul_limit: "0".to_string(),
-            dl_ul_limit: "64K".to_string(),
+            dl_ul_limit: "0".to_string(),
             max_storage_limit: "0".to_string(),
             daily_data_limit: "0".to_string(),
             min_battery_percent: 5,
@@ -325,14 +325,19 @@ impl AppSettings {
         }
         self.dl_limit = sanitize_speed(&self.dl_limit, "0");
         self.ul_limit = sanitize_speed(&self.ul_limit, "0");
-        self.dl_ul_limit = sanitize_speed(&self.dl_ul_limit, "64K");
+        self.dl_ul_limit = sanitize_speed(&self.dl_ul_limit, "0");
         fn sanitize_size_limit(val: &str) -> String {
-            let s = val.trim().to_ascii_uppercase();
+            let raw_up = val.trim().to_ascii_uppercase();
+            let s = raw_up
+                .strip_suffix("TB").map(|n| format!("{}T", n.trim()))
+                .or_else(|| raw_up.strip_suffix("GB").map(|n| format!("{}G", n.trim())))
+                .or_else(|| raw_up.strip_suffix("MB").map(|n| format!("{}M", n.trim())))
+                .unwrap_or(raw_up);
             if s.is_empty() || s == "0" || s == "OFF" || s == "NONE" || s == "UNLIMITED" {
                 return "0".to_string();
             }
             if s.len() >= 2 && (s.ends_with('M') || s.ends_with('G') || s.ends_with('T')) {
-                let num = &s[..s.len() - 1];
+                let num = s[..s.len() - 1].trim();
                 if !num.starts_with('0') && num.chars().all(|c| c.is_ascii_digit()) {
                     if let Ok(n) = num.parse::<u64>() {
                         let mult: u64 = match s.as_bytes()[s.len() - 1] {

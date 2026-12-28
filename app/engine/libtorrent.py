@@ -568,11 +568,47 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
                 patch["upload_rate_limit"] = _parse_speed_bytes(opts["max-overall-upload-limit"])
             if "download_rate_limit" in patch or "upload_rate_limit" in patch:
                 patch["rate_limit_ip_overhead"] = False
-                patch["rate_limit_utp"] = True
+                patch["rate_limit_utp"] = False
                 patch["mixed_mode_algorithm"] = 0
                 patch["choking_algorithm"] = 0
             if "max-concurrent-downloads" in opts:
                 patch["active_downloads"] = max(1, min(16, int(opts["max-concurrent-downloads"] or 4)))
+            if "bt-max-peers" in opts:
+                try:
+                    mp = max(10, min(500, int(opts["bt-max-peers"])))
+                    patch["connections_limit"] = max(300, min(1200, mp * 3))
+                    with self._lock:
+                        handles_copy = list(self._handles.values())
+                    for h in handles_copy:
+                        if hasattr(h, "set_max_connections"):
+                            try:
+                                h.set_max_connections(mp)
+                            except Exception:
+                                pass
+                except (TypeError, ValueError):
+                    pass
+            if "enable-dht" in opts:
+                patch["enable_dht"] = bool(opts["enable-dht"])
+            if "enable-lpd" in opts:
+                patch["enable_lsd"] = bool(opts["enable-lpd"])
+            if "enable-upnp" in opts:
+                patch["enable_upnp"] = bool(opts["enable-upnp"])
+            if "enable-natpmp" in opts:
+                patch["enable_natpmp"] = bool(opts["enable-natpmp"])
+            if "announce-to-all-trackers" in opts:
+                av = bool(opts["announce-to-all-trackers"])
+                patch["announce_to_all_trackers"] = av
+                patch["announce_to_all_tiers"] = av
+            if "disk-cache-mb" in opts:
+                try:
+                    cmb = max(16, min(512, int(opts["disk-cache-mb"])))
+                    patch["max_queued_disk_bytes"] = cmb * 1024 * 1024
+                except (TypeError, ValueError):
+                    pass
+            if "require-crypto" in opts and self._lt is not None and hasattr(self._lt, "enc_policy"):
+                pol = self._lt.enc_policy.forced if bool(opts["require-crypto"]) else self._lt.enc_policy.enabled
+                patch["out_enc_policy"] = pol
+                patch["in_enc_policy"] = pol
             if "all-proxy" in opts:
                 anon = bool(self._settings.get("anonymous_mode", False)) or bool(self._settings.get("privacy_mask_ip", False))
                 proxy_patch, _ = _parse_proxy_settings(opts.get("all-proxy"), lt_mod=self._lt, anon=anon)

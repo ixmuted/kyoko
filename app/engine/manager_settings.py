@@ -190,7 +190,7 @@ class SettingsQueueMixin:
             custom_ul = str(job.get("ul_limit") or "0").strip().upper()
             if custom_ul and custom_ul != "0":
                 return custom_ul
-        return str(self.settings.get("dl_ul_limit", "64K") or "0").strip().upper() or "0"
+        return str(self.settings.get("dl_ul_limit", "0") or "0").strip().upper() or "0"
 
     def _apply_download_ul_limits(self):
         targets = []
@@ -267,8 +267,10 @@ class SettingsQueueMixin:
 
         import ipaddress
         restart_needed = False
+        backend_changed = False
         with self.lock:
             s = dict(self.settings)
+            prev_backend = str(s.get("engine_backend") or "libtorrent").strip().lower()
 
             if "download_dir" in patch:
                 raw_dir = str(patch["download_dir"] if patch["download_dir"] is not None else "").strip()
@@ -320,12 +322,13 @@ class SettingsQueueMixin:
                         s[pkey] = nv
                         if pkey in ("anonymous_mode", "privacy_mask_ip", "disable_dht_anon", "disable_lpd_pex_anon", "ip_blocklist_enabled"):
                             restart_needed = True
+            from app.engine.helpers import normalize_speed_limit
             for key in ("dl_limit", "ul_limit", "dl_ul_limit", "alt_dl_limit", "alt_ul_limit"):
                 if key in patch:
-                    val = str(patch[key] if patch[key] is not None else "").strip().upper()
-                    if not re.fullmatch(r"(0|[1-9]\d*[KM])", val):
-                        return {"ok": False, "error": f"Invalid speed value for {key}: use 0, 64K, 512K, 2M, 10M."}
-                    s[key] = val
+                    try:
+                        s[key] = normalize_speed_limit(patch[key], key.replace("_", " "))
+                    except ValueError as exc:
+                        return {"ok": False, "error": str(exc)}
 
             if "alt_speed_enabled" in patch:
                 s["alt_speed_enabled"] = bool(patch["alt_speed_enabled"])
@@ -643,8 +646,42 @@ class SettingsQueueMixin:
         except Exception:
             pass
 
+        new_backend = str(self.settings.get("engine_backend") or "libtorrent").strip().lower()
+        backend_changed = new_backend != prev_backend
+        if backend_changed:
+            from app.engine.aria2 import Aria2Engine
+            from app.engine.libtorrent import LibtorrentEngine, is_libtorrent_available
+            if isinstance(self.engine, (Aria2Engine, LibtorrentEngine)):
+                if new_backend == "libtorrent" and not is_libtorrent_available():
+                    with self.lock:
+                        self.settings["engine_backend"] = prev_backend
+                        _mgr_call('save_settings', self.settings)
+                    return {"ok": False, "error": "python-libtorrent is not installed in this environment. Install libtorrent or stay on aria2c."}
+                try:
+                    self._save_queue()
+                except Exception:
+                    pass
+                try:
+                    from app.engine.factory import create_engine
+                    new_eng = create_engine(settings=self.settings, auto_install=False)
+                    old_eng = self.engine
+                    try:
+                        old_eng.stop()
+                    except Exception:
+                        pass
+                    new_eng.start(settings=self.settings)
+                    self.engine = new_eng
+                    try:
+                        self._restore_queue()
+                    except Exception:
+                        pass
+                    if set(patch.keys()) == {"engine_backend"}:
+                        restart_needed = False
+                except Exception as exc:
+                    return {"ok": False, "error": f"Failed to switch torrent engine: {exc}"}
+
         default_mp = "200"
-        default_psl = "2M"
+        default_psl = "50M"
         mp_val = self.settings.get("max_peers", "auto")
         psl_val = str(self.settings.get("bt_request_peer_speed_limit", "auto") or "auto").strip()
         self._auto_peer_tier = None
@@ -661,6 +698,18 @@ class SettingsQueueMixin:
             "bt-request-peer-speed-limit": default_psl if psl_val.lower() == "auto" else psl_val.upper(),
             "all-proxy": effective_proxy_url(self.settings),
         }
+        from app.engine.libtorrent import LibtorrentEngine as _LtCls
+        if isinstance(self.engine, _LtCls):
+            anon_on = bool(self.settings.get("anonymous_mode", False)) or bool(self.settings.get("privacy_mask_ip", False))
+            global_opts.update({
+                "enable-dht": bool(self.settings.get("enable_dht", True)) and not (anon_on and bool(self.settings.get("disable_dht_anon", True))),
+                "enable-lpd": bool(self.settings.get("enable_lpd", True)) and not (anon_on and bool(self.settings.get("disable_lpd_pex_anon", True))),
+                "enable-upnp": bool(self.settings.get("enable_upnp", True)) and not anon_on,
+                "enable-natpmp": bool(self.settings.get("enable_natpmp", True)) and not anon_on,
+                "announce-to-all-trackers": bool(self.settings.get("announce_to_all_trackers", True)),
+                "require-crypto": bool(self.settings.get("require_crypto", False)) or anon_on,
+                "disk-cache-mb": int(self.settings.get("disk_cache_mb", 64) or 64),
+            })
         try:
             self.engine.rpc("aria2.changeGlobalOption", [global_opts])
         except Exception:

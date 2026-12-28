@@ -164,7 +164,7 @@ class TestLibtorrentEngine(unittest.TestCase):
         self.assertGreaterEqual(pack["connections_limit"], 500)
         self.assertTrue(pack["dont_count_slow_torrents"])
         self.assertTrue(pack["close_redundant_connections"])
-        self.assertTrue(pack["smooth_connects"])
+        self.assertFalse(pack["smooth_connects"])
         self.assertTrue(pack["enable_upnp"])
         self.assertTrue(pack["enable_natpmp"])
         self.assertTrue(pack["announce_to_all_trackers"])

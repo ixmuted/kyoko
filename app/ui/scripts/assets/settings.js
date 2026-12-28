@@ -178,12 +178,33 @@
     if (k === 'select' && c.dataset.int) return Number(c.value);
     return c.value;
   }
+  var SPEED_KEYS = { dl_limit: 1, ul_limit: 1, dl_ul_limit: 1, alt_dl_limit: 1, alt_ul_limit: 1 };
+  var SIZE_KEYS = { max_storage_limit: 1, daily_data_limit: 1 };
+  function fmtHumanSpeed(v) {
+    var s = String(v == null ? '' : v).trim().toUpperCase();
+    if (!s || s === '0' || s === 'OFF') return '0';
+    var m = s.match(/^([1-9]\d*)\s*(KB\/S|MB\/S|KB|MB|K|M)$/);
+    if (!m) return String(v == null ? '' : v);
+    return m[1] + (m[2][0] === 'K' ? ' KB/s' : ' MB/s');
+  }
+  function fmtHumanSize(v) {
+    var s = String(v == null ? '' : v).trim().toUpperCase();
+    if (!s || s === '0' || s === 'OFF') return '0';
+    var m = s.match(/^([1-9]\d*)\s*(MB|GB|TB|M|G|T)$/);
+    if (!m) return String(v == null ? '' : v);
+    var u = m[2][0];
+    return m[1] + (u === 'M' ? ' MB' : (u === 'G' ? ' GB' : ' TB'));
+  }
   function writeCtl(c, v) {
-    if (c.dataset.kind === 'switch') c.checked = !!v; else c.value = v == null ? '' : v;
+    var k = c.dataset.key || '';
+    if (c.dataset.kind === 'switch') c.checked = !!v;
+    else if (SPEED_KEYS[k]) c.value = fmtHumanSpeed(v);
+    else if (SIZE_KEYS[k]) c.value = fmtHumanSize(v);
+    else c.value = v == null ? '' : v;
     if (c.tagName === 'SELECT') refreshSelect(c);
-    if (c.dataset.key === 'theme') syncThemeCards(c.value || 'system');
-    if (c.dataset.key === 'download_dir') c.title = String(v || '');
-    if (c.dataset.key) syncSpeedPresets(c.dataset.key, v);
+    if (k === 'theme') syncThemeCards(c.value || 'system');
+    if (k === 'download_dir') c.title = String(v || '');
+    if (k) syncSpeedPresets(k, v);
   }
   function syncThemeCards(m) { $$('#themePicker .theme-opt').forEach(function (b) { b.classList.toggle('active', b.dataset.themeVal === m); }); }
   var fieldErrTimers = new WeakMap();
@@ -280,8 +301,17 @@
     }
     if (key === 'dl_limit' || key === 'ul_limit' || key === 'dl_ul_limit' || key === 'alt_dl_limit' || key === 'alt_ul_limit') {
       var sp = raw.toUpperCase();
-      if (!/^(0|[1-9]\d*[KM])$/.test(sp)) return { ok: false, error: 'Enter 0 or a speed like 64K, 512K, 2M, 10M.' };
-      return { ok: true, value: sp };
+      if (!sp || sp === '0' || sp === 'OFF' || sp === 'NONE' || sp === 'UNLIMITED') return { ok: true, value: '0' };
+      var sm = sp.match(/^([1-9]\d*)\s*(KB\/S|MB\/S|KB|MB|K|M)$/);
+      if (!sm) return { ok: false, error: 'Enter 0 (Off) or a speed like 64 KB/s, 512 KB/s, 2 MB/s, or 10 MB/s.' };
+      return { ok: true, value: sm[1] + sm[2][0] };
+    }
+    if (key === 'max_storage_limit' || key === 'daily_data_limit') {
+      var sz = raw.toUpperCase();
+      if (!sz || sz === '0' || sz === 'OFF' || sz === 'NONE' || sz === 'UNLIMITED') return { ok: true, value: '0' };
+      var zm = sz.match(/^([1-9]\d*)\s*(MB|GB|TB|M|G|T)$/);
+      if (!zm) return { ok: false, error: 'Enter 0 (Off) or a size like 500 MB, 5 GB, 10 GB, or 1 TB.' };
+      return { ok: true, value: zm[1] + zm[2][0] };
     }
     if (key === 'min_split_size') {
       var ms = raw.toUpperCase();
@@ -373,7 +403,7 @@
     if (pb && !pb.disabled) {
       var pk = pb.dataset.presetKey, pv = pb.dataset.speedPreset;
       var inp = document.querySelector('[data-key="' + pk + '"]');
-      if (inp) inp.value = pv;
+      if (inp) inp.value = SPEED_KEYS[pk] ? fmtHumanSpeed(pv) : (SIZE_KEYS[pk] ? fmtHumanSize(pv) : pv);
       syncSpeedPresets(pk, pv);
       var patch = {}; patch[pk] = pv;
       savePatch(patch);

@@ -732,12 +732,12 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         from app.ui.styles.pages import UI_CSS_PAGES
 
         # 1. Default dl_ul_limit is intentionally 64K to save user upload data during downloads
-        self.assertEqual(DEFAULT_SETTINGS["dl_ul_limit"], "64K")
+        self.assertEqual(DEFAULT_SETTINGS["dl_ul_limit"], "0")
 
         # 2. High-throughput libtorrent rate limiting avoids ACK/uTP starvation under upload caps
         pack = build_speed_settings_pack(DEFAULT_SETTINGS)
         self.assertFalse(pack["rate_limit_ip_overhead"])
-        self.assertTrue(pack["rate_limit_utp"])
+        self.assertFalse(pack["rate_limit_utp"])
         self.assertEqual(pack["mixed_mode_algorithm"], 0)
         self.assertFalse(pack["ignore_limits_on_local_network"])
 
@@ -756,6 +756,7 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         # 4. Manager caps downloading jobs to dl_ul_limit, NOT publishing/seeding jobs
         mgr = ParallelTorrentManager.__new__(ParallelTorrentManager)
         mgr.settings = dict(DEFAULT_SETTINGS)
+        mgr.settings["dl_ul_limit"] = "64K"
         self.assertEqual(mgr._effective_download_ul_limit({"status": "downloading", "ul_limit": "0"}), "64K")
         self.assertEqual(mgr._effective_download_ul_limit({"status": "seeding", "ul_limit": "0"}), "0")
         self.assertEqual(mgr._effective_download_ul_limit({"status": "downloading", "dedupe_key": "seed:abc", "ul_limit": "0"}), "0")
@@ -767,7 +768,7 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertIn('data-speed-preset="64K"', html)
         self.assertIn('data-speed-preset="32K"', html)
         self.assertIn('data-speed-preset="0"', html)
-        self.assertIn("grid-template-columns: repeat(5, minmax(0, 1fr))", UI_CSS_PAGES)
+        self.assertIn("flex-wrap: wrap;", UI_CSS_PAGES)
         self.assertIn("syncSpeedPresets", SETTINGS_JS)
 
         # 6. Updater hides buttons during restarting and shows pulsing progress bar

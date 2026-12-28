@@ -827,22 +827,39 @@ def curated_trackers_csv(trackers_csv, extra=None, limit=32, https_only=False):
     return ",".join(merged[:limit])
 
 
-def normalize_size_limit(raw, label="Size limit"):
-    """Validate a quota/storage/data limit string: '0' (unlimited) or positive M/G/T (e.g. 500M, 10G, 1T)."""
+_SIZE_LIMIT_HUMAN_RE = re.compile(r"^([1-9]\d*)\s*(MB|GB|TB|M|G|T)$")
+_SPEED_LIMIT_HUMAN_RE = re.compile(r"^([1-9]\d*)\s*(KB/S|MB/S|KB|MB|K|M)$")
+
+
+def normalize_speed_limit(raw, label="Speed limit"):
+    """Validate a speed limit string: '0' (unlimited) or positive KB/s / MB/s (e.g. 64 KB/s, 2 MB/s, 64K, 2M)."""
     s = str(raw if raw is not None else "0").strip().upper()
     if s in ("", "0", "OFF", "NONE", "UNLIMITED", "NO LIMIT"):
         return "0"
-    if not _SIZE_LIMIT_RE.match(s):
-        raise ValueError(f"Invalid {label}: use 0 (unlimited) or a positive size like 500M, 10G, or 1T.")
-    val = int(s[:-1])
-    unit = s[-1]
+    m = _SPEED_LIMIT_HUMAN_RE.match(s)
+    if not m:
+        raise ValueError(f"Invalid {label}: use 0 (Off) or a speed like 64 KB/s, 512 KB/s, 2 MB/s, or 10 MB/s.")
+    num, unit = m.group(1), m.group(2)[0]
+    return f"{num}{unit}"
+
+
+def normalize_size_limit(raw, label="Size limit"):
+    """Validate a quota/storage/data limit string: '0' (unlimited) or positive MB/GB/TB (e.g. 500 MB, 10 GB, 1 TB, 10G)."""
+    s = str(raw if raw is not None else "0").strip().upper()
+    if s in ("", "0", "OFF", "NONE", "UNLIMITED", "NO LIMIT"):
+        return "0"
+    m = _SIZE_LIMIT_HUMAN_RE.match(s)
+    if not m:
+        raise ValueError(f"Invalid {label}: use 0 (Off) or a positive size like 500 MB, 10 GB, or 1 TB.")
+    val = int(m.group(1))
+    unit = m.group(2)[0]
     mult = {"M": 1024 ** 2, "G": 1024 ** 3, "T": 1024 ** 4}[unit]
     total = val * mult
     if total < 10 * 1024 ** 2:
-        raise ValueError(f"Invalid {label}: minimum limit is 10M (or 0 for unlimited).")
+        raise ValueError(f"Invalid {label}: minimum limit is 10 MB (or 0 for Off).")
     if total > 100 * (1024 ** 4):
-        raise ValueError(f"Invalid {label}: maximum supported limit is 100T.")
-    return s
+        raise ValueError(f"Invalid {label}: maximum supported limit is 100 TB.")
+    return f"{val}{unit}"
 
 
 def parse_size_limit_bytes(raw):
@@ -850,10 +867,11 @@ def parse_size_limit_bytes(raw):
     s = str(raw if raw is not None else "0").strip().upper()
     if not s or s == "0":
         return 0
-    if not _SIZE_LIMIT_RE.match(s):
+    m = _SIZE_LIMIT_HUMAN_RE.match(s)
+    if not m:
         return 0
-    mult = {"M": 1024 ** 2, "G": 1024 ** 3, "T": 1024 ** 4}[s[-1]]
-    return int(s[:-1]) * mult
+    mult = {"M": 1024 ** 2, "G": 1024 ** 3, "T": 1024 ** 4}[m.group(2)[0]]
+    return int(m.group(1)) * mult
 
 
 def effective_proxy_url(settings):

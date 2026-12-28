@@ -3,19 +3,42 @@ package com.kyoko.app.ui.screens.settings
 import java.net.URI
 
 internal object SettingsValidators {
-    private val SPEED_RE = Regex("^(0|[1-9]\\d*[KM])$")
-    private val SIZE_LIMIT_RE = Regex("^(0|[1-9]\\d*[MGT])$")
+    private val SPEED_HUMAN_RE = Regex("^([1-9]\\d*)\\s*(KB/S|MB/S|KB|MB|K|M)$")
+    private val SIZE_HUMAN_RE = Regex("^([1-9]\\d*)\\s*(MB|GB|TB|M|G|T)$")
     private val EXT_TOKEN_RE = Regex("^[a-z0-9]{1,15}$")
     private val PROXY_SCHEMES = setOf("http", "https", "socks4", "socks4a", "socks5", "socks5h")
+
+    fun formatSpeedDisplay(raw: String): String {
+        val cleaned = raw.trim().uppercase()
+        if (cleaned.isEmpty() || cleaned == "0" || cleaned == "OFF") return "0"
+        val m = SPEED_HUMAN_RE.matchEntire(cleaned) ?: return raw.trim()
+        val num = m.groupValues[1]
+        val unit = if (m.groupValues[2].startsWith("K")) "KB/s" else "MB/s"
+        return "$num $unit"
+    }
+
+    fun formatSizeDisplay(raw: String): String {
+        val cleaned = raw.trim().uppercase()
+        if (cleaned.isEmpty() || cleaned == "0" || cleaned == "OFF") return "0"
+        val m = SIZE_HUMAN_RE.matchEntire(cleaned) ?: return raw.trim()
+        val num = m.groupValues[1]
+        val unit = when (m.groupValues[2].first()) {
+            'M' -> "MB"
+            'G' -> "GB"
+            else -> "TB"
+        }
+        return "$num $unit"
+    }
 
     fun normalizeSizeLimit(raw: String): String? {
         val cleaned = raw.trim().uppercase()
         if (cleaned.isEmpty() || cleaned == "0" || cleaned == "OFF" || cleaned == "NONE" || cleaned == "UNLIMITED" || cleaned == "NO LIMIT") {
             return "0"
         }
-        if (!SIZE_LIMIT_RE.matches(cleaned)) return null
-        val num = cleaned.dropLast(1).toLongOrNull() ?: return null
-        val mult = when (cleaned.last()) {
+        val m = SIZE_HUMAN_RE.matchEntire(cleaned) ?: return null
+        val num = m.groupValues[1].toLongOrNull() ?: return null
+        val unitChar = m.groupValues[2].first()
+        val mult = when (unitChar) {
             'M' -> 1024L * 1024L
             'G' -> 1024L * 1024L * 1024L
             else -> 1024L * 1024L * 1024L * 1024L
@@ -23,7 +46,7 @@ internal object SettingsValidators {
         val total = try { Math.multiplyExact(num, mult) } catch (_: ArithmeticException) { return null }
         val minBytes = 10L * 1024L * 1024L
         val maxBytes = 100L * 1024L * 1024L * 1024L * 1024L
-        return if (total in minBytes..maxBytes) cleaned else null
+        return if (total in minBytes..maxBytes) "${num}${unitChar}" else null
     }
 
     fun parseSizeLimitBytes(raw: String): Long {
@@ -47,7 +70,11 @@ internal object SettingsValidators {
 
     fun normalizeSpeedLimit(raw: String): String? {
         val cleaned = raw.trim().uppercase()
-        return if (SPEED_RE.matches(cleaned)) cleaned else null
+        if (cleaned.isEmpty() || cleaned == "0" || cleaned == "OFF" || cleaned == "NONE" || cleaned == "UNLIMITED" || cleaned == "NO LIMIT") {
+            return "0"
+        }
+        val m = SPEED_HUMAN_RE.matchEntire(cleaned) ?: return null
+        return "${m.groupValues[1]}${m.groupValues[2].first()}"
     }
 
     fun parseParallelDownloads(raw: String): Int? {

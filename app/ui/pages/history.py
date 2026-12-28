@@ -197,7 +197,7 @@ HISTORY_JS = r"""
       box.className = '';
       var isMob = !!(window.KYOKO_UI && window.KYOKO_UI.isPhone && window.KYOKO_UI.isPhone());
       if (statusFilter === 'bookmarked' && !q) {
-        box.innerHTML = '<div class="bm-container"><div class="empty">' + (isMob ? '<div class="empty-ico-circle">' + I('bookmark', 24) + '</div>' : ILL) + '<h3>No bookmarked torrents</h3><p>Bookmark torrents from Search to save them here without starting a download.</p></div></div>';
+        box.innerHTML = '<div class="empty">' + (isMob ? '<div class="empty-ico-circle">' + I('bookmark', 24) + '</div>' : ILL) + '<h3>No bookmarked torrents</h3><p>Bookmark torrents from Search to save them here without starting a download.</p></div>';
         return;
       }
       box.innerHTML = isMob && !filtered
@@ -206,13 +206,9 @@ HISTORY_JS = r"""
       return;
     }
     if (statusFilter === 'bookmarked') {
-      box.className = 'bm-container' + (selecting ? ' selecting' : '');
+      box.className = 'list-card' + (selecting ? ' selecting' : '');
       if (animate) { box.classList.remove('ky-page-swap'); void box.offsetWidth; box.classList.add('ky-page-swap'); }
-      var bmCount = items.length;
-      box.innerHTML = '<div class="bm-container-head">' +
-        '<div class="bm-head-left"><span class="bm-head-ico">' + I('bookmark-filled', 16) + '</span><span class="bm-head-title">Bookmarks</span></div>' +
-        '<span class="bm-head-badge">' + bmCount + ' saved</span></div>' +
-        '<div class="bm-list">' + items.map(rowHtml).join('') + '</div>';
+      box.innerHTML = items.map(rowHtml).join('');
       return;
     }
     box.className = 'list-card' + (selecting ? ' selecting' : '');
@@ -387,6 +383,10 @@ HISTORY_JS = r"""
     if (odL) { var ho = find(odL.dataset.libDetOpen); if (ho) openFolder(ho); return; }
     var qrB = e.target.closest('[data-lib-det-qr]');
     if (qrB) { var hq = find(qrB.dataset.libDetQr); if (hq) { var dm2 = document.querySelector('.modal-backdrop [data-dlg-close]'); if (dm2) dm2.click(); setTimeout(function () { openQrModal(hq.name, source(hq), itemHash(hq)); }, 180); } return; }
+    var shB = e.target.closest('[data-lib-det-share]');
+    if (shB) { var hsh = find(shB.dataset.libDetShare); if (hsh) { var shSrc = source(hsh); if (shSrc) { if (navigator.share) { navigator.share({ title: hsh.name || 'Torrent', text: shSrc }).catch(function () {}); } else { copyText(shSrc).then(function (ok) { copied(ok, 'Link'); }); } } } return; }
+    var rnB = e.target.closest('[data-lib-det-rename]');
+    if (rnB) { var hrn = find(rnB.dataset.libDetRename); if (hrn) { var dm3 = document.querySelector('.modal-backdrop [data-dlg-close]'); if (dm3) dm3.click(); setTimeout(async function () { var n = await promptDialog({ title: 'Rename bookmark', label: 'Name', value: hrn.name, maxlength: 180 }); if (n && n.trim()) { var res = await act('rename_history', { entry_id: hrn.id, name: n.trim() }); toast(res.ok ? 'Renamed' : (res.error || 'Rename failed'), res.ok ? 'success' : 'error'); if (res.ok) { load(true); if (window.refreshSidebarRecents) window.refreshSidebarRecents(); } } }, 180); } return; }
     var detBtn = e.target.closest('[data-hdet]');
     if (detBtn) { var hd = find(detBtn.dataset.hdet); if (hd) openLibraryDetails(hd); return; }
     var od = e.target.closest('[data-open-dir]');
@@ -399,6 +399,21 @@ HISTORY_JS = r"""
       if (h.status === 'bookmarked') {
         KMenu.open(k, [
           { label: 'Add', icon: 'download', hidden: !src, onClick: function () { readd(h); } },
+          { label: 'Copy magnet', icon: 'torrent', hidden: !src, onClick: function () { copyText(src).then(function (ok) { copied(ok, 'Magnet'); }); } },
+          { label: 'Share link', icon: 'link', hidden: !src, onClick: function () {
+            if (navigator.share) { navigator.share({ title: h.name || 'Torrent', text: src }).catch(function () {}); }
+            else { copyText(src).then(function (ok) { copied(ok, 'Link'); }); }
+          } },
+          { label: 'QR code', icon: 'qr-code', hidden: !src && !ih, onClick: function () { openQrModal(h.name, src, ih); } },
+          { label: 'Rename', icon: 'edit', onClick: async function () {
+            var n = await promptDialog({ title: 'Rename bookmark', label: 'Name', value: h.name, maxlength: 180 });
+            if (n && n.trim()) {
+              var res = await act('rename_history', { entry_id: h.id, name: n.trim() });
+              toast(res.ok ? 'Renamed' : (res.error || 'Rename failed'), res.ok ? 'success' : 'error');
+              if (res.ok) { load(true); if (window.refreshSidebarRecents) window.refreshSidebarRecents(); }
+            }
+          } },
+          { sep: true },
           { label: 'Delete', icon: 'trash-2', danger: true, onClick: async function () {
             var ok = await dialog({ title: 'Delete bookmark?', text: h.name + ' will be removed from your bookmarks.', danger: true, confirm: 'Delete' });
             if (!ok) return;
@@ -461,9 +476,15 @@ HISTORY_JS = r"""
   el('hBulkDelete').addEventListener('click', async function () {
     var ids = Array.from(sel), n = ids.length;
     if (!n) return;
+    var allBm = ids.every(function (id) { var it = find(id); return it && it.status === 'bookmarked'; });
     var ok = await dialog({
-      title: 'Delete ' + n + ' ' + (n === 1 ? 'entry' : 'entries') + '?', danger: true, confirm: 'Delete',
-      text: 'They are removed from your library only. Downloaded files stay on disk.'
+      title: allBm
+        ? ('Delete ' + n + ' ' + (n === 1 ? 'bookmark' : 'bookmarks') + '?')
+        : ('Delete ' + n + ' ' + (n === 1 ? 'entry' : 'entries') + '?'),
+      danger: true, confirm: 'Delete',
+      text: allBm
+        ? 'They will be removed from your bookmarks.'
+        : 'They are removed from your library only. Downloaded files stay on disk.'
     });
     if (!ok) return;
     var r = await act('bulk_delete_history', { entry_ids: ids });

@@ -40,15 +40,21 @@ class TestFuzzySearchEngine(unittest.TestCase):
 
 class TestWebUiPolish(unittest.TestCase):
     def test_history_bookmarks_container_and_kebab_menu(self):
-        self.assertIn("bm-container", HISTORY_JS)
+        self.assertNotIn("bm-container-head", HISTORY_JS)
+        self.assertIn("QR code", HISTORY_JS)
+        self.assertIn("Share link", HISTORY_JS)
+        self.assertIn("Rename", HISTORY_JS)
         self.assertIn("isBm", HISTORY_JS)
-        # Bookmark kebab menu only contains Add and Delete
+        # Bookmark kebab menu contains Add, Copy magnet, Share link, QR code, Rename, Delete (no Seed)
         idx = HISTORY_JS.index("if (h.status === 'bookmarked')")
-        snippet = HISTORY_JS[idx : idx + 600]
+        snippet = HISTORY_JS[idx : idx + 1800]
         self.assertIn("label: 'Add'", snippet)
+        self.assertIn("label: 'Copy magnet'", snippet)
+        self.assertIn("label: 'Share link'", snippet)
+        self.assertIn("label: 'QR code'", snippet)
+        self.assertIn("label: 'Rename'", snippet)
         self.assertIn("label: 'Delete'", snippet)
         self.assertNotIn("label: 'Seed'", snippet)
-        self.assertNotIn("label: 'Rename'", snippet)
 
     def test_history_bookmark_readd_prevents_duplication(self):
         self.assertIn("readdBusy", HISTORY_JS)
@@ -101,7 +107,7 @@ class TestAndroidPolishStaticChecks(unittest.TestCase):
             ROOT / "android/app/src/main/java/com/kyoko/app/ui/screens/library/LibraryScreen.kt"
         ).read_text(encoding="utf-8")
         self.assertIn("item.status.equals(\"bookmarked\", ignoreCase = true)", sheet_kt)
-        self.assertIn("bookmarks_container_header", screen_kt)
+        self.assertNotIn("bookmarks_container_header", screen_kt)
         self.assertIn("rememberUpdatedState(filtered.size)", screen_kt)
 
     def test_android_notification_sound_and_update_channel(self):
@@ -116,3 +122,51 @@ class TestAndroidPolishStaticChecks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRound2PolishAndAdvancedSearch(unittest.TestCase):
+    def test_advanced_torrent_search_operators_synonyms_and_typos(self):
+        from app.engine.search_smart import analyze_smart_query, score_result_relevance
+
+        # Operators: "exact phrase" and -exclude
+        plan = analyze_smart_query('"horimiya piece" 1080p -cam -ts')
+        self.assertIn("horimiya piece", plan["required_phrases"])
+        self.assertIn("cam", plan["excluded"])
+        self.assertGreater(score_result_relevance({"name": "Horimiya - Piece S01 1080p WEBRip", "seeders": 50}, plan), 0)
+        self.assertEqual(score_result_relevance({"name": "Horimiya - Piece S01 1080p CAM", "seeders": 50}, plan), 0.0)
+        self.assertEqual(score_result_relevance({"name": "Horimiya S01 1080p WEBRip", "seeders": 50}, plan), 0.0)
+
+        # Release-tag synonyms: 4k <-> 2160p, x265 <-> hevc
+        plan_syn = analyze_smart_query("dune 4k hevc")
+        self.assertGreater(score_result_relevance({"name": "Dune.2021.2160p.UHD.BluRay.x265", "seeders": 120}, plan_syn), 50)
+
+        # Typo tolerance: transposition (winodws -> windows) and 2-char typo (interstelar -> interstellar)
+        plan_t1 = analyze_smart_query("winodws 11")
+        self.assertGreater(score_result_relevance({"name": "Windows 11 Pro 24H2 ISO", "seeders": 40}, plan_t1), 0)
+        plan_t2 = analyze_smart_query("interstelar 1080p")
+        self.assertGreater(score_result_relevance({"name": "Interstellar.2014.1080p.BluRay.x264", "seeders": 80}, plan_t2), 0)
+
+    def test_human_readable_speed_and_size_units(self):
+        from app.engine.helpers import normalize_size_limit, normalize_speed_limit
+
+        self.assertEqual(normalize_speed_limit("64 KB/s"), "64K")
+        self.assertEqual(normalize_speed_limit("2 MB/s"), "2M")
+        self.assertEqual(normalize_speed_limit("Off"), "0")
+        self.assertEqual(normalize_size_limit("5 GB"), "5G")
+        self.assertEqual(normalize_size_limit("10GB"), "10G")
+        self.assertEqual(normalize_size_limit("500 MB"), "500M")
+        self.assertEqual(normalize_size_limit("1 TB"), "1T")
+        self.assertEqual(normalize_size_limit("Off"), "0")
+
+    def test_android_four_apks_and_real_network_settings(self):
+        gradle = Path("android/app/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn("enableAbiSplits", gradle)
+        self.assertIn("isUniversalApk = true", gradle)
+        ci = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+        for apk in ("Kyoko.apk", "Kyoko-arm64-v8a.apk", "Kyoko-armeabi-v7a.apk", "Kyoko-x86_64.apk"):
+            self.assertIn(apk, ci)
+        nn = Path("android/app/src/main/java/com/kyoko/app/ui/screens/settings/SettingsNetworkNotify.kt").read_text(encoding="utf-8")
+        self.assertNotIn("NAT-PMP / PCP Port Mapping", nn)
+        self.assertIn("Local Peer Discovery (LPD)", nn)
+        self.assertIn("32 KB/s", nn)
+        self.assertIn("5 GB", nn)

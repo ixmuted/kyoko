@@ -384,24 +384,42 @@ jobs:
           ./gradlew --no-daemon \
             :app:testSideloadDebugUnitTest \
             :app:assembleSideloadDebug \
-            :app:assembleSideloadRelease \
             :app:bundlePlayRelease
+          ./gradlew --no-daemon -PenableAbiSplits=true \
+            :app:assembleSideloadRelease
           rm -f "${RUNNER_TEMP}/release.keystore"
 
           mkdir -p dist
           cp app/build/outputs/apk/sideload/debug/app-sideload-debug.apk "dist/Kyoko Debug.apk"
           cp app/build/outputs/bundle/playRelease/app-play-release.aab dist/Kyoko.aab
 
-          if [ -f app/build/outputs/apk/sideload/release/app-sideload-release.apk ]; then
-            cp app/build/outputs/apk/sideload/release/app-sideload-release.apk dist/Kyoko.apk
-            if [ "$HAS_PLAY_ACCOUNT" = "true" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-              echo "PLAY_UPLOAD=true" >> "$GITHUB_ENV"
+          REL_DIR="app/build/outputs/apk/sideload/release"
+          copy_rel_apk() {
+            local abi="$1"
+            local out="$2"
+            if [ -f "${REL_DIR}/app-sideload-${abi}-release.apk" ]; then
+              cp "${REL_DIR}/app-sideload-${abi}-release.apk" "dist/${out}"
+              return 0
+            elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+              echo "::error::Release tag builds require Android signing secrets; missing signed ${abi} APK."
+              exit 1
+            elif [ -f "${REL_DIR}/app-sideload-${abi}-release-unsigned.apk" ]; then
+              cp "${REL_DIR}/app-sideload-${abi}-release-unsigned.apk" "dist/${out}"
+              return 0
+            else
+              echo "::error::Expected APK not found for ABI ${abi} in ${REL_DIR}"
+              ls -la "${REL_DIR}" || true
+              exit 1
             fi
-          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            echo "::error::Release tag builds require Android signing secrets; refusing to upload an unsigned APK."
-            exit 1
-          else
-            cp app/build/outputs/apk/sideload/release/app-sideload-release-unsigned.apk dist/Kyoko.apk
+          }
+
+          copy_rel_apk "universal" "Kyoko.apk"
+          copy_rel_apk "arm64-v8a" "Kyoko-arm64-v8a.apk"
+          copy_rel_apk "armeabi-v7a" "Kyoko-armeabi-v7a.apk"
+          copy_rel_apk "x86_64" "Kyoko-x86_64.apk"
+
+          if [ -f "${REL_DIR}/app-sideload-universal-release.apk" ] && [ "$HAS_PLAY_ACCOUNT" = "true" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "PLAY_UPLOAD=true" >> "$GITHUB_ENV"
           fi
 
       - name: Remove temporary signing keystore
@@ -416,11 +434,35 @@ jobs:
           archive: false
           retention-days: 30
 
-      - name: Upload Android Release APK
+      - name: Upload Android Release APK (Universal)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Kyoko.apk
           path: android/dist/Kyoko.apk
+          archive: false
+          retention-days: 30
+
+      - name: Upload Android Release APK (arm64-v8a)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Kyoko-arm64-v8a.apk
+          path: android/dist/Kyoko-arm64-v8a.apk
+          archive: false
+          retention-days: 30
+
+      - name: Upload Android Release APK (armeabi-v7a)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Kyoko-armeabi-v7a.apk
+          path: android/dist/Kyoko-armeabi-v7a.apk
+          archive: false
+          retention-days: 30
+
+      - name: Upload Android Release APK (x86_64)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Kyoko-x86_64.apk
+          path: android/dist/Kyoko-x86_64.apk
           archive: false
           retention-days: 30
 

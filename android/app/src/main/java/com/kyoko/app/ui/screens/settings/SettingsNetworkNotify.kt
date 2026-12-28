@@ -39,10 +39,10 @@ fun SettingsNetworkPage(
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
-    var dlDraft by remember(settings.dlLimit) { mutableStateOf(settings.dlLimit) }
-    var ulDraft by remember(settings.ulLimit) { mutableStateOf(settings.ulLimit) }
-    var dlUlDraft by remember(settings.dlUlLimit) { mutableStateOf(settings.dlUlLimit) }
-    var dailyDataDraft by remember(settings.dailyDataLimit) { mutableStateOf(settings.dailyDataLimit) }
+    var dlDraft by remember(settings.dlLimit) { mutableStateOf(SettingsValidators.formatSpeedDisplay(settings.dlLimit)) }
+    var ulDraft by remember(settings.ulLimit) { mutableStateOf(SettingsValidators.formatSpeedDisplay(settings.ulLimit)) }
+    var dlUlDraft by remember(settings.dlUlLimit) { mutableStateOf(SettingsValidators.formatSpeedDisplay(settings.dlUlLimit)) }
+    var dailyDataDraft by remember(settings.dailyDataLimit) { mutableStateOf(SettingsValidators.formatSizeDisplay(settings.dailyDataLimit)) }
     var minBatDraft by remember(settings.minBatteryPercent) { mutableStateOf(settings.minBatteryPercent.toString()) }
     var torProxyDraft by remember(settings.torSocks5Proxy) { mutableStateOf(settings.torSocks5Proxy) }
     var portDraft by remember(settings.btPort) { mutableStateOf(settings.btPort.toString()) }
@@ -93,7 +93,7 @@ fun SettingsNetworkPage(
                     M3ETextField(
                         value = dlDraft,
                         onValueChange = { dlDraft = it },
-                        label = "Download limit (0 or 8M)",
+                        label = "Download limit (0 or 8 MB/s)",
                         modifier = Modifier.weight(1f),
                     )
                     M3ETextField(
@@ -102,7 +102,7 @@ fun SettingsNetworkPage(
                         label = "Upload limit",
                         modifier = Modifier.weight(1f),
                     )
-                    val bwDirty = dlDraft.trim() != settings.dlLimit.trim() || ulDraft.trim() != settings.ulLimit.trim()
+                    val bwDirty = dlDraft.trim() != SettingsValidators.formatSpeedDisplay(settings.dlLimit) || ulDraft.trim() != SettingsValidators.formatSpeedDisplay(settings.ulLimit)
                     M3EPillButton(
                         text = "Save",
                         primary = true,
@@ -112,12 +112,12 @@ fun SettingsNetworkPage(
                             val dl = SettingsValidators.normalizeSpeedLimit(dlDraft)
                             val ul = SettingsValidators.normalizeSpeedLimit(ulDraft)
                             if (dl == null || ul == null) {
-                                if (dl == null) dlDraft = settings.dlLimit
-                                if (ul == null) ulDraft = settings.ulLimit
+                                if (dl == null) dlDraft = SettingsValidators.formatSpeedDisplay(settings.dlLimit)
+                                if (ul == null) ulDraft = SettingsValidators.formatSpeedDisplay(settings.ulLimit)
                                 return@M3EPillButton
                             }
-                            dlDraft = dl
-                            ulDraft = ul
+                            dlDraft = SettingsValidators.formatSpeedDisplay(dl)
+                            ulDraft = SettingsValidators.formatSpeedDisplay(ul)
                             onUpdate(settings.copy(dlLimit = dl, ulLimit = ul), false)
                         },
                     )
@@ -133,10 +133,10 @@ fun SettingsNetworkPage(
                         M3ETextField(
                             value = dlUlDraft,
                             onValueChange = { dlUlDraft = it },
-                            label = "Upload limit while downloading (0 = Off, 1K min)",
+                            label = "Upload limit while downloading (0 = Off)",
                             modifier = Modifier.weight(1f),
                         )
-                        val dlUlDirty = dlUlDraft.trim() != settings.dlUlLimit.trim()
+                        val dlUlDirty = dlUlDraft.trim() != SettingsValidators.formatSpeedDisplay(settings.dlUlLimit)
                         M3EPillButton(
                             text = "Save",
                             primary = true,
@@ -145,19 +145,19 @@ fun SettingsNetworkPage(
                             onClick = {
                                 val v = SettingsValidators.normalizeSpeedLimit(dlUlDraft)
                                 if (v == null) {
-                                    dlUlDraft = settings.dlUlLimit
+                                    dlUlDraft = SettingsValidators.formatSpeedDisplay(settings.dlUlLimit)
                                     return@M3EPillButton
                                 }
-                                dlUlDraft = v
+                                dlUlDraft = SettingsValidators.formatSpeedDisplay(v)
                                 onUpdate(settings.copy(dlUlLimit = v), false)
                             },
                         )
                     }
                     val presets = listOf(
-                        "32K" to "32K",
-                        "64K" to "64K",
-                        "128K" to "128K",
-                        "256K" to "256K",
+                        "32K" to "32 KB/s",
+                        "64K" to "64 KB/s",
+                        "128K" to "128 KB/s",
+                        "256K" to "256 KB/s",
                         "0" to "Off",
                     )
                     val cur = settings.dlUlLimit.trim().uppercase()
@@ -169,7 +169,7 @@ fun SettingsNetworkPage(
                         selectedIndex = selectedIdx,
                         onSelect = { idx ->
                             val presetVal = presets[idx].first
-                            dlUlDraft = presetVal
+                            dlUlDraft = SettingsValidators.formatSpeedDisplay(presetVal)
                             onUpdate(settings.copy(dlUlLimit = presetVal), false)
                         },
                     )
@@ -178,7 +178,7 @@ fun SettingsNetworkPage(
             if (advancedMode) {
                 M3EToggleRow(
                     title = "Alternative speed limits",
-                    subtitle = "Reduced ${settings.altDlLimit} down / ${settings.altUlLimit} up cap",
+                    subtitle = "Reduced ${SettingsValidators.formatSpeedDisplay(settings.altDlLimit)} down / ${SettingsValidators.formatSpeedDisplay(settings.altUlLimit)} up cap",
                     checked = settings.altSpeedEnabled,
                     onCheckedChange = { onUpdate(settings.copy(altSpeedEnabled = it), false) },
                     icon = KyokoIconName.SlidersHorizontal,
@@ -200,7 +200,7 @@ fun SettingsNetworkPage(
         if (advancedMode) {
         M3ESectionLabel("BitTorrent Session & Discovery")
         M3ECardGroup {
-            val totalDiscovery = 8
+            val totalDiscovery = 7
             M3EToggleRow(
                 title = "DHT Peer Discovery",
                 subtitle = "Distributed hash table (restarts engine)",
@@ -220,30 +220,21 @@ fun SettingsNetworkPage(
                 count = totalDiscovery,
             )
             M3EToggleRow(
-                title = "NAT-PMP / PCP Port Mapping",
-                subtitle = "RFC 6886 gateway traversal",
-                checked = settings.enableNatpmp,
-                onCheckedChange = { onUpdate(settings.copy(enableNatpmp = it), true) },
-                icon = KyokoIconName.PortForward,
+                title = "Announce to all trackers",
+                subtitle = "Contact all tracker tiers simultaneously",
+                checked = settings.announceToAllTrackers,
+                onCheckedChange = { onUpdate(settings.copy(announceToAllTrackers = it), false) },
+                icon = KyokoIconName.Refresh,
                 index = 2,
                 count = totalDiscovery,
             )
             M3EToggleRow(
-                title = "Announce to all trackers",
-                subtitle = "Forces tracker list announce simultaneously",
-                checked = settings.announceToAllTrackers,
-                onCheckedChange = { onUpdate(settings.copy(announceToAllTrackers = it), false) },
-                icon = KyokoIconName.Refresh,
-                index = 3,
-                count = totalDiscovery,
-            )
-            M3EToggleRow(
-                title = "Peer Exchange (PEX) & Local Discovery",
-                subtitle = "Share swarm peer lists & LAN discovery",
-                checked = settings.enablePex,
-                onCheckedChange = { onUpdate(settings.copy(enablePex = it, enableLpd = it), true) },
+                title = "Local Peer Discovery (LPD)",
+                subtitle = "Discover peers on your local Wi-Fi network",
+                checked = settings.enableLpd,
+                onCheckedChange = { onUpdate(settings.copy(enableLpd = it), true) },
                 icon = KyokoIconName.PeerExchange,
-                index = 4,
+                index = 3,
                 count = totalDiscovery,
             )
 
@@ -254,10 +245,10 @@ fun SettingsNetworkPage(
                     checked = settings.enableDht6,
                     onCheckedChange = { onUpdate(settings.copy(enableDht6 = it), true) },
                     icon = KyokoIconName.Radio,
-                    index = 5,
+                    index = 4,
                     count = totalDiscovery,
                 )
-                M3ESegmentedItem(index = 6, count = totalDiscovery) {
+                M3ESegmentedItem(index = 5, count = totalDiscovery) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -296,7 +287,7 @@ fun SettingsNetworkPage(
                         )
                     }
                 }
-                M3ESegmentedItem(index = 7, count = totalDiscovery) {
+                M3ESegmentedItem(index = 6, count = totalDiscovery) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -343,10 +334,10 @@ fun SettingsNetworkPage(
                         M3ETextField(
                             value = dailyDataDraft,
                             onValueChange = { dailyDataDraft = it },
-                            label = "Daily data limit (0 = Off, e.g. 2G, 10G)",
+                            label = "Daily data limit (0 = Off, e.g. 2 GB, 10 GB)",
                             modifier = Modifier.weight(1f),
                         )
-                        val ddDirty = dailyDataDraft.trim().uppercase() != settings.dailyDataLimit.trim().uppercase()
+                        val ddDirty = dailyDataDraft.trim().uppercase() != SettingsValidators.formatSizeDisplay(settings.dailyDataLimit).uppercase()
                         M3EPillButton(
                             text = "Save",
                             primary = true,
@@ -355,15 +346,15 @@ fun SettingsNetworkPage(
                             onClick = {
                                 val v = SettingsValidators.normalizeSizeLimit(dailyDataDraft)
                                 if (v == null) {
-                                    dailyDataDraft = settings.dailyDataLimit
+                                    dailyDataDraft = SettingsValidators.formatSizeDisplay(settings.dailyDataLimit)
                                     return@M3EPillButton
                                 }
-                                dailyDataDraft = v
+                                dailyDataDraft = SettingsValidators.formatSizeDisplay(v)
                                 onUpdate(settings.copy(dailyDataLimit = v), false)
                             },
                         )
                     }
-                    val presets = listOf("2G" to "2G", "5G" to "5G", "10G" to "10G", "25G" to "25G", "0" to "Off")
+                    val presets = listOf("2G" to "2 GB", "5G" to "5 GB", "10G" to "10 GB", "25G" to "25 GB", "0" to "Off")
                     val cur = settings.dailyDataLimit.trim().uppercase()
                     val selectedIdx = presets.indexOfFirst { (presetVal, _) ->
                         cur == presetVal || (presetVal == "0" && (cur.isEmpty() || cur == "0"))
@@ -373,7 +364,7 @@ fun SettingsNetworkPage(
                         selectedIndex = selectedIdx,
                         onSelect = { idx ->
                             val presetVal = presets[idx].first
-                            dailyDataDraft = presetVal
+                            dailyDataDraft = SettingsValidators.formatSizeDisplay(presetVal)
                             onUpdate(settings.copy(dailyDataLimit = presetVal), false)
                         },
                     )

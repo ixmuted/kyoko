@@ -72,8 +72,12 @@ fun libraryMenu(
     if (item.status.equals("bookmarked", ignoreCase = true)) {
         if (item.magnet.isNotBlank() || item.infoHash.isNotBlank()) {
             add(KyokoMenuItem("redownload", "Add", KyokoIconName.Download) { handlers.redownload(item) })
+            add(KyokoMenuItem("magnet", "Copy magnet", KyokoIconName.Copy) { handlers.copyMagnet(item) })
+            add(KyokoMenuItem("link", "Share link", KyokoIconName.Link) { handlers.shareMagnet(item) })
+            add(KyokoMenuItem("qr", "QR code", KyokoIconName.QrCode) { handlers.qr(item) })
         }
-        add(KyokoMenuItem("delete", "Delete", KyokoIconName.Trash, danger = true, dividerBefore = isNotEmpty()) { handlers.delete(item) })
+        add(KyokoMenuItem("rename", "Rename", KyokoIconName.Edit) { handlers.rename(item) })
+        add(KyokoMenuItem("delete", "Delete", KyokoIconName.Trash, danger = true, dividerBefore = true) { handlers.delete(item) })
         return@buildList
     }
     if (hasFiles) {
@@ -124,6 +128,7 @@ fun LibraryDetailSheet(
         onDismiss = onDismiss,
     ) { _, _ ->
         val entry = item ?: return@KyokoSnapBottomSheet
+        val isBookmarked = entry.status.equals("bookmarked", ignoreCase = true)
         val palette = KyokoTheme.palette
         val typo = KyokoTheme.typo
         Column(
@@ -140,16 +145,19 @@ fun LibraryDetailSheet(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(entry.name, style = typo.sheetTitle, color = palette.inkPrimary)
+                    val datePrefix = if (isBookmarked) "Saved" else "Finished"
                     Text(
-                        "${Formatters.formatBytes(entry.totalBytes)} • ${entry.category} • Finished ${Formatters.formatDateTime(entry.finishedAt)}",
+                        "${Formatters.formatBytes(entry.totalBytes)} • ${entry.category} • $datePrefix ${Formatters.formatDateTime(entry.finishedAt)}",
                         style = typo.caption,
                         color = palette.inkMuted,
                     )
-                    if (!hasFiles) {
+                    if (isBookmarked) {
+                        Text("Saved bookmark — add it anytime to start downloading.", style = typo.caption, color = palette.inkMuted)
+                    } else if (!hasFiles) {
                         Text("Files were moved or deleted from the download folder.", style = typo.caption, color = palette.statusWarn)
                     }
                 }
-                if (hasFiles) {
+                if (!isBookmarked && hasFiles) {
                     ButtonRow {
                         M3EPillButton("Play", { handlers.play(entry) }, Modifier.weight(1f), KyokoIconName.Play, primary = true, compact = true)
                         M3EPillButton("Files", { handlers.files(entry) }, Modifier.weight(1f), KyokoIconName.Files, compact = true)
@@ -160,7 +168,7 @@ fun LibraryDetailSheet(
                     }
                 }
                 ButtonRow {
-                    if (hasFiles || isSeeding) {
+                    if (!isBookmarked && (hasFiles || isSeeding)) {
                         M3EPillButton(
                             seedLabel(isLive, isSeeding),
                             { handlers.seed(entry) },
@@ -170,7 +178,7 @@ fun LibraryDetailSheet(
                         )
                     } else if (entry.magnet.isNotBlank() || entry.infoHash.isNotBlank()) {
                         M3EPillButton(
-                            "Add again",
+                            if (isBookmarked) "Add" else "Add again",
                             { handlers.redownload(entry) },
                             Modifier.weight(1f),
                             KyokoIconName.Download,
@@ -184,17 +192,32 @@ fun LibraryDetailSheet(
                     M3EPillButton("QR code", { handlers.qr(entry) }, Modifier.weight(1f), KyokoIconName.QrCode, compact = true)
                     M3EPillButton("Share link", { handlers.shareMagnet(entry) }, Modifier.weight(1f), KyokoIconName.Link, compact = true)
                 }
-                M3EPillButton("Transfer details", { handlers.details(entry) }, Modifier.fillMaxWidth(), KyokoIconName.Info, compact = true)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    M3ESectionLabel("Entry Details")
-                    M3ECardGroup {
-                        M3ESegmentedItem(index = 0, count = 2, onClick = { handlers.copyInfoHash(entry) }) {
-                            Text("InfoHash", style = typo.caption, color = palette.inkMuted)
-                            Text(entry.infoHash, style = typo.monoCode, color = palette.inkPrimary)
+                if (isBookmarked) {
+                    M3EPillButton("Rename", { handlers.rename(entry) }, Modifier.fillMaxWidth(), KyokoIconName.Edit, compact = true)
+                } else {
+                    M3EPillButton("Transfer details", { handlers.details(entry) }, Modifier.fillMaxWidth(), KyokoIconName.Info, compact = true)
+                }
+                if (isBookmarked) {
+                    if (entry.infoHash.isNotBlank()) {
+                        M3ECardGroup {
+                            M3ESegmentedItem(index = 0, count = 1, onClick = { handlers.copyInfoHash(entry) }) {
+                                Text("InfoHash", style = typo.caption, color = palette.inkMuted)
+                                Text(entry.infoHash, style = typo.monoCode, color = palette.inkPrimary)
+                            }
                         }
-                        M3ESegmentedItem(index = 1, count = 2) {
-                            Text("Saved directory", style = typo.caption, color = palette.inkMuted)
-                            Text(entry.jobDir.ifBlank { "—" }, style = typo.monoCode, color = palette.inkSecondary)
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        M3ESectionLabel("Entry Details")
+                        M3ECardGroup {
+                            M3ESegmentedItem(index = 0, count = 2, onClick = { handlers.copyInfoHash(entry) }) {
+                                Text("InfoHash", style = typo.caption, color = palette.inkMuted)
+                                Text(entry.infoHash, style = typo.monoCode, color = palette.inkPrimary)
+                            }
+                            M3ESegmentedItem(index = 1, count = 2) {
+                                Text("Saved directory", style = typo.caption, color = palette.inkMuted)
+                                Text(entry.jobDir.ifBlank { "—" }, style = typo.monoCode, color = palette.inkSecondary)
+                            }
                         }
                     }
                 }
@@ -236,10 +259,15 @@ fun RenameHistoryDialog(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val isBm = item.status.equals("bookmarked", ignoreCase = true)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Rename entry", style = typo.sheetTitle, color = palette.inkPrimary)
+                Text(if (isBm) "Rename bookmark" else "Rename entry", style = typo.sheetTitle, color = palette.inkPrimary)
                 Text(
-                    "Updates the display name in your library. Downloaded files on disk are not renamed.",
+                    if (isBm) {
+                        "Updates the display name of this saved bookmark."
+                    } else {
+                        "Updates the display name in your library. Downloaded files on disk are not renamed."
+                    },
                     style = typo.caption,
                     color = palette.inkMuted,
                 )
