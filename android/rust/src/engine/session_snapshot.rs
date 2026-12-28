@@ -216,6 +216,15 @@ impl KyokoEngine {
                 _ => {}
             }
 
+            let disk_name = if !jm.disk_name.is_empty() {
+                jm.disk_name.clone()
+            } else if let Some(rn) = real_name_opt {
+                rn
+            } else if !jm.manual_name {
+                name.clone()
+            } else {
+                String::new()
+            };
             summaries.push(JobSummary {
                 id: jm.id.clone(),
                 name,
@@ -242,15 +251,7 @@ impl KyokoEngine {
                 note,
                 file_count,
                 created_at: jm.created_at,
-                disk_name: if !jm.disk_name.is_empty() {
-                    jm.disk_name.clone()
-                } else if let Some(rn) = real_name_opt {
-                    rn
-                } else if !jm.manual_name {
-                    name.clone()
-                } else {
-                    String::new()
-                },
+                disk_name,
             });
         }
 
