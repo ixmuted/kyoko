@@ -11,7 +11,7 @@ use crate::security::{
 use crate::torrent::{build_torrent_from_path, TorrentBuildResult};
 use crate::uniffi_helpers::{check_search_rate_limit, is_path_within_roots, safe_download_roots};
 use crate::util::{generate_qr_matrix, QrMatrix};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -244,7 +244,27 @@ impl KyokoCore {
         } else {
             PathBuf::from(&details.job_dir)
         };
-        let roots = safe_download_roots(&cfg, &self.engine.default_download_dir, &self.engine.state_dir);
+        let mut roots = safe_download_roots(&cfg, &self.engine.default_download_dir, &self.engine.state_dir);
+        // Also allow scanning user-published upload targets (strictly disjoint from state_dir).
+        if !details.info_hash.is_empty() {
+            let canon_state = std::fs::canonicalize(&self.engine.state_dir)
+                .unwrap_or_else(|_| self.engine.state_dir.clone());
+            let uploads = self.engine.uploads.read().clone();
+            for up in uploads {
+                if up.info_hash.eq_ignore_ascii_case(&details.info_hash) && !up.target_path.trim().is_empty() {
+                    if let Ok(canon) = std::fs::canonicalize(&up.target_path) {
+                        if canon != Path::new("/")
+                            && canon != canon_state
+                            && !canon_state.starts_with(&canon)
+                            && !canon.starts_with(&canon_state)
+                            && !roots.contains(&canon)
+                        {
+                            roots.push(canon);
+                        }
+                    }
+                }
+            }
+        }
         if !is_path_within_roots(&target, &roots) {
             return SecurityScanResult {
                 ok: false,

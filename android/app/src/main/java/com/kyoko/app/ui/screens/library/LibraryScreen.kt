@@ -2,6 +2,8 @@ package com.kyoko.app.ui.screens.library
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,10 +19,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -41,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -302,26 +307,51 @@ fun LibraryScreen(
                             if (selectionMode) onToggleSelect(item.id) else onEnterSelection(item.id)
                         },
                     ) {
+                        val selSlotWidth by animateDpAsState(
+                            targetValue = if (selectionMode) 34.dp else 0.dp,
+                            animationSpec = tween(180, easing = FastOutSlowInEasing),
+                            label = "libSelW_${item.id}",
+                        )
+                        val selAlpha by animateFloatAsState(
+                            targetValue = if (selectionMode) 1f else 0f,
+                            animationSpec = tween(150, easing = FastOutSlowInEasing),
+                            label = "libSelA_${item.id}",
+                        )
+                        val selScale by animateFloatAsState(
+                            targetValue = if (selectionMode) 1f else 0.75f,
+                            animationSpec = tween(160, easing = FastOutSlowInEasing),
+                            label = "libSelS_${item.id}",
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            AnimatedVisibility(visible = selectionMode) {
+                            if (selSlotWidth > 0.dp) {
                                 Box(
                                     modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isSelected) palette.accent else palette.bgSurface2)
-                                        .border(
-                                            1.5.dp,
-                                            if (isSelected) palette.accent else palette.borderStrong,
-                                            CircleShape,
-                                        ),
-                                    contentAlignment = Alignment.Center,
+                                        .width(selSlotWidth)
+                                        .graphicsLayer {
+                                            alpha = selAlpha
+                                            scaleX = selScale
+                                            scaleY = selScale
+                                        },
+                                    contentAlignment = Alignment.CenterStart,
                                 ) {
-                                    if (isSelected) {
-                                        KyokoIcon(KyokoIconName.Check, size = 13.dp, tint = palette.btnPrimaryInk)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isSelected) palette.accent else palette.bgSurface2)
+                                            .border(
+                                                1.5.dp,
+                                                if (isSelected) palette.accent else palette.borderStrong,
+                                                CircleShape,
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (isSelected) {
+                                            KyokoIcon(KyokoIconName.Check, size = 13.dp, tint = palette.btnPrimaryInk)
+                                        }
                                     }
                                 }
                             }
@@ -349,6 +379,7 @@ fun LibraryScreen(
                                 )
                             }
                             if (!selectionMode) {
+                                Spacer(Modifier.width(12.dp))
                                 KebabButton(items = { itemMenu(item) })
                             }
                         }

@@ -113,7 +113,9 @@ internal fun KyokoInspectorOverlay(
                     )
                 },
                 KyokoMenuItem("share", "Share", KyokoIconName.UploadDrop, enabled = ready) {
-                    MediaExportHelper.shareFileOrFolder(context, target.absolutePath)
+                    if (!MediaExportHelper.shareFileOrFolder(context, target.absolutePath)) {
+                        showToast("Cannot share this file", true)
+                    }
                 },
             )
         },
@@ -617,7 +619,9 @@ internal fun KyokoSecondarySheetsOverlay(
     val detailEntry = libraryDetail
     val detailLive = detailEntry?.let { liveJobFor(it.infoHash) }
     val _detailRev = actions.revision
-    val detailHasFiles = detailEntry != null && ContentFiles.hasAnyFile(contentOf(detailEntry.jobDir, detailEntry.name))
+    val detailRoot = detailEntry?.let { contentOf(it.jobDir, it.name) }
+    val detailHasFiles = detailEntry != null && ContentFiles.hasAnyFile(detailRoot)
+    val detailCanPlay = detailHasFiles && ContentFiles.hasPlayableMedia(detailRoot)
     val detailBookmarked = detailEntry != null && historyItems.any { h ->
         h.status.equals("bookmarked", ignoreCase = true) && (
             (detailEntry.infoHash.isNotBlank() && h.infoHash.equals(detailEntry.infoHash, ignoreCase = true)) ||
@@ -632,6 +636,7 @@ internal fun KyokoSecondarySheetsOverlay(
         handlers = libraryHandlers,
         onDismiss = onDismissLibraryDetail,
         isBookmarkedInLibrary = detailBookmarked,
+        canPlay = detailCanPlay,
     )
 
     pendingHistoryRename?.let { target ->

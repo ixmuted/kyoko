@@ -127,6 +127,7 @@ fun LibraryDetailSheet(
     handlers: LibraryHandlers,
     onDismiss: () -> Unit,
     isBookmarkedInLibrary: Boolean = false,
+    canPlay: Boolean = true,
 ) {
     val density = LocalDensity.current
     val chromePx = with(density) { 88.dp.toPx() }
@@ -171,7 +172,7 @@ fun LibraryDetailSheet(
                 }
                 if (!isBookmarked && hasFiles) {
                     ButtonRow {
-                        M3EPillButton("Play", { handlers.play(entry) }, Modifier.weight(1f), KyokoIconName.Play, primary = true, compact = true)
+                        M3EPillButton("Play", { handlers.play(entry) }, Modifier.weight(1f), KyokoIconName.Play, primary = canPlay, enabled = canPlay, compact = true)
                         M3EPillButton("Files", { handlers.files(entry) }, Modifier.weight(1f), KyokoIconName.Files, compact = true)
                     }
                     ButtonRow {

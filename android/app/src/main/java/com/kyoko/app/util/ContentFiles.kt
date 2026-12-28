@@ -20,6 +20,12 @@ object ContentFiles {
         else -> MediaKind.Other
     }
 
+    /** True when [name] has a playable video, audio, or image extension. */
+    fun isPlayable(name: String): Boolean = kindOf(name) != MediaKind.Other
+
+    /** True when [root] contains at least one playable media file (video, audio, or image). */
+    fun hasPlayableMedia(root: File?): Boolean = listFiles(root).any { isPlayable(it.name) }
+
     /**
      * Resolves the file or folder owned by one transfer.
      *

@@ -70,4 +70,23 @@ class ContentFilesTest {
         assertEquals(0f, slopes[1], 0.0001f)
         assertEquals(0f, slopes[2], 0.0001f)
     }
+
+    @Test
+    fun hasPlayableMediaDetectsMediaAndExcludesNonPlayableFiles() {
+        val root = root()
+        val apk = File(root, "Kyoko.apk").apply { writeText("apk") }
+        val clip = File(root, "clip.mp4").apply { writeText("mp4") }
+        val mixedDir = File(root, "Bundle").apply { mkdirs() }
+        File(mixedDir, "readme.txt").writeText("hi")
+        assertFalse(ContentFiles.isPlayable("Kyoko.apk"))
+        assertFalse(ContentFiles.isPlayable("archive.zip"))
+        assertTrue(ContentFiles.isPlayable("clip.mp4"))
+        assertTrue(ContentFiles.isPlayable("track.flac"))
+        assertTrue(ContentFiles.isPlayable("cover.png"))
+        assertFalse(ContentFiles.hasPlayableMedia(apk))
+        assertTrue(ContentFiles.hasPlayableMedia(clip))
+        assertFalse(ContentFiles.hasPlayableMedia(mixedDir))
+        File(mixedDir, "song.mp3").writeText("mp3")
+        assertTrue(ContentFiles.hasPlayableMedia(mixedDir))
+    }
 }

@@ -1,6 +1,13 @@
 package com.kyoko.app.ui.screens.upload
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.engine.UploadRecordUi
@@ -213,32 +221,73 @@ fun UploadScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            AnimatedVisibility(visible = selectionMode) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isSelected) palette.accent else palette.bgSurface2)
-                                        .border(
-                                            1.5.dp,
-                                            if (isSelected) palette.accent else palette.borderStrong,
-                                            CircleShape,
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        KyokoIcon(KyokoIconName.Check, size = 13.dp, tint = palette.btnPrimaryInk)
-                                    }
-                                }
-                            }
+                            // Morph the 38dp leading badge in-place for zero horizontal text reflow or jank.
+                            val badgeCorner by animateDpAsState(
+                                targetValue = if (selectionMode) 19.dp else 12.dp,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMedium,
+                                ),
+                                label = "upBadgeCorner_${u.id}",
+                            )
+                            val badgeBg by animateColorAsState(
+                                targetValue = when {
+                                    selectionMode && isSelected -> palette.accent
+                                    else -> palette.bgSurface2
+                                },
+                                animationSpec = tween(160, easing = FastOutSlowInEasing),
+                                label = "upBadgeBg_${u.id}",
+                            )
+                            val badgeBorder by animateColorAsState(
+                                targetValue = when {
+                                    selectionMode && isSelected -> palette.accent
+                                    selectionMode -> palette.borderStrong
+                                    else -> palette.bgSurface2
+                                },
+                                animationSpec = tween(160, easing = FastOutSlowInEasing),
+                                label = "upBadgeBorder_${u.id}",
+                            )
+                            val badgeScale by animateFloatAsState(
+                                targetValue = if (selectionMode && isSelected) 1.0f else if (selectionMode) 0.92f else 1.0f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                                label = "upBadgeScale_${u.id}",
+                            )
+                            val chevronAlpha by animateFloatAsState(
+                                targetValue = if (selectionMode) 0f else 1f,
+                                animationSpec = tween(140, easing = FastOutSlowInEasing),
+                                label = "upChevronAlpha_${u.id}",
+                            )
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(palette.bgSurface2),
+                                    .graphicsLayer {
+                                        scaleX = badgeScale
+                                        scaleY = badgeScale
+                                    }
+                                    .clip(RoundedCornerShape(badgeCorner))
+                                    .background(badgeBg)
+                                    .border(1.5.dp, badgeBorder, RoundedCornerShape(badgeCorner)),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                KyokoIcon(KyokoIconName.UploadDrop, size = 18.dp, tint = palette.brandPebble)
+                                AnimatedContent(
+                                    targetState = if (!selectionMode) 0 else if (isSelected) 2 else 1,
+                                    transitionSpec = {
+                                        (fadeIn(tween(140, easing = FastOutSlowInEasing)) +
+                                            scaleIn(initialScale = 0.72f, animationSpec = tween(150, easing = FastOutSlowInEasing))) togetherWith
+                                            (fadeOut(tween(100, easing = FastOutSlowInEasing)) +
+                                                scaleOut(targetScale = 0.72f, animationSpec = tween(110, easing = FastOutSlowInEasing)))
+                                    },
+                                    label = "upBadgeIcon_${u.id}",
+                                ) { state ->
+                                    when (state) {
+                                        0 -> KyokoIcon(KyokoIconName.UploadDrop, size = 18.dp, tint = palette.brandPebble)
+                                        2 -> KyokoIcon(KyokoIconName.Check, size = 16.dp, tint = palette.btnPrimaryInk)
+                                        else -> Box(modifier = Modifier.size(16.dp))
+                                    }
+                                }
                             }
                             val isRowSeeding = u.infoHash.lowercase() in seedingHashes
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -265,7 +314,9 @@ fun UploadScreen(
                                     color = palette.inkMuted,
                                 )
                             }
-                            KyokoIcon(KyokoIconName.ChevronRight, size = 16.dp, tint = palette.inkSubtle)
+                            Box(modifier = Modifier.graphicsLayer { alpha = chevronAlpha }) {
+                                KyokoIcon(KyokoIconName.ChevronRight, size = 16.dp, tint = palette.inkSubtle)
+                            }
                         }
                     }
                 }

@@ -126,6 +126,7 @@ fun InspectorSheet(
     var engineStats by remember(visible) { mutableStateOf<EngineStatsUi?>(null) }
     var scanResult by remember(job?.id) { mutableStateOf<SecurityScanUi?>(null) }
     var scanning by remember(job?.id) { mutableStateOf(false) }
+    var recheckPending by remember(job?.id) { mutableStateOf(false) }
     var selectedIndices by remember(job?.id) { mutableStateOf<Set<Int>>(emptySet()) }
     var trackerDraft by remember(job?.id) { mutableStateOf("") }
     var showRemoveConfirm by remember { mutableStateOf(false) }
@@ -626,13 +627,19 @@ fun InspectorSheet(
                                         }
                                     }
                                     val stLow = j.status.lowercase()
+                                    val noteLow = j.note.lowercase()
                                     val isFinished = offline || stLow in setOf("complete", "completed", "uploaded", "removed")
                                     val isSeeding = !offline && stLow == "seeding"
-                                    val canReannounce = !offline && (isSeeding || stLow in setOf("downloading", "active", "metadata"))
-                                    val canForceStart = !offline && !isFinished && !isSeeding
-                                    val canRecheck = !offline
-                                    val canMoveUp = !offline && !isFinished && !isSeeding && queueIndex > 0
-                                    val canMoveDown = !offline && !isFinished && !isSeeding && queueIndex >= 0 && queueIndex < queueSize - 1
+                                    val isSeedJob = j.id.startsWith("seed:")
+                                    val engineChecking = stLow in setOf("checking", "verifying", "resolving") ||
+                                        noteLow.startsWith("verifying") ||
+                                        noteLow.startsWith("rechecking")
+                                    val isChecking = recheckPending || engineChecking
+                                    val canReannounce = !offline && !isChecking && (isSeeding || stLow in setOf("downloading", "active", "metadata"))
+                                    val canForceStart = !offline && !isFinished && !isSeeding && !isChecking && !isSeedJob
+                                    val canRecheck = !offline && !isChecking
+                                    val canMoveUp = !offline && !isFinished && !isSeeding && !isChecking && !isSeedJob && queueIndex > 0
+                                    val canMoveDown = !offline && !isFinished && !isSeeding && !isChecking && !isSeedJob && queueIndex >= 0 && queueIndex < queueSize - 1
                                     M3EActionTile(
                                         title = "Force reannounce",
                                         subtitle = if (canReannounce) "Broadcast immediate announce to active trackers & DHT" else "Available while downloading or seeding",
@@ -644,7 +651,11 @@ fun InspectorSheet(
                                     )
                                     M3EActionTile(
                                         title = "Force start",
-                                        subtitle = if (canForceStart) "Bypass parallel queue limit and activate immediately" else "Available for active or queued downloads",
+                                        subtitle = when {
+                                            isChecking -> "Unavailable while verifying piece hashes"
+                                            canForceStart -> "Bypass parallel queue limit and activate immediately"
+                                            else -> "Available for active or queued downloads"
+                                        },
                                         icon = KyokoIconName.ForceStart,
                                         index = 1,
                                         count = 5,
@@ -652,13 +663,25 @@ fun InspectorSheet(
                                         onClick = { onForceStart(j.id); refreshInspector() },
                                     )
                                     M3EActionTile(
-                                        title = "Recheck piece hashes",
-                                        subtitle = if (canRecheck) "Verify downloaded files against SHA-1/v2 piece hashes" else "Available for active transfers only",
+                                        title = if (isChecking) "Rechecking piece hashes…" else "Recheck piece hashes",
+                                        subtitle = when {
+                                            isChecking -> "Verifying files on disk against piece hashes"
+                                            canRecheck -> "Verify downloaded files against SHA-1/v2 piece hashes"
+                                            else -> "Available for active transfers only"
+                                        },
                                         icon = KyokoIconName.Shield,
                                         index = 2,
                                         count = 5,
                                         enabled = canRecheck,
-                                        onClick = { onRecheck(j.id); refreshInspector() },
+                                        onClick = {
+                                            recheckPending = true
+                                            onRecheck(j.id)
+                                            scope.launch {
+                                                kotlinx.coroutines.delay(1800L)
+                                                recheckPending = false
+                                                refreshInspector()
+                                            }
+                                        },
                                     )
                                     M3EActionTile(
                                         title = "Move higher in queue",
@@ -696,8 +719,10 @@ fun InspectorSheet(
                                     val canScan = !offline
                                     M3EActionTile(
                                         title = if (scanning) "Scanning payload..." else "Run Security Check",
-                                        subtitle = scanResult?.let { "Risk: ${it.risk.uppercase()} • ${it.filesScanned} file(s) scanned" }
-                                            ?: "Scan files for suspicious extensions & headers",
+                                        subtitle = scanResult?.let {
+                                            if (!it.ok) it.error ?: "Security check failed"
+                                            else "Risk: ${it.risk.uppercase()} • ${it.filesScanned} file(s) scanned"
+                                        } ?: "Scan files for suspicious extensions & headers",
                                         icon = KyokoIconName.ShieldAlert,
                                         index = 0,
                                         count = 1,
@@ -715,18 +740,32 @@ fun InspectorSheet(
                                 }
                                 scanResult?.let { scan ->
                                     Spacer(Modifier.height(8.dp))
+                                    val bgColor = when {
+                                        !scan.ok -> palette.statusDangerSoft
+                                        scan.safe -> palette.statusOkSoft
+                                        else -> palette.statusWarnSoft
+                                    }
+                                    val titleColor = when {
+                                        !scan.ok -> palette.statusDanger
+                                        scan.safe -> palette.statusOk
+                                        else -> palette.statusWarn
+                                    }
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(18.dp))
-                                            .background(if (scan.safe) palette.statusOkSoft else palette.statusWarnSoft)
+                                            .background(bgColor)
                                             .padding(14.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Text(
-                                            text = if (scan.safe) "No high-risk executables detected" else "Findings (${scan.findings.size})",
+                                            text = when {
+                                                !scan.ok -> scan.error ?: "Security check failed"
+                                                scan.safe -> "No high-risk executables detected"
+                                                else -> "Findings (${scan.findings.size})"
+                                            },
                                             style = typo.cardTitle,
-                                            color = if (scan.safe) palette.statusOk else palette.statusWarn,
+                                            color = titleColor,
                                         )
                                         if (scan.signatureShort.isNotBlank()) {
                                             Text("SHA-512: ${scan.signatureShort}", style = typo.monoCode, color = palette.inkSecondary)

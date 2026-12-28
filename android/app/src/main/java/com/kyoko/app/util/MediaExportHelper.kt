@@ -290,6 +290,7 @@ object MediaExportHelper {
     private fun allowedShareRoots(context: Context): List<String> = listOfNotNull(
         File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir, "Kyoko"),
         File(context.filesDir, "Kyoko"),
+        File(context.filesDir, "upload_staging"),
         File(context.filesDir, "kyoko_state/created_torrents"),
         File(context.filesDir, "kyoko_state/tmp_zips"),
         File(context.filesDir, "state/tmp_zips"),
@@ -313,17 +314,48 @@ object MediaExportHelper {
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }.getOrNull()
 
+    private fun mimeForShare(file: File): String {
+        val ext = file.name.trimEnd { it.isWhitespace() || it == '.' }
+            .substringAfterLast('.', "")
+            .lowercase()
+        // Never advertise an executable/installer MIME on ACTION_SEND; share as opaque bytes.
+        return if (ext in BLOCKED_OPEN_EXTS) "application/octet-stream" else mimeOf(file)
+    }
+
+    /**
+     * Blocks deceptive/spoofed filenames (Bidi/RLO overrides) and disguised executables
+     * (media/subtitle extensions carrying executable/archive magic bytes) from being shared,
+     * while allowing legitimate user-owned files (including .apk/.zip) via read-only ACTION_SEND.
+     * Direct execution via ACTION_VIEW remains strictly blocked by [isBlockedExecutable].
+     */
+    fun isDisguisedOrSpoofedForShare(file: File): Boolean {
+        val name = file.name
+        if (name.any {
+                it in '\u202A'..'\u202E' ||
+                    it in '\u2066'..'\u2069' ||
+                    it == '\u200E' ||
+                    it == '\u200F' ||
+                    it == '\u061C'
+            }
+        ) return true
+        val cleaned = name.trimEnd { it.isWhitespace() || it == '.' }
+        val ext = cleaned.substringAfterLast('.', "").lowercase()
+        val isMediaOrSub = ContentFiles.kindOf("file.$ext") != MediaKind.Other || ext in ContentFiles.subtitleExt
+        if (isMediaOrSub && hasDangerousMagic(file, ext)) return true
+        return false
+    }
+
     /** Shares one file, or every file of a folder. Returns false when there is nothing to share. */
     fun shareFileOrFolder(context: Context, path: String, chooserTitle: String = "Share"): Boolean {
         val allFiles = ContentFiles.listFiles(File(path))
-        val safeFiles = allFiles.filterNot { isBlockedExecutable(it) }
+        val safeFiles = allFiles.filterNot { isDisguisedOrSpoofedForShare(it) }
         if (safeFiles.size > MAX_SHARE_FILES) {
             Log.w(TAG, "Truncating share list from ${safeFiles.size} to $MAX_SHARE_FILES files")
         }
         val files = safeFiles.take(MAX_SHARE_FILES)
         val uris = ArrayList(files.mapNotNull { contentUri(context, it) })
         if (uris.isEmpty()) return false
-        val types = files.map { mimeOf(it) }.distinct()
+        val types = files.map { mimeForShare(it) }.distinct()
         val intent = if (uris.size == 1) {
             Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
         } else {

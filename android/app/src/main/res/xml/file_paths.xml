@@ -2,6 +2,7 @@
 <paths>
     <external-files-path name="ext_downloads" path="Download/Kyoko/" />
     <files-path name="internal_downloads" path="Kyoko/" />
+    <files-path name="upload_staging" path="upload_staging/" />
     <files-path name="created_torrents" path="kyoko_state/created_torrents/" />
     <files-path name="state_tmp_zips" path="kyoko_state/tmp_zips/" />
     <files-path name="legacy_tmp_zips" path="state/tmp_zips/" />

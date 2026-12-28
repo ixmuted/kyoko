@@ -170,15 +170,18 @@
       var stLow = String(j.status || '').toLowerCase();
       var isFinished = stLow === 'complete' || stLow === 'completed' || stLow === 'uploaded' || stLow === 'removed';
       var isSeeding = stLow === 'seeding';
+      var isSeedJob = String(j.id || '').indexOf('seed:') === 0;
+      var isChecking = !!(j.is_checking || stLow === 'checking' || stLow === 'verifying' || stLow === 'resolving' || /^(verifying|rechecking)/i.test(String(j.note || '')));
       var activeQ = (st && Array.isArray(st.jobs) ? st.jobs : []).filter(function (x) {
         var xs = String((x && x.status) || '').toLowerCase();
         return xs !== 'complete' && xs !== 'completed' && xs !== 'seeding' && xs !== 'uploaded' && xs !== 'removed';
       });
       var qIdx = activeQ.findIndex(function (x) { return x && x.id === j.id; });
-      var canMoveUp = qIdx > 0;
-      var canMoveDown = qIdx >= 0 && qIdx < activeQ.length - 1;
-      var canForceStart = !isFinished && !isSeeding;
-      var canReannounce = isSeeding || stLow === 'downloading' || stLow === 'active' || stLow === 'metadata';
+      var canMoveUp = !isChecking && !isSeedJob && qIdx > 0;
+      var canMoveDown = !isChecking && !isSeedJob && qIdx >= 0 && qIdx < activeQ.length - 1;
+      var canForceStart = !isFinished && !isSeeding && !isChecking && !isSeedJob;
+      var canRecheck = !isChecking;
+      var canReannounce = !isChecking && (isSeeding || stLow === 'downloading' || stLow === 'active' || stLow === 'metadata');
       var canSuperSeed = isSeeding;
       var advControlsHtml = advMode
         ? '<div class="insp-act-card" data-adv-controls="true"><div class="row-title">Advanced engine controls</div><div class="row-desc">libtorrent tracker reannounce, super-seeding, and live DHT/UPnP status.</div>' +
@@ -188,7 +191,7 @@
         : '';
       content = '<div class="insp-pane stack" style="gap:12px">' +
         '<div class="insp-act-card"><div class="row-title">Queue order</div><div class="row-desc">Adjust priority in the active download queue.</div><div class="insp-act-grid"><button class="btn" data-i="move_up" type="button"' + (canMoveUp ? '' : ' disabled') + '>' + I('arrow-up', 15) + '<span>Move up</span></button><button class="btn" data-i="move_down" type="button"' + (canMoveDown ? '' : ' disabled') + '>' + I('arrow-down', 15) + '<span>Move down</span></button></div></div>' +
-        '<div class="insp-act-card"><div class="row-title">Engine override</div><div class="row-desc">Bypass queue limits or re-verify downloaded pieces.</div><div class="insp-act-grid"><button class="btn" data-i="force_start" type="button"' + (canForceStart ? '' : ' disabled') + '>' + I('force-start', 15) + '<span>Force start</span></button><button class="btn" data-i="recheck" type="button">' + I('refresh-cw', 15) + '<span>Recheck</span></button></div></div>' +
+        '<div class="insp-act-card"><div class="row-title">Engine override</div><div class="row-desc">Bypass queue limits or re-verify downloaded pieces.</div><div class="insp-act-grid"><button class="btn" data-i="force_start" type="button"' + (canForceStart ? '' : ' disabled') + '>' + I('force-start', 15) + '<span>Force start</span></button><button class="btn" data-i="recheck" type="button"' + (canRecheck ? '' : ' disabled') + '>' + I('refresh-cw', 15) + '<span>' + (isChecking ? 'Rechecking\u2026' : 'Recheck') + '</span></button></div></div>' +
         '<div class="insp-act-card"><div class="row-title">Safety scan (SHA-512)</div><div class="row-desc">Scan files for suspicious extensions &amp; headers.</div><div class="insp-act-grid single"><button class="btn primary" data-i="scan" type="button">' + I('scan-search', 15) + '<span>Run scan</span></button></div></div>' +
         advControlsHtml +
         '<div id="iScanOut" class="stack" style="gap:8px">' + scanHtml + '</div></div>';

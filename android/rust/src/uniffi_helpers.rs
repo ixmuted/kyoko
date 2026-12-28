@@ -63,12 +63,18 @@ pub(crate) fn check_search_rate_limit() -> Result<(), String> {
 pub(crate) fn safe_download_roots(cfg: &AppSettings, default_dl: &str, state_dir: &Path) -> Vec<PathBuf> {
     let canon_state = std::fs::canonicalize(state_dir).unwrap_or_else(|_| state_dir.to_path_buf());
     let mut roots = Vec::new();
-    for raw in [cfg.download_dir.as_str(), default_dl] {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let p = PathBuf::from(trimmed);
+    let mut candidates: Vec<PathBuf> = [cfg.download_dir.as_str(), default_dl]
+        .into_iter()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    // Include Kyoko's upload staging directory (sibling of state_dir, never inside state_dir)
+    // so published torrents can be security-scanned and archived safely.
+    if let Some(parent) = state_dir.parent() {
+        candidates.push(parent.join("upload_staging"));
+    }
+    for p in candidates {
         if p == Path::new("/") {
             continue;
         }
@@ -77,7 +83,7 @@ pub(crate) fn safe_download_roots(cfg: &AppSettings, default_dl: &str, state_dir
                 continue;
             }
             // Never allow zip/scan roots that expose state_dir secrets.
-            if canon == canon_state || canon_state.starts_with(&canon) {
+            if canon == canon_state || canon_state.starts_with(&canon) || canon.starts_with(&canon_state) {
                 continue;
             }
             if !roots.contains(&canon) {

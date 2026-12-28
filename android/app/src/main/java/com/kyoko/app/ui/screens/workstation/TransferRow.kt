@@ -1,8 +1,10 @@
 package com.kyoko.app.ui.screens.workstation
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,26 +87,51 @@ fun TransferRow(
         onLongClick = onLongClick,
         contentPadding = if (isMinimal) 10.dp else 14.dp,
     ) {
+        val selSlotWidth by animateDpAsState(
+            targetValue = if (selectionMode) 34.dp else 0.dp,
+            animationSpec = tween(180, easing = FastOutSlowInEasing),
+            label = "selSlotW_${job.id}",
+        )
+        val selAlpha by animateFloatAsState(
+            targetValue = if (selectionMode) 1f else 0f,
+            animationSpec = tween(150, easing = FastOutSlowInEasing),
+            label = "selAlpha_${job.id}",
+        )
+        val selScale by animateFloatAsState(
+            targetValue = if (selectionMode) 1f else 0.75f,
+            animationSpec = tween(160, easing = FastOutSlowInEasing),
+            label = "selScale_${job.id}",
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            AnimatedVisibility(visible = selectionMode) {
+            if (selSlotWidth > 0.dp) {
                 Box(
                     modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(if (selected) palette.accent else palette.bgSurface2)
-                        .border(
-                            1.5.dp,
-                            if (selected) palette.accent else palette.borderStrong,
-                            CircleShape,
-                        ),
-                    contentAlignment = Alignment.Center,
+                        .width(selSlotWidth)
+                        .graphicsLayer {
+                            alpha = selAlpha
+                            scaleX = selScale
+                            scaleY = selScale
+                        },
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    if (selected) {
-                        KyokoIcon(KyokoIconName.Check, size = 13.dp, tint = palette.btnPrimaryInk)
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) palette.accent else palette.bgSurface2)
+                            .border(
+                                1.5.dp,
+                                if (selected) palette.accent else palette.borderStrong,
+                                CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected) {
+                            KyokoIcon(KyokoIconName.Check, size = 13.dp, tint = palette.btnPrimaryInk)
+                        }
                     }
                 }
             }
@@ -267,6 +295,7 @@ fun TransferRow(
             }
 
             if (!selectionMode) {
+                Spacer(Modifier.width(12.dp))
                 Box(
                     modifier = Modifier
                         .size(36.dp)
