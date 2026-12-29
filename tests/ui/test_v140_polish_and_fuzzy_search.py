@@ -108,7 +108,8 @@ class TestAndroidPolishStaticChecks(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("item.status.equals(\"bookmarked\", ignoreCase = true)", sheet_kt)
         self.assertNotIn("bookmarks_container_header", screen_kt)
-        self.assertIn("rememberUpdatedState(filtered.size)", screen_kt)
+        self.assertIn("rememberUpdatedState(localFiltered.size)", screen_kt)
+        self.assertIn("rememberUpdatedState(hasMoreDown)", screen_kt)
 
     def test_android_notification_sound_and_update_channel(self):
         helper_kt = (

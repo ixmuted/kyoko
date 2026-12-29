@@ -1,4 +1,4 @@
-use crate::config::AppSettings;
+use crate::config::{AppSettings, HistoryItem, UploadRecord};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
