@@ -2038,7 +2038,9 @@ open class KyokoCore: Disposable, AutoCloseable, KyokoCoreInterface
                 // Use a reachability fence to ensure this object isn't finalized while `handle` is
                 // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
                 // finalize this object and free the handle before Rust can clone it.
-                java.lang.ref.Reference.reachabilityFence(this)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    java.lang.ref.Reference.reachabilityFence(this)
+                }
             }
         }
     }

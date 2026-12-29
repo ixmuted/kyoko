@@ -360,6 +360,19 @@ jobs:
             --library target/debug/libkyoko_core.so \
             --language kotlin \
             --out-dir ../app/src/main/java
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("../app/src/main/java/uniffi/kyoko_core/kyoko_core.kt")
+          src = p.read_text(encoding="utf-8")
+          old = "                java.lang.ref.Reference.reachabilityFence(this)"
+          new = (
+              "                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {\n"
+              "                    java.lang.ref.Reference.reachabilityFence(this)\n"
+              "                }"
+          )
+          if "Build.VERSION_CODES.P" not in src and old in src:
+              p.write_text(src.replace(old, new), encoding="utf-8")
+          PY
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
