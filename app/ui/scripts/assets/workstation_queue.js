@@ -271,10 +271,17 @@
     function add(t, strong) { m.push('<span class="m">' + (strong ? '<b>' + t + '</b>' : t) + '</span>'); }
     if (j.status === 'complete') {
       add(esc(fmtBytes(j.total_bytes || j.done_bytes)), true);
-      if (!isMin && j.ul_speed > 0) add('\u2191 ' + esc(fmtRate(j.ul_speed)));
-      if (!isMin && j.peers) add(esc(j.peers) + (isDet && j.seeders != null ? ' peers (' + esc(j.seeders) + ' seeds)' : ' peers'));
+      if (j.malware_detected) {
+        m.push('<span class="m malware-flag" title="' + esc(j.malware_reason || 'Malware detected') + '"><b>Malware detected</b></span>');
+      } else {
+        if (!isMin && j.ul_speed > 0) add('\u2191 ' + esc(fmtRate(j.ul_speed)));
+        if (!isMin && j.peers) add(esc(j.peers) + (isDet && j.seeders != null ? ' peers (' + esc(j.seeders) + ' seeds)' : ' peers'));
+      }
     } else if (j.status === 'error') {
       add(esc(fmtBytes(j.done_bytes)) + ' downloaded');
+      if (j.malware_detected) {
+        m.push('<span class="m malware-flag" title="' + esc(j.malware_reason || 'Malware detected') + '"><b>Malware detected</b></span>');
+      }
     } else {
       add(j.indeterminate ? '--' : pct.toFixed(1) + '%', true);
       if (!isMin) add(esc(fmtBytes(j.done_bytes)) + ' / ' + (j.total_bytes ? esc(fmtBytes(j.total_bytes)) : '--'));

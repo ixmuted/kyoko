@@ -211,6 +211,24 @@ class DeepScanTests(unittest.TestCase):
         opts = [k for k, _ in rows["security_protection_level"][4]["options"]]
         self.assertEqual(opts, ["off", "normal", "strict"])
 
+    def test_malware_flagging_and_confirm_wiring(self):
+        # Verify Web complete/error rows show malware-flag and bulk resume handles cancel
+        wq_js = Path("app/ui/scripts/assets/workstation_queue.js").read_text(encoding="utf-8")
+        self.assertGreaterEqual(wq_js.count("malware-flag"), 3)
+        wd_js = Path("app/ui/scripts/assets/workstation_drawers.js").read_text(encoding="utf-8")
+        self.assertIn("if (r && r.cancelled) return;", wd_js)
+        # Verify Python completion scan runs unconditionally (not gated on native AV availability)
+        mon_py = Path("app/engine/manager_monitor.py").read_text(encoding="utf-8")
+        self.assertIn("kyoko-scan-end-", mon_py)
+        # Verify Python manual scan flags high-risk transfers
+        rss_py = Path("app/engine/manager_rss.py").read_text(encoding="utf-8")
+        self.assertIn("Manual scan flagged transfer:", rss_py)
+        # Verify Android confirmed Resume All resumes flagged IDs and refreshes after manual scan
+        root_kt = Path("android/app/src/main/java/com/kyoko/app/ui/KyokoAppRoot.kt").read_text(encoding="utf-8")
+        self.assertIn("flaggedIds.forEach", root_kt)
+        dlg_kt = Path("android/app/src/main/java/com/kyoko/app/ui/KyokoAppDialogs.kt").read_text(encoding="utf-8")
+        self.assertIn("client.refreshSnapshot()", dlg_kt)
+
 
 if __name__ == "__main__":
     unittest.main()

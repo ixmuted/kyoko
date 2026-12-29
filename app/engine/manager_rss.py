@@ -262,7 +262,7 @@ class RssSecurityMixin:
         if not target:
             return {"ok": False, "error": "File or folder not found on disk."}
         prot_level = str(self.settings.get("security_protection_level", "normal") or "normal").lower()
-        return scan_path_security(
+        res = scan_path_security(
             target,
             blocked_exts=self.settings.get("blocked_extensions", ""),
             magic_scan=bool(self.settings.get("malware_magic_scan", True)),
@@ -272,6 +272,34 @@ class RssSecurityMixin:
             allow_native_av=True,
             allow_online_hash=True,
         )
+        if job_id and res.get("ok") and res.get("risk") == "high":
+            findings = res.get("findings") or []
+            reason = findings[0].get("reason") if findings else "High-risk threat detected by manual scan"
+            g_pause = None
+            with self.lock:
+                j = self.jobs.get(job_id)
+                if j:
+                    j["malware_detected"] = True
+                    j["malware_reason"] = reason
+                    if j.get("status") in ("downloading", "resolving", "seeding"):
+                        g_pause = j.get("gid")
+                        j["status"] = "paused"
+                        j["user_paused"] = True
+                        j["dl_speed"] = 0
+                        j["ul_speed"] = 0
+                    j["note"] = f"Malware detected: {reason}"
+                    j["note_level"] = "err"
+            if g_pause:
+                try:
+                    self.engine.rpc("aria2.forcePause", [g_pause])
+                except Exception:
+                    pass
+            try:
+                self._persist_queue(force=True)
+            except Exception:
+                pass
+            self._log("err", f"Manual scan flagged transfer: {reason}")
+        return res
 
     def _scan_jobs_map(self):
         with self.lock:

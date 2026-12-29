@@ -516,7 +516,7 @@
   if (el('bNone')) el('bNone').addEventListener('click', function () { selected.clear(); lastSelId = null; renderQueue(); });
   if (el('bDone')) el('bDone').addEventListener('click', function () { setSelecting(false); });
   if (el('bPause')) el('bPause').addEventListener('click', async function () { if (!selected.size) return; var r = await run('bulk_action', null, { sub_action: 'pause', job_ids: Array.from(selected) }); poll(); setSelecting(false); toast(r.ok ? ('Paused ' + (r.count || 0) + ' transfer(s)') : (r.error || 'Could not pause'), r.ok ? 'success' : 'error'); });
-  if (el('bResume')) el('bResume').addEventListener('click', async function () { if (!selected.size) return; var r = await run('bulk_action', null, { sub_action: 'resume', job_ids: Array.from(selected) }); poll(); setSelecting(false); toast(r.ok ? ('Resumed ' + (r.count || 0) + ' transfer(s)') : (r.error || 'Could not resume'), r.ok ? 'success' : 'error'); });
+  if (el('bResume')) el('bResume').addEventListener('click', async function () { if (!selected.size) return; var r = await run('bulk_action', null, { sub_action: 'resume', job_ids: Array.from(selected) }); if (r && r.cancelled) return; poll(); setSelecting(false); toast(r.ok ? ('Resumed ' + (r.count || 0) + ' transfer(s)') : (r.error || 'Could not resume'), r.ok ? 'success' : 'error'); });
   if (el('bZip')) el('bZip').addEventListener('click', async function () { if (!selected.size) return; await saveToDevice(Array.from(selected), 'kyoko_selected.zip'); setSelecting(false); });
   if (el('bRemove')) el('bRemove').addEventListener('click', async function () {
     var del = false;

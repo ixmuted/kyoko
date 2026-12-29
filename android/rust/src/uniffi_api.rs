@@ -376,6 +376,34 @@ impl KyokoCore {
                 res.truncated,
             );
         }
+        if res.ok && res.risk == "high" {
+            let reason = res
+                .findings
+                .first()
+                .map(|f| f.reason.clone())
+                .unwrap_or_else(|| "High-risk threat detected by manual scan".to_string());
+            let rq_opt = self
+                .engine
+                .jobs
+                .read()
+                .iter()
+                .find(|j| j.id == job_id)
+                .and_then(|j| j.rqbit_id);
+            if let (Some(sess), Some(rq_id)) = (self.engine.session.read().clone(), rq_opt) {
+                if let Some(h) = sess.get(rq_id.into()) {
+                    let _ = self.engine.runtime.block_on(sess.pause(&h));
+                }
+            }
+            if let Some(jm) = self.engine.jobs.write().iter_mut().find(|j| j.id == job_id) {
+                jm.malware_detected = true;
+                jm.malware_reason = reason.clone();
+                jm.user_paused = true;
+                jm.last_note = format!("Malware detected: {reason}");
+            }
+            self.engine.persist_queue();
+            self.engine
+                .log("err", &format!("Manual scan flagged transfer: {reason}"));
+        }
         res
     }
 

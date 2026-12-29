@@ -224,14 +224,84 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
             if !completed_events.is_empty() {
                 if cfg.security_protection_level != "off" {
                     let mut files_to_harden = Vec::new();
-                    for (_, rq_opt, _, _, _) in &completed_events {
-                        files_to_harden.extend(collect_job_actual_files(&core, *rq_opt));
+                    let mut final_scans = Vec::new();
+                    for (jid, rq_opt, name, _, _) in &completed_events {
+                        let actual = collect_job_actual_files(&core, *rq_opt);
+                        if !actual.is_empty() {
+                            files_to_harden.extend(actual.clone());
+                            if cfg.malware_guard {
+                                final_scans.push((jid.clone(), *rq_opt, name.clone(), actual));
+                            }
+                        }
                     }
                     if !files_to_harden.is_empty() {
                         let _ = tokio::task::spawn_blocking(move || {
                             harden_downloaded_files(&files_to_harden);
                         })
                         .await;
+                    }
+                    if !final_scans.is_empty() {
+                        let magic_scan = cfg.malware_magic_scan;
+                        let prot_level = cfg.security_protection_level.clone();
+                        let sess_opt = core.session.read().clone();
+                        let mut flagged_done = false;
+                        for (jid, rq_opt, jname, actual) in final_scans {
+                            let already = core
+                                .jobs
+                                .read()
+                                .iter()
+                                .any(|j| j.id == jid && j.malware_detected);
+                            if already {
+                                continue;
+                            }
+                            let lvl_c = prot_level.clone();
+                            if let Ok(res) = tokio::task::spawn_blocking(move || {
+                                crate::security::scan_files_security_level(
+                                    &actual,
+                                    &jname,
+                                    "",
+                                    "",
+                                    magic_scan,
+                                    &lvl_c,
+                                    false,
+                                )
+                            })
+                            .await
+                            {
+                                if res.ok && res.risk == "high" {
+                                    let reason = res
+                                        .findings
+                                        .first()
+                                        .map(|f| f.reason.clone())
+                                        .unwrap_or_else(|| {
+                                            "High-risk malware indicator".to_string()
+                                        });
+                                    if let (Some(sess), Some(rq_id)) = (&sess_opt, rq_opt) {
+                                        if let Some(h) = sess.get(rq_id.into()) {
+                                            let _ = sess.pause(&h).await;
+                                        }
+                                    }
+                                    if let Some(jm) =
+                                        core.jobs.write().iter_mut().find(|j| j.id == jid)
+                                    {
+                                        jm.malware_detected = true;
+                                        jm.malware_reason = reason.clone();
+                                        jm.user_paused = true;
+                                        jm.last_note = format!("Malware detected: {reason}");
+                                        flagged_done = true;
+                                    }
+                                    core.log(
+                                        "err",
+                                        &format!(
+                                            "Safety scan flagged completed download: {reason}"
+                                        ),
+                                    );
+                                }
+                            }
+                        }
+                        if flagged_done {
+                            core.persist_queue();
+                        }
                     }
                 }
                 let mut hist = core.history.write();

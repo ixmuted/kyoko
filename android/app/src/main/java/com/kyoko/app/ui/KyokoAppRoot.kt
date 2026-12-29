@@ -609,11 +609,17 @@ fun KyokoAppRoot(
                             },
                             onResumeAll = {
                                 val pausedJobs = wsQueueJobs.filter { it.status.equals("paused", ignoreCase = true) }
+                                val flaggedIds = pausedJobs.filter { it.malwareDetected }.map { it.id }
                                 runWithMalwareConfirm(pausedJobs) {
                                     runWithBatteryConfirm {
                                         scope.launch {
                                             val res = client.resumeAll()
-                                            if (!res.ok) showToast(res.error ?: "Unable to resume", true)
+                                            var lastErr = if (!res.ok) res.error else null
+                                            flaggedIds.forEach { fid ->
+                                                val r2 = client.resumeJob(fid)
+                                                if (!r2.ok && r2.error != null) lastErr = r2.error
+                                            }
+                                            if (lastErr != null) showToast(lastErr!!, true)
                                         }
                                     }
                                 }

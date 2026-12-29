@@ -776,40 +776,51 @@ class MonitorMixin(SnapshotStorageMixin):
         self._last_storage_scan = 0.0
         self._persist_queue(force=True)
         prot_level = str(self.settings.get("security_protection_level", "normal") or "normal").lower()
-        if prot_level != "off" and self.settings.get("native_av_scan", True) and job_dir and os.path.isdir(job_dir):
-            try:
-                from app.core import deep_scan as _ds
-                has_av = bool(_ds._find_windows_defender() or shutil.which("clamdscan") or shutil.which("clamscan"))
-            except Exception:
-                has_av = False
-            if has_av:
-                def _post_complete_av():
-                    try:
-                        from app.core.security import scan_path_security
-                        res = scan_path_security(
-                            job_dir,
-                            blocked_exts=self.settings.get("blocked_extensions", ""),
-                            magic_scan=bool(self.settings.get("malware_magic_scan", True)),
-                            strict=(prot_level == "strict"),
-                            include_hash=False,
-                            level=prot_level,
-                            settings=self.settings,
-                            allow_native_av=True,
-                        )
-                        if res.get("ok") and res.get("risk") == "high":
-                            findings = res.get("findings") or []
-                            reason = findings[0].get("reason") if findings else "High-risk threat detected by antivirus scan"
-                            with self.lock:
-                                jj = self.jobs.get(job_id)
-                                if jj:
-                                    jj["malware_detected"] = True
-                                    jj["malware_reason"] = reason
-                                    jj["note"] = f"Threat detected: {reason}"
-                                    jj["note_level"] = "err"
-                            self._log("err", f"Antivirus flagged completed download: {reason}")
-                    except Exception:
-                        pass
-                threading.Thread(target=_post_complete_av, name=f"kyoko-av-{str(job_id)[:8]}", daemon=True).start()
+        if prot_level != "off" and self.settings.get("malware_guard", True) and job_dir and os.path.isdir(job_dir):
+            def _post_complete_scan():
+                try:
+                    with self.lock:
+                        jj_chk = self.jobs.get(job_id)
+                        if not jj_chk or jj_chk.get("malware_detected"):
+                            return
+                    from app.core.security import scan_path_security
+                    res = scan_path_security(
+                        job_dir,
+                        blocked_exts=self.settings.get("blocked_extensions", ""),
+                        magic_scan=bool(self.settings.get("malware_magic_scan", True)),
+                        strict=(prot_level == "strict"),
+                        include_hash=False,
+                        level=prot_level,
+                        settings=self.settings,
+                        allow_native_av=bool(self.settings.get("native_av_scan", True)),
+                    )
+                    if res.get("ok") and res.get("risk") == "high":
+                        findings = res.get("findings") or []
+                        reason = findings[0].get("reason") if findings else "High-risk threat detected by safety scan"
+                        with self.lock:
+                            jj = self.jobs.get(job_id)
+                            if not jj:
+                                return
+                            g_pause = jj.get("gid")
+                            jj["malware_detected"] = True
+                            jj["malware_reason"] = reason
+                            if jj.get("status") in ("downloading", "resolving", "seeding"):
+                                jj["status"] = "paused"
+                                jj["user_paused"] = True
+                                jj["dl_speed"] = 0
+                                jj["ul_speed"] = 0
+                            jj["note"] = f"Malware detected: {reason}"
+                            jj["note_level"] = "err"
+                        if g_pause:
+                            try:
+                                self.engine.rpc("aria2.forcePause", [g_pause])
+                            except Exception:
+                                pass
+                        self._persist_queue(force=True)
+                        self._log("err", f"Safety scan flagged completed download: {reason}")
+                except Exception:
+                    pass
+            threading.Thread(target=_post_complete_scan, name=f"kyoko-scan-end-{str(job_id)[:8]}", daemon=True).start()
         if should_auto_drive:
             self.start_drive_sync(job_id)
         elif (not is_seed_job) and bool(self.settings.get("clear_workstation_on_complete")):

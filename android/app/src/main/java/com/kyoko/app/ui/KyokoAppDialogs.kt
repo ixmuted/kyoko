@@ -120,7 +120,11 @@ internal fun KyokoInspectorOverlay(
             )
         },
         onLoadEngineStats = { client.getEngineStats() },
-        onScanSecurity = { id -> client.scanJobSecurity(id) },
+        onScanSecurity = { id ->
+            val r = client.scanJobSecurity(id)
+            client.refreshSnapshot()
+            r
+        },
         onTogglePause = { job ->
             val isPaused = job.status.equals("paused", ignoreCase = true)
             if (isPaused) {
