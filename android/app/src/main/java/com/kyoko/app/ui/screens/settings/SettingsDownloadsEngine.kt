@@ -129,6 +129,7 @@ fun SettingsStorageEnginePage(
                             modifier = Modifier.weight(1f),
                         )
                         val storDirty = maxStorageDraft.trim().uppercase() != SettingsValidators.formatSizeDisplay(settings.maxStorageLimit).uppercase()
+                        val maxAllowedBytes = if (vmFree > 0L) vmFree + storageUsed else 0L
                         M3EPillButton(
                             text = "Save",
                             primary = true,
@@ -141,8 +142,18 @@ fun SettingsStorageEnginePage(
                                     maxStorageDraft = SettingsValidators.formatSizeDisplay(settings.maxStorageLimit)
                                     return@M3EPillButton
                                 }
-                                maxStorageDraft = SettingsValidators.formatSizeDisplay(v)
-                                onUpdate(settings.copy(maxStorageLimit = v), false)
+                                val reqBytes = if (v == "0") 0L else SettingsValidators.parseSizeLimitBytes(v)
+                                if (maxAllowedBytes > 0L && reqBytes > maxAllowedBytes) {
+                                    onNotifyToast("Limit exceeds available storage (${Formatters.formatBytes(maxAllowedBytes)})", true)
+                                    maxStorageDraft = SettingsValidators.formatSizeDisplay(settings.maxStorageLimit)
+                                    return@M3EPillButton
+                                }
+                                val curNorm = settings.maxStorageLimit.trim().uppercase().let { if (it.isEmpty()) "0" else it }
+                                if (v.uppercase() == curNorm) {
+                                    maxStorageDraft = SettingsValidators.formatSizeDisplay(v)
+                                } else {
+                                    onUpdate(settings.copy(maxStorageLimit = v), false)
+                                }
                             },
                         )
                     }
@@ -151,11 +162,17 @@ fun SettingsStorageEnginePage(
                     val selectedIdx = presets.indexOfFirst { (presetVal, _) ->
                         cur == presetVal || (presetVal == "0" && (cur.isEmpty() || cur == "0"))
                     }
+                    val maxAllowedBytes = if (vmFree > 0L) vmFree + storageUsed else 0L
                     M3ESegmentedControl(
                         options = presets.map { it.second },
                         selectedIndex = selectedIdx,
                         onSelect = { idx ->
                             val presetVal = presets[idx].first
+                            val reqBytes = if (presetVal == "0") 0L else SettingsValidators.parseSizeLimitBytes(presetVal)
+                            if (maxAllowedBytes > 0L && reqBytes > maxAllowedBytes) {
+                                onNotifyToast("Limit exceeds available storage (${Formatters.formatBytes(maxAllowedBytes)})", true)
+                                return@M3ESegmentedControl
+                            }
                             val curNorm = settings.maxStorageLimit.trim().uppercase().let { if (it.isEmpty()) "0" else it }
                             if (presetVal.uppercase() == curNorm) {
                                 maxStorageDraft = SettingsValidators.formatSizeDisplay(presetVal)

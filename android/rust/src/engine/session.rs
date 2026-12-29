@@ -57,6 +57,7 @@ pub struct JobMeta {
     pub last_mw_scan: i64,
     pub last_note: String,
     pub disk_name: String,
+    pub show_verify_status: bool,
 }
 
 static STATE_DIR_CACHE: OnceLock<PathBuf> = OnceLock::new();
@@ -421,6 +422,7 @@ impl KyokoEngine {
                     last_note: "Proxy Kill-Switch: configure a proxy before starting transfers."
                         .to_string(),
                     disk_name: prev.disk_name,
+                    show_verify_status: false,
                 });
             }
             *self.jobs.write() = paused_jobs;
@@ -614,6 +616,7 @@ impl KyokoEngine {
                     String::new()
                 },
                 disk_name,
+                show_verify_status: false,
             });
         }
 
@@ -740,6 +743,7 @@ impl KyokoEngine {
                             mw_names_scanned: false,
                             last_mw_scan: 0,
                             disk_name,
+                            show_verify_status: false,
                         });
                     }
                 }

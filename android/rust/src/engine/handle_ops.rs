@@ -344,6 +344,7 @@ impl KyokoEngine {
                                 bat_note.clone()
                             },
                             disk_name,
+                            show_verify_status: false,
                         });
                         self.log("info", &format!("Added transfer: {nm}"));
                         added += 1;
@@ -407,6 +408,7 @@ impl KyokoEngine {
                             last_mw_scan: 0,
                             last_note: bat_note.clone(),
                             disk_name: nm.clone(),
+                            show_verify_status: false,
                         });
                         self.log("info", &format!("Imported .torrent: {nm}"));
                         added += 1;
@@ -828,6 +830,7 @@ impl KyokoEngine {
                     if let Some(j) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
                         j.rqbit_id = Some(new_h.id());
                         j.notified_complete = false;
+                        j.show_verify_status = true;
                         if let Some(reason) = missing_reason {
                             j.last_note = reason.to_string();
                         } else {

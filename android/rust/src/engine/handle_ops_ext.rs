@@ -114,6 +114,7 @@ impl KyokoEngine {
                             last_mw_scan: 0,
                             last_note: "Seeding".to_string(),
                             disk_name,
+                            show_verify_status: false,
                         });
                         self.log("info", &format!("Seeding created torrent: {display_nm}"));
                     }
@@ -372,6 +373,7 @@ impl KyokoEngine {
                                             last_mw_scan: 0,
                                             last_note: "Seeding".to_string(),
                                             disk_name,
+                                            show_verify_status: false,
                                         });
                                     }
                                     self.persist_queue();

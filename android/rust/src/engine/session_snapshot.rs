@@ -134,7 +134,13 @@ impl KyokoEngine {
                     if let Some(err) = st.error {
                         status = "error".to_string();
                         note = err;
+                        if jm.show_verify_status {
+                            finished_verify_ids.push(jm.id.clone());
+                        }
                     } else if st.finished {
+                        if jm.show_verify_status {
+                            finished_verify_ids.push(jm.id.clone());
+                        }
                         if matches!(st.state, librqbit::TorrentStatsState::Paused) {
                             let is_seed_job = jm.is_upload_owned || jm.manual_seed_override;
                             status = if is_seed_job {
@@ -153,14 +159,31 @@ impl KyokoEngine {
                     } else {
                         match st.state {
                             librqbit::TorrentStatsState::Initializing { paused } => {
-                                status = if paused || jm.user_paused || jm.paused_by_battery {
-                                    "paused"
+                                let silent_startup_check = !jm.show_verify_status
+                                    && done_bytes > 0
+                                    && (jm.completed_at > 0
+                                        || jm.is_upload_owned
+                                        || jm.manual_seed_override);
+                                if silent_startup_check {
+                                    let is_seed_job = jm.is_upload_owned || jm.manual_seed_override;
+                                    status = if paused || jm.user_paused || jm.paused_by_battery {
+                                        "paused"
+                                    } else if is_seed_job {
+                                        "seeding"
+                                    } else {
+                                        "complete"
+                                    }
+                                    .to_string();
                                 } else {
-                                    "resolving"
-                                }
-                                .to_string();
-                                if done_bytes > 0 && note.is_empty() {
-                                    note = "Verifying existing files on disk...".to_string();
+                                    status = if paused || jm.user_paused || jm.paused_by_battery {
+                                        "paused"
+                                    } else {
+                                        "resolving"
+                                    }
+                                    .to_string();
+                                    if done_bytes > 0 && note.is_empty() {
+                                        note = "Verifying existing files on disk...".to_string();
+                                    }
                                 }
                             }
                             librqbit::TorrentStatsState::Paused => {
@@ -301,6 +324,14 @@ impl KyokoEngine {
             settings: cfg,
         };
         drop(sess_guard);
+        if !finished_verify_ids.is_empty() {
+            let mut jobs = self.jobs.write();
+            for j in jobs.iter_mut() {
+                if finished_verify_ids.iter().any(|id| id == &j.id) {
+                    j.show_verify_status = false;
+                }
+            }
+        }
         for id in missing_reverify_ids {
             let _ = self.reverify_job_from_disk(
                 &id,
