@@ -286,7 +286,7 @@ object NotificationHelper {
         val notif = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_kyoko)
             .setContentTitle(if (isError) "Download failed" else "Download complete")
-            .setContentText(if (isError) "$shortName — $shortDetail" else shortName)
+            .setContentText(if (isError) "$shortName: $shortDetail" else shortName)
             .setContentIntent(openPi)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicNotif)

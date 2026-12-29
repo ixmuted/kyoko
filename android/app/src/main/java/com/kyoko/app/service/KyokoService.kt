@@ -1,6 +1,5 @@
 package com.kyoko.app.service
 
-import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
@@ -28,6 +27,10 @@ class KyokoService : Service() {
     companion object {
         private const val TAG = "KyokoService"
         private const val TIMEOUT_COOLDOWN_MS = 60_000L
+        private const val FGS_NOT_ALLOWED_CLASS = "android.app.ForegroundServiceStartNotAllowedException"
+
+        internal fun isForegroundStartNotAllowed(e: Throwable): Boolean =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e.javaClass.name == FGS_NOT_ALLOWED_CLASS
 
         const val ACTION_START = "com.kyoko.app.action.START"
         const val ACTION_PAUSE_ALL = "com.kyoko.app.action.PAUSE_ALL"
@@ -50,7 +53,7 @@ class KyokoService : Service() {
                     context.startService(intent)
                 }
             } catch (e: Exception) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
+                if (isForegroundStartNotAllowed(e)) {
                     timedOutUntilMs = System.currentTimeMillis() + TIMEOUT_COOLDOWN_MS
                 }
                 Log.w(TAG, "Unable to start foreground service: ${e.javaClass.simpleName}: ${LogHygiene.sanitize(e.message)}")
@@ -218,7 +221,7 @@ class KyokoService : Service() {
             Log.w(TAG, "Foreground promotion denied: ${LogHygiene.sanitize(e.message)}")
             false
         } catch (e: Exception) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
+            if (isForegroundStartNotAllowed(e)) {
                 timedOutUntilMs = System.currentTimeMillis() + TIMEOUT_COOLDOWN_MS
             }
             Log.w(TAG, "Foreground promotion failed: ${e.javaClass.simpleName}: ${LogHygiene.sanitize(e.message)}")

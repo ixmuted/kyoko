@@ -3,7 +3,6 @@ package com.kyoko.app.util
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.security.keystore.StrongBoxUnavailableException
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
@@ -126,10 +125,8 @@ object AndroidKeystoreSealer {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 return generateKeystoreKey(strongBox = true)
-            } catch (_: StrongBoxUnavailableException) {
-                // Device has no StrongBox secure element; fall back to TEE-backed Keystore.
             } catch (_: Throwable) {
-                // Fall back to standard TEE-backed Keystore.
+                // Device has no StrongBox secure element or it rejected generation; fall back to TEE-backed Keystore.
             }
         }
         return generateKeystoreKey(strongBox = false)
