@@ -87,6 +87,7 @@ internal fun readBoundedVaultJson(input: InputStream, maxBytes: Int = MAX_VAULT_
 @Composable
 fun SettingsSecurityPage(
     settings: AppSettingsUi,
+    advancedMode: Boolean = false,
     onUpdate: (AppSettingsUi, Boolean) -> Unit,
     onExportE2ee: suspend (passphrase: String) -> TextOutcome,
     onImportE2ee: suspend (vaultJson: String, passphrase: String) -> ActionOutcome,
@@ -120,6 +121,8 @@ fun SettingsSecurityPage(
     var showPanicWipeConfirm by remember { mutableStateOf(false) }
     var showDisableSecurityConfirm by remember { mutableStateOf(false) }
     var virusTotalEnabled by remember { mutableStateOf(VirusTotalHelper.isEnabled(context)) }
+    var vtKeyDraft by remember(settings.virustotalApiKey) { mutableStateOf(settings.virustotalApiKey) }
+    var mbKeyDraft by remember(settings.malwarebazaarApiKey) { mutableStateOf(settings.malwarebazaarApiKey) }
 
     fun clearPendingImport() {
         pendingImportVault = null
@@ -206,16 +209,16 @@ fun SettingsSecurityPage(
                 onCheckedChange = { onUpdate(settings.copy(safeSearch = it), false) },
                 icon = KyokoIconName.Globe,
                 index = 0,
-                count = 6,
+                count = 5,
             )
-            M3ESegmentedItem(index = 1, count = 6) {
+            M3ESegmentedItem(index = 1, count = 5) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Security protection level", style = typo.cardTitle, color = palette.inkPrimary)
                     Text(
                         text = when (settings.securityProtectionLevel.lowercase()) {
-                            "off" -> "Disabled: malware auto-pause and extra download checks are off"
-                            "strict" -> "Strict: also auto-pauses .exe/.apk/installers and encrypted ZIPs"
-                            else -> "Normal (default): blocks disguised executables, lures, and spoofing"
+                            "off" -> "Warning: scanning and malware auto-pause are disabled"
+                            "strict" -> "Strict (offline): also flags installers, password archives, and lower-entropy anomalies"
+                            else -> "Normal (default, offline): catches disguised binaries, APK risks, macros, PDF exploits, scripts, and zip bombs"
                         },
                         style = typo.caption,
                         color = if (settings.securityProtectionLevel.equals("off", ignoreCase = true)) palette.statusDanger else palette.inkMuted,
@@ -253,8 +256,8 @@ fun SettingsSecurityPage(
                 }
             }
             M3EToggleRow(
-                title = "Deep file check",
-                subtitle = "Inspect file headers for hidden executables",
+                title = "Deep offline file check",
+                subtitle = "Inspect headers, PE entropy, APK permissions, Office macros, PDFs, scripts, and zip bombs locally",
                 checked = settings.malwareMagicScan && !settings.securityProtectionLevel.equals("off", ignoreCase = true),
                 onCheckedChange = { enabled ->
                     when {
@@ -278,19 +281,7 @@ fun SettingsSecurityPage(
                 },
                 icon = KyokoIconName.Shield,
                 index = 2,
-                count = 6,
-            )
-            M3EToggleRow(
-                title = "VirusTotal hash check",
-                subtitle = "1-tap hash lookup in file menus (never uploads files)",
-                checked = virusTotalEnabled,
-                onCheckedChange = { enabled ->
-                    virusTotalEnabled = enabled
-                    VirusTotalHelper.setEnabled(context, enabled)
-                },
-                icon = KyokoIconName.ShieldCheck,
-                index = 3,
-                count = 6,
+                count = 5,
             )
             M3EToggleRow(
                 title = "Ephemeral mode",
@@ -298,8 +289,8 @@ fun SettingsSecurityPage(
                 checked = settings.ephemeralMode,
                 onCheckedChange = { onUpdate(settings.copy(ephemeralMode = it), false) },
                 icon = KyokoIconName.Lock,
-                index = 4,
-                count = 6,
+                index = 3,
+                count = 5,
             )
             M3EToggleRow(
                 title = "Skip duplicates",
@@ -307,9 +298,80 @@ fun SettingsSecurityPage(
                 checked = settings.dedupeDownloads,
                 onCheckedChange = { onUpdate(settings.copy(dedupeDownloads = it), false) },
                 icon = KyokoIconName.Filter,
-                index = 5,
-                count = 6,
+                index = 4,
+                count = 5,
             )
+        }
+
+        if (advancedMode) {
+            M3ESectionLabel("Advanced Online Hash Reputation")
+            M3ECardGroup {
+                M3EToggleRow(
+                    title = "VirusTotal hash check",
+                    subtitle = "1-tap SHA-256 browser link in file menus (never uploads files)",
+                    checked = virusTotalEnabled,
+                    onCheckedChange = { enabled ->
+                        virusTotalEnabled = enabled
+                        VirusTotalHelper.setEnabled(context, enabled)
+                    },
+                    icon = KyokoIconName.ShieldCheck,
+                    index = 0,
+                    count = 3,
+                )
+                M3EToggleRow(
+                    title = "Online hash-only reputation lookup",
+                    subtitle = "Off by default. Sends only SHA-256 hashes to CIRCL Hashlookup, and VirusTotal/MalwareBazaar if you add keys. Auto-disabled in Anonymous or Kill Switch mode.",
+                    checked = settings.onlineHashReputation,
+                    onCheckedChange = { onUpdate(settings.copy(onlineHashReputation = it), false) },
+                    icon = KyokoIconName.Globe,
+                    index = 1,
+                    count = 3,
+                )
+                M3ESegmentedItem(index = 2, count = 3) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        M3ETextField(
+                            value = vtKeyDraft,
+                            onValueChange = { vtKeyDraft = it },
+                            label = "VirusTotal API key (optional)",
+                            placeholder = "Paste virustotal.com API key",
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        )
+                        M3ETextField(
+                            value = mbKeyDraft,
+                            onValueChange = { mbKeyDraft = it },
+                            label = "MalwareBazaar Auth-Key (optional)",
+                            placeholder = "Paste abuse.ch Auth-Key",
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        )
+                        val keysDirty = vtKeyDraft.trim() != settings.virustotalApiKey ||
+                            mbKeyDraft.trim() != settings.malwarebazaarApiKey
+                        M3EPillButton(
+                            text = "Save API keys",
+                            primary = true,
+                            compact = true,
+                            enabled = keysDirty,
+                            onClick = {
+                                val vt = vtKeyDraft.trim()
+                                val mb = mbKeyDraft.trim()
+                                if (vt.length > 256 || mb.length > 256 || vt.any { it.code < 33 || it.code > 126 } || mb.any { it.code < 33 || it.code > 126 }) {
+                                    onNotifyToast("API keys cannot contain spaces or control characters (max 256 chars).", true)
+                                    return@M3EPillButton
+                                }
+                                onUpdate(
+                                    settings.copy(
+                                        virustotalApiKey = vt,
+                                        malwarebazaarApiKey = mb,
+                                    ),
+                                    false,
+                                )
+                                onNotifyToast("Threat feed API keys saved", false)
+                            },
+                        )
+                    }
+                }
+            }
         }
 
         M3ESectionLabel("Backups & Logs")

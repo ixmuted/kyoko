@@ -113,6 +113,11 @@ DEFAULT_SETTINGS = {
     "api_rate_limit": 5000,
     "rsa_sign_responses": True,
     "malware_magic_scan": True,
+    "deep_content_scan": True,
+    "native_av_scan": True,
+    "online_hash_reputation": False,
+    "virustotal_api_key": "",
+    "malwarebazaar_api_key": "",
     "auto_sha512_verify": True,
     "privacy_mask_ip": False,
     "anonymous_mode": False,
@@ -308,6 +313,8 @@ _SENSITIVE_SETTINGS_KEYS = (
     "notify_webhook_url",
     "jackett_api_key",
     "rss_auth_header",
+    "virustotal_api_key",
+    "malwarebazaar_api_key",
 )
 
 def _ensure_state_dir():

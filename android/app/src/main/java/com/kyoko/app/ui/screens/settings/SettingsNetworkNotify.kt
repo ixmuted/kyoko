@@ -93,7 +93,7 @@ fun SettingsNetworkPage(
                     M3ETextField(
                         value = dlDraft,
                         onValueChange = { dlDraft = it },
-                        label = "Download limit (0 or 8 MB/s)",
+                        label = "Download limit (max 10 GB/s)",
                         modifier = Modifier.weight(1f),
                     )
                     M3ETextField(

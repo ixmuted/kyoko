@@ -261,11 +261,69 @@ class RssSecurityMixin:
                         break
         if not target:
             return {"ok": False, "error": "File or folder not found on disk."}
+        prot_level = str(self.settings.get("security_protection_level", "normal") or "normal").lower()
         return scan_path_security(
             target,
             blocked_exts=self.settings.get("blocked_extensions", ""),
             magic_scan=bool(self.settings.get("malware_magic_scan", True)),
+            strict=(prot_level == "strict"),
+            level=prot_level,
+            settings=self.settings,
+            allow_native_av=True,
+            allow_online_hash=True,
         )
+
+    def _scan_jobs_map(self):
+        with self.lock:
+            m = getattr(self, "_scan_jobs", None)
+            if m is None:
+                m = {}
+                self._scan_jobs = m
+            return m
+
+    def start_scan_job(self, job_id=None, history_id=None, path=None):
+        """Launch a security scan in a background thread that persists if the UI drawer closes."""
+        key = str(job_id or history_id or path or "").strip()
+        if not key:
+            return {"ok": False, "error": "Missing scan target."}
+        jobs = self._scan_jobs_map()
+        with self.lock:
+            cur = jobs.get(key)
+            if cur and cur.get("status") == "running":
+                return {"ok": True, "scan_key": key, "status": "running", "started_at": cur.get("started_at", time.time())}
+            jobs[key] = {"status": "running", "started_at": time.time(), "result": None}
+
+        def _worker():
+            try:
+                res = self.scan_item(job_id=job_id, history_id=history_id, path=path)
+            except Exception as exc:
+                res = {"ok": False, "error": str(exc)}
+            with self.lock:
+                jobs[key] = {
+                    "status": "done" if res.get("ok") else "error",
+                    "started_at": jobs.get(key, {}).get("started_at", time.time()),
+                    "finished_at": time.time(),
+                    "result": res,
+                }
+
+        threading.Thread(target=_worker, name=f"kyoko-scan-{key[:8]}", daemon=True).start()
+        return {"ok": True, "scan_key": key, "status": "running", "started_at": jobs[key]["started_at"]}
+
+    def get_scan_status(self, scan_key=None, job_id=None, history_id=None, path=None):
+        key = str(scan_key or job_id or history_id or path or "").strip()
+        jobs = self._scan_jobs_map()
+        with self.lock:
+            entry = jobs.get(key)
+            if not entry:
+                return {"ok": True, "scan_key": key, "status": "idle", "result": None}
+            return {
+                "ok": True,
+                "scan_key": key,
+                "status": entry.get("status", "idle"),
+                "started_at": entry.get("started_at", 0),
+                "finished_at": entry.get("finished_at", 0),
+                "result": entry.get("result"),
+            }
 
     def export_signed_backup(self):
         payload = {

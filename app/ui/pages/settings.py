@@ -153,15 +153,15 @@ SECTIONS = [
         "id": "network", "icon": "network", "title": "Network",
         "sub": "Bandwidth limits, alternative speed schedule, and peer discovery.",
         "rows": [
-            ("dl_limit", "mono", "Download speed limit", "0 means unlimited. Examples: 512 KB/s, 2 MB/s, 10 MB/s.", {"ph": "0"}),
-            ("ul_limit", "mono", "Upload speed limit", "0 means unlimited. Examples: 512 KB/s, 2 MB/s.", {"ph": "0"}),
+            ("dl_limit", "mono", "Download speed limit", "0 means unlimited (up to 10 GB/s). Examples: 512 KB/s, 10 MB/s, 1 GB/s.", {"ph": "0"}),
+            ("ul_limit", "mono", "Upload speed limit", "0 means unlimited (up to 10 GB/s). Examples: 512 KB/s, 2 MB/s, 1 GB/s.", {"ph": "0"}),
             ("dl_ul_limit", "mono", "Upload limit while downloading", "Caps upload during downloads without slowing down downloads; published/seeding torrents stay unlimited (0 = Off).", {"ph": "64K", "presets": [("32K", "32 KB/s"), ("64K", "64 KB/s"), ("128K", "128 KB/s"), ("256K", "256 KB/s"), ("0", "Off")]}),
             ("daily_data_limit", "mono", "Daily data limit", "Pauses at daily cap; resets at midnight (0 = Off).", {"ph": "0", "presets": [("2G", "2 GB"), ("5G", "5 GB"), ("10G", "10 GB"), ("25G", "25 GB"), ("0", "Off")]}),
             ("min_battery_percent", "mono", "Low-battery auto-pause (%)", "Pause when unplugged battery is low (0 = Off, max 20%).", {"ph": "0", "presets": [("0", "Off"), ("5", "5%"), ("10", "10%"), ("15", "15%"), ("20", "20%")]}),
             ("battery_saver_on_battery", "switch", "Power optimization", "Throttle transfer speeds to save power and battery.", {}),
             ("alt_speed_enabled", "switch", "Use alternative speed limits", "Apply secondary bandwidth caps immediately.", {"adv": True}),
-            ("alt_dl_limit", "mono", "Alternative download limit", "Examples: 512 KB/s, 2 MB/s.", {"ph": "2 MB/s", "adv": True}),
-            ("alt_ul_limit", "mono", "Alternative upload limit", "Examples: 128 KB/s, 512 KB/s.", {"ph": "512 KB/s", "adv": True}),
+            ("alt_dl_limit", "mono", "Alternative download limit", "Examples: 512 KB/s, 2 MB/s, 1 GB/s.", {"ph": "2 MB/s", "adv": True}),
+            ("alt_ul_limit", "mono", "Alternative upload limit", "Examples: 128 KB/s, 512 KB/s, 1 GB/s.", {"ph": "512 KB/s", "adv": True}),
             ("alt_schedule_enabled", "switch", "Schedule alternative limits", "Switch automatically during the window below.", {"adv": True}),
             ("alt_schedule_start", "time", "Schedule starts", "Local time.", {"adv": True}),
             ("alt_schedule_end", "time", "Schedule ends", "Local time (may cross midnight).", {"adv": True}),
@@ -203,15 +203,20 @@ SECTIONS = [
     },
     {
         "id": "privacy", "icon": "shield", "title": "Privacy & Security",
-        "sub": "Loopback auth token, privacy preferences, backups, and network hardening.",
+        "sub": "Offline malware scanning, auth token, backups, and network hardening.",
         "rows": [
             ("ephemeral_mode", "switch", "Ephemeral mode", "Keep searches, logs, and session traces in memory only without writing them to disk.", {}),
             ("dedupe_downloads", "switch", "Skip duplicate transfers", "Ignore magnets already present in the queue.", {}),
             ("safe_search", "switch", "Safe Search & unsafe torrent filter", "Hide inappropriate/NSFW results and suspicious malware-lure torrents in search. Off by default.", {}),
-            ("security_protection_level", "select", "Security protection level", "Normal blocks disguised executables and lures; Strict also blocks .exe/.apk/installers and encrypted ZIPs.", {
+            ("security_protection_level", "select", "Security protection level", "Off disables scanning (unsafe). Normal catches disguised binaries, risky scripts, Office macros, PDF exploits, APK lures, and zip bombs. Strict also flags installers, archives with passwords, and lower-entropy anomalies.", {
                 "options": [("off", "Off (Disabled)"), ("normal", "Normal (Default)"), ("strict", "Strict (Extra Protection)")],
             }),
-            ("malware_magic_scan", "switch", "Deep header (magic-byte) inspection", "Detect disguised executables hidden behind media or document extensions.", {}),
+            ("malware_magic_scan", "switch", "Deep header (magic-byte) inspection", "Detect disguised executables hidden behind media or document extensions. Runs 100% offline.", {}),
+            ("deep_content_scan", "switch", "Deep offline structure scan", "Inspect PE sections/entropy, APK permissions, Office/OLE2 macros, PDF active content, scripts, TAR/ZIP bombs, and bait lures. Zero data leaves your device.", {}),
+            ("native_av_scan", "switch", "Local antivirus integration", "On desktop, run Windows Defender (read-only) or local ClamAV when installed. Never uploads files.", {}),
+            ("online_hash_reputation", "switch", "Online hash-only reputation lookup", "Optional. Sends only SHA-256 hashes (never files or filenames) to CIRCL Hashlookup, and VirusTotal or MalwareBazaar if you add API keys. Auto-disabled in Anonymous or Kill Switch mode.", {"adv": True}),
+            ("virustotal_api_key", "secret", "VirusTotal API key", "Optional key for SHA-256 lookups via virustotal.com. Encrypted at rest and never exported.", {"ph": "Paste VirusTotal API key", "adv": True}),
+            ("malwarebazaar_api_key", "secret", "MalwareBazaar Auth-Key", "Optional key for abuse.ch SHA-256 malware checks (skipped when proxy is set). Encrypted at rest.", {"ph": "Paste MalwareBazaar Auth-Key", "adv": True}),
             ("anonymous_mode", "switch", "Anonymous mode (strict)", "Hides client identity, disables incoming ports, and routes swarms strictly through your proxy. Off by default.", {"restart": True, "adv": True}),
             ("privacy_mask_ip", "switch", "Route traffic through proxy / Tor", "Routes transfers and torrent search through Proxy URL or Tor SOCKS5 proxy. Off by default.", {"restart": True, "adv": True}),
             ("privacy_kill_switch", "switch", "Proxy kill switch", "Blocks new transfers and pauses active downloads if your configured proxy becomes unreachable.", {"adv": True}),
@@ -230,8 +235,8 @@ SECTIONS = [
             ("csp_strict", "switch", "Strict content security policy", "Block scripts and requests from external origins.", {"adv": True}),
             ("rsa_sign_responses", "switch", "Sign API responses", "Attach an RSA signature header to JSON responses.", {"adv": True}),
             ("security_audit_enabled", "switch", "Write security audit log", "Record blocked requests and token rotations.", {"adv": True}),
-            ("search_rate_limit", "num", "Search requests per minute", "0 disables rate limiting.", {"min": 0, "max": 100000, "adv": True}),
-            ("api_rate_limit", "num", "API requests per minute", "0 disables rate limiting.", {"min": 0, "max": 1000000, "adv": True}),
+            ("search_rate_limit", "num", "Search requests per minute", "0 disables rate limiting (up to 100,000/day ceiling).", {"min": 0, "max": 100000, "adv": True}),
+            ("api_rate_limit", "num", "API requests per minute", "0 disables rate limiting (up to 1,000,000/day ceiling).", {"min": 0, "max": 1000000, "adv": True}),
             ("blocked_extensions", "mono", "Flagged extensions", "Comma-separated extensions flagged in safety scans.", {"ph": ".exe,.bat", "adv": True}),
         ],
         "widgets": ["access", "backups"],
@@ -344,6 +349,11 @@ ROW_ICONS = {
     "search_rate_limit": "gauge",
     "api_rate_limit": "activity",
     "malware_magic_scan": "scan-search",
+    "deep_content_scan": "shield-check",
+    "native_av_scan": "cpu",
+    "online_hash_reputation": "globe",
+    "virustotal_api_key": "key-round",
+    "malwarebazaar_api_key": "key-round",
     "blocked_extensions": "shield-alert",
     "privacy_mask_ip": "eye-off",
     "tor_socks5_proxy": "globe",
@@ -368,6 +378,8 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
     if (not IN_COLAB) and key in COLAB_ONLY:
         return ""
     if key == "notify_badge" and _plat != "android":
+        return ""
+    if key == "native_av_scan" and _plat == "android":
         return ""
     if key == "keep_running_in_background" and (IN_COLAB or _plat not in ("windows", "linux")):
         return ""
@@ -415,6 +427,10 @@ def render_row(sec_id, key, kind, title, desc, ex, val):
         ctl = f'<input class="input mono" type="number" style="width:240px" {data}{restart}{dis} min="{ex.get("min", 0)}" max="{ex.get("max", 999999)}"{step} value="{E(str(val if val is not None else ""))}" aria-label="{E(title)}">'
     elif kind == "time":
         ctl = f'<input class="input mono" type="time" style="width:132px" {data}{restart}{dis} value="{E(str(val or ""))}" aria-label="{E(title)}">'
+    elif kind == "secret":
+        masked = "********" if str(val or "").strip() else ""
+        ph = "Saved (clear to remove)" if masked else ex.get("ph", "")
+        ctl = f'<input class="input mono" type="password" style="width:240px" {data}{restart}{dis} value="{masked}" placeholder="{E(ph)}" aria-label="{E(title)}" autocomplete="new-password">'
     elif kind == "path":
         p_val = E(str(val or ""))
         ctl = (

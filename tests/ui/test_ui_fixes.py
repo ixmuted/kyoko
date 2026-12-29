@@ -823,7 +823,7 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
                     {"max_parallel": 0},
                     {"dl_limit": "abc"},
                     {"dl_limit": "0K"},
-                    {"ul_limit": "10G"},
+                    {"ul_limit": "11G"},
                     {"dl_ul_limit": "xyz"},
                     {"alt_dl_limit": "-5M"},
                     {"alt_ul_limit": "123"},

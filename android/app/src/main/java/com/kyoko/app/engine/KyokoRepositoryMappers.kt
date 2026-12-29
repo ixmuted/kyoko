@@ -253,7 +253,12 @@ internal fun SearchResponse.toUi() = SearchResponseUi(
 
 internal fun SearchHistoryEntry.toUi() = SearchHistoryUi(query = query, ts = ts)
 
-internal fun SecurityFinding.toUi() = SecurityFindingUi(file = file, severity = severity, reason = reason)
+internal fun SecurityFinding.toUi() = SecurityFindingUi(
+    file = file,
+    severity = severity,
+    category = category,
+    reason = reason,
+)
 
 internal fun SecurityScanResult.toUi() = SecurityScanUi(
     ok = ok,
@@ -262,8 +267,17 @@ internal fun SecurityScanResult.toUi() = SecurityScanUi(
     path = path,
     filesScanned = filesScanned.toInt(),
     risk = risk,
+    riskScore = riskScore.toInt(),
     safe = safe,
+    protectionLevel = protectionLevel,
+    summary = summary,
+    enginesUsed = enginesUsed,
+    checksRun = checksRun,
+    durationMs = durationMs.toLong(),
+    truncated = truncated,
+    totalFindings = totalFindings.toInt(),
     findings = findings.map { it.toUi() },
+    sha256 = sha256,
     sha512 = sha512,
     signatureShort = signatureShort,
 )
@@ -409,6 +423,9 @@ internal fun AppSettings.toUi() = AppSettingsUi(
     securityProtectionLevel = securityProtectionLevel,
     malwareGuard = malwareGuard,
     malwareMagicScan = malwareMagicScan,
+    onlineHashReputation = onlineHashReputation,
+    virustotalApiKey = virustotalApiKey,
+    malwarebazaarApiKey = malwarebazaarApiKey,
     autoUpdateCheck = autoUpdateCheck,
     categories = categories,
     autoCatRules = autoCatRules.map { AutoCatRuleUi(it.ext, it.category) },
@@ -526,6 +543,9 @@ internal fun AppSettingsUi.toNative() = AppSettings(
     securityProtectionLevel = securityProtectionLevel,
     malwareGuard = malwareGuard,
     malwareMagicScan = malwareMagicScan,
+    onlineHashReputation = onlineHashReputation,
+    virustotalApiKey = virustotalApiKey,
+    malwarebazaarApiKey = malwarebazaarApiKey,
     autoUpdateCheck = autoUpdateCheck,
     categories = categories,
     autoCatRules = autoCatRules.map { AutoCatRule(it.ext, it.category) },

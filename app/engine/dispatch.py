@@ -298,6 +298,21 @@ def dispatch_api(manager, endpoint, payload):
                     history_id=payload.get("history_id"),
                     path=payload.get("path"),
                 )
+            elif act == "start_scan":
+                skip_snapshot = True
+                res = manager.start_scan_job(
+                    job_id=jid,
+                    history_id=payload.get("history_id"),
+                    path=payload.get("path"),
+                )
+            elif act == "get_scan_status":
+                skip_snapshot = True
+                res = manager.get_scan_status(
+                    scan_key=payload.get("scan_key"),
+                    job_id=jid,
+                    history_id=payload.get("history_id"),
+                    path=payload.get("path"),
+                )
             elif act == "export_backup":
                 res = manager.export_signed_backup()
             elif act == "import_backup":

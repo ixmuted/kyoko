@@ -476,8 +476,28 @@ def scan_filenames_security(filenames, blocked_exts=None, strict=False):
     }
 
 
-def scan_path_security(path, blocked_exts=None, magic_scan=True, strict=False, include_hash=True):
-    """Inspect a file or directory for malware indicators + compute SHA-512."""
+def scan_path_security(
+    path,
+    blocked_exts=None,
+    magic_scan=True,
+    strict=False,
+    include_hash=True,
+    level=None,
+    settings=None,
+    allow_native_av=False,
+    allow_online_hash=False,
+):
+    """Inspect a file or directory (up to 10,000 files) for deep offline malware indicators + hashes."""
+    from app.core import deep_scan as ds
+
+    t0 = time.monotonic()
+    eff_level = str(level or ("strict" if strict else "normal")).lower()
+    if eff_level not in ("off", "normal", "strict"):
+        eff_level = "normal"
+    eff_strict = eff_level == "strict"
+    cfg = settings or {}
+    deep_enabled = bool(cfg.get("deep_content_scan", True))
+
     p = Path(path)
     if p.is_symlink():
         return {"ok": False, "error": "Symlinks are not allowed."}
@@ -491,58 +511,180 @@ def scan_path_security(path, blocked_exts=None, magic_scan=True, strict=False, i
             if e:
                 custom_blocked.add(e if e.startswith(".") else "." + e)
 
-    targets = [p] if p.is_file() else sorted(itertools.islice((f for f in p.rglob("*") if f.is_file() and not f.is_symlink()), 250))
+    targets = []
+    truncated = False
+    if p.is_file():
+        targets = [p]
+    else:
+        stack = [(p, 0)]
+        while stack:
+            cur_dir, depth = stack.pop()
+            if depth >= ds.MAX_SCAN_DEPTH:
+                continue
+            try:
+                with os.scandir(cur_dir) as it:
+                    children = sorted(it, key=lambda e: e.name)
+            except OSError:
+                continue
+            for entry in children:
+                if len(targets) >= ds.MAX_SCAN_FILES:
+                    truncated = True
+                    break
+                if time.monotonic() - t0 > ds.MAX_SCAN_TIME_SEC:
+                    truncated = True
+                    break
+                try:
+                    if entry.is_symlink():
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        stack.append((Path(entry.path), depth + 1))
+                    elif entry.is_file(follow_symlinks=False):
+                        targets.append(Path(entry.path))
+                except OSError:
+                    continue
+            if truncated:
+                break
+
     findings = []
     highest_risk = "clean"
-    risk_rank = {"clean": 0, "low": 1, "medium": 2, "high": 3}
+    risk_rank = {"clean": 0, "info": 0, "low": 1, "medium": 2, "high": 3}
+    has_encrypted_archive = False
+    checks_run = ["Extensions & spoofing"]
+    if magic_scan:
+        checks_run.append("Magic headers")
+    if deep_enabled:
+        checks_run.extend([
+            "PE entropy & imports",
+            "APK permissions",
+            "Macros & PDFs",
+            "Script droppers",
+            "Archives & bombs",
+            "Bait heuristics",
+        ])
+
+    def _add(item):
+        nonlocal highest_risk
+        sev = str(item.get("severity") or "low").lower()
+        if "category" not in item:
+            item["category"] = "extension"
+        findings.append(item)
+        if risk_rank.get(sev, 0) > risk_rank.get(highest_risk, 0):
+            highest_risk = sev
 
     for f in targets:
+        if time.monotonic() - t0 > ds.MAX_SCAN_TIME_SEC:
+            truncated = True
+            break
         suffixes = [s.lower().rstrip(" .") for s in Path(f.name.rstrip(" .")).suffixes]
         last_ext = suffixes[-1] if suffixes else ""
 
-        for sev, reason in _check_filename_indicators(f.name, custom_blocked, strict=strict):
-            findings.append({"file": f.name, "severity": sev, "reason": reason})
-            if risk_rank[sev] > risk_rank[highest_risk]:
-                highest_risk = sev
+        for sev, reason in _check_filename_indicators(f.name, custom_blocked, strict=eff_strict):
+            _add({"file": f.name, "severity": sev, "category": "extension", "reason": reason})
 
         head = b""
-        if magic_scan:
+        buf = b""
+        if magic_scan or deep_enabled:
             try:
                 with open(f, "rb") as fh:
-                    head = fh.read(16)
-                for sig, label, sev in MAGIC_SIGNATURES:
-                    if head.startswith(sig):
-                        eff_sev = "high" if (last_ext in BENIGN_MASK_EXTENSIONS and sev in ("medium", "high")) else sev
-                        eff_reason = (
-                            f"Disguised executable ({last_ext} with {label})"
-                            if last_ext in BENIGN_MASK_EXTENSIONS
-                            else f"Magic-byte match: {label}"
-                        )
-                        findings.append({
-                            "file": f.name,
-                            "severity": eff_sev,
-                            "reason": eff_reason,
-                        })
-                        if risk_rank[eff_sev] > risk_rank[highest_risk]:
-                            highest_risk = eff_sev
-                        break
+                    if deep_enabled and last_ext in ds._PE_EXTS:
+                        buf = fh.read(ds.MAX_SCAN_READ_BYTES)
+                        head = buf[:16]
+                    elif deep_enabled and last_ext in ds._SCRIPT_EXTS:
+                        buf = fh.read(ds.MAX_SCRIPT_READ_BYTES)
+                        head = buf[:16]
+                    elif deep_enabled and last_ext in (".doc", ".xls", ".ppt", ".rar", ".7z"):
+                        buf = fh.read(512 * 1024)
+                        head = buf[:16]
+                    else:
+                        head = fh.read(16)
             except OSError:
                 pass
 
-        is_zip_like = last_ext in _ZIP_ARCHIVE_EXTENSIONS or head.startswith(b"PK\x03\x04")
+        if magic_scan and head:
+            for sig, label, sev in MAGIC_SIGNATURES:
+                if head.startswith(sig):
+                    eff_sev = "high" if (last_ext in BENIGN_MASK_EXTENSIONS and sev in ("medium", "high")) else sev
+                    eff_reason = (
+                        f"Disguised executable ({last_ext} with {label})"
+                        if last_ext in BENIGN_MASK_EXTENSIONS
+                        else f"Magic-byte match: {label}"
+                    )
+                    _add({"file": f.name, "severity": eff_sev, "category": "header", "reason": eff_reason})
+                    break
+
+        if deep_enabled:
+            if head.startswith(b"MZ") or last_ext in ds._PE_EXTS:
+                if not buf:
+                    try:
+                        with open(f, "rb") as fh:
+                            buf = fh.read(ds.MAX_SCAN_READ_BYTES)
+                    except OSError:
+                        buf = b""
+                for hit in ds.inspect_pe_bytes(buf, f.name, level=eff_level):
+                    _add(hit)
+            if head.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+                if not buf:
+                    try:
+                        with open(f, "rb") as fh:
+                            buf = fh.read(512 * 1024)
+                    except OSError:
+                        buf = b""
+                for hit in ds.inspect_ole2_bytes(buf, f.name):
+                    _add(hit)
+            if last_ext == ".pdf" or head.startswith(b"%PDF-"):
+                try:
+                    sz = f.stat().st_size
+                    with open(f, "rb") as fh:
+                        p_head = fh.read(512 * 1024)
+                        p_tail = b""
+                        if sz > 512 * 1024:
+                            fh.seek(max(0, sz - 64 * 1024))
+                            p_tail = fh.read(64 * 1024)
+                    for hit in ds.inspect_pdf_bytes(p_head, p_tail, f.name, level=eff_level):
+                        _add(hit)
+                except OSError:
+                    pass
+            if last_ext in ds._SCRIPT_EXTS and buf:
+                for hit in ds.inspect_script_bytes(buf, f.name):
+                    _add(hit)
+            if last_ext in ds._TAR_EXTS or (len(suffixes) >= 2 and suffixes[-2] == ".tar"):
+                for hit in ds.inspect_tar_archive(f, f.name, _check_filename_indicators, custom_blocked, eff_strict):
+                    _add(hit)
+            if last_ext in (".rar", ".7z") and buf:
+                enc_r, r_hits = ds.inspect_raw_archive_peek(buf, f.name)
+                if enc_r:
+                    has_encrypted_archive = True
+                for hit in r_hits:
+                    _add(hit)
+
+        is_zip_like = last_ext in _ZIP_ARCHIVE_EXTENSIONS or last_ext in ds._OFFICE_ZIP_EXTS or head.startswith(b"PK\x03\x04")
         if is_zip_like:
-            zip_encrypted, inner_entries = _inspect_zip_central_directory(f)
-            if strict and zip_encrypted:
-                findings.append({
+            zip_encrypted, inner_entries = _inspect_zip_central_directory(f, max_entries=ds.MAX_ARCHIVE_ENTRIES)
+            if zip_encrypted:
+                has_encrypted_archive = True
+            if eff_strict and zip_encrypted:
+                _add({
                     "file": f.name,
                     "severity": "high",
+                    "category": "archive",
                     "reason": "Password-protected ZIP archive detected (Strict mode)",
                 })
-                if risk_rank["high"] > risk_rank[highest_risk]:
-                    highest_risk = "high"
+            if deep_enabled:
+                try:
+                    with zipfile.ZipFile(f, "r") as zf:
+                        for hit in ds.check_zip_bomb(zf, f.name):
+                            _add(hit)
+                        if last_ext in ds._APK_EXTS or "AndroidManifest.xml" in inner_entries:
+                            for hit in ds.inspect_apk_zip(zf, f.name, level=eff_level):
+                                _add(hit)
+                        if last_ext in ds._OFFICE_ZIP_EXTS:
+                            for hit in ds.inspect_office_zip(zf, f.name, last_ext):
+                                _add(hit)
+                except (zipfile.BadZipFile, OSError, ValueError):
+                    pass
             inner_hits_added = 0
             for raw_inner in inner_entries:
-                if inner_hits_added >= 5:
+                if inner_hits_added >= 8:
                     break
                 inner_norm = str(raw_inner).replace("\\", "/")
                 inner_name = Path(inner_norm).name or inner_norm
@@ -550,38 +692,74 @@ def scan_path_security(path, blocked_exts=None, magic_scan=True, strict=False, i
                 inner_parts = [s.lower().rstrip(" .") for s in Path(inner_name.rstrip(" .")).suffixes]
                 inner_ext = inner_parts[-1] if inner_parts else ""
                 if inner_norm.startswith("/") or (len(inner_norm) >= 2 and inner_norm[1] == ":" and inner_norm[0].isalpha()):
-                    findings.append({
+                    _add({
                         "file": f"{f.name}!/{inner_name}",
                         "severity": "high",
+                        "category": "archive",
                         "reason": f"Archive contains absolute path entry ({inner_norm})",
                     })
-                    highest_risk = "high"
                     inner_hits_added += 1
                     continue
                 if inner_low == "classes.dex" or inner_ext in (".dex", ".odex"):
-                    findings.append({
+                    _add({
                         "file": f"{f.name}!/{inner_name}",
                         "severity": "high",
+                        "category": "archive",
                         "reason": f"Archive contains Android Dalvik bytecode ({inner_name})",
                     })
-                    highest_risk = "high"
                     inner_hits_added += 1
                     continue
-                inner_indicators = _check_filename_indicators(inner_name, custom_blocked, strict=strict, raw_name=raw_inner)
+                inner_indicators = _check_filename_indicators(inner_name, custom_blocked, strict=eff_strict, raw_name=raw_inner)
                 for sev, reason in inner_indicators:
                     eff_sev = "high" if (sev == "high" or inner_ext in _INNER_ARCHIVE_HIGH_EXTS) else sev
-                    findings.append({
+                    _add({
                         "file": f"{f.name}!/{inner_name}",
                         "severity": eff_sev,
+                        "category": "archive",
                         "reason": f"Inside archive ({inner_name}): {reason}",
                     })
-                    if risk_rank[eff_sev] > risk_rank[highest_risk]:
-                        highest_risk = eff_sev
                     inner_hits_added += 1
                     break
 
+    if deep_enabled:
+        for hit in ds.check_readme_password_bait(targets, has_encrypted_archive):
+            _add(hit)
+        for hit in ds.check_media_bait_mismatch(p.name, targets):
+            _add(hit)
+
+    engines_used = ["Offline Deep Scan"]
+    if allow_native_av and cfg.get("native_av_scan", True):
+        def_ok, def_hits = ds.scan_with_windows_defender(p)
+        if def_ok:
+            engines_used.append("Windows Defender")
+            checks_run.append("Windows Defender")
+            for hit in def_hits:
+                _add(hit)
+        clam_ok, clam_hits = ds.scan_with_clamav(p)
+        if clam_ok:
+            engines_used.append("ClamAV")
+            checks_run.append("ClamAV")
+            for hit in clam_hits:
+                _add(hit)
+
+    sha256_hex = ""
     if include_hash:
         sha512 = compute_sha512(p)
+        if p.is_file():
+            try:
+                h256 = hashlib.sha256()
+                read_b = 0
+                with open(p, "rb") as fh:
+                    while read_b < 512 * 1024 * 1024:
+                        chunk = fh.read(256 * 1024)
+                        if not chunk:
+                            break
+                        h256.update(chunk)
+                        read_b += len(chunk)
+                if read_b < 512 * 1024 * 1024:
+                    sha256_hex = h256.hexdigest()
+            except OSError:
+                pass
         crypto = get_crypto()
         sig = crypto.sign_sha512(f"{p.name}:{sha512}".encode("utf-8"))
         fp = crypto.get_public_info()["fingerprint_short"]
@@ -589,6 +767,20 @@ def scan_path_security(path, blocked_exts=None, magic_scan=True, strict=False, i
         sha512 = ""
         sig = ""
         fp = ""
+
+    if allow_online_hash and sha256_hex:
+        rep_engines, rep_hits = ds.lookup_hash_reputation(sha256_hex, cfg)
+        if rep_engines:
+            engines_used.extend(rep_engines)
+            checks_run.append("Online hash lookup")
+        for hit in rep_hits:
+            _add(hit)
+
+    total_findings = len(findings)
+    risk_score = ds.compute_risk_score(findings)
+    summary = ds.build_summary_text(highest_risk, eff_level, total_findings, len(targets), truncated=truncated)
+    duration_ms = int((time.monotonic() - t0) * 1000)
+
     return {
         "ok": True,
         "name": p.name,
@@ -596,8 +788,17 @@ def scan_path_security(path, blocked_exts=None, magic_scan=True, strict=False, i
         "is_dir": p.is_dir(),
         "files_scanned": len(targets),
         "risk": highest_risk,
-        "safe": highest_risk == "clean",
-        "findings": findings[:50],
+        "risk_score": risk_score,
+        "safe": highest_risk in ("clean", "info"),
+        "protection_level": eff_level,
+        "summary": summary,
+        "engines_used": engines_used,
+        "checks_run": checks_run,
+        "duration_ms": duration_ms,
+        "truncated": truncated,
+        "total_findings": total_findings,
+        "findings": findings[:ds.MAX_FINDINGS],
+        "sha256": sha256_hex,
         "sha512": sha512,
         "rsa_signature_sha512": sig,
         "rsa_fingerprint": fp,

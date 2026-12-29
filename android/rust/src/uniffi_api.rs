@@ -297,13 +297,86 @@ impl KyokoCore {
                 path: target.to_string_lossy().to_string(),
                 files_scanned: 0,
                 risk: "clean".to_string(),
+                risk_score: 0,
                 safe: false,
+                protection_level: cfg.security_protection_level.clone(),
+                summary: "Transfer path is outside the allowed download directory.".to_string(),
+                engines_used: vec!["Offline Deep Scan".to_string()],
+                checks_run: Vec::new(),
+                duration_ms: 0,
+                truncated: false,
+                total_findings: 0,
                 findings: Vec::new(),
+                sha256: String::new(),
                 sha512: String::new(),
                 signature_short: String::new(),
             };
         }
-        scan_path_security(&target, "", cfg.malware_magic_scan, cfg.security_protection_level == "strict")
+        let mut res = crate::security::scan_path_security_level(
+            &target,
+            "",
+            cfg.malware_magic_scan,
+            &cfg.security_protection_level,
+            true,
+        );
+        // Advanced opt-in hash-only lookup (off by default, disabled in anonymous/kill-switch mode).
+        if res.ok
+            && cfg.online_hash_reputation
+            && !cfg.anonymous_mode
+            && !cfg.privacy_kill_switch
+            && !res.sha256.is_empty()
+        {
+            let sha256 = res.sha256.clone();
+            let vt_key = cfg.virustotal_api_key.trim().to_string();
+            let mb_key = cfg.malwarebazaar_api_key.trim().to_string();
+            let proxy_url = if !cfg.proxy_url.trim().is_empty() {
+                cfg.proxy_url.trim().to_string()
+            } else {
+                cfg.tor_socks5_proxy.trim().to_string()
+            };
+            let (rep_engines, rep_hits) = self.engine.runtime.block_on(async move {
+                lookup_hash_reputation_async(&sha256, &vt_key, &mb_key, &proxy_url).await
+            });
+            res.engines_used.extend(rep_engines);
+            res.checks_run.push("Online hash lookup".to_string());
+            let mut risk_rank = match res.risk.as_str() {
+                "high" => 3,
+                "medium" => 2,
+                "low" => 1,
+                _ => 0,
+            };
+            for hit in rep_hits {
+                let r = match hit.severity.as_str() {
+                    "high" => 3,
+                    "medium" => 2,
+                    "low" => 1,
+                    _ => 0,
+                };
+                if r > risk_rank {
+                    risk_rank = r;
+                    res.risk = hit.severity.clone();
+                }
+                res.total_findings = res.total_findings.saturating_add(1);
+                if res.findings.len() < 200 {
+                    res.findings.push(hit);
+                }
+            }
+            res.safe = risk_rank == 0;
+            let pairs: Vec<(&str, &str)> = res
+                .findings
+                .iter()
+                .map(|f| (f.severity.as_str(), f.category.as_str()))
+                .collect();
+            res.risk_score = crate::security::deep_inspect::compute_risk_score(&pairs);
+            res.summary = crate::security::deep_inspect::build_summary_text(
+                &res.risk,
+                &res.protection_level,
+                res.total_findings as usize,
+                res.files_scanned as usize,
+                res.truncated,
+            );
+        }
+        res
     }
 
     pub fn zip_paths(&self, paths: Vec<String>, archive_name: String) -> ZipBundleResult {
@@ -1293,4 +1366,117 @@ fn prune_orphan_manifests(engine: &KyokoEngine, candidate_hashes: &[String]) {
             }
         }
     }
+}
+
+async fn lookup_hash_reputation_async(
+    sha256_hex: &str,
+    vt_key: &str,
+    mb_key: &str,
+    proxy_url: &str,
+) -> (Vec<String>, Vec<crate::security::SecurityFinding>) {
+    let mut engines = Vec::new();
+    let mut hits = Vec::new();
+    if sha256_hex.len() != 64 || !sha256_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return (engines, hits);
+    }
+    let mut builder = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(8))
+        .user_agent("KYOKO-Security/1.4");
+    if !proxy_url.trim().is_empty() {
+        let Ok(px) = reqwest::Proxy::all(proxy_url.trim()) else {
+            return (engines, hits);
+        };
+        builder = builder.proxy(px);
+    }
+    let Ok(client) = builder.build() else {
+        return (engines, hits);
+    };
+    let digest = sha256_hex.to_ascii_lowercase();
+
+    // 1. CIRCL Hashlookup (free, no key, known-good verification)
+    if let Ok(resp) = client
+        .get(format!("https://hashlookup.circl.lu/lookup/sha256/{digest}"))
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            if let Ok(val) = resp.json::<serde_json::Value>().await {
+                engines.push("CIRCL Hashlookup".to_string());
+                if let Some(fname) = val.get("FileName").and_then(|v| v.as_str()) {
+                    hits.push(crate::security::SecurityFinding {
+                        file: fname.chars().take(80).collect(),
+                        severity: "info".to_string(),
+                        category: "reputation".to_string(),
+                        reason: "Known legitimate file hash confirmed by CIRCL Hashlookup".to_string(),
+                    });
+                }
+            }
+        }
+    }
+
+    // 2. VirusTotal v3 (user-supplied API key only)
+    if !vt_key.is_empty() {
+        if let Ok(resp) = client
+            .get(format!("https://www.virustotal.com/api/v3/files/{digest}"))
+            .header("x-apikey", vt_key)
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(val) = resp.json::<serde_json::Value>().await {
+                    engines.push("VirusTotal".to_string());
+                    let stats = val.pointer("/data/attributes/last_analysis_stats");
+                    let mal = stats.and_then(|s| s.get("malicious")).and_then(|v| v.as_u64()).unwrap_or(0);
+                    let susp = stats.and_then(|s| s.get("suspicious")).and_then(|v| v.as_u64()).unwrap_or(0);
+                    if mal >= 1 {
+                        hits.push(crate::security::SecurityFinding {
+                            file: digest.chars().take(16).collect(),
+                            severity: "high".to_string(),
+                            category: "reputation".to_string(),
+                            reason: format!("VirusTotal flagged hash ({mal} malicious, {susp} suspicious engines)"),
+                        });
+                    } else if susp >= 2 {
+                        hits.push(crate::security::SecurityFinding {
+                            file: digest.chars().take(16).collect(),
+                            severity: "medium".to_string(),
+                            category: "reputation".to_string(),
+                            reason: format!("VirusTotal reported {susp} suspicious engine hits"),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. MalwareBazaar (abuse.ch, user-supplied Auth-Key)
+    if !mb_key.is_empty() {
+        if let Ok(resp) = client
+            .post("https://mb-api.abuse.ch/api/v1/")
+            .header("Auth-Key", mb_key)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body(format!("query=get_info&hash={digest}"))
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(val) = resp.json::<serde_json::Value>().await {
+                    engines.push("MalwareBazaar".to_string());
+                    if val.get("query_status").and_then(|v| v.as_str()) == Some("ok") {
+                        let sig = val
+                            .pointer("/data/0/signature")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("known malware");
+                        hits.push(crate::security::SecurityFinding {
+                            file: digest.chars().take(16).collect(),
+                            severity: "high".to_string(),
+                            category: "reputation".to_string(),
+                            reason: format!("MalwareBazaar matched known malware ({sig})"),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    (engines, hits)
 }

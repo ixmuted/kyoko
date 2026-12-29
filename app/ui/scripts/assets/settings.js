@@ -12,7 +12,9 @@
     allow_overwrite: { on: true, msg: 'Allowing overwrites can replace existing files in your download folder without warning.' },
     strict_origin_guard: { on: false, msg: 'Disabling strict origin checks weakens CSRF protection.' },
     csp_strict: { on: false, msg: 'Disabling strict CSP relaxes script and resource restrictions.' },
-    malware_magic_scan: { on: false, msg: 'Disabling header inspection turns off disguised binary detection.' }
+    malware_magic_scan: { on: false, msg: 'Disabling header inspection turns off disguised binary detection.' },
+    deep_content_scan: { on: false, msg: 'Disabling deep offline inspection skips PE entropy, Office macro, PDF exploit, APK permission, and archive bomb checks.' },
+    online_hash_reputation: { on: true, msg: 'When enabled, only SHA-256 hashes (never files or filenames) are checked against CIRCL Hashlookup, plus VirusTotal or MalwareBazaar if you added API keys.' }
   };
   /* Category navigation & hash deep links */
   function activateCat(id) {
@@ -183,9 +185,10 @@
   function fmtHumanSpeed(v) {
     var s = String(v == null ? '' : v).trim().toUpperCase();
     if (!s || s === '0' || s === 'OFF') return '0';
-    var m = s.match(/^([1-9]\d*)\s*(KB\/S|MB\/S|KB|MB|K|M)$/);
+    var m = s.match(/^([1-9]\d*)\s*(KB\/S|MB\/S|GB\/S|KB|MB|GB|K|M|G)$/);
     if (!m) return String(v == null ? '' : v);
-    return m[1] + (m[2][0] === 'K' ? ' KB/s' : ' MB/s');
+    var u = m[2][0];
+    return m[1] + (u === 'K' ? ' KB/s' : (u === 'G' ? ' GB/s' : ' MB/s'));
   }
   function fmtHumanSize(v) {
     var s = String(v == null ? '' : v).trim().toUpperCase();
@@ -302,9 +305,12 @@
     if (key === 'dl_limit' || key === 'ul_limit' || key === 'dl_ul_limit' || key === 'alt_dl_limit' || key === 'alt_ul_limit') {
       var sp = raw.toUpperCase();
       if (!sp || sp === '0' || sp === 'OFF' || sp === 'NONE' || sp === 'UNLIMITED') return { ok: true, value: '0' };
-      var sm = sp.match(/^([1-9]\d*)\s*(KB\/S|MB\/S|KB|MB|K|M)$/);
-      if (!sm) return { ok: false, error: 'Enter 0 (Off) or a speed like 64 KB/s, 512 KB/s, 2 MB/s, or 10 MB/s.' };
-      return { ok: true, value: sm[1] + sm[2][0] };
+      var sm = sp.match(/^([1-9]\d*)\s*(KB\/S|MB\/S|GB\/S|KB|MB|GB|K|M|G)$/);
+      if (!sm) return { ok: false, error: 'Enter 0 (Off) or a speed like 64 KB/s, 10 MB/s, or 1 GB/s (max 10 GB/s).' };
+      var n = Number(sm[1]), u = sm[2][0];
+      var mult = u === 'K' ? 1024 : (u === 'G' ? 1024 * 1024 * 1024 : 1024 * 1024);
+      if (n * mult > 10 * 1024 * 1024 * 1024) return { ok: false, error: 'Speed limit cannot exceed 10 GB/s.' };
+      return { ok: true, value: sm[1] + u };
     }
     if (key === 'max_storage_limit' || key === 'daily_data_limit') {
       var sz = raw.toUpperCase();
@@ -359,6 +365,13 @@
         cleanExts.push(ex.charAt(0) === '.' ? ex : '.' + ex);
       }
       return { ok: true, value: cleanExts.join(',') };
+    }
+    if (key === 'virustotal_api_key' || key === 'malwarebazaar_api_key') {
+      if (!raw || raw === '********') return { ok: true, value: raw };
+      if (raw.length > 256 || /[\x00-\x20\x7f]/.test(raw)) {
+        return { ok: false, error: 'Enter a valid API key with no spaces or control characters (max 256 chars).' };
+      }
+      return { ok: true, value: raw };
     }
     if (key === 'user_agent') {
       if (!raw || raw.length > 120 || /[\x00-\x1f]/.test(raw) || !/[A-Za-z0-9]/.test(raw)) {

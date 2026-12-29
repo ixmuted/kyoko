@@ -492,15 +492,16 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                                 jm.last_mw_scan = now;
                             }
                             let magic_scan = cfg.malware_magic_scan;
+                            let prot_level = cfg.security_protection_level.clone();
                             let jname_clone = jname.clone();
                             if let Ok(res) = tokio::task::spawn_blocking(move || {
-                                crate::security::scan_files_security_opts(
+                                crate::security::scan_files_security_level(
                                     &actual_files,
                                     &jname_clone,
                                     "",
                                     "",
                                     magic_scan,
-                                    strict_shield,
+                                    &prot_level,
                                     false,
                                 )
                             })

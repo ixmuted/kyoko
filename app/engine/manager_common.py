@@ -198,6 +198,9 @@ def _redact_settings_for_view(settings):
         out["proxy_url"] = redact_proxy_url(out["proxy_url"])
     if out.get("tor_socks5_proxy"):
         out["tor_socks5_proxy"] = redact_proxy_url(out["tor_socks5_proxy"])
+    for skey in ("virustotal_api_key", "malwarebazaar_api_key"):
+        if out.get(skey):
+            out[skey] = "********"
     return out
 
 

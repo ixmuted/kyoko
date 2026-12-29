@@ -44,10 +44,20 @@ const STRICT_BLOCKED_EXTS: &[&str] = &[
 
 const MAX_SCAN_DEPTH: usize = 32;
 
+use crate::security::deep_inspect::{
+    build_summary_text, check_media_bait_mismatch, check_readme_password_bait, compute_risk_score,
+    inspect_ole2_bytes, inspect_pdf_file, inspect_pe_bytes, inspect_script_bytes,
+    inspect_tar_headers, inspect_zip_deep, MAX_FINDINGS, MAX_SCAN_FILES, MAX_SCAN_READ_BYTES,
+    MAX_SCAN_SECS, MAX_SCRIPT_READ_BYTES,
+};
+use sha2::Sha256;
+use std::time::Instant;
+
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 pub struct SecurityFinding {
     pub file: String,
     pub severity: String,
+    pub category: String,
     pub reason: String,
 }
 
@@ -59,8 +69,17 @@ pub struct SecurityScanResult {
     pub path: String,
     pub files_scanned: u32,
     pub risk: String,
+    pub risk_score: u32,
     pub safe: bool,
+    pub protection_level: String,
+    pub summary: String,
+    pub engines_used: Vec<String>,
+    pub checks_run: Vec<String>,
+    pub duration_ms: u32,
+    pub truncated: bool,
+    pub total_findings: u32,
     pub findings: Vec<SecurityFinding>,
+    pub sha256: String,
     pub sha512: String,
     pub signature_short: String,
 }
@@ -405,17 +424,70 @@ fn scan_target_list(
     base_root: Option<&Path>,
     extra_blocked_exts: &str,
     magic_scan: bool,
-    strict: bool,
+    level: &str,
     compute_hash: bool,
     hash_target: Option<&Path>,
     display_name: String,
     display_path: String,
+    truncated_walk: bool,
 ) -> SecurityScanResult {
+    let t0 = Instant::now();
+    let eff_level = match level.trim().to_ascii_lowercase().as_str() {
+        "off" => "off",
+        "strict" => "strict",
+        _ => "normal",
+    };
+    let strict = eff_level == "strict";
     let blocked = build_blocked_set(extra_blocked_exts);
-    let mut findings = Vec::new();
+    let mut findings: Vec<SecurityFinding> = Vec::new();
     let mut highest = "clean";
+    let mut truncated = truncated_walk;
+    let mut has_encrypted_archive = false;
+    let mut checks_run = vec!["Extensions & spoofing".to_string()];
+    if magic_scan {
+        checks_run.push("Magic headers".to_string());
+    }
+    checks_run.extend([
+        "PE entropy & imports".to_string(),
+        "APK permissions".to_string(),
+        "Macros & PDFs".to_string(),
+        "Script droppers".to_string(),
+        "Archives & bombs".to_string(),
+        "Bait heuristics".to_string(),
+    ]);
 
-    for f in targets.iter().take(250) {
+    let mut push_hit = |file: String, sev: &str, category: &str, reason: String| {
+        if risk_rank(sev) > risk_rank(highest) {
+            highest = match sev {
+                "high" => "high",
+                "medium" => "medium",
+                "low" => "low",
+                _ => highest,
+            };
+        }
+        findings.push(SecurityFinding {
+            file,
+            severity: sev.to_string(),
+            category: category.to_string(),
+            reason,
+        });
+    };
+
+    let pe_exts = [".exe", ".dll", ".scr", ".sys", ".drv", ".cpl", ".ocx"];
+    let script_exts = [
+        ".ps1", ".psm1", ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta",
+        ".sh",
+    ];
+    let office_zip_exts = [".docx", ".xlsx", ".pptx", ".docm", ".xlsm", ".pptm", ".odt", ".ods"];
+    let tar_exts = [".tar", ".tgz", ".tbz2", ".txz"];
+
+    let mut files_scanned = 0usize;
+    for f in targets.iter().take(MAX_SCAN_FILES) {
+        if t0.elapsed().as_secs() >= MAX_SCAN_SECS {
+            truncated = true;
+            break;
+        }
+        files_scanned += 1;
         let fname = f
             .file_name()
             .map(|s| s.to_string_lossy().to_string())
@@ -424,67 +496,126 @@ fn scan_target_list(
             .and_then(|r| f.strip_prefix(r).ok())
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|| fname.clone());
-        let (_, last_ext, _) = extract_clean_exts(&fname);
+        let (_, last_ext, prev_ext) = extract_clean_exts(&fname);
 
         if let Some((sev, reason)) = check_filename_indicators(&rel_str, &blocked, strict) {
-            findings.push(SecurityFinding {
-                file: fname.clone(),
-                severity: sev.to_string(),
-                reason,
-            });
-            if risk_rank(sev) > risk_rank(highest) {
-                highest = sev;
-            }
+            push_hit(fname.clone(), sev, "extension", reason);
         }
 
-        let mut head_is_zip = false;
-        if magic_scan {
+        let mut head = [0u8; 16];
+        let mut head_len = 0usize;
+        let mut buf: Vec<u8> = Vec::new();
+        let want_pe = pe_exts.contains(&last_ext.as_str());
+        let want_script = script_exts.contains(&last_ext.as_str());
+        let want_ole = matches!(last_ext.as_str(), ".doc" | ".xls" | ".ppt");
+        if magic_scan || want_pe || want_script || want_ole {
             if let Ok(mut fh) = open_file_nofollow(f) {
-                let mut head = [0u8; 16];
-                if let Ok(n) = fh.read(&mut head) {
-                    let slice = &head[..n];
-                    head_is_zip = slice.starts_with(b"PK\x03\x04");
-                    for (sig, label, sev) in MAGIC_SIGS {
-                        if slice.starts_with(sig) {
-                            let is_disguised = BENIGN_MASK_EXTS.contains(&last_ext.as_str())
-                                && (*sev == "high" || *sev == "medium");
-                            let eff_sev = if is_disguised { "high" } else { *sev };
-                            let eff_reason = if is_disguised {
-                                format!("Disguised executable ({last_ext} with {label})")
-                            } else {
-                                format!("Magic-byte match: {label}")
-                            };
-                            findings.push(SecurityFinding {
-                                file: fname.clone(),
-                                severity: eff_sev.to_string(),
-                                reason: eff_reason,
-                            });
-                            if risk_rank(eff_sev) > risk_rank(highest) {
-                                highest = eff_sev;
-                            }
-                            break;
-                        }
-                    }
+                if want_pe {
+                    let _ = fh.take(MAX_SCAN_READ_BYTES as u64).read_to_end(&mut buf);
+                    head_len = buf.len().min(16);
+                    head[..head_len].copy_from_slice(&buf[..head_len]);
+                } else if want_script {
+                    let _ = fh.take(MAX_SCRIPT_READ_BYTES as u64).read_to_end(&mut buf);
+                    head_len = buf.len().min(16);
+                    head[..head_len].copy_from_slice(&buf[..head_len]);
+                } else if want_ole {
+                    let _ = fh.take(512 * 1024).read_to_end(&mut buf);
+                    head_len = buf.len().min(16);
+                    head[..head_len].copy_from_slice(&buf[..head_len]);
+                } else if let Ok(n) = fh.read(&mut head) {
+                    head_len = n;
+                }
+            }
+        }
+        let slice = &head[..head_len];
+        let head_is_zip = slice.starts_with(b"PK\x03\x04");
+        let head_is_pe = slice.starts_with(b"MZ");
+        let head_is_ole = slice.starts_with(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1");
+        let head_is_pdf = slice.starts_with(b"%PDF-");
+
+        if magic_scan && head_len > 0 {
+            for (sig, label, sev) in MAGIC_SIGS {
+                if slice.starts_with(sig) {
+                    let is_disguised = BENIGN_MASK_EXTS.contains(&last_ext.as_str())
+                        && (*sev == "high" || *sev == "medium");
+                    let eff_sev = if is_disguised { "high" } else { *sev };
+                    let eff_reason = if is_disguised {
+                        format!("Disguised executable ({last_ext} with {label})")
+                    } else {
+                        format!("Magic-byte match: {label}")
+                    };
+                    push_hit(fname.clone(), eff_sev, "header", eff_reason);
+                    break;
                 }
             }
         }
 
-        let is_zip_like = ZIP_ARCHIVE_EXTS.contains(&last_ext.as_str()) || head_is_zip;
+        if head_is_pe || want_pe {
+            if buf.is_empty() {
+                if let Ok(fh) = open_file_nofollow(f) {
+                    let _ = fh.take(MAX_SCAN_READ_BYTES as u64).read_to_end(&mut buf);
+                }
+            }
+            for h in inspect_pe_bytes(&buf, &fname, eff_level) {
+                push_hit(h.file, h.severity, h.category, h.reason);
+            }
+        }
+
+        if head_is_ole {
+            if buf.is_empty() {
+                if let Ok(fh) = open_file_nofollow(f) {
+                    let _ = fh.take(512 * 1024).read_to_end(&mut buf);
+                }
+            }
+            for h in inspect_ole2_bytes(&buf, &fname) {
+                push_hit(h.file, h.severity, h.category, h.reason);
+            }
+        }
+
+        if last_ext == ".pdf" || head_is_pdf {
+            for h in inspect_pdf_file(f, &fname, eff_level) {
+                push_hit(h.file, h.severity, h.category, h.reason);
+            }
+        }
+
+        if want_script && !buf.is_empty() {
+            for h in inspect_script_bytes(&buf, &fname) {
+                push_hit(h.file, h.severity, h.category, h.reason);
+            }
+        }
+
+        if tar_exts.contains(&last_ext.as_str()) || prev_ext == ".tar" {
+            for h in inspect_tar_headers(f, &fname) {
+                push_hit(h.file, h.severity, h.category, h.reason);
+            }
+        }
+
+        let is_zip_like = ZIP_ARCHIVE_EXTS.contains(&last_ext.as_str())
+            || office_zip_exts.contains(&last_ext.as_str())
+            || head_is_zip;
         if is_zip_like {
             let zip_info = inspect_zip_central_directory(f);
+            if zip_info.encrypted {
+                has_encrypted_archive = true;
+            }
             if strict && zip_info.encrypted {
-                findings.push(SecurityFinding {
-                    file: fname.clone(),
-                    severity: "high".to_string(),
-                    reason: "Password-protected ZIP archive detected (Strict mode)".to_string(),
-                });
-                if risk_rank("high") > risk_rank(highest) {
-                    highest = "high";
-                }
+                push_hit(
+                    fname.clone(),
+                    "high",
+                    "archive",
+                    "Password-protected ZIP archive detected (Strict mode)".to_string(),
+                );
+            }
+            let (deep_enc, deep_hits) = inspect_zip_deep(f, &fname, &last_ext, eff_level);
+            if deep_enc {
+                has_encrypted_archive = true;
+            }
+            for h in deep_hits {
+                push_hit(h.file, h.severity, h.category, h.reason);
             }
             let mut inner_hits = 0usize;
             for raw_inner in &zip_info.entries {
-                if inner_hits >= 5 {
+                if inner_hits >= 8 {
                     break;
                 }
                 let inner_norm = raw_inner.replace('\\', "/");
@@ -498,22 +629,22 @@ fn scan_target_list(
                         && inner_norm.as_bytes()[1] == b':'
                         && inner_norm.as_bytes()[0].is_ascii_alphabetic());
                 if is_abs {
-                    findings.push(SecurityFinding {
-                        file: format!("{fname}!/{inner_name}"),
-                        severity: "high".to_string(),
-                        reason: format!("Archive contains absolute path entry ({inner_norm})"),
-                    });
-                    highest = "high";
+                    push_hit(
+                        format!("{fname}!/{inner_name}"),
+                        "high",
+                        "archive",
+                        format!("Archive contains absolute path entry ({inner_norm})"),
+                    );
                     inner_hits += 1;
                     continue;
                 }
                 if inner_low == "classes.dex" || inner_ext == ".dex" || inner_ext == ".odex" {
-                    findings.push(SecurityFinding {
-                        file: format!("{fname}!/{inner_name}"),
-                        severity: "high".to_string(),
-                        reason: format!("Archive contains Android Dalvik bytecode ({inner_name})"),
-                    });
-                    highest = "high";
+                    push_hit(
+                        format!("{fname}!/{inner_name}"),
+                        "high",
+                        "archive",
+                        format!("Archive contains Android Dalvik bytecode ({inner_name})"),
+                    );
                     inner_hits += 1;
                     continue;
                 }
@@ -525,38 +656,115 @@ fn scan_target_list(
                     } else {
                         sev
                     };
-                    findings.push(SecurityFinding {
-                        file: format!("{fname}!/{inner_name}"),
-                        severity: eff_sev.to_string(),
-                        reason: format!("Inside archive ({inner_name}): {reason}"),
-                    });
-                    if risk_rank(eff_sev) > risk_rank(highest) {
-                        highest = eff_sev;
-                    }
+                    push_hit(
+                        format!("{fname}!/{inner_name}"),
+                        eff_sev,
+                        "archive",
+                        format!("Inside archive ({inner_name}): {reason}"),
+                    );
                     inner_hits += 1;
                 }
             }
         }
     }
 
+    for h in check_readme_password_bait(targets, has_encrypted_archive) {
+        push_hit(h.file, h.severity, h.category, h.reason);
+    }
+    for h in check_media_bait_mismatch(&display_name, targets) {
+        push_hit(h.file, h.severity, h.category, h.reason);
+    }
+
+    let mut sha256_hex = String::new();
     let sha512 = if compute_hash {
-        hash_target.map(compute_sha512).unwrap_or_default()
+        if let Some(ht) = hash_target {
+            if let Ok(m) = fs::symlink_metadata(ht) {
+                if !m.file_type().is_symlink() && m.is_file() && m.len() < 512 * 1024 * 1024 {
+                    if let Ok(mut fh) = open_file_nofollow(ht) {
+                        let mut h256 = Sha256::new();
+                        let mut b = vec![0u8; 256 * 1024];
+                        while let Ok(n) = fh.read(&mut b) {
+                            if n == 0 {
+                                break;
+                            }
+                            h256.update(&b[..n]);
+                        }
+                        sha256_hex = hex::encode(h256.finalize());
+                    }
+                }
+            }
+            compute_sha512(ht)
+        } else {
+            String::new()
+        }
     } else {
         String::new()
     };
     let sig_short = sha512.chars().take(24).collect();
+    let total_findings = findings.len();
+    let score_pairs: Vec<(&str, &str)> = findings
+        .iter()
+        .map(|f| (f.severity.as_str(), f.category.as_str()))
+        .collect();
+    let risk_score = compute_risk_score(&score_pairs);
+    let summary = build_summary_text(highest, eff_level, total_findings, files_scanned, truncated);
+    let duration_ms = t0.elapsed().as_millis().min(u32::MAX as u128) as u32;
+
     SecurityScanResult {
         ok: true,
         error: None,
         name: display_name,
         path: display_path,
-        files_scanned: targets.len().min(250) as u32,
+        files_scanned: files_scanned as u32,
         risk: highest.to_string(),
+        risk_score,
         safe: highest == "clean",
-        findings: findings.into_iter().take(50).collect(),
+        protection_level: eff_level.to_string(),
+        summary,
+        engines_used: vec!["Offline Deep Scan".to_string()],
+        checks_run,
+        duration_ms,
+        truncated,
+        total_findings: total_findings as u32,
+        findings: findings.into_iter().take(MAX_FINDINGS).collect(),
+        sha256: sha256_hex,
         sha512,
         signature_short: sig_short,
     }
+}
+
+pub fn scan_files_security_level(
+    files: &[PathBuf],
+    display_name: &str,
+    display_path: &str,
+    extra_blocked_exts: &str,
+    magic_scan: bool,
+    level: &str,
+    compute_hash: bool,
+) -> SecurityScanResult {
+    let valid: Vec<PathBuf> = files
+        .iter()
+        .filter(|p| {
+            fs::symlink_metadata(p)
+                .map(|m| !m.file_type().is_symlink() && m.is_file())
+                .unwrap_or(false)
+        })
+        .take(MAX_SCAN_FILES)
+        .cloned()
+        .collect();
+    let truncated_walk = files.len() > MAX_SCAN_FILES;
+    scan_target_list(
+        &valid,
+        None,
+        extra_blocked_exts,
+        magic_scan,
+        level,
+        compute_hash,
+        valid.first().map(|p| p.as_path()),
+        display_name.to_string(),
+        display_path.to_string(),
+        truncated_walk,
+    )
 }
 
 pub fn scan_files_security_opts(
@@ -568,34 +776,23 @@ pub fn scan_files_security_opts(
     strict: bool,
     compute_hash: bool,
 ) -> SecurityScanResult {
-    let valid: Vec<PathBuf> = files
-        .iter()
-        .filter(|p| {
-            fs::symlink_metadata(p)
-                .map(|m| !m.file_type().is_symlink() && m.is_file())
-                .unwrap_or(false)
-        })
-        .take(250)
-        .cloned()
-        .collect();
-    scan_target_list(
-        &valid,
-        None,
+    let lvl = if strict { "strict" } else { "normal" };
+    scan_files_security_level(
+        files,
+        display_name,
+        display_path,
         extra_blocked_exts,
         magic_scan,
-        strict,
+        lvl,
         compute_hash,
-        valid.first().map(|p| p.as_path()),
-        display_name.to_string(),
-        display_path.to_string(),
     )
 }
 
-pub fn scan_path_security_opts(
+pub fn scan_path_security_level(
     path: &Path,
     extra_blocked_exts: &str,
     magic_scan: bool,
-    strict: bool,
+    level: &str,
     compute_hash: bool,
 ) -> SecurityScanResult {
     let Ok(meta) = fs::symlink_metadata(path) else {
@@ -606,8 +803,17 @@ pub fn scan_path_security_opts(
             path: path.to_string_lossy().to_string(),
             files_scanned: 0,
             risk: "clean".to_string(),
+            risk_score: 0,
             safe: false,
+            protection_level: level.to_string(),
+            summary: "Path does not exist on disk.".to_string(),
+            engines_used: vec!["Offline Deep Scan".to_string()],
+            checks_run: Vec::new(),
+            duration_ms: 0,
+            truncated: false,
+            total_findings: 0,
             findings: Vec::new(),
+            sha256: String::new(),
             sha512: String::new(),
             signature_short: String::new(),
         };
@@ -620,35 +826,59 @@ pub fn scan_path_security_opts(
             path: path.to_string_lossy().to_string(),
             files_scanned: 0,
             risk: "high".to_string(),
+            risk_score: 30,
             safe: false,
+            protection_level: level.to_string(),
+            summary: "Refusing to scan symbolic link.".to_string(),
+            engines_used: vec!["Offline Deep Scan".to_string()],
+            checks_run: Vec::new(),
+            duration_ms: 0,
+            truncated: false,
+            total_findings: 1,
             findings: vec![SecurityFinding {
                 file: path
                     .file_name()
                     .map(|s| s.to_string_lossy().to_string())
                     .unwrap_or_default(),
                 severity: "high".to_string(),
+                category: "extension".to_string(),
                 reason: "Symbolic link skipped by security scanner".to_string(),
             }],
+            sha256: String::new(),
             sha512: String::new(),
             signature_short: String::new(),
         };
     }
 
-    let targets = collect_files(path, 250);
+    let targets = collect_files(path, MAX_SCAN_FILES + 1);
+    let truncated_walk = targets.len() > MAX_SCAN_FILES;
+    let capped: Vec<PathBuf> = targets.into_iter().take(MAX_SCAN_FILES).collect();
     let base_root = if meta.is_dir() { Some(path) } else { None };
     scan_target_list(
-        &targets,
+        &capped,
         base_root,
         extra_blocked_exts,
         magic_scan,
-        strict,
+        level,
         compute_hash,
         Some(path),
         path.file_name()
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_default(),
         path.to_string_lossy().to_string(),
+        truncated_walk,
     )
+}
+
+pub fn scan_path_security_opts(
+    path: &Path,
+    extra_blocked_exts: &str,
+    magic_scan: bool,
+    strict: bool,
+    compute_hash: bool,
+) -> SecurityScanResult {
+    let lvl = if strict { "strict" } else { "normal" };
+    scan_path_security_level(path, extra_blocked_exts, magic_scan, lvl, compute_hash)
 }
 
 pub fn scan_path_security(

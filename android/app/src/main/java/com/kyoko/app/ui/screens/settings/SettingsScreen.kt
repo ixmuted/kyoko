@@ -354,6 +354,7 @@ fun SettingsScreen(
                     )
                     SettingsSubPage.SECURITY -> SettingsSecurityPage(
                         settings = settings,
+                        advancedMode = advancedMode,
                         onUpdate = onUpdate,
                         onExportE2ee = onExportE2ee,
                         onImportE2ee = onImportE2ee,

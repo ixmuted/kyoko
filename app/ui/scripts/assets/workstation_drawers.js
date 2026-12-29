@@ -74,6 +74,106 @@
 
   /* ---------- Tabbed Inspect Slide-Over Drawer (Hosts the 8 Relocated Power Actions) ---------- */
   var inspId = null, inspSeq = 0, inspFiles = [], inspInitSel = {}, inspTr = [], inspTab = 'overview', inspData = null, inspScan = null;
+  var inspScanMap = Object.create(null), inspScanOpen = Object.create(null), inspScanPoll = null;
+  function _scanBadgeInfo(sr) {
+    var risk = String((sr && sr.risk) || 'clean').toLowerCase();
+    if (risk === 'high') return { cls: 'bad', card: 'is-high', lbl: 'High risk', bar: 'high' };
+    if (risk === 'medium') return { cls: 'warn', card: 'is-warn', lbl: 'Caution', bar: 'medium' };
+    if (risk === 'low') return { cls: 'info', card: 'is-warn', lbl: 'Minor notes', bar: '' };
+    return { cls: 'success', card: 'is-clean', lbl: 'Clean', bar: '' };
+  }
+  function _renderScanBlock(id) {
+    var entry = inspScanMap[id];
+    if (!entry) return '';
+    if (entry.status === 'running') {
+      var secs = Math.max(0, Math.round((Date.now() - (entry.startedAt || Date.now())) / 1000));
+      return '<div class="insp-scan-pulse"><span class="insp-scan-dot" aria-hidden="true"></span>' +
+        '<div style="min-width:0"><div style="font-size:13px;font-weight:600;color:var(--ink-primary)">Scanning files in background\u2026</div>' +
+        '<div class="text-muted" style="font-size:12px">You can close this drawer and return anytime. Running ' + secs + 's</div></div></div>';
+    }
+    var sr = entry.result;
+    if (!sr || !sr.ok) {
+      return '<div class="insp-scan-card is-high"><div class="insp-scan-head"><span class="badge bad">Scan failed</span></div>' +
+        '<div class="insp-scan-summary">' + esc((sr && sr.error) || 'Could not scan files.') + '</div></div>';
+    }
+    var bi = _scanBadgeInfo(sr);
+    var score = Math.max(0, Math.min(100, Number(sr.risk_score != null ? sr.risk_score : (sr.safe ? 0 : 40))));
+    var lvlRaw = String(sr.protection_level || 'normal').toLowerCase();
+    var lvlLbl = lvlRaw === 'off' ? 'Off' : (lvlRaw === 'strict' ? 'Strict' : 'Normal');
+    var durTxt = sr.duration_ms != null ? (Number(sr.duration_ms) >= 1000 ? (Number(sr.duration_ms) / 1000).toFixed(1) + 's' : Number(sr.duration_ms) + 'ms') : '';
+    var engines = Array.isArray(sr.engines_used) && sr.engines_used.length ? sr.engines_used : ['Offline analyzer'];
+    var checks = Array.isArray(sr.checks_run) ? sr.checks_run : [];
+    var finds = Array.isArray(sr.findings) ? sr.findings : [];
+    var totalFinds = Number(sr.total_findings != null ? sr.total_findings : finds.length);
+    var summaryTxt = sr.summary || (sr.safe ? 'No threats found across ' + (sr.files_scanned || 0) + ' file(s).' : totalFinds + ' finding(s) require review.');
+    var isOpen = !!inspScanOpen[id];
+    var findsHtml = finds.length ? finds.map(function (x) {
+      var sev = String((x && x.severity) || 'medium').toLowerCase();
+      var pill = sev === 'high' ? 'bad' : (sev === 'medium' ? 'warn' : 'info');
+      var cat = x && x.category ? '<span class="insp-chip">' + esc(x.category) + '</span>' : '';
+      return '<div class="insp-finding sev-' + esc(sev) + '"><div class="insp-finding-top"><span class="insp-finding-file">' + esc((x && x.file) || 'item') + '</span><span class="badge ' + pill + '">' + esc(sev) + '</span>' + cat + '</div><div class="insp-finding-reason">' + esc((x && x.reason) || '') + '</div></div>';
+    }).join('') : '<div class="text-muted" style="font-size:12.5px">No suspicious indicators found.</div>';
+    var truncHtml = sr.truncated ? '<div class="insp-trunc-note">Scan stopped at the safety limit (10,000 files or 45s budget). Showing ' + (sr.files_scanned || 0) + ' scanned file(s)' + (totalFinds > finds.length ? ' and ' + finds.length + ' of ' + totalFinds + ' findings.' : '.') + '</div>' : '';
+    var checksHtml = checks.length ? '<div><div class="text-muted" style="font-size:11.5px;margin-bottom:5px">Checks run</div><div class="insp-chip-row">' + checks.map(function (c) { return '<span class="insp-chip">' + esc(c) + '</span>'; }).join('') + '</div></div>' : '';
+    var hashBlock = '';
+    if (sr.sha256 || sr.sha512) {
+      hashBlock = '<div class="field"><label>File digests (SHA-256 / SHA-512)</label>' +
+        (sr.sha256 ? '<div class="hash" title="SHA-256">' + esc(sr.sha256) + '</div>' : '') +
+        (sr.sha512 ? '<div class="hash" title="SHA-512">' + esc(sr.sha512) + '</div>' : '') +
+        '<div class="insp-hash-btns">' +
+        (sr.sha256 ? '<button class="btn sm" type="button" data-copy="' + esc(sr.sha256) + '">' + I('copy', 13) + '<span>Copy SHA-256</span></button>' : '') +
+        (sr.sha512 ? '<button class="btn sm" type="button" data-copy="' + esc(sr.sha512) + '">' + I('copy', 13) + '<span>Copy SHA-512</span></button>' : '') +
+        '</div></div>';
+    }
+    return '<div class="insp-scan-fade"><div class="insp-scan-card ' + bi.card + '">' +
+      '<div class="insp-scan-head"><span class="badge ' + bi.cls + '">' + esc(bi.lbl) + '</span><span class="mono" style="font-size:12px;color:var(--ink-muted)">Score ' + score + '/100 \u00b7 ' + esc(lvlLbl) + '</span></div>' +
+      '<div class="insp-scan-summary">' + esc(summaryTxt) + '</div>' +
+      '<div class="insp-scan-meta"><span>' + (sr.files_scanned || 0) + ' file(s)</span><span>' + esc(engines.join(', ')) + '</span>' + (durTxt ? '<span>' + esc(durTxt) + '</span>' : '') + '</div>' +
+      '<button type="button" class="insp-analysis-toggle" data-scan-toggle="' + esc(id) + '" aria-expanded="' + (isOpen ? 'true' : 'false') + '"><span>View analysis (' + totalFinds + ')</span><span class="insp-analysis-chev">' + I('chevron-down', 15) + '</span></button>' +
+      '<div class="insp-analysis-wrap' + (isOpen ? ' is-open' : '') + '" data-scan-panel="' + esc(id) + '"><div class="insp-analysis-inner"><div class="insp-analysis-pad">' +
+      '<div class="insp-risk-meter"><div class="insp-scan-head" style="font-size:12px"><span class="text-muted">Risk score</span><span class="mono">' + score + ' / 100</span></div><div class="insp-risk-track"><div class="insp-risk-fill ' + bi.bar + '" style="width:' + score + '%"></div></div></div>' +
+      truncHtml + checksHtml + findsHtml + hashBlock +
+      '</div></div></div></div></div>';
+  }
+  function _paintScanOut(id) {
+    if (inspId !== id || inspTab !== 'actions') return;
+    var out = el('iScanOut');
+    if (out) out.innerHTML = _renderScanBlock(id);
+    var sBtn = el('insp') && el('insp').querySelector('[data-i="scan"]');
+    var running = !!(inspScanMap[id] && inspScanMap[id].status === 'running');
+    if (sBtn) { sBtn.disabled = running; sBtn.classList.toggle('is-busy', running); var sp = sBtn.querySelector('span'); if (sp) sp.textContent = running ? 'Scanning\u2026' : 'Run scan'; }
+  }
+  function _ensureScanPoller() {
+    if (inspScanPoll) return;
+    inspScanPoll = setInterval(async function () {
+      var activeIds = Object.keys(inspScanMap).filter(function (k) { return inspScanMap[k] && inspScanMap[k].status === 'running'; });
+      if (!activeIds.length) { clearInterval(inspScanPoll); inspScanPoll = null; return; }
+      for (var i = 0; i < activeIds.length; i++) {
+        var sid = activeIds[i];
+        try {
+          var stRes = await act('get_scan_status', { job_id: sid });
+          if (stRes && stRes.ok && (stRes.status === 'done' || stRes.status === 'error')) {
+            inspScanMap[sid] = { status: stRes.status, result: stRes.result, startedAt: inspScanMap[sid].startedAt };
+            if (sid === inspId) inspScan = stRes.result;
+            _paintScanOut(sid);
+          } else if (inspId === sid) {
+            _paintScanOut(sid);
+          }
+        } catch (e) {}
+      }
+    }, 900);
+  }
+  async function _syncScanStatusForJob(id) {
+    try {
+      var stRes = await act('get_scan_status', { job_id: id });
+      if (stRes && stRes.ok && stRes.status && stRes.status !== 'idle') {
+        inspScanMap[id] = { status: stRes.status, result: stRes.result, startedAt: (stRes.started_at ? stRes.started_at * 1000 : Date.now()) };
+        if (stRes.status === 'running') _ensureScanPoller();
+        if (stRes.result && id === inspId) inspScan = stRes.result;
+        _paintScanOut(id);
+      }
+    } catch (e) {}
+  }
   function isPhoneInsp() { return !!(window.matchMedia && window.matchMedia('(max-width: 899px)').matches); }
   function syncInspHead() {
     var head = el('insp') && el('insp').querySelector('.drawer-head'); if (!head) return;
@@ -90,12 +190,13 @@
   }
   async function openInspector(id) {
     var d = el('insp'), seq = ++inspSeq;
-    inspId = id; inspTab = isPhoneInsp() ? 'menu' : 'overview'; inspScan = null; inspInitSel = {};
+    inspId = id; inspTab = isPhoneInsp() ? 'menu' : 'overview'; inspScan = (inspScanMap[id] && inspScanMap[id].result) || null; inspInitSel = {};
     if (d && isPhoneInsp()) {
       d.setAttribute('data-insp-mode', 'menu');
       if (window.KYOKO_UI && KYOKO_UI.attachInspectSheet) KYOKO_UI.attachInspectSheet(d, function () { closeDrawers(false); });
     }
     showDrawer('insp', 'Transfer details', skelHtml());
+    _syncScanStatusForJob(id);
     var r = await act('get_details', { job_id: id });
     if (seq !== inspSeq || inspId !== id) return;
     if (!r.ok) { el('insp').querySelector('.drawer-body').innerHTML = '<div class="empty">' + esc(r.error || 'Not found') + '</div>'; return; }
@@ -155,16 +256,9 @@
         '<div id="iTr" style="max-height:240px;overflow-y:auto"></div>' +
         '<div class="field" style="padding-top:10px;border-top:1px solid var(--border-hairline)"><textarea id="iAddTr" class="input mono" rows="2" placeholder="Tracker URLs, one per line"></textarea><button class="btn" data-i="addtr" type="button" style="align-self:flex-start">' + I('plus', 15) + '<span>Add trackers</span></button></div></div>';
     } else {
-      var scanHtml = '';
-      if (inspScan) {
-        var safe = !!inspScan.safe;
-        var finds = (inspScan.findings || []).map(function (x) { return '<div class="insp-finding"><div class="insp-finding-file">' + esc(x.file) + '</div><div class="insp-finding-reason">' + esc(x.reason) + '</div></div>'; }).join('');
-        scanHtml = '<div class="insp-row"><span>Verdict</span><span class="badge ' + (safe ? 'success' : 'bad') + '">' + (safe ? 'Clean' : 'Risk: ' + esc(inspScan.risk || 'warning')) + '</span></div>' +
-          '<div class="insp-row"><span>Files scanned</span><span class="mono">' + (inspScan.files_scanned || 0) + '</span></div>' +
-          '<div class="field"><label>SHA-512</label><div class="hash">' + esc(inspScan.sha512 || '--') + '</div>' +
-          (inspScan.sha512 ? '<button class="btn" type="button" data-copy="' + esc(inspScan.sha512) + '">' + I('copy', 15) + '<span>Copy SHA-512</span></button>' : '') + '</div>' +
-          (finds || '<div class="text-muted" style="font-size:12.5px">No suspicious files detected.</div>');
-      }
+      var scanEntry = inspScanMap[inspId];
+      var scanRunning = !!(scanEntry && scanEntry.status === 'running');
+      var scanHtml = _renderScanBlock(inspId);
       var advMode = false;
       try { advMode = localStorage.getItem('kyoko-settings-mode') === 'advanced'; } catch (e) {}
       var stLow = String(j.status || '').toLowerCase();
@@ -192,7 +286,7 @@
       content = '<div class="insp-pane stack" style="gap:12px">' +
         '<div class="insp-act-card"><div class="row-title">Queue order</div><div class="row-desc">Adjust priority in the active download queue.</div><div class="insp-act-grid"><button class="btn" data-i="move_up" type="button"' + (canMoveUp ? '' : ' disabled') + '>' + I('arrow-up', 15) + '<span>Move up</span></button><button class="btn" data-i="move_down" type="button"' + (canMoveDown ? '' : ' disabled') + '>' + I('arrow-down', 15) + '<span>Move down</span></button></div></div>' +
         '<div class="insp-act-card"><div class="row-title">Engine override</div><div class="row-desc">Bypass queue limits or re-verify downloaded pieces.</div><div class="insp-act-grid"><button class="btn" data-i="force_start" type="button"' + (canForceStart ? '' : ' disabled') + '>' + I('force-start', 15) + '<span>Force start</span></button><button class="btn" data-i="recheck" type="button"' + (canRecheck ? '' : ' disabled') + '>' + I('refresh-cw', 15) + '<span>' + (isChecking ? 'Rechecking\u2026' : 'Recheck') + '</span></button></div></div>' +
-        '<div class="insp-act-card"><div class="row-title">Safety scan (SHA-512)</div><div class="row-desc">Scan files for suspicious extensions &amp; headers.</div><div class="insp-act-grid single"><button class="btn primary" data-i="scan" type="button">' + I('scan-search', 15) + '<span>Run scan</span></button></div></div>' +
+        '<div class="insp-act-card"><div class="row-title">Safety scan (Offline + SHA-256/512)</div><div class="row-desc">Inspect up to 10,000 files for disguised binaries, macros, PDF exploits, APK risks, scripts, and zip bombs.</div><div class="insp-act-grid single"><button class="btn primary' + (scanRunning ? ' is-busy' : '') + '" data-i="scan" type="button"' + (scanRunning ? ' disabled' : '') + '>' + I('scan-search', 15) + '<span>' + (scanRunning ? 'Scanning\u2026' : 'Run scan') + '</span></button></div></div>' +
         advControlsHtml +
         '<div id="iScanOut" class="stack" style="gap:8px">' + scanHtml + '</div></div>';
     }
@@ -242,23 +336,17 @@
     if (a === 'super_seed') { var ss = await run('toggle_super_seeding', id); if (ss.ok) { toast('Super-seeding ' + (ss.super_seeding ? 'ON' : 'OFF'), 'success'); renderInspBody(); } else toast(ss.error || 'Unavailable', 'error'); return; }
     if (a === 'eng_stats') { var es = await act('engine_stats', {}); var o = el('iEngOut'); if (es.ok && es.stats && o) { var st = es.stats; o.textContent = 'Engine: ' + (st.engine || 'aria2') + (st.dht_nodes != null ? ' · DHT nodes: ' + st.dht_nodes : '') + (st.has_incoming_connections != null ? ' · Incoming: ' + (st.has_incoming_connections ? 'Open' : 'Firewalled') : ''); } return; }
     if (a === 'scan') {
-      var sBtn = el('insp') && el('insp').querySelector('[data-i="scan"]');
-      if (sBtn) { sBtn.disabled = true; sBtn.classList.add('is-busy'); }
-      toast('Scanning\u2026'); var sr = await act('scan_item', { job_id: id });
-      if (sBtn) { sBtn.disabled = false; sBtn.classList.remove('is-busy'); }
-      if (!sr.ok) { toast(sr.error || 'Scan failed', 'error'); return; }
-      inspScan = sr; inspTab = 'actions';
-      var out = el('iScanOut');
-      if (out) {
-        var safe = !!sr.safe;
-        var finds = (sr.findings || []).map(function (x) { return '<div class="insp-finding"><div class="insp-finding-file">' + esc(x.file) + '</div><div class="insp-finding-reason">' + esc(x.reason) + '</div></div>'; }).join('');
-        out.innerHTML = '<div class="insp-scan-fade">' +
-          '<div class="insp-row"><span>Verdict</span><span class="badge ' + (safe ? 'success' : 'bad') + '">' + (safe ? 'Clean' : 'Risk: ' + esc(sr.risk || 'warning')) + '</span></div>' +
-          '<div class="insp-row"><span>Files scanned</span><span class="mono">' + (sr.files_scanned || 0) + '</span></div>' +
-          '<div class="field"><label>SHA-512</label><div class="hash">' + esc(sr.sha512 || '--') + '</div>' +
-          (sr.sha512 ? '<button class="btn" type="button" data-copy="' + esc(sr.sha512) + '">' + I('copy', 15) + '<span>Copy SHA-512</span></button>' : '') + '</div>' +
-          (finds || '<div class="text-muted" style="font-size:12.5px">No suspicious files detected.</div>') + '</div>';
-      } else renderInspBody();
+      inspScanMap[id] = { status: 'running', startedAt: Date.now(), result: null };
+      inspTab = 'actions';
+      _paintScanOut(id);
+      var sr = await act('start_scan', { job_id: id });
+      if (!sr || !sr.ok) {
+        inspScanMap[id] = { status: 'error', startedAt: Date.now(), result: sr || { ok: false, error: 'Could not start scan' } };
+        _paintScanOut(id);
+        toast((sr && sr.error) || 'Scan failed to start', 'error');
+        return;
+      }
+      _ensureScanPoller();
       return;
     }
     if (a === 'all' || a === 'none') {
@@ -283,6 +371,16 @@
 
   /* ---------- Event Wiring (Null-Safe for Colab) ---------- */
   document.addEventListener('click', function (e) {
+    var stg = e.target.closest('[data-scan-toggle]');
+    if (stg) {
+      var sid = stg.dataset.scanToggle;
+      var openNow = !inspScanOpen[sid];
+      inspScanOpen[sid] = openNow;
+      stg.setAttribute('aria-expanded', openNow ? 'true' : 'false');
+      var pnl = document.querySelector('[data-scan-panel="' + sid.replace(/"/g, '\\"') + '"]');
+      if (pnl) pnl.classList.toggle('is-open', openNow);
+      return;
+    }
     var t = e.target.closest('[data-job],[data-inspect],[data-kebab],[data-add-idx],[data-bm-idx],[data-sr-copy],[data-use-src],[data-rm-src],[data-i],[data-itab],[data-iback],[data-tab]');
     if (!t) return;
     if (t.dataset.rmSrc) { e.stopPropagation(); act('remove_custom_search', { id: t.dataset.rmSrc }).then(function (r) { if (r.state) apply(r.state); toast(r && r.ok ? 'Source removed' : ((r && r.error) || 'Failed to remove source'), r && r.ok ? 'success' : 'error'); }); return; }

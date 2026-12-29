@@ -3,7 +3,7 @@ package com.kyoko.app.ui.screens.settings
 import java.net.URI
 
 internal object SettingsValidators {
-    private val SPEED_HUMAN_RE = Regex("^([1-9]\\d*)\\s*(KB/S|MB/S|KB|MB|K|M)$")
+    private val SPEED_HUMAN_RE = Regex("^([1-9]\\d*)\\s*(KB/S|MB/S|GB/S|KB|MB|GB|K|M|G)$")
     private val SIZE_HUMAN_RE = Regex("^([1-9]\\d*)\\s*(MB|GB|TB|M|G|T)$")
     private val EXT_TOKEN_RE = Regex("^[a-z0-9]{1,15}$")
     private val PROXY_SCHEMES = setOf("http", "https", "socks4", "socks4a", "socks5", "socks5h")
@@ -13,7 +13,11 @@ internal object SettingsValidators {
         if (cleaned.isEmpty() || cleaned == "0" || cleaned == "OFF") return "0"
         val m = SPEED_HUMAN_RE.matchEntire(cleaned) ?: return raw.trim()
         val num = m.groupValues[1]
-        val unit = if (m.groupValues[2].startsWith("K")) "KB/s" else "MB/s"
+        val unit = when (m.groupValues[2].first()) {
+            'K' -> "KB/s"
+            'G' -> "GB/s"
+            else -> "MB/s"
+        }
         return "$num $unit"
     }
 
@@ -74,7 +78,16 @@ internal object SettingsValidators {
             return "0"
         }
         val m = SPEED_HUMAN_RE.matchEntire(cleaned) ?: return null
-        return "${m.groupValues[1]}${m.groupValues[2].first()}"
+        val num = m.groupValues[1].toLongOrNull() ?: return null
+        val unitChar = m.groupValues[2].first()
+        val mult = when (unitChar) {
+            'K' -> 1024L
+            'G' -> 1024L * 1024L * 1024L
+            else -> 1024L * 1024L
+        }
+        val bps = try { Math.multiplyExact(num, mult) } catch (_: ArithmeticException) { return null }
+        val maxBps = 10L * 1024L * 1024L * 1024L
+        return if (bps in 1L..maxBps) "${num}${unitChar}" else null
     }
 
     fun parseParallelDownloads(raw: String): Int? {

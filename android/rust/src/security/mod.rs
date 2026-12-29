@@ -1,4 +1,5 @@
 pub mod at_rest;
+pub mod deep_inspect;
 pub mod log_hygiene;
 pub mod scanner;
 pub mod ssrf;

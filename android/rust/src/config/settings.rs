@@ -146,6 +146,12 @@ pub struct AppSettings {
     pub security_protection_level: String,
     pub malware_guard: bool,
     pub malware_magic_scan: bool,
+    #[serde(default)]
+    pub online_hash_reputation: bool,
+    #[serde(default)]
+    pub virustotal_api_key: String,
+    #[serde(default)]
+    pub malwarebazaar_api_key: String,
     pub auto_update_check: bool,
 
     pub categories: Vec<String>,
@@ -234,6 +240,9 @@ impl Default for AppSettings {
             security_protection_level: "normal".to_string(),
             malware_guard: true,
             malware_magic_scan: true,
+            online_hash_reputation: false,
+            virustotal_api_key: String::new(),
+            malwarebazaar_api_key: String::new(),
             auto_update_check: true,
             categories: Vec::new(),
             auto_cat_rules: Vec::new(),
@@ -296,30 +305,40 @@ impl AppSettings {
             if s == "0" {
                 return s;
             }
-            let (num_part, suffix): (&str, &str) = if let Some(n) = s.strip_suffix("GB/S") {
-                (n.trim(), "GB/S")
+            let (num_part, suffix, mult): (&str, &str, u64) = if let Some(n) = s.strip_suffix("GB/S") {
+                (n.trim(), "GB/S", 1024 * 1024 * 1024)
             } else if let Some(n) = s.strip_suffix("MB/S") {
-                (n.trim(), "MB/S")
+                (n.trim(), "MB/S", 1024 * 1024)
             } else if let Some(n) = s.strip_suffix("KB/S") {
-                (n.trim(), "KB/S")
+                (n.trim(), "KB/S", 1024)
+            } else if let Some(n) = s.strip_suffix("GB") {
+                (n.trim(), "G", 1024 * 1024 * 1024)
+            } else if let Some(n) = s.strip_suffix("MB") {
+                (n.trim(), "M", 1024 * 1024)
+            } else if let Some(n) = s.strip_suffix("KB") {
+                (n.trim(), "K", 1024)
             } else if let Some(n) = s.strip_suffix('G') {
-                (n.trim(), "G")
+                (n.trim(), "G", 1024 * 1024 * 1024)
             } else if let Some(n) = s.strip_suffix('M') {
-                (n.trim(), "M")
+                (n.trim(), "M", 1024 * 1024)
             } else if let Some(n) = s.strip_suffix('K') {
-                (n.trim(), "K")
+                (n.trim(), "K", 1024)
             } else if let Some(n) = s.strip_suffix('B') {
-                (n.trim(), "B")
+                (n.trim(), "B", 1)
             } else {
-                ("", "")
+                ("", "", 0)
             };
+            const MAX_BPS: u64 = 10 * 1024 * 1024 * 1024;
             if !suffix.is_empty()
                 && !num_part.is_empty()
                 && !num_part.starts_with('0')
                 && num_part.bytes().all(|b| b.is_ascii_digit())
-                && num_part.parse::<u64>().is_ok()
             {
-                return format!("{num_part}{suffix}");
+                if let Ok(n) = num_part.parse::<u64>() {
+                    if n.checked_mul(mult).map(|b| b <= MAX_BPS).unwrap_or(false) {
+                        return format!("{num_part}{suffix}");
+                    }
+                }
             }
             fallback.to_string()
         }

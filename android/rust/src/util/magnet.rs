@@ -175,7 +175,7 @@ pub fn parse_speed_bytes(raw: &str) -> Option<u64> {
     if val < 0.0 || !val.is_finite() {
         return None;
     }
-    const MAX_SPEED_BPS: u64 = 5 * 1024 * 1024 * 1024; // 5 GB/s hard anti-overflow ceiling
+    const MAX_SPEED_BPS: u64 = 10 * 1024 * 1024 * 1024; // 10 GB/s hard anti-overflow ceiling
     let bps = val * (mult as f64);
     if !bps.is_finite() || bps >= (MAX_SPEED_BPS as f64) {
         return Some(MAX_SPEED_BPS);

@@ -605,6 +605,16 @@ class SettingsQueueMixin:
                                 toks.append(t)
                             clean_rules.append({"ext": ",".join(dict.fromkeys(toks)), "category": cat_raw})
                         nv = clean_rules
+                    elif key in ("virustotal_api_key", "malwarebazaar_api_key"):
+                        raw_key = str(val if val is not None else "").strip()
+                        if raw_key == "********":
+                            nv = str(s.get(key) or "")
+                        elif not raw_key:
+                            nv = ""
+                        elif len(raw_key) > 256 or any(ord(ch) < 33 or ord(ch) > 126 for ch in raw_key):
+                            return {"ok": False, "error": "Enter a valid API key with no spaces or control characters (max 256 chars)."}
+                        else:
+                            nv = raw_key
                     elif key == "user_agent":
                         raw_ua = str(val if val is not None else "")
                         if any(ord(ch) < 32 for ch in raw_ua):

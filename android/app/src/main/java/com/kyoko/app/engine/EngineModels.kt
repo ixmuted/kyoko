@@ -105,6 +105,9 @@ data class AppSettingsUi(
     val securityProtectionLevel: String = "normal",
     val malwareGuard: Boolean = true,
     val malwareMagicScan: Boolean = true,
+    val onlineHashReputation: Boolean = false,
+    val virustotalApiKey: String = "",
+    val malwarebazaarApiKey: String = "",
     val autoUpdateCheck: Boolean = true,
     val categories: List<String> = emptyList(),
     val autoCatRules: List<AutoCatRuleUi> = emptyList(),
@@ -306,6 +309,7 @@ data class SearchHistoryUi(
 data class SecurityFindingUi(
     val file: String,
     val severity: String,
+    val category: String = "",
     val reason: String,
 )
 
@@ -317,8 +321,17 @@ data class SecurityScanUi(
     val path: String = "",
     val filesScanned: Int = 0,
     val risk: String = "low",
+    val riskScore: Int = 0,
     val safe: Boolean = true,
+    val protectionLevel: String = "normal",
+    val summary: String = "",
+    val enginesUsed: List<String> = emptyList(),
+    val checksRun: List<String> = emptyList(),
+    val durationMs: Long = 0L,
+    val truncated: Boolean = false,
+    val totalFindings: Int = 0,
     val findings: List<SecurityFindingUi> = emptyList(),
+    val sha256: String = "",
     val sha512: String = "",
     val signatureShort: String = "",
 )

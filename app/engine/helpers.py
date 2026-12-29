@@ -854,18 +854,22 @@ def curated_trackers_csv(trackers_csv, extra=None, limit=32, https_only=False):
 
 
 _SIZE_LIMIT_HUMAN_RE = re.compile(r"^([1-9]\d*)\s*(MB|GB|TB|M|G|T)$")
-_SPEED_LIMIT_HUMAN_RE = re.compile(r"^([1-9]\d*)\s*(KB/S|MB/S|KB|MB|K|M)$")
+_SPEED_LIMIT_HUMAN_RE = re.compile(r"^([1-9]\d*)\s*(KB/S|MB/S|GB/S|KB|MB|GB|K|M|G)$")
 
 
 def normalize_speed_limit(raw, label="Speed limit"):
-    """Validate a speed limit string: '0' (unlimited) or positive KB/s / MB/s (e.g. 64 KB/s, 2 MB/s, 64K, 2M)."""
+    """Validate a speed limit string: '0' (unlimited) or positive KB/s, MB/s, GB/s up to 10 GB/s."""
+    from app.core.guards import MAX_SPEED_BPS
     s = str(raw if raw is not None else "0").strip().upper()
     if s in ("", "0", "OFF", "NONE", "UNLIMITED", "NO LIMIT"):
         return "0"
     m = _SPEED_LIMIT_HUMAN_RE.match(s)
     if not m:
-        raise ValueError(f"Invalid {label}: use 0 (Off) or a speed like 64 KB/s, 512 KB/s, 2 MB/s, or 10 MB/s.")
+        raise ValueError(f"Invalid {label}: use 0 (Off) or a speed like 64 KB/s, 2 MB/s, or 10 GB/s.")
     num, unit = m.group(1), m.group(2)[0]
+    mult = {"K": 1024, "M": 1024 ** 2, "G": 1024 ** 3}[unit]
+    if int(num) * mult > MAX_SPEED_BPS:
+        raise ValueError(f"{label} cannot exceed 10 GB/s.")
     return f"{num}{unit}"
 
 
