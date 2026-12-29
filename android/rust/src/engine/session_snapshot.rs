@@ -127,7 +127,7 @@ impl KyokoEngine {
                                 .unwrap_or(false);
                             if missing {
                                 missing_reverify_ids.push(jm.id.clone());
-                                note = "Missing file(s) detected — rechecking & re-downloading missing parts.".to_string();
+                                note = "Missing files detected — verifying and restoring".to_string();
                             }
                         }
                     }
@@ -336,7 +336,7 @@ impl KyokoEngine {
         for id in missing_reverify_ids {
             let _ = self.reverify_job_from_disk(
                 &id,
-                Some("Missing file(s) detected — rechecking & re-downloading missing parts."),
+                Some("Missing files detected — verifying and restoring"),
             );
         }
         snap
@@ -358,7 +358,7 @@ impl KyokoEngine {
 
         if should_pause {
             self.paused_by_battery.store(true, Ordering::Relaxed);
-            let note = format!("Paused: low battery ({clamped}% \u{2264} {threshold}%)");
+            let note = format!("Paused — low battery ({clamped}%)");
             let ids: Vec<usize> = {
                 let mut jobs = self.jobs.write();
                 let mut out = Vec::new();
@@ -402,7 +402,8 @@ impl KyokoEngine {
                 j.battery_override = false;
                 if j.paused_by_battery && !j.user_paused && !j.malware_detected {
                     j.paused_by_battery = false;
-                    if j.last_note.starts_with("Paused: low battery")
+                    if j.last_note.starts_with("Paused — low battery")
+                        || j.last_note.starts_with("Paused: low battery")
                         || j.last_note.starts_with("Queued (paused): low battery")
                     {
                         j.last_note.clear();

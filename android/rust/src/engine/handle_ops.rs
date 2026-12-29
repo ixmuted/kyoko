@@ -68,9 +68,8 @@ impl KyokoEngine {
         let paused = user_start_paused || bat_paused;
         let bat_note = if bat_paused {
             format!(
-                "Queued (paused): low battery ({}% \u{2264} {}%)",
-                self.battery_level.load(std::sync::atomic::Ordering::Relaxed),
-                cfg.min_battery_percent
+                "Paused — low battery ({}%)",
+                self.battery_level.load(std::sync::atomic::Ordering::Relaxed)
             )
         } else {
             String::new()
@@ -426,7 +425,7 @@ impl KyokoEngine {
         }
         let mut out = ActionResult::success(if bat_paused {
             format!(
-                "Queued {added} paused (low battery {}%) — will start when charged",
+                "Queued {added} (paused — low battery {}%)",
                 self.battery_level.load(std::sync::atomic::Ordering::Relaxed)
             )
         } else if skipped > 0 {
@@ -461,7 +460,7 @@ impl KyokoEngine {
             .find(|j| j.id == job_id)
             .and_then(|j| j.rqbit_id);
         let (Some(sess), Some(id)) = (self.session.read().clone(), tid) else {
-            return ActionResult::fail("Transfer handle not found.");
+            return ActionResult::fail("Transfer not found.");
         };
         if let Some(handle) = sess.get(id.into()) {
             if !matches!(handle.stats().state, librqbit::TorrentStatsState::Paused) {
@@ -477,7 +476,7 @@ impl KyokoEngine {
             self.persist_queue();
             return ActionResult::success("Paused");
         }
-        ActionResult::fail("Transfer handle unavailable.")
+        ActionResult::fail("Transfer is temporarily unavailable.")
     }
 
     pub fn resume_job(&self, job_id: &str) -> ActionResult {
@@ -499,7 +498,7 @@ impl KyokoEngine {
             .find(|j| j.id == job_id)
             .and_then(|j| j.rqbit_id);
         let (Some(sess), Some(id)) = (self.session.read().clone(), tid) else {
-            return ActionResult::fail("Transfer handle not found.");
+            return ActionResult::fail("Transfer not found.");
         };
         if let Some(handle) = sess.get(id.into()) {
             if let Err(e) = self.runtime.block_on(sess.unpause(&handle)) {
@@ -509,7 +508,8 @@ impl KyokoEngine {
                 jm.user_paused = false;
                 jm.paused_by_battery = false;
                 jm.battery_override = low_bat;
-                if jm.last_note.starts_with("Paused: low battery")
+                if jm.last_note.starts_with("Paused — low battery")
+                    || jm.last_note.starts_with("Paused: low battery")
                     || jm.last_note.starts_with("Queued (paused): low battery")
                 {
                     jm.last_note.clear();
@@ -518,7 +518,7 @@ impl KyokoEngine {
             self.persist_queue();
             return ActionResult::success("Resumed");
         }
-        ActionResult::fail("Transfer handle unavailable.")
+        ActionResult::fail("Transfer is temporarily unavailable.")
     }
 
     pub fn pause_all(&self) -> ActionResult {
@@ -751,7 +751,8 @@ impl KyokoEngine {
             jm.user_paused = false;
             jm.paused_by_battery = false;
             jm.battery_override = low_bat;
-            if jm.last_note.starts_with("Paused: low battery")
+            if jm.last_note.starts_with("Paused — low battery")
+                || jm.last_note.starts_with("Paused: low battery")
                 || jm.last_note.starts_with("Queued (paused): low battery")
             {
                 jm.last_note.clear();
@@ -779,10 +780,10 @@ impl KyokoEngine {
             return ActionResult::fail("BitTorrent session unavailable.");
         };
         let Some(tid) = meta.rqbit_id else {
-            return ActionResult::fail("Transfer handle unavailable.");
+            return ActionResult::fail("Transfer is temporarily unavailable.");
         };
         let Some(mgr) = sess.get(tid.into()) else {
-            return ActionResult::fail("Transfer handle unavailable.");
+            return ActionResult::fail("Transfer is temporarily unavailable.");
         };
         let torrent_bytes = mgr.with_metadata(|m| m.torrent_bytes.clone()).ok();
         let only_files = mgr.only_files();
@@ -848,7 +849,7 @@ impl KyokoEngine {
                     );
                     return ActionResult::success("Piece recheck triggered");
                 }
-                ActionResult::fail("Unable to re-mount transfer for verification.")
+                ActionResult::fail("Unable to start file verification.")
             }
             Err(e) => ActionResult::fail(format!("Recheck re-add failed: {e}")),
         }
@@ -879,7 +880,7 @@ impl KyokoEngine {
                 }
             }
         }
-        ActionResult::fail("Transfer handle unavailable.")
+        ActionResult::fail("Transfer is temporarily unavailable.")
     }
 
     pub fn toggle_super_seeding(&self, job_id: &str) -> ActionResult {

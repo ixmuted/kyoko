@@ -78,7 +78,7 @@ fun SettingsInfoPage() {
                 "Ephemeral mode" to "Keeps searches, logs, and session traces in memory only without writing them to disk, and redacts transfer names in notifications and widgets. It does not conceal traffic from the swarm.",
                 "Notifications & clipboard" to "Transfer notifications use private lock-screen visibility to redact torrent names. Copied magnets, hashes, and sensitive settings are marked sensitive on supported Android versions.",
                 "Permissions" to "Network and foreground service keep transfers running; notifications show progress; storage access saves downloads. File sharing is scoped strictly to Kyoko download and torrent directories.",
-                "Panic wipe & deletion" to "Panic wipe clears history, searches, uploads, logs, queue state, fastresume data, temporary ZIPs, and staging files. Active downloaded files remain unless you explicitly clear them.",
+                "Panic wipe & deletion" to "Panic wipe clears history, searches, uploads, logs, queue state, resume data, temporary ZIPs, and staging files. Active downloaded files remain unless you explicitly clear them.",
             )
             else -> listOf(
                 "Hardened transport & SSRF guards" to "External HTTP(S), RSS, and .torrent fetches enforce HTTPS where applicable, validate every redirect hop, block private/loopback/CGNAT/link-local IPs, pin resolved IPs to prevent DNS rebinding, and cap response sizes.",

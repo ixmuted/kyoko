@@ -121,7 +121,7 @@ impl KyokoEngine {
                     self.persist_queue();
                     ActionResult::success("Seeding started")
                 } else {
-                    ActionResult::fail("Unable to mount torrent for seeding.")
+                    ActionResult::fail("Unable to start seeding.")
                 }
             }
             Err(e) => ActionResult::fail(format!("Seed start failed: {e}")),
@@ -438,7 +438,7 @@ impl KyokoEngine {
             .find(|j| j.id == job_id)
             .and_then(|j| j.rqbit_id);
         let (Some(sess), Some(id)) = (self.session.read().clone(), tid) else {
-            return ActionResult::fail("Transfer handle unavailable.");
+            return ActionResult::fail("Transfer is temporarily unavailable.");
         };
         let Some(mgr) = sess.get(id.into()) else {
             return ActionResult::fail("Torrent not found.");
@@ -479,10 +479,10 @@ impl KyokoEngine {
             });
         }
         let (Some(sess), Some(tid)) = (self.session.read().clone(), meta.rqbit_id) else {
-            return ActionResult::fail("Transfer handle unavailable.");
+            return ActionResult::fail("Transfer is temporarily unavailable.");
         };
         let Some(handle) = sess.get(tid.into()) else {
-            return ActionResult::fail("Transfer handle unavailable.");
+            return ActionResult::fail("Transfer is temporarily unavailable.");
         };
         let Ok((private, bytes)) =
             handle.with_metadata(|m| (m.info.info().private, m.torrent_bytes.clone()))

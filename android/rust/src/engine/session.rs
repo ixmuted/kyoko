@@ -527,9 +527,8 @@ impl KyokoEngine {
 
         let low_bat = self.is_low_battery(&cfg);
         let bat_note = format!(
-            "Paused: low battery ({}% \u{2264} {}%)",
-            self.battery_level.load(Ordering::Relaxed),
-            cfg.min_battery_percent
+            "Paused — low battery ({}%)",
+            self.battery_level.load(Ordering::Relaxed)
         );
         let mut new_jobs = Vec::new();
         for (tid, ih, opt_name, out_dir) in existing_torrents {
