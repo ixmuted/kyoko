@@ -68,7 +68,7 @@ impl KyokoEngine {
         let paused = user_start_paused || bat_paused;
         let bat_note = if bat_paused {
             format!(
-                "Paused — low battery ({}%)",
+                "Paused: low battery ({}%)",
                 self.battery_level.load(std::sync::atomic::Ordering::Relaxed)
             )
         } else {
@@ -262,7 +262,7 @@ impl KyokoEngine {
                                 }
                             }
                             last_err = Some(
-                                "Timed out fetching torrent metadata — no peers or seeders found."
+                                "Timed out fetching torrent metadata. No peers or seeders found."
                                     .to_string(),
                             );
                             self.log(
@@ -425,7 +425,7 @@ impl KyokoEngine {
         }
         let mut out = ActionResult::success(if bat_paused {
             format!(
-                "Queued {added} (paused — low battery {}%)",
+                "Queued {added} paused (low battery {}%)",
                 self.battery_level.load(std::sync::atomic::Ordering::Relaxed)
             )
         } else if skipped > 0 {
@@ -508,7 +508,7 @@ impl KyokoEngine {
                 jm.user_paused = false;
                 jm.paused_by_battery = false;
                 jm.battery_override = low_bat;
-                if jm.last_note.starts_with("Paused — low battery")
+                if jm.last_note.starts_with("Paused: low battery")
                     || jm.last_note.starts_with("Paused: low battery")
                     || jm.last_note.starts_with("Queued (paused): low battery")
                 {
@@ -751,7 +751,7 @@ impl KyokoEngine {
             jm.user_paused = false;
             jm.paused_by_battery = false;
             jm.battery_override = low_bat;
-            if jm.last_note.starts_with("Paused — low battery")
+            if jm.last_note.starts_with("Paused: low battery")
                 || jm.last_note.starts_with("Paused: low battery")
                 || jm.last_note.starts_with("Queued (paused): low battery")
             {

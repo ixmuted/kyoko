@@ -334,7 +334,7 @@ fun SearchTorrentsSheet(
                     }
                     .onFailure {
                         if (gen != searchGen) return@onFailure
-                        errorMsg = if (isOffline) "No internet connection — tap Retry to try again." else (it.message ?: "Unable to fetch feed.")
+                        errorMsg = if (isOffline) "No internet connection. Tap Retry to try again." else (it.message ?: "Unable to fetch feed.")
                     }
             } else {
                 // page = 0 signals Rust to bypass & refresh the query session cache
@@ -364,7 +364,7 @@ fun SearchTorrentsSheet(
                     }
                     .onFailure {
                         if (gen != searchGen) return@onFailure
-                        errorMsg = it.message ?: if (isOffline) "No internet connection — tap Retry to try again." else "Search unavailable."
+                        errorMsg = it.message ?: if (isOffline) "No internet connection. Tap Retry to try again." else "Search unavailable."
                     }
             }
             if (gen == searchGen && !keepSkeleton) {

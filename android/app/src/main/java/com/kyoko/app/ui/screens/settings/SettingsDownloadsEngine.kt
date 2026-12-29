@@ -48,6 +48,7 @@ import com.kyoko.app.ui.components.M3ETextField
 import com.kyoko.app.ui.components.M3EToggleRow
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
+import com.kyoko.app.util.Formatters
 import com.kyoko.app.util.PermissionHelper
 import com.kyoko.app.util.StorageRoots
 import java.io.File
@@ -196,8 +197,8 @@ fun SettingsStorageEnginePage(
                     Text("Download visibility", style = typo.cardTitle, color = palette.inkPrimary)
                     Text(
                         when (folderModeIdx) {
-                            0 -> "Public — Downloads/Kyoko, visible in Files & Gallery."
-                            1 -> "Private — inside Kyoko, hidden from other apps."
+                            0 -> "Public: Downloads/Kyoko, visible in Files & Gallery."
+                            1 -> "Private: inside Kyoko, hidden from other apps."
                             else -> "Custom download folder."
                         },
                         style = typo.caption,

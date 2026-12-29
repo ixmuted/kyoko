@@ -201,7 +201,7 @@ impl KyokoEngine {
                 let jdir = Path::new(&hist.job_dir);
                 if !jdir.exists() {
                     return ActionResult::fail(
-                        "Files were moved or deleted — use Add again to re-download.",
+                        "Files were moved or deleted. Use Add again to re-download.",
                     );
                 }
                 // Prefer the local .torrent manifest so published torrents can re-seed immediately even with 0 peers.
@@ -264,7 +264,7 @@ impl KyokoEngine {
                     || hist.category.eq_ignore_ascii_case("uploads")
                 {
                     return ActionResult::fail(
-                        "Original .torrent manifest was deleted — re-publish the file from Upload to seed again.",
+                        "Original .torrent manifest was deleted. Re-publish from Upload to seed again.",
                     );
                 }
                 let mag_trim = hist.magnet.trim();
@@ -310,7 +310,7 @@ impl KyokoEngine {
                                     }
                                 }
                                 return ActionResult::fail(
-                                    "Timed out fetching torrent metadata — no peers or seeders found.",
+                                    "Timed out fetching torrent metadata. No peers or seeders found.",
                                 );
                             }
                         };
@@ -385,7 +385,7 @@ impl KyokoEngine {
                     }
                 }
             }
-            return ActionResult::fail("Files not found on disk — re-add to seed.");
+            return ActionResult::fail("Files not found on disk. Re-add to seed.");
         };
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)

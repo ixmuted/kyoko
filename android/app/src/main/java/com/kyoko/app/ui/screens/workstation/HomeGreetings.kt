@@ -29,7 +29,7 @@ object HomeGreetings {
         "A fresh day starts here",
         "Wishing you a clear morning",
         "Coffee and clean transfers",
-        "Good morning — all quiet here",
+        "Good morning, all quiet here",
         "Light and steady this morning",
         "Here whenever you need a file",
         "Bright morning ahead",
@@ -46,7 +46,7 @@ object HomeGreetings {
         "Good afternoon",
         "Midday calm, ready to go",
         "Hope the day is treating you well",
-        "Afternoon — queue is clear",
+        "Afternoon, queue is clear",
         "Taking things smoothly today",
         "A quiet pause in the afternoon",
         "Halfway through the day",
@@ -59,7 +59,7 @@ object HomeGreetings {
         "Clean desk, empty queue",
         "An easy afternoon ahead",
         "Everything running quietly",
-        "Good afternoon — calm and ready",
+        "Good afternoon, calm and ready",
         "Just the essentials today",
     )
 
@@ -68,7 +68,7 @@ object HomeGreetings {
         "Winding down smoothly",
         "Hope today went well",
         "Calm evening ahead",
-        "Evening — ready when you are",
+        "Evening, ready when you are",
         "Time to relax a little",
         "Quiet evening, clear queue",
         "Settling in for the night",
@@ -76,11 +76,11 @@ object HomeGreetings {
         "All clear this evening",
         "Soft light, steady speeds",
         "Enjoy the slower pace",
-        "Good evening — take it easy",
+        "Good evening, take it easy",
         "A peaceful end to the day",
         "Queue is open for tonight",
         "Nothing waiting on you",
-        "Unwind — we'll handle the rest",
+        "Unwind, we'll handle the rest",
         "Evening calm, zero noise",
     )
 
@@ -112,7 +112,7 @@ object HomeGreetings {
     )
 
     private val Friday = listOf(
-        "Happy Friday — almost there",
+        "Happy Friday, almost there",
         "Friday calm feels good",
         "Winding down the week",
         "Weekend is around the corner",

@@ -382,7 +382,7 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                     ks_tripped_now = true;
                     core.kill_switch_tripped.store(true, Ordering::Relaxed);
                     guard_pause_reason = Some(
-                        "Proxy Kill-Switch: proxy unreachable — transfers paused".to_string(),
+                        "Proxy Kill-Switch: proxy unreachable. Transfers paused.".to_string(),
                     );
                 } else {
                     core.kill_switch_tripped.store(false, Ordering::Relaxed);
@@ -529,7 +529,7 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                         }
                         core.log(
                             "err",
-                            &format!("Malware detected — paused transfer: {reason}"),
+                            &format!("Malware detected. Transfer paused: {reason}"),
                         );
                     }
                 }

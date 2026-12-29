@@ -213,9 +213,9 @@ fun SettingsSecurityPage(
                     Text("Security protection level", style = typo.cardTitle, color = palette.inkPrimary)
                     Text(
                         text = when (settings.securityProtectionLevel.lowercase()) {
-                            "off" -> "Disabled — malware auto-pause and extra download checks are off"
-                            "strict" -> "Strict — also auto-pauses .exe/.apk/installers and encrypted ZIPs"
-                            else -> "Normal (default) — blocks disguised executables, lures, and spoofing"
+                            "off" -> "Disabled: malware auto-pause and extra download checks are off"
+                            "strict" -> "Strict: also auto-pauses .exe/.apk/installers and encrypted ZIPs"
+                            else -> "Normal (default): blocks disguised executables, lures, and spoofing"
                         },
                         style = typo.caption,
                         color = if (settings.securityProtectionLevel.equals("off", ignoreCase = true)) palette.statusDanger else palette.inkMuted,

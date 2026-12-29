@@ -527,7 +527,7 @@ impl KyokoEngine {
 
         let low_bat = self.is_low_battery(&cfg);
         let bat_note = format!(
-            "Paused — low battery ({}%)",
+            "Paused: low battery ({}%)",
             self.battery_level.load(Ordering::Relaxed)
         );
         let mut new_jobs = Vec::new();

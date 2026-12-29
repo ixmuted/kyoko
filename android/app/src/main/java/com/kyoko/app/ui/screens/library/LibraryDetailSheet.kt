@@ -167,7 +167,7 @@ fun LibraryDetailSheet(
                         color = palette.inkMuted,
                     )
                     if (isBookmarked) {
-                        Text("Saved bookmark — add it anytime to start downloading.", style = typo.caption, color = palette.inkMuted)
+                        Text("Saved bookmark. Add it anytime to start downloading.", style = typo.caption, color = palette.inkMuted)
                     } else if (!hasFiles) {
                         Text("Files were moved or deleted from the download folder.", style = typo.caption, color = palette.statusWarn)
                     }

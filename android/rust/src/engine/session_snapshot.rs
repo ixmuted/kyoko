@@ -127,7 +127,7 @@ impl KyokoEngine {
                                 .unwrap_or(false);
                             if missing {
                                 missing_reverify_ids.push(jm.id.clone());
-                                note = "Missing files detected — verifying and restoring".to_string();
+                                note = "Missing files detected. Verifying and restoring.".to_string();
                             }
                         }
                     }
@@ -336,7 +336,7 @@ impl KyokoEngine {
         for id in missing_reverify_ids {
             let _ = self.reverify_job_from_disk(
                 &id,
-                Some("Missing files detected — verifying and restoring"),
+                Some("Missing files detected. Verifying and restoring."),
             );
         }
         snap
@@ -358,7 +358,7 @@ impl KyokoEngine {
 
         if should_pause {
             self.paused_by_battery.store(true, Ordering::Relaxed);
-            let note = format!("Paused — low battery ({clamped}%)");
+            let note = format!("Paused: low battery ({clamped}%)");
             let ids: Vec<usize> = {
                 let mut jobs = self.jobs.write();
                 let mut out = Vec::new();
@@ -377,7 +377,7 @@ impl KyokoEngine {
                 if !was_paused {
                     self.log(
                         "warn",
-                        &format!("Battery at {clamped}% (<= {threshold}%) — pausing active transfers."),
+                        &format!("Battery low ({clamped}%). Pausing active transfers."),
                     );
                 }
                 if let Some(sess) = self.session.read().clone() {
@@ -402,7 +402,7 @@ impl KyokoEngine {
                 j.battery_override = false;
                 if j.paused_by_battery && !j.user_paused && !j.malware_detected {
                     j.paused_by_battery = false;
-                    if j.last_note.starts_with("Paused — low battery")
+                    if j.last_note.starts_with("Paused: low battery")
                         || j.last_note.starts_with("Paused: low battery")
                         || j.last_note.starts_with("Queued (paused): low battery")
                     {
@@ -430,7 +430,7 @@ impl KyokoEngine {
         if !ids_to_resume.is_empty() {
             self.log(
                 "info",
-                &format!("Battery recovered ({clamped}%) — resuming queued transfers."),
+                &format!("Battery recovered ({clamped}%). Resuming queued transfers."),
             );
             if let Some(sess) = self.session.read().clone() {
                 for rq_id in ids_to_resume {

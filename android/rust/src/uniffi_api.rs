@@ -958,7 +958,7 @@ impl KyokoCore {
     pub fn poll_rss_now(&self) -> ActionResult {
         let feeds = self.engine.settings.read().rss_feeds.clone();
         let count = self.engine.runtime.block_on(crate::engine::monitor::poll_rss_list(&self.engine, feeds));
-        let mut res = ActionResult::success(format!("Polled RSS feeds — queued {count} item(s)"));
+        let mut res = ActionResult::success(format!("Polled RSS feeds. Queued {count} item(s)."));
         res.count = count;
         res
     }

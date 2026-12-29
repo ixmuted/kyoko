@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import com.kyoko.app.KyokoApplication
@@ -41,20 +43,34 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
         onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 
-    private class RowIds(val root: Int, val name: Int, val state: Int, val pct: Int)
+    private class RowIds(val root: Int, val ring: Int, val nameImg: Int, val metaImg: Int)
 
     companion object {
         private const val MAX_ROWS = 3
-        private const val MAX_WIDGET_NAME_CHARS = 80
+        private const val MAX_TITLE_WORDS = 4
+        private const val MAX_TITLE_CHARS = 24
+        private val RELEASE_TAG_RE = Regex("(?i)\\b(S\\d{1,2}E\\d{1,2}|\\d{3,4}p|WEB[-.]?DL|BluRay|HEVC|x264|x265|AAC|FLAC|HDR|10bit|REPACK|PROPER)\\b")
         private val signatureLock = Any()
 
         @Volatile
         private var lastSignature: String = ""
 
-        private fun truncateName(raw: String): String {
-            val clean = raw.trim().replace(Regex("\\s+"), " ")
-            if (clean.length <= MAX_WIDGET_NAME_CHARS) return clean
-            return clean.take(MAX_WIDGET_NAME_CHARS - 1).trimEnd() + "…"
+        /**
+         * Turns long dotted/underscored torrent names into short, readable titles for the widget
+         * (e.g. "My.Dress.Up.Darling.S02E01.Wakana.Gojo.mkv" -> "My Dress Up Darling").
+         */
+        internal fun shortTitle(raw: String): String {
+            val cleaned = raw.trim()
+                .replace(Regex("\\.[A-Za-z0-9]{2,4}$"), "")
+                .replace(Regex("[._]+"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            val beforeTag = RELEASE_TAG_RE.split(cleaned).firstOrNull()?.trim().orEmpty()
+            val base = if (beforeTag.length >= 3) beforeTag else cleaned
+            if (base.isEmpty()) return "Download"
+            val words = base.split(" ").filter { it.isNotBlank() }
+            val picked = words.take(MAX_TITLE_WORDS).joinToString(" ")
+            return if (picked.length <= MAX_TITLE_CHARS) picked else picked.take(MAX_TITLE_CHARS - 1).trimEnd() + "…"
         }
 
         fun updateAll(context: Context, snapshot: EngineSnapshotUi?, force: Boolean = false) {
@@ -67,7 +83,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
             val isDark = resolveAppDarkTheme(context, snapshot)
             val redact = snapshot?.settings?.ephemeralMode == true
             val sig = buildString {
-                append(if (isDark) "dark" else "light")
+                append(if (isDark) "amoled" else "light")
                     .append(':')
                     .append(if (redact) "anon" else "show")
                     .append(':')
@@ -75,7 +91,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                     .append(':')
                     .append(isOffline(context))
                 active.take(MAX_ROWS).forEach { j ->
-                    val label = if (redact) "Active download" else truncateName(j.name)
+                    val label = if (redact) "Active download" else shortTitle(j.name.ifBlank { j.infoHash })
                     append('|').append(j.id).append(':').append(label).append(':')
                     append(j.pct.roundToInt()).append(':').append(j.status)
                 }
@@ -138,28 +154,26 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
+        private fun dp(context: Context, value: Float): Int =
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics).toInt()
+
         private fun buildViews(context: Context, snapshot: EngineSnapshotUi?): RemoteViews {
             val rv = RemoteViews(context.packageName, R.layout.widget_kyoko_downloads)
             val isDark = resolveAppDarkTheme(context, snapshot)
             val redact = snapshot?.settings?.ephemeralMode == true
-            val inkPrimary = if (isDark) 0xFFF3F0EA.toInt() else 0xFF1C1B19.toInt()
-            val inkMuted = if (isDark) 0xFFA09C94.toInt() else 0xFF66625B.toInt()
-            val accent = if (isDark) 0xFFD46B47.toInt() else 0xFFC95E3C.toInt()
-            val divider = if (isDark) 0x24FFFFFF else 0x1F1C1B19
+            val wt = WidgetText(context)
+
+            val inkPrimary = if (isDark) 0xFFFFFFFF.toInt() else 0xFF141413.toInt()
+            val inkMuted = if (isDark) 0xFF8C8C8C.toInt() else 0xFF66625B.toInt()
+            val statusCoral = if (isDark) 0xFFE67E56.toInt() else 0xFFC95E3C.toInt()
+            val ringActive = 0xFF7B68EE.toInt()
+            val ringTrack = if (isDark) 0xFF232329.toInt() else 0x267B68EE
+            val dividerColor = if (isDark) 0xFF222222.toInt() else 0x1A1C1B19
 
             rv.setInt(android.R.id.background, "setBackgroundResource", if (isDark) R.drawable.widget_bg_dark else R.drawable.widget_bg_light)
-            rv.setTextColor(R.id.widget_title, inkPrimary)
-            rv.setTextColor(R.id.widget_status, inkMuted)
-            rv.setTextColor(R.id.widget_empty_title, inkPrimary)
-            rv.setTextColor(R.id.widget_empty_hint, inkMuted)
-            rv.setInt(R.id.widget_divider_top, "setBackgroundColor", divider)
-            rv.setInt(R.id.widget_divider_1, "setBackgroundColor", divider)
-            rv.setInt(R.id.widget_divider_2, "setBackgroundColor", divider)
+            rv.setInt(R.id.widget_divider_1, "setBackgroundColor", dividerColor)
+            rv.setInt(R.id.widget_divider_2, "setBackgroundColor", dividerColor)
             rv.setInt(R.id.widget_add, "setColorFilter", inkPrimary)
-            rv.setInt(R.id.widget_mark, "setColorFilter", accent)
-            listOf(R.id.widget_row_1_name, R.id.widget_row_2_name, R.id.widget_row_3_name).forEach { rv.setTextColor(it, inkPrimary) }
-            listOf(R.id.widget_row_1_state, R.id.widget_row_2_state, R.id.widget_row_3_state).forEach { rv.setTextColor(it, inkMuted) }
-            listOf(R.id.widget_row_1_pct, R.id.widget_row_2_pct, R.id.widget_row_3_pct).forEach { rv.setTextColor(it, accent) }
 
             rv.setOnClickPendingIntent(android.R.id.background, openApp(context, 1001))
             rv.setOnClickPendingIntent(R.id.widget_add, openApp(context, 1002, MainActivity.ACTION_ADD_TORRENT))
@@ -167,7 +181,14 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
             val offline = isOffline(context)
             val active = activeDownloads(snapshot)
 
-            rv.setTextViewText(R.id.widget_title, context.getString(R.string.widget_title))
+            val titleBitmap = wt.draw(
+                text = context.getString(R.string.widget_title),
+                face = wt.heading,
+                sizeSp = 20f,
+                color = inkPrimary,
+                maxWidthPx = dp(context, 210f),
+            )
+            rv.setImageViewBitmap(R.id.widget_title_img, titleBitmap)
 
             val hidden = (active.size - MAX_ROWS).coerceAtLeast(0)
             val status = when {
@@ -175,16 +196,29 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                 hidden > 0 -> context.getString(R.string.widget_more, hidden)
                 else -> null
             }
-            rv.setViewVisibility(R.id.widget_status, if (status == null) View.GONE else View.VISIBLE)
-            if (status != null) rv.setTextViewText(R.id.widget_status, status)
+            if (status == null) {
+                rv.setViewVisibility(R.id.widget_status_img, View.GONE)
+            } else {
+                rv.setViewVisibility(R.id.widget_status_img, View.VISIBLE)
+                rv.setImageViewBitmap(
+                    R.id.widget_status_img,
+                    wt.draw(status, wt.muted, 11.5f, inkMuted, maxWidthPx = dp(context, 90f)),
+                )
+            }
 
             if (active.isEmpty()) {
                 rv.setViewVisibility(R.id.widget_active_container, View.GONE)
                 rv.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
                 val emptyTitle = context.getString(if (offline) R.string.widget_offline_title else R.string.widget_empty)
                 val emptyHint = context.getString(if (offline) R.string.widget_offline_hint else R.string.widget_empty_hint)
-                rv.setTextViewText(R.id.widget_empty_title, emptyTitle)
-                rv.setTextViewText(R.id.widget_empty_hint, emptyHint)
+                rv.setImageViewBitmap(
+                    R.id.widget_empty_title_img,
+                    wt.draw(emptyTitle, wt.body, 15.5f, inkPrimary, maxWidthPx = dp(context, 260f)),
+                )
+                rv.setImageViewBitmap(
+                    R.id.widget_empty_hint_img,
+                    wt.draw(emptyHint, wt.muted, 12.5f, inkMuted, maxWidthPx = dp(context, 260f)),
+                )
                 return rv
             }
 
@@ -192,32 +226,63 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
             rv.setViewVisibility(R.id.widget_active_container, View.VISIBLE)
 
             val rows = listOf(
-                RowIds(R.id.widget_row_1, R.id.widget_row_1_name, R.id.widget_row_1_state, R.id.widget_row_1_pct),
-                RowIds(R.id.widget_row_2, R.id.widget_row_2_name, R.id.widget_row_2_state, R.id.widget_row_2_pct),
-                RowIds(R.id.widget_row_3, R.id.widget_row_3_name, R.id.widget_row_3_state, R.id.widget_row_3_pct),
+                RowIds(R.id.widget_row_1, R.id.widget_row_1_ring, R.id.widget_row_1_name_img, R.id.widget_row_1_meta_img),
+                RowIds(R.id.widget_row_2, R.id.widget_row_2_ring, R.id.widget_row_2_name_img, R.id.widget_row_2_meta_img),
+                RowIds(R.id.widget_row_3, R.id.widget_row_3_ring, R.id.widget_row_3_name_img, R.id.widget_row_3_meta_img),
             )
             rows.forEachIndexed { i, row ->
                 val job = active.getOrNull(i)
                 if (job == null) {
-                    // Invisible rather than gone, so the remaining rows keep their height.
                     rv.setViewVisibility(row.root, View.INVISIBLE)
                     return@forEachIndexed
                 }
                 rv.setViewVisibility(row.root, View.VISIBLE)
 
-                val pct = "${job.pct.roundToInt().coerceIn(0, 100)}%"
-                rv.setTextViewText(row.pct, pct)
-
+                val pctInt = job.pct.roundToInt().coerceIn(0, 100)
                 val state = job.status.lowercase()
-                if (state == "downloading") {
-                    rv.setViewVisibility(row.state, View.GONE)
-                } else {
-                    rv.setViewVisibility(row.state, View.VISIBLE)
-                    rv.setTextViewText(row.state, Formatters.stateBadgeLabel(state))
-                }
+                val isPaused = state == "paused"
 
-                val name = if (redact) "Active download" else truncateName(job.name.ifBlank { job.infoHash })
-                rv.setTextViewText(row.name, name)
+                rv.setImageViewBitmap(
+                    row.ring,
+                    wt.drawProgressRing(
+                        pct = pctInt,
+                        sizeDp = 22f,
+                        strokeDp = 2.2f,
+                        trackColor = ringTrack,
+                        activeColor = ringActive,
+                        fullRingWhenPaused = isPaused && pctInt <= 2,
+                    ),
+                )
+
+                val label = if (redact) "Active download" else shortTitle(job.name.ifBlank { job.infoHash })
+                rv.setImageViewBitmap(
+                    row.nameImg,
+                    wt.draw(
+                        text = label,
+                        face = wt.body,
+                        sizeSp = 16.5f,
+                        color = inkPrimary,
+                        maxWidthPx = dp(context, 195f),
+                        truncate = TextUtils.TruncateAt.END,
+                    ),
+                )
+
+                val metaText = if (state == "downloading") {
+                    "$pctInt%"
+                } else {
+                    "$pctInt% · ${Formatters.stateBadgeLabel(state)}"
+                }
+                rv.setImageViewBitmap(
+                    row.metaImg,
+                    wt.draw(
+                        text = metaText,
+                        face = wt.muted,
+                        sizeSp = 13f,
+                        color = statusCoral,
+                        maxWidthPx = dp(context, 115f),
+                        truncate = TextUtils.TruncateAt.END,
+                    ),
+                )
             }
             rv.setViewVisibility(R.id.widget_divider_1, if (active.size >= 2) View.VISIBLE else View.INVISIBLE)
             rv.setViewVisibility(R.id.widget_divider_2, if (active.size >= 3) View.VISIBLE else View.INVISIBLE)

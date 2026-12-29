@@ -433,7 +433,7 @@ fun SettingsNetworkPage(
             M3EToggleRow(
                 title = "Anonymous mode (strict)",
                 subtitle = if (settings.anonymousMode && !hasProxy) {
-                    "Warning: no proxy configured — configure a SOCKS5/Tor proxy below to hide your IP"
+                    "Warning: no proxy configured. Set a SOCKS5/Tor proxy below to hide your IP."
                 } else {
                     "Hides client identity, disables incoming ports, and routes strictly through proxy (off by default)"
                 },
