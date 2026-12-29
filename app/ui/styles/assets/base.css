@@ -238,6 +238,37 @@ img, svg { display: block; max-width: 100%; }
 .ico { flex: none; }
 .ws-offline-ico { display: inline-flex; align-items: center; justify-content: center; margin-left: 9px; color: var(--status-danger); vertical-align: middle; opacity: 0.92; }
 .lib-sentinel { min-height: 24px; }
+.ky-top-btn {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 90;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid var(--border-medium);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(14px) scale(0.86);
+  pointer-events: none;
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 260ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, border-color 140ms ease;
+}
+.ky-top-btn.is-visible { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+.ky-top-btn:hover { background: var(--bg-surface-2); border-color: var(--border-strong); }
+.ky-top-btn:active { transform: translateY(0) scale(0.94); }
+@media (hover: none) and (pointer: coarse), (max-width: 899px) {
+  .ky-top-btn { right: 16px; bottom: 84px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ky-top-btn { transition: opacity 120ms ease; transform: none; }
+  .ky-top-btn.is-visible { transform: none; }
+}
 .skip-link { position: fixed; left: 12px; top: -48px; z-index: 500; padding: 8px 14px; border-radius: 8px; background: var(--ink-primary); color: var(--bg-canvas); font-size: 13px; text-decoration: none; transition: top 150ms; }
 .skip-link:focus { top: 12px; }
 kbd {

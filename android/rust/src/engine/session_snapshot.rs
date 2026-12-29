@@ -57,6 +57,12 @@ impl KyokoEngine {
             let mut seeders = 0u32;
             let mut eta_seconds = None;
             let mut note = jm.last_note.clone();
+            if !jm.show_verify_status
+                && (note.starts_with("Verifying existing files")
+                    || note.starts_with("Missing files detected"))
+            {
+                note.clear();
+            }
             let mut file_count = 0u32;
             let mut uploaded_bytes = 0u64;
 
@@ -160,23 +166,9 @@ impl KyokoEngine {
                     } else {
                         match st.state {
                             librqbit::TorrentStatsState::Initializing { paused } => {
-                                let silent_startup_check = !jm.show_verify_status
-                                    && done_bytes > 0
-                                    && (jm.completed_at > 0
-                                        || jm.is_upload_owned
-                                        || jm.manual_seed_override);
-                                if silent_startup_check {
-                                    let is_seed_job = jm.is_upload_owned || jm.manual_seed_override;
-                                    status = if paused || jm.user_paused || jm.paused_by_battery {
-                                        "paused"
-                                    } else if is_seed_job {
-                                        "seeding"
-                                    } else {
-                                        "complete"
-                                    }
-                                    .to_string();
-                                } else {
-                                    status = if paused || jm.user_paused || jm.paused_by_battery {
+                                let is_paused_state = paused || jm.user_paused || jm.paused_by_battery;
+                                if jm.show_verify_status {
+                                    status = if is_paused_state {
                                         "paused"
                                     } else {
                                         "resolving"
@@ -185,12 +177,41 @@ impl KyokoEngine {
                                     if done_bytes > 0 && note.is_empty() {
                                         note = "Verifying existing files on disk...".to_string();
                                     }
+                                } else if done_bytes > 0
+                                    && (jm.completed_at > 0
+                                        || jm.is_upload_owned
+                                        || jm.manual_seed_override)
+                                {
+                                    let is_seed_job = jm.is_upload_owned || jm.manual_seed_override;
+                                    status = if is_paused_state {
+                                        "paused"
+                                    } else if is_seed_job {
+                                        "seeding"
+                                    } else {
+                                        "complete"
+                                    }
+                                    .to_string();
+                                } else {
+                                    status = if is_paused_state {
+                                        "paused"
+                                    } else if done_bytes > 0 {
+                                        "downloading"
+                                    } else {
+                                        "resolving"
+                                    }
+                                    .to_string();
                                 }
                             }
                             librqbit::TorrentStatsState::Paused => {
+                                if jm.show_verify_status {
+                                    finished_verify_ids.push(jm.id.clone());
+                                }
                                 status = "paused".to_string();
                             }
                             librqbit::TorrentStatsState::Live => {
+                                if jm.show_verify_status {
+                                    finished_verify_ids.push(jm.id.clone());
+                                }
                                 status = "downloading".to_string();
                                 if let Some(live) = st.live {
                                     dl_speed = live.download_speed.as_bytes();
@@ -326,11 +347,23 @@ impl KyokoEngine {
         };
         drop(sess_guard);
         if !finished_verify_ids.is_empty() {
-            let mut jobs = self.jobs.write();
-            for j in jobs.iter_mut() {
-                if finished_verify_ids.iter().any(|id| id == &j.id) {
-                    j.show_verify_status = false;
+            let mut note_cleared = false;
+            {
+                let mut jobs = self.jobs.write();
+                for j in jobs.iter_mut() {
+                    if finished_verify_ids.iter().any(|id| id == &j.id) {
+                        j.show_verify_status = false;
+                        if j.last_note.starts_with("Verifying existing files")
+                            || j.last_note.starts_with("Missing files detected")
+                        {
+                            j.last_note.clear();
+                            note_cleared = true;
+                        }
+                    }
                 }
+            }
+            if note_cleared {
+                self.persist_queue();
             }
         }
         for id in missing_reverify_ids {

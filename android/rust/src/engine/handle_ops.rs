@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const MAX_TORRENT_FILE_BYTES: usize = 20 * 1024 * 1024;
-const MAX_HISTORY_ENTRIES: usize = 2000;
+use crate::config::{count_history_and_bookmarks, MAX_HISTORY_ENTRIES};
 
 impl KyokoEngine {
     fn infer_category(&self, name: &str, requested: &str) -> String {
@@ -616,43 +616,48 @@ impl KyokoEngine {
                         || (!jm.info_hash.is_empty()
                             && existing.info_hash.eq_ignore_ascii_case(&jm.info_hash)))
             });
-            hist.insert(
-                0,
-                HistoryItem {
-                    id: jm.id.clone(),
-                    name: jm.name.clone(),
-                    category: jm.category.clone(),
-                    status: "removed".to_string(),
-                    total_bytes: 0,
-                    done_bytes: 0,
-                    info_hash: jm.info_hash.clone(),
-                    magnet: build_canonical_magnet(
-                        &jm.info_hash,
-                        if !jm.disk_name.is_empty() { &jm.disk_name } else { &jm.name },
-                        &[],
-                    ),
-                    job_dir: jm.job_dir.clone(),
-                    added_at: jm.created_at,
-                    finished_at: now,
-                    note: if delete_files {
-                        "Removed (files deleted)"
-                    } else {
-                        "Removed from queue"
-                    }
-                    .to_string(),
-                    disk_name: if !jm.disk_name.is_empty() {
-                        jm.disk_name.clone()
-                    } else if !jm.manual_name {
-                        jm.name.clone()
-                    } else {
-                        String::new()
+            let (non_bm_count, _) = count_history_and_bookmarks(&hist);
+            if non_bm_count >= MAX_HISTORY_ENTRIES {
+                self.log(
+                    "warn",
+                    "History limit reached (100,000). Delete older items to add more.",
+                );
+            } else {
+                hist.insert(
+                    0,
+                    HistoryItem {
+                        id: jm.id.clone(),
+                        name: jm.name.clone(),
+                        category: jm.category.clone(),
+                        status: "removed".to_string(),
+                        total_bytes: 0,
+                        done_bytes: 0,
+                        info_hash: jm.info_hash.clone(),
+                        magnet: build_canonical_magnet(
+                            &jm.info_hash,
+                            if !jm.disk_name.is_empty() { &jm.disk_name } else { &jm.name },
+                            &[],
+                        ),
+                        job_dir: jm.job_dir.clone(),
+                        added_at: jm.created_at,
+                        finished_at: now,
+                        note: if delete_files {
+                            "Removed (files deleted)"
+                        } else {
+                            "Removed from queue"
+                        }
+                        .to_string(),
+                        disk_name: if !jm.disk_name.is_empty() {
+                            jm.disk_name.clone()
+                        } else if !jm.manual_name {
+                            jm.name.clone()
+                        } else {
+                            String::new()
+                        },
                     },
-                },
-            );
-            if hist.len() > MAX_HISTORY_ENTRIES {
-                hist.truncate(MAX_HISTORY_ENTRIES);
+                );
+                self.save_history_if_persistent(&hist);
             }
-            self.save_history_if_persistent(&hist);
         }
 
         self.persist_queue();

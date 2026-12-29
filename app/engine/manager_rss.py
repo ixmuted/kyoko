@@ -306,8 +306,14 @@ class RssSecurityMixin:
         if isinstance(payload.get("shortcuts"), dict):
             save_shortcuts(payload["shortcuts"])
         if isinstance(payload.get("history"), list):
+            from app.core.config import MAX_HISTORY_ENTRIES, MAX_BOOKMARKS_ENTRIES, count_history_and_bookmarks
+            h_cnt, b_cnt = count_history_and_bookmarks(payload["history"])
+            if h_cnt > MAX_HISTORY_ENTRIES:
+                return {"ok": False, "error": f"Backup has {h_cnt:,} history entries (max {MAX_HISTORY_ENTRIES:,}). Delete older items before restoring."}
+            if b_cnt > MAX_BOOKMARKS_ENTRIES:
+                return {"ok": False, "error": f"Backup has {b_cnt:,} bookmarks (max {MAX_BOOKMARKS_ENTRIES:,}). Delete older bookmarks before restoring."}
             with self.lock:
-                self.history = payload["history"][:500]
+                self.history = list(payload["history"])
             save_history(self.history)
         if isinstance(payload.get("search_history"), dict):
             save_search_history(payload["search_history"])
@@ -396,12 +402,24 @@ class RssSecurityMixin:
         return rec
 
     def import_e2ee_backup(self, vault, passphrase):
+        from app.core.config import (
+            MAX_HISTORY_ENTRIES, MAX_BOOKMARKS_ENTRIES, MAX_UPLOADS_ENTRIES,
+            count_history_and_bookmarks,
+        )
         dec = decrypt_e2ee_vault(vault, passphrase)
         if not dec.get("ok"):
             return dec
         data = dec["data"]
         if not isinstance(data, dict):
             return {"ok": False, "error": "Invalid backup payload."}
+        if isinstance(data.get("history"), list):
+            h_cnt, b_cnt = count_history_and_bookmarks(data["history"])
+            if h_cnt > MAX_HISTORY_ENTRIES:
+                return {"ok": False, "error": f"Backup has {h_cnt:,} history entries (max {MAX_HISTORY_ENTRIES:,}). Delete older items first."}
+            if b_cnt > MAX_BOOKMARKS_ENTRIES:
+                return {"ok": False, "error": f"Backup has {b_cnt:,} bookmarks (max {MAX_BOOKMARKS_ENTRIES:,}). Delete older bookmarks first."}
+        if isinstance(data.get("uploads"), list) and len(data["uploads"]) > MAX_UPLOADS_ENTRIES:
+            return {"ok": False, "error": f"Backup has {len(data['uploads']):,} published torrents (max {MAX_UPLOADS_ENTRIES:,}). Delete older items first."}
         if isinstance(data.get("settings"), dict):
             self.update_settings(data["settings"])
         if isinstance(data.get("shortcuts"), dict):
@@ -409,21 +427,21 @@ class RssSecurityMixin:
         if isinstance(data.get("history"), list):
             normalized = [
                 self._normalize_vault_history_item(item)
-                for item in data["history"][:500]
+                for item in data["history"]
                 if isinstance(item, dict)
             ]
             sanitized = _sanitize_imported_records(normalized, is_upload=False)
             with self.lock:
-                self.history = sanitized[:500]
+                self.history = sanitized
             save_history(self.history)
         if isinstance(data.get("uploads"), list):
             normalized_ups = [
                 self._normalize_vault_upload_record(item)
-                for item in data["uploads"][:300]
+                for item in data["uploads"]
                 if isinstance(item, dict)
             ]
             sanitized_ups = _sanitize_imported_records(normalized_ups, is_upload=True)
-            save_uploads(sanitized_ups[:300])
+            save_uploads(sanitized_ups)
         return {"ok": True, "decrypted": True}
 
     def panic_wipe(self):

@@ -3,6 +3,23 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 
+pub const MAX_HISTORY_ENTRIES: usize = 100_000;
+pub const MAX_BOOKMARKS_ENTRIES: usize = 100_000;
+pub const MAX_UPLOADS_ENTRIES: usize = 100_000;
+
+pub fn count_history_and_bookmarks(hist: &[HistoryItem]) -> (usize, usize) {
+    let mut non_bm = 0usize;
+    let mut bm = 0usize;
+    for h in hist {
+        if h.status == "bookmarked" {
+            bm += 1;
+        } else {
+            non_bm += 1;
+        }
+    }
+    (non_bm, bm)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(default)]
 pub struct HistoryItem {

@@ -260,6 +260,14 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                                 || (!jsum.info_hash.is_empty()
                                     && existing.info_hash.eq_ignore_ascii_case(&jsum.info_hash)))
                     });
+                    let (non_bm_count, _) = crate::config::count_history_and_bookmarks(&hist);
+                    if non_bm_count >= crate::config::MAX_HISTORY_ENTRIES {
+                        core.log(
+                            "warn",
+                            "History limit reached (100,000). Delete older items to record new completions.",
+                        );
+                        continue;
+                    }
                     hist.insert(
                         0,
                         HistoryItem {
@@ -282,9 +290,6 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                             disk_name: prev_disk_name,
                         },
                     );
-                }
-                if hist.len() > 2000 {
-                    hist.truncate(2000);
                 }
                 core.save_history_if_persistent(&hist);
             }

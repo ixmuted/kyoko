@@ -305,29 +305,33 @@ internal fun KyokoAppConfirmDialogs(
                         .map { it.infoHash.lowercase() }
                         .filter { it.isNotBlank() }
                         .toSet()
-                    val matching = client.listHistory()
-                        .filter { h ->
-                            h.id in ids || (
+                    val matchingSet = ids.toMutableSet()
+                    nonBmHashes.forEach { hash ->
+                        client.listHistoryPage(query = hash, offset = 0, limit = 100).items
+                            .filter { h ->
                                 !h.status.equals("bookmarked", ignoreCase = true) &&
-                                    h.infoHash.lowercase() in nonBmHashes
-                                )
-                        }
-                        .map { it.id }
+                                    h.infoHash.equals(hash, ignoreCase = true)
+                            }
+                            .forEach { matchingSet.add(it.id) }
+                    }
                     if (nonBookmarks.isNotEmpty()) {
                         delay(350)
                     }
-                    client.deleteHistoryItems(matching)
+                    client.deleteHistoryItems(matchingSet.toList())
                     var updatedUploads: List<UploadRecordUi>? = null
                     if (deleteFiles && nonBmHashes.isNotEmpty()) {
-                        val danglingUploadIds = client.listUploads()
-                            .filter { it.infoHash.lowercase() in nonBmHashes }
-                            .map { it.id }
+                        val danglingUploadIds = mutableSetOf<String>()
+                        nonBmHashes.forEach { hash ->
+                            client.listUploadsPage(query = hash, offset = 0, limit = 100).items
+                                .filter { it.infoHash.equals(hash, ignoreCase = true) }
+                                .forEach { danglingUploadIds.add(it.id) }
+                        }
                         if (danglingUploadIds.isNotEmpty()) {
-                            client.removeUploads(danglingUploadIds)
-                            updatedUploads = client.listUploads()
+                            client.removeUploads(danglingUploadIds.toList())
+                            updatedUploads = client.listUploadsPage(offset = 0, limit = 25).items
                         }
                     }
-                    onHistoryDeleted(client.listHistory(), updatedUploads)
+                    onHistoryDeleted(client.listHistoryPage(offset = 0, limit = 25).items, updatedUploads)
                     showToast(if (failed == 0) "Deleted" else "Some files could not be deleted", failed > 0)
                 }
             },
@@ -374,7 +378,7 @@ internal fun KyokoAppConfirmDialogs(
                     }
                     delay(350)
                     val res = client.removeUploads(doomed.map { it.id })
-                    onUploadsDeleted(client.listUploads())
+                    onUploadsDeleted(client.listUploadsPage(offset = 0, limit = 25).items)
                     showToast(res.message ?: res.error ?: "Removed", !res.ok)
                 }
             },

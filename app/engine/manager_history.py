@@ -58,6 +58,8 @@ from app.core.config import (
     ensure_aria2_installed, load_settings, save_settings,
     list_network_interfaces, load_history, save_history,
     reset_settings_to_defaults,
+    MAX_HISTORY_ENTRIES, MAX_BOOKMARKS_ENTRIES, MAX_UPLOADS_ENTRIES,
+    count_history_and_bookmarks,
 )
 from app.engine.helpers import (
     ENGINE_RESTART_KEYS, SERVER_RESTART_KEYS, _regex_or_words,
@@ -65,6 +67,22 @@ from app.engine.helpers import (
 )
 
 from app.core.guards import clamp_page, sanitize_display_name
+
+
+def _fast_match_score(q_raw, q_low, q_tokens, hay_lower, allow_fuzzy=True):
+    if not q_raw:
+        return 0
+    if all(tok in hay_lower for tok in q_tokens):
+        if hay_lower.startswith(q_low):
+            return 1000
+        if q_low in hay_lower:
+            return 920
+        return 820
+    if not allow_fuzzy:
+        return 0
+    return fuzzy_score(q_raw, hay_lower)
+
+
 class HistoryUploadsMixin:
     def _log(self, level, message):
         from app.core.security import sanitize_log_text
@@ -95,6 +113,7 @@ class HistoryUploadsMixin:
             size_b = int(job.get("total_bytes") or job.get("done_bytes") or 0)
             now = time.time()
             ih_low = ih.lower() if ih else ""
+            limit_hit = False
             with self.lock:
                 prev = next(
                     (
@@ -107,37 +126,44 @@ class HistoryUploadsMixin:
                     ),
                     None,
                 )
-                eff_ih = ih or (prev or {}).get("info_hash", "")
-                eff_ih_low = str(eff_ih or "").strip().lower()
-                added_at = float((prev or {}).get("added_at") or job.get("created_at") or now)
-                entry = {
-                    "id": jid,
-                    "name": job.get("name") or (prev or {}).get("name") or "Unknown",
-                    "category": job.get("category") or (prev or {}).get("category") or "Default",
-                    "tags": list(job.get("tags") or (prev or {}).get("tags") or []),
-                    "status": event,
-                    "size": size_b or int((prev or {}).get("size") or 0),
-                    "size_h": fmt_bytes(size_b) if size_b > 0 else (prev or {}).get("size_h", ""),
-                    "source_uri": src_uri or (prev or {}).get("source_uri", ""),
-                    "magnet": magnet or (prev or {}).get("magnet", ""),
-                    "info_hash": eff_ih,
-                    "save_path": job.get("job_dir") or job.get("save_path") or (prev or {}).get("save_path", ""),
-                    "added_at": added_at,
-                    "finished_at": now if event in ("complete", "error", "removed") else float((prev or {}).get("finished_at") or 0.0),
-                    "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-                    "ts": now,
-                }
-                self.history = [
-                    h for h in self.history
-                    if str(h.get("status") or "") == "bookmarked"
-                    or (
-                        h.get("id") != jid
-                        and not (eff_ih_low and str(h.get("info_hash") or "").strip().lower() == eff_ih_low)
-                    )
-                ]
-                self.history.insert(0, entry)
-                self.history = self.history[:500]
-                snap = list(self.history)
+                if prev is None:
+                    non_bm_cnt, _bm_cnt = count_history_and_bookmarks(self.history)
+                    if non_bm_cnt >= MAX_HISTORY_ENTRIES:
+                        limit_hit = True
+                if not limit_hit:
+                    eff_ih = ih or (prev or {}).get("info_hash", "")
+                    eff_ih_low = str(eff_ih or "").strip().lower()
+                    added_at = float((prev or {}).get("added_at") or job.get("created_at") or now)
+                    entry = {
+                        "id": jid,
+                        "name": job.get("name") or (prev or {}).get("name") or "Unknown",
+                        "category": job.get("category") or (prev or {}).get("category") or "Default",
+                        "tags": list(job.get("tags") or (prev or {}).get("tags") or []),
+                        "status": event,
+                        "size": size_b or int((prev or {}).get("size") or 0),
+                        "size_h": fmt_bytes(size_b) if size_b > 0 else (prev or {}).get("size_h", ""),
+                        "source_uri": src_uri or (prev or {}).get("source_uri", ""),
+                        "magnet": magnet or (prev or {}).get("magnet", ""),
+                        "info_hash": eff_ih,
+                        "save_path": job.get("job_dir") or job.get("save_path") or (prev or {}).get("save_path", ""),
+                        "added_at": added_at,
+                        "finished_at": now if event in ("complete", "error", "removed") else float((prev or {}).get("finished_at") or 0.0),
+                        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "ts": now,
+                    }
+                    self.history = [
+                        h for h in self.history
+                        if str(h.get("status") or "") == "bookmarked"
+                        or (
+                            h.get("id") != jid
+                            and not (eff_ih_low and str(h.get("info_hash") or "").strip().lower() == eff_ih_low)
+                        )
+                    ]
+                    self.history.insert(0, entry)
+                    snap = list(self.history)
+            if limit_hit:
+                self._log("warn", f"History limit reached ({MAX_HISTORY_ENTRIES:,}). Delete older history entries before saving new ones.")
+                return
             _mgr_call('save_history', snap)
         except Exception as e:
             try:
@@ -145,13 +171,17 @@ class HistoryUploadsMixin:
             except Exception:
                 pass
 
-    def get_history(self, query="", category="all", status="all", page=1, page_size=15, use_regex=False, sort="newest"):
+    def get_history(self, query="", category="all", status="all", page=1, page_size=15, use_regex=False, sort="newest", offset=None):
         q_raw = str(query or "").strip()
+        q_low = q_raw.lower()
+        q_tokens = q_low.split() if q_low else []
         cat = str(category or "all")
         st = str(status or "all")
         raw_pg, raw_ps = page, page_size
         with self.lock:
             items = list(self.history)
+        hist_cnt, bm_cnt = count_history_and_bookmarks(items)
+        allow_fuzzy = len(items) <= 2000
         scored = []
         for it in items:
             if cat != "all" and (it.get("category") or "Default") != cat:
@@ -163,8 +193,8 @@ class HistoryUploadsMixin:
             elif it_st != st:
                 continue
             if q_raw:
-                hay = f"{it.get('name') or ''} {it.get('category') or ''} {it.get('info_hash') or ''}"
-                sc = fuzzy_score(q_raw, hay)
+                hay_low = f"{it.get('name') or ''} {it.get('category') or ''} {it.get('info_hash') or ''}".lower()
+                sc = _fast_match_score(q_raw, q_low, q_tokens, hay_low, allow_fuzzy=allow_fuzzy)
                 if sc <= 0:
                     continue
             else:
@@ -178,10 +208,24 @@ class HistoryUploadsMixin:
             scored.sort(key=lambda pair: (-(pair[0] if q_raw else 0), str(pair[1].get("name") or "").lower()))
         else:
             scored.sort(key=lambda pair: (pair[0] if q_raw else 0, float(pair[1].get("finished_at") or pair[1].get("ts") or pair[1].get("added_at") or 0)), reverse=True)
-        filtered = [pair[1] for pair in scored]
-        total = len(filtered)
-        pg, ps, total_pages, start = clamp_page(raw_pg, raw_ps, total, min_ps=5, max_ps=100, default_ps=15)
-        chunk = [dict(x) for x in filtered[start:start + ps]]
+        total = len(scored)
+        try:
+            ps = max(1, min(100, int(raw_ps or 15)))
+        except (TypeError, ValueError):
+            ps = 15
+        if offset is not None:
+            try:
+                start = max(0, int(offset))
+            except (TypeError, ValueError):
+                start = 0
+            if start >= total and total > 0:
+                start = max(0, total - ps)
+            total_pages = max(1, (total + ps - 1) // ps)
+            pg = (start // ps) + 1
+            chunk = [dict(pair[1]) for pair in scored[start:start + ps]]
+        else:
+            pg, ps, total_pages, start = clamp_page(raw_pg, raw_ps, total, min_ps=5, max_ps=100, default_ps=15)
+            chunk = [dict(pair[1]) for pair in scored[start:start + ps]]
         active_seed_hashes = set()
         with self.lock:
             for j in self.jobs.values():
@@ -196,15 +240,30 @@ class HistoryUploadsMixin:
                     active_seed_hashes.add(ih_j)
         bookmarked_hashes = set()
         bookmarked_magnets = set()
-        for it in items:
-            if str(it.get("status") or "") != "bookmarked":
-                continue
-            bm_ih = str(it.get("info_hash") or "").strip().lower()
-            bm_mag = str(it.get("magnet") or it.get("source_uri") or "").strip().lower()
-            if bm_ih:
-                bookmarked_hashes.add(bm_ih)
-            if bm_mag:
-                bookmarked_magnets.add(bm_mag)
+        if chunk:
+            chunk_hashes = set()
+            chunk_mags = set()
+            for it in chunk:
+                ih_c = str(it.get("info_hash") or "").strip().lower()
+                if not ih_c:
+                    mag_c = str(it.get("magnet") or it.get("source_uri") or "")
+                    m_c = re.search(r"btih:([a-fA-F0-9]{40}|[A-Za-z2-7]{32})", mag_c, re.I)
+                    if m_c:
+                        ih_c = (normalize_btih_hex(m_c.group(1)) or m_c.group(1)).lower()
+                if ih_c:
+                    chunk_hashes.add(ih_c)
+                mag_low_c = str(it.get("magnet") or it.get("source_uri") or "").strip().lower()
+                if mag_low_c:
+                    chunk_mags.add(mag_low_c)
+            for it in items:
+                if str(it.get("status") or "") != "bookmarked":
+                    continue
+                bm_ih = str(it.get("info_hash") or "").strip().lower()
+                bm_mag = str(it.get("magnet") or it.get("source_uri") or "").strip().lower()
+                if bm_ih and bm_ih in chunk_hashes:
+                    bookmarked_hashes.add(bm_ih)
+                if bm_mag and bm_mag in chunk_mags:
+                    bookmarked_magnets.add(bm_mag)
         from app.engine.helpers import has_real_payload_files
         for it in chunk:
             ih_h = str(it.get("info_hash") or "").strip().lower()
@@ -228,9 +287,14 @@ class HistoryUploadsMixin:
             "ok": True,
             "items": chunk,
             "total": total,
+            "offset": start,
             "page": pg,
             "page_size": ps,
             "total_pages": total_pages,
+            "has_more": (start + len(chunk)) < total,
+            "has_prev": start > 0,
+            "history_count": hist_cnt,
+            "bookmark_count": bm_cnt,
         }
 
     def toggle_bookmark(self, name="", magnet="", info_hash="", size=0, category="Default", source=""):
@@ -273,6 +337,12 @@ class HistoryUploadsMixin:
                 snap = list(self.history)
                 _mgr_call('save_history', snap)
                 return {"ok": True, "bookmarked": False, "id": removed.get("id", "")}
+            _hist_cnt, bm_cnt = count_history_and_bookmarks(self.history)
+            if bm_cnt >= MAX_BOOKMARKS_ENTRIES:
+                return {
+                    "ok": False,
+                    "error": f"Bookmarks limit reached ({MAX_BOOKMARKS_ENTRIES:,}). Delete older bookmarks first.",
+                }
             entry = {
                 "id": "bm_" + uuid.uuid4().hex[:8],
                 "name": clean_name,
@@ -291,7 +361,6 @@ class HistoryUploadsMixin:
                 "ts": now,
             }
             self.history.insert(0, entry)
-            self.history = self.history[:500]
             snap = list(self.history)
         _mgr_call('save_history', snap)
         return {"ok": True, "bookmarked": True, "id": entry["id"], "entry": entry}
@@ -508,35 +577,54 @@ class HistoryUploadsMixin:
         res["created_at"] = now_ts
         with self.lock:
             ih_low = str(rec.get("info_hash") or "").strip().lower()
+            existing_ups = load_uploads()
+            had_up = bool(ih_low and any(str(u.get("info_hash") or "").strip().lower() == ih_low for u in existing_ups))
+            if not had_up and len(existing_ups) >= MAX_UPLOADS_ENTRIES:
+                return {
+                    "ok": False,
+                    "error": f"Published torrents limit reached ({MAX_UPLOADS_ENTRIES:,}). Delete older uploads first.",
+                }
             ups = [
-                u for u in load_uploads()
+                u for u in existing_ups
                 if not (ih_low and str(u.get("info_hash") or "").strip().lower() == ih_low)
             ]
             ups.insert(0, rec)
-            save_uploads(ups[:300])
-            self.history = [
-                h for h in self.history
-                if str(h.get("status") or "").lower() == "bookmarked"
-                or not (
+            save_uploads(ups)
+            had_hist = any(
+                str(h.get("status") or "").lower() != "bookmarked"
+                and (
                     h.get("id") == up_id
                     or (ih_low and str(h.get("info_hash") or "").strip().lower() == ih_low)
                 )
-            ]
-            self.history.insert(0, {
-                "id": up_id,
-                "name": rec["name"],
-                "category": "Uploads",
-                "status": "uploaded",
-                "size": rec["size"],
-                "size_h": rec["size_h"],
-                "magnet": rec["magnet"],
-                "info_hash": rec["info_hash"],
-                "save_path": rec["source_path"],
-                "torrent_path": rec["torrent_path"],
-                "finished_at": now_ts,
-                "added_at": now_ts,
-            })
-            _mgr_call('save_history', self.history[:500])
+                for h in self.history
+            )
+            non_bm_cnt, _bm_cnt = count_history_and_bookmarks(self.history)
+            if had_hist or non_bm_cnt < MAX_HISTORY_ENTRIES:
+                self.history = [
+                    h for h in self.history
+                    if str(h.get("status") or "").lower() == "bookmarked"
+                    or not (
+                        h.get("id") == up_id
+                        or (ih_low and str(h.get("info_hash") or "").strip().lower() == ih_low)
+                    )
+                ]
+                self.history.insert(0, {
+                    "id": up_id,
+                    "name": rec["name"],
+                    "category": "Uploads",
+                    "status": "uploaded",
+                    "size": rec["size"],
+                    "size_h": rec["size_h"],
+                    "magnet": rec["magnet"],
+                    "info_hash": rec["info_hash"],
+                    "save_path": rec["source_path"],
+                    "torrent_path": rec["torrent_path"],
+                    "finished_at": now_ts,
+                    "added_at": now_ts,
+                })
+                _mgr_call('save_history', self.history)
+            else:
+                self._log("warn", f"History limit reached ({MAX_HISTORY_ENTRIES:,}). Published torrent was saved, but delete older history items to log new entries.")
         if auto_seed:
             try:
                 from app.engine.helpers import seed_created_torrent
@@ -643,16 +731,19 @@ class HistoryUploadsMixin:
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
-    def get_uploads(self, query="", page=1, page_size=12, use_regex=False):
+    def get_uploads(self, query="", page=1, page_size=12, use_regex=False, offset=None):
         q_raw = str(query or "").strip()
+        q_low = q_raw.lower()
+        q_tokens = q_low.split() if q_low else []
         raw_pg, raw_ps = page, page_size
         from app.engine.helpers import annotate_upload_seeding
-        items = annotate_upload_seeding(self, load_uploads())
+        items = load_uploads()
+        allow_fuzzy = len(items) <= 2000
         if q_raw:
             scored = []
             for idx, it in enumerate(items):
-                hay = f"{it.get('name','')} {it.get('info_hash','')} {it.get('source_path','')}"
-                sc = fuzzy_score(q_raw, hay)
+                hay_low = f"{it.get('name','')} {it.get('info_hash','')} {it.get('source_path','')}".lower()
+                sc = _fast_match_score(q_raw, q_low, q_tokens, hay_low, allow_fuzzy=allow_fuzzy)
                 if sc > 0:
                     scored.append((sc, -idx, it))
             scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
@@ -660,14 +751,34 @@ class HistoryUploadsMixin:
         else:
             filtered = list(items)
         total = len(filtered)
-        pg, ps, total_pages, start = clamp_page(raw_pg, raw_ps, total, min_ps=5, max_ps=100, default_ps=12)
+        try:
+            ps = max(1, min(100, int(raw_ps or 12)))
+        except (TypeError, ValueError):
+            ps = 12
+        if offset is not None:
+            try:
+                start = max(0, int(offset))
+            except (TypeError, ValueError):
+                start = 0
+            if start >= total and total > 0:
+                start = max(0, total - ps)
+            total_pages = max(1, (total + ps - 1) // ps)
+            pg = (start // ps) + 1
+            raw_chunk = filtered[start:start + ps]
+        else:
+            pg, ps, total_pages, start = clamp_page(raw_pg, raw_ps, total, min_ps=5, max_ps=100, default_ps=12)
+            raw_chunk = filtered[start:start + ps]
+        chunk = annotate_upload_seeding(self, raw_chunk)
         return {
             "ok": True,
-            "items": filtered[start:start + ps],
+            "items": chunk,
             "total": total,
+            "offset": start,
             "page": pg,
             "page_size": ps,
             "total_pages": total_pages,
+            "has_more": (start + len(chunk)) < total,
+            "has_prev": start > 0,
             "uploads_dir": CONFIG.get("UPLOADS_DIR") or os.path.join(CONFIG["STATE_DIR"], "uploads"),
             "torrents_dir": CONFIG.get("CREATED_DIR") or os.path.join(CONFIG["STATE_DIR"], "engine", "created"),
         }

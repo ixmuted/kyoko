@@ -248,6 +248,25 @@ data class ActionOutcome(
 )
 
 @Immutable
+data class HistoryPageUi(
+    val items: List<HistoryItemUi> = emptyList(),
+    val total: Int = 0,
+    val offset: Int = 0,
+    val hasMore: Boolean = false,
+    val historyCount: Int = 0,
+    val bookmarkCount: Int = 0,
+    val bookmarkedHashes: Set<String> = emptySet(),
+)
+
+@Immutable
+data class UploadPageUi(
+    val items: List<UploadRecordUi> = emptyList(),
+    val total: Int = 0,
+    val offset: Int = 0,
+    val hasMore: Boolean = false,
+)
+
+@Immutable
 data class TextOutcome(
     val ok: Boolean,
     val text: String = "",
@@ -460,6 +479,11 @@ interface KyokoEngineClient {
     ): TorrentBuildUi
 
     suspend fun listUploads(): List<UploadRecordUi>
+    suspend fun listUploadsPage(
+        query: String = "",
+        offset: Int = 0,
+        limit: Int = 25,
+    ): UploadPageUi
     suspend fun removeUploads(ids: List<String>): ActionOutcome
 
     suspend fun listHistory(
@@ -468,6 +492,15 @@ interface KyokoEngineClient {
         status: String = "*",
         sort: String = "newest",
     ): List<HistoryItemUi>
+
+    suspend fun listHistoryPage(
+        query: String = "",
+        category: String = "all",
+        status: String = "all",
+        sort: String = "newest",
+        offset: Int = 0,
+        limit: Int = 25,
+    ): HistoryPageUi
 
     suspend fun toggleBookmark(
         name: String,

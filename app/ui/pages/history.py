@@ -224,6 +224,56 @@ HISTORY_JS = r"""
     }).join('');
   }
 
+  var PAGE_SIZE = 25, WINDOW_MAX = 100, TOP_BTN_THRESHOLD = 100;
+  var windowStart = 0, totalCount = 0;
+
+  function scrollerEl() {
+    var sheet = el('mSheetScroll');
+    return (sheet && sheet.offsetParent !== null) ? sheet : null;
+  }
+  function firstRowPos() {
+    var box = el('libList');
+    if (!box) return 0;
+    var sheet = scrollerEl();
+    var viewTop = sheet ? sheet.getBoundingClientRect().top : 0;
+    var rows = box.querySelectorAll('.job[data-hid]');
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].getBoundingClientRect().bottom > viewTop) return i;
+    }
+    return 0;
+  }
+  function syncTopBtn() {
+    var btn = el('libTopBtn');
+    if (!btn) return;
+    var show = (windowStart + firstRowPos()) >= TOP_BTN_THRESHOLD;
+    btn.classList.toggle('is-visible', show);
+  }
+  function scrollToTopSmooth() {
+    var sheet = scrollerEl();
+    if (windowStart > 0) {
+      load('reset').then(function () {
+        if (sheet) sheet.scrollTo({ top: 0, behavior: 'smooth' });
+        else window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    } else {
+      if (sheet) sheet.scrollTo({ top: 0, behavior: 'smooth' });
+      else window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+  function syncTopSentinel(busy) {
+    var s = el('libTopSentinel');
+    if (!s) return;
+    if (busy) {
+      s.classList.remove('hidden');
+      s.innerHTML = libSkelHtml(2);
+    } else if (windowStart > 0 && items.length) {
+      s.classList.remove('hidden');
+      s.innerHTML = '';
+    } else {
+      s.classList.add('hidden');
+      s.innerHTML = '';
+    }
+  }
   function syncSentinel(busy) {
     var s = el('libSentinel');
     if (!s) return;
@@ -239,74 +289,184 @@ HISTORY_JS = r"""
     }
   }
 
-  async function load(reset) {
-    var isReset = reset !== false;
-    if (!isReset && (loading || !hasMore)) return;
+  function anchorById(id) {
+    if (!id) return null;
+    var rows = document.querySelectorAll('#libList .job[data-hid]');
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].getAttribute('data-hid') === id) return rows[i];
+    }
+    return null;
+  }
+
+  async function load(mode) {
+    var kind = (mode === false || mode === 'down') ? 'down' : (mode === 'up' ? 'up' : (mode === 'refresh' ? 'refresh' : 'reset'));
+    if (kind === 'down' && (loading || !hasMore)) return;
+    if (kind === 'up' && (loading || windowStart <= 0)) return;
     var seq = ++loadSeq;
     loading = true;
-    var nextPage = isReset ? 1 : (hp + 1);
-    if (isReset) {
+    var fetchOff = 0, fetchSize = PAGE_SIZE;
+    if (kind === 'reset') {
+      syncTopSentinel(false);
       syncSentinel(false);
-    } else {
+      var box0 = el('libList');
+      if (box0) { box0.className = ''; box0.innerHTML = libSkelHtml(5); }
+      fetchOff = 0;
+    } else if (kind === 'down') {
       syncSentinel(true);
+      fetchOff = windowStart + items.length;
+    } else if (kind === 'up') {
+      syncTopSentinel(true);
+      fetchOff = Math.max(0, windowStart - PAGE_SIZE);
+      fetchSize = Math.max(1, windowStart - fetchOff);
+    } else {
+      fetchOff = windowStart;
+      fetchSize = Math.max(PAGE_SIZE, Math.min(WINDOW_MAX, items.length || PAGE_SIZE));
     }
-    var r = await act('get_history', { query: q, category: 'all', status: statusFilter, sort: el('hSort').value, page: nextPage, page_size: 20 });
+    var r = await act('get_history', {
+      query: q,
+      category: 'all',
+      status: statusFilter,
+      sort: el('hSort').value,
+      offset: fetchOff,
+      page_size: fetchSize
+    });
     if (seq !== loadSeq) return;
     loading = false;
     if (!r.ok) {
-      hasMore = false;
+      if (kind === 'down') hasMore = false;
+      syncTopSentinel(false);
       syncSentinel(false);
-      if (isReset) {
+      if (kind === 'reset') {
         el('libList').className = '';
         el('libList').innerHTML = '<div class="empty"><h3>Could not load the library</h3><p>' + esc(r.error || 'Check that the Kyoko engine is running.') + '</p></div>';
       }
       return;
     }
     var batch = r.items || [];
-    if (isReset) {
+    totalCount = r.total != null ? Number(r.total) : batch.length;
+    var serverOff = r.offset != null ? Number(r.offset) : fetchOff;
+    if (kind === 'reset' || kind === 'refresh') {
+      windowStart = serverOff;
       items = [];
       seenIds = new Set();
-    }
-    hp = nextPage;
-    batch.forEach(function (h) {
-      if (h && h.id && !seenIds.has(h.id)) {
-        seenIds.add(h.id);
-        items.push(h);
+      batch.forEach(function (h) {
+        if (h && h.id && !seenIds.has(h.id)) {
+          seenIds.add(h.id);
+          items.push(h);
+        }
+      });
+      hasMore = r.has_more != null ? !!r.has_more : (windowStart + items.length) < totalCount;
+      sel.forEach(function (id) { if (!seenIds.has(id)) sel.delete(id); });
+      renderList(kind === 'reset');
+    } else if (kind === 'down') {
+      var prevTopId = null, prevTopY = 0;
+      var freshDown = batch.filter(function (h) { return h && h.id && !seenIds.has(h.id); });
+      var combinedDown = items.concat(freshDown);
+      var dropTop = combinedDown.length > WINDOW_MAX ? (combinedDown.length - WINDOW_MAX) : 0;
+      if (dropTop > 0) {
+        var keepFirst = combinedDown[dropTop];
+        prevTopId = keepFirst && keepFirst.id;
+        var elKeep = anchorById(prevTopId);
+        if (elKeep) prevTopY = elKeep.getBoundingClientRect().top;
+        combinedDown = combinedDown.slice(dropTop);
+        windowStart += dropTop;
       }
-    });
-    hasMore = hp < (r.total_pages || 1) && batch.length > 0;
-    sel.forEach(function (id) { if (!seenIds.has(id)) sel.delete(id); });
-    renderList(isReset);
+      items = combinedDown;
+      seenIds = new Set(items.map(function (h) { return h.id; }));
+      hasMore = r.has_more != null ? !!r.has_more : (windowStart + items.length) < totalCount;
+      sel.forEach(function (id) { if (!seenIds.has(id)) sel.delete(id); });
+      renderList(false);
+      if (dropTop > 0 && prevTopId) {
+        var elAfter = anchorById(prevTopId);
+        if (elAfter) {
+          var dy = elAfter.getBoundingClientRect().top - prevTopY;
+          var sh = scrollerEl();
+          if (sh) sh.scrollTop += dy; else window.scrollBy(0, dy);
+        }
+      }
+    } else if (kind === 'up') {
+      var curFirst = items[0];
+      var anchorId = curFirst && curFirst.id;
+      var oldEl = anchorById(anchorId);
+      var oldY = oldEl ? oldEl.getBoundingClientRect().top : 0;
+      var curIds = new Set(items.map(function (h) { return h.id; }));
+      var freshUp = batch.filter(function (h) { return h && h.id && !curIds.has(h.id); });
+      if (freshUp.length) {
+        windowStart = Math.max(0, windowStart - freshUp.length);
+        var combinedUp = freshUp.concat(items);
+        if (combinedUp.length > WINDOW_MAX) {
+          combinedUp = combinedUp.slice(0, WINDOW_MAX);
+          hasMore = true;
+        }
+        items = combinedUp;
+        seenIds = new Set(items.map(function (h) { return h.id; }));
+        sel.forEach(function (id) { if (!seenIds.has(id)) sel.delete(id); });
+        renderList(false);
+        if (anchorId && oldEl) {
+          var newEl = anchorById(anchorId);
+          if (newEl) {
+            var dyUp = newEl.getBoundingClientRect().top - oldY;
+            var shUp = scrollerEl();
+            if (shUp) shUp.scrollTop += dyUp; else window.scrollBy(0, dyUp);
+          }
+        }
+      } else {
+        windowStart = 0;
+      }
+    }
     syncToolbar();
+    syncTopSentinel(false);
     syncSentinel(false);
+    syncTopBtn();
     if (hasMore && typeof checkLazySentinel === 'function') {
       requestAnimationFrame(checkLazySentinel);
     }
   }
 
-  /* Infinite lazy loading observer (desktop window + mobile #mSheetScroll) */
+  /* Infinite lazy loading observers + back-to-top visibility */
   var sentinelEl = el('libSentinel');
+  var topSentinelEl = el('libTopSentinel');
   function checkLazySentinel() {
-    if (!hasMore || loading || !sentinelEl || sentinelEl.classList.contains('hidden')) return;
-    var rect = sentinelEl.getBoundingClientRect();
-    var sheet = el('mSheetScroll');
-    var viewBottom = sheet && sheet.offsetParent !== null ? sheet.getBoundingClientRect().bottom : window.innerHeight;
-    if (rect.top <= viewBottom + 280) load(false);
-  }
-  if (sentinelEl && typeof IntersectionObserver !== 'undefined') {
-    var io = new IntersectionObserver(function (entries) {
-      for (var i = 0; i < entries.length; i++) {
-        if (entries[i].isIntersecting && hasMore && !loading) {
-          load(false);
-          break;
-        }
+    syncTopBtn();
+    if (loading) return;
+    var sheet = scrollerEl();
+    var viewTop = sheet ? sheet.getBoundingClientRect().top : 0;
+    var viewBottom = sheet ? sheet.getBoundingClientRect().bottom : window.innerHeight;
+    if (hasMore && sentinelEl && !sentinelEl.classList.contains('hidden')) {
+      if (sentinelEl.getBoundingClientRect().top <= viewBottom + 280) {
+        load('down');
+        return;
       }
-    }, { rootMargin: '260px 0px' });
-    io.observe(sentinelEl);
+    }
+    if (windowStart > 0 && topSentinelEl && !topSentinelEl.classList.contains('hidden')) {
+      if (topSentinelEl.getBoundingClientRect().bottom >= viewTop - 220) {
+        load('up');
+      }
+    }
+  }
+  if (typeof IntersectionObserver !== 'undefined') {
+    if (sentinelEl) {
+      var ioDown = new IntersectionObserver(function (entries) {
+        for (var i = 0; i < entries.length; i++) {
+          if (entries[i].isIntersecting && hasMore && !loading) { load('down'); break; }
+        }
+      }, { rootMargin: '260px 0px' });
+      ioDown.observe(sentinelEl);
+    }
+    if (topSentinelEl) {
+      var ioUp = new IntersectionObserver(function (entries) {
+        for (var j = 0; j < entries.length; j++) {
+          if (entries[j].isIntersecting && windowStart > 0 && !loading) { load('up'); break; }
+        }
+      }, { rootMargin: '200px 0px' });
+      ioUp.observe(topSentinelEl);
+    }
   }
   window.addEventListener('scroll', checkLazySentinel, { passive: true });
   var mSheetEl = el('mSheetScroll');
   if (mSheetEl) mSheetEl.addEventListener('scroll', checkLazySentinel, { passive: true });
+  var topBtnEl = el('libTopBtn');
+  if (topBtnEl) topBtnEl.addEventListener('click', scrollToTopSmooth);
 
   function openLibraryDetails(h) {
     window.__kyOpenLibraryDetails(h, { source: source, hash: itemHash, ts: itemTs, fmtDate: fmtFullDateTime, states: LIB_ST });
@@ -723,9 +883,11 @@ def render_history_page(manager, port, token, search_box_fn=None, pager_fn=None)
     </div>
   </div>
 
+  <div id="libTopSentinel" class="lib-sentinel hidden" aria-hidden="true"></div>
   <div id="libList" data-sel-heading="Library">
     {lib_initial}
   </div>
   <div id="libSentinel" class="lib-sentinel hidden" aria-hidden="true"></div>
+  <button type="button" class="ky-top-btn" id="libTopBtn" aria-label="Back to top" title="Back to top">{icon("arrow-up", 18)}</button>
 </div>"""
     return page_shell("Library", "history", body, DETAILS_MODAL_JS + "\n" + HISTORY_JS, settings=s, token=token)

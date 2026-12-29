@@ -32,6 +32,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -168,6 +169,9 @@ fun KyokoAppRoot(
 
     var uploads by remember { mutableStateOf<List<UploadRecordUi>>(emptyList()) }
     var historyItems by remember { mutableStateOf<List<HistoryItemUi>>(emptyList()) }
+    var libraryBookmarkedHashes by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var libraryRefreshRev by remember { mutableIntStateOf(0) }
+    var uploadRefreshRev by remember { mutableIntStateOf(0) }
     var inspectUpload by remember { mutableStateOf<UploadRecordUi?>(null) }
 
     var creatingTorrent by remember { mutableStateOf(false) }
@@ -254,19 +258,12 @@ fun KyokoAppRoot(
     LaunchedEffect(selectedTab, snapshot.historyCount) {
         when (selectedTab) {
             KyokoTab.Workstation -> {
-                historyItems = client.listHistory()
+                historyItems = client.listHistoryPage(limit = 50).items
             }
-            KyokoTab.Upload -> {
-                uploads = client.listUploads()
-            }
+            KyokoTab.Upload -> Unit
             KyokoTab.Library -> {
-                val loaded = client.listHistory()
-                historyItems = loaded
-                uploads = client.listUploads()
-                val seenAt = maxOf(
-                    System.currentTimeMillis() / 1000L,
-                    loaded.maxOfOrNull { it.finishedAt } ?: 0L,
-                )
+                val nowSec = System.currentTimeMillis() / 1000L
+                val seenAt = maxOf(nowSec, historyItems.maxOfOrNull { it.finishedAt } ?: 0L)
                 lastSeenLibraryAtSec = seenAt
                 uiPrefs.edit().putLong("last_seen_library_at_sec", seenAt).apply()
             }
@@ -417,7 +414,10 @@ fun KyokoAppRoot(
         onInspectLive = { inspectJobId = it },
         onInspectOffline = { offlineInspect = it },
         onDelete = { pendingHistoryDelete = listOf(it) },
-        onHistoryRefreshed = { historyItems = it },
+        onHistoryRefreshed = {
+            historyItems = it
+            libraryRefreshRev++
+        },
         onSwitchToWorkstation = {
             libraryDetail = null
             selectedTab = KyokoTab.Workstation
@@ -656,8 +656,8 @@ fun KyokoAppRoot(
                         endIcon = KyokoIconName.Eraser,
                         endContentDescription = "Clear history range",
                         onEndClick = { showClearRangeDialog = true },
-                        startEnabled = mergeLibrary(historyItems, snapshot.jobs).isNotEmpty(),
-                        endEnabled = historyItems.isNotEmpty(),
+                        startEnabled = snapshot.historyCount > 0 || snapshot.jobs.isNotEmpty(),
+                        endEnabled = snapshot.historyCount > 0,
                     )
                     KyokoTab.Settings -> Unit
                 }
@@ -749,8 +749,9 @@ fun KyokoAppRoot(
                                 scope.launch {
                                     val res = client.createAndSeedTorrent(path, name, trackers, comment, pieceLen, priv)
                                     creatingTorrent = false
-                                    uploads = client.listUploads()
                                     if (res.ok) {
+                                        uploadRefreshRev++
+                                        libraryRefreshRev++
                                         onClearUploadPath()
                                         showToast("Created & seeding ${res.name}")
                                     } else {
@@ -762,6 +763,9 @@ fun KyokoAppRoot(
                             busy = actions.busy,
                             advancedMode = advancedSettings,
                             onFilteredIdsChanged = { filteredUploadIds = it },
+                            onFetchPage = { q, off, lim -> client.listUploadsPage(query = q, offset = off, limit = lim) },
+                            refreshRev = uploadRefreshRev,
+                            onWindowChanged = { window -> uploads = window },
                         )
 
                         KyokoTab.Library -> LibraryScreen(
@@ -779,16 +783,25 @@ fun KyokoAppRoot(
                             onEnterSelection = { id -> selectedHistoryIds = setOf(id) },
                             onOpenItem = { libraryDetail = it },
                             onFilteredIdsChanged = { filteredLibraryIds = it },
+                            onFetchPage = { q, cat, st, sort, off, lim ->
+                                client.listHistoryPage(query = q, category = cat, status = st, sort = sort, offset = off, limit = lim)
+                            },
+                            refreshRev = libraryRefreshRev,
+                            onWindowChanged = { window, bmHashes ->
+                                historyItems = window
+                                libraryBookmarkedHashes = bmHashes
+                            },
                             itemMenu = { item ->
                                 val live = liveJobFor(item.infoHash)
                                 val _rev = actions.revision
                                 val hasRealFiles = ContentFiles.hasAnyFile(contentOf(item.jobDir, item.lookupName, item.infoHash))
-                                val isBmInLib = historyItems.any { h ->
-                                    h.status.equals("bookmarked", ignoreCase = true) && (
-                                        (item.infoHash.isNotBlank() && h.infoHash.equals(item.infoHash, ignoreCase = true)) ||
-                                            (item.magnet.isNotBlank() && h.magnet.equals(item.magnet, ignoreCase = true))
-                                        )
-                                }
+                                val isBmInLib = (item.infoHash.isNotBlank() && item.infoHash.lowercase() in libraryBookmarkedHashes) ||
+                                    historyItems.any { h ->
+                                        h.status.equals("bookmarked", ignoreCase = true) && (
+                                            (item.infoHash.isNotBlank() && h.infoHash.equals(item.infoHash, ignoreCase = true)) ||
+                                                (item.magnet.isNotBlank() && h.magnet.equals(item.magnet, ignoreCase = true))
+                                            )
+                                    }
                                 libraryMenu(
                                     item = item,
                                     hasFiles = hasRealFiles,
@@ -829,7 +842,12 @@ fun KyokoAppRoot(
                             },
                             onExportE2ee = { pass -> client.exportE2eeBackup(pass) },
                             onImportE2ee = { raw, pass ->
-                                client.importE2eeBackup(raw, pass).also { if (it.ok) { historyItems = client.listHistory(); uploads = client.listUploads() } }
+                                client.importE2eeBackup(raw, pass).also {
+                                    if (it.ok) {
+                                        libraryRefreshRev++
+                                        uploadRefreshRev++
+                                    }
+                                }
                             },
                             onExportPlainJson = { client.exportSettingsJson() },
                             onLoadLogs = { client.getLogs() },
@@ -851,6 +869,9 @@ fun KyokoAppRoot(
                                     MediaExportHelper.forgetPublished(context)
                                     historyItems = emptyList()
                                     uploads = emptyList()
+                                    libraryBookmarkedHashes = emptySet()
+                                    libraryRefreshRev++
+                                    uploadRefreshRev++
                                     showToast(res.message ?: "Data deleted", !res.ok)
                                 }
                             },
@@ -861,6 +882,9 @@ fun KyokoAppRoot(
                                     lastSeenLibraryAtSec = 0L
                                     historyItems = emptyList()
                                     uploads = emptyList()
+                                    libraryBookmarkedHashes = emptySet()
+                                    libraryRefreshRev++
+                                    uploadRefreshRev++
                                     showToast(res.message ?: "Local traces wiped", !res.ok)
                                 }
                             },
@@ -892,8 +916,14 @@ fun KyokoAppRoot(
                 libraryHandlers = libraryHandlers,
                 pendingHistoryRename = pendingHistoryRename,
                 onDismissHistoryRename = { pendingHistoryRename = null },
-                onHistoryRefreshed = { historyItems = it },
-                onUploadsRefreshed = { uploads = it },
+                onHistoryRefreshed = {
+                    historyItems = it
+                    libraryRefreshRev++
+                },
+                onUploadsRefreshed = {
+                    uploads = it
+                    uploadRefreshRev++
+                },
                 inspectUpload = inspectUpload,
                 onDismissInspectUpload = { inspectUpload = null },
                 onShareFileOrFolder = onShareFileOrFolder,
@@ -977,7 +1007,11 @@ fun KyokoAppRoot(
                         offlineInspect = null
                         selectedHistoryIds = emptySet()
                         historyItems = newHist
-                        if (newUps != null) uploads = newUps
+                        libraryRefreshRev++
+                        if (newUps != null) {
+                            uploads = newUps
+                            uploadRefreshRev++
+                        }
                     },
                     pendingTorrentImport = pendingTorrentImport,
                     onDismissPendingTorrent = onDismissPendingTorrent,
@@ -987,6 +1021,8 @@ fun KyokoAppRoot(
                     onUploadsDeleted = { newUps ->
                         selectedUploadIds = emptySet()
                         uploads = newUps
+                        uploadRefreshRev++
+                        libraryRefreshRev++
                     },
                     pendingJobRemove = pendingJobRemove,
                     onDismissJobRemove = { pendingJobRemove = null },

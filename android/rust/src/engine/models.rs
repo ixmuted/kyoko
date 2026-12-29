@@ -127,6 +127,25 @@ pub struct EngineSnapshot {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct HistoryPage {
+    pub items: Vec<HistoryItem>,
+    pub total: u32,
+    pub offset: u32,
+    pub has_more: bool,
+    pub history_count: u32,
+    pub bookmark_count: u32,
+    pub bookmarked_hashes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct UploadPage {
+    pub items: Vec<UploadRecord>,
+    pub total: u32,
+    pub offset: u32,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 pub struct ActionResult {
     pub ok: bool,
     pub error: Option<String>,

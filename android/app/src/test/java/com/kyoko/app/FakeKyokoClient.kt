@@ -295,6 +295,34 @@ class FakeKyokoClient(
 
     override suspend fun removeUploads(ids: List<String>) = ActionOutcome(ok = true, message = "Removed")
 
+    override suspend fun listUploadsPage(query: String, offset: Int, limit: Int): UploadPageUi {
+        val q = query.trim().lowercase()
+        val matched = listUploads().filter { q.isEmpty() || it.name.lowercase().contains(q) || it.infoHash.lowercase().contains(q) }
+        val off = offset.coerceIn(0, matched.size)
+        val end = (off + limit.coerceIn(1, 100)).coerceAtMost(matched.size)
+        return UploadPageUi(items = matched.subList(off, end), total = matched.size, offset = off, hasMore = end < matched.size)
+    }
+
+    override suspend fun listHistoryPage(query: String, category: String, status: String, sort: String, offset: Int, limit: Int): HistoryPageUi {
+        val q = query.trim().lowercase()
+        val all = listHistory(query, category, status, sort)
+        val matched = all.filter { h ->
+            val catOk = category == "all" || category.isBlank() || h.category.equals(category, ignoreCase = true)
+            val stOk = status == "*" || ((status == "all" || status.isBlank()) && !h.status.equals("bookmarked", ignoreCase = true)) || h.status.equals(status, ignoreCase = true)
+            catOk && stOk && (q.isEmpty() || h.name.lowercase().contains(q) || h.infoHash.lowercase().contains(q))
+        }
+        val off = offset.coerceIn(0, matched.size)
+        val end = (off + limit.coerceIn(1, 100)).coerceAtMost(matched.size)
+        return HistoryPageUi(
+            items = matched.subList(off, end),
+            total = matched.size,
+            offset = off,
+            hasMore = end < matched.size,
+            historyCount = all.count { !it.status.equals("bookmarked", ignoreCase = true) },
+            bookmarkCount = all.count { it.status.equals("bookmarked", ignoreCase = true) },
+        )
+    }
+
     override suspend fun listHistory(query: String, category: String, status: String, sort: String) = listOf(
         HistoryItemUi(
             id = "h_1",

@@ -477,6 +477,23 @@ COLAB_UNSUPPORTED_SETTINGS = frozenset({
 })
 
 
+MAX_HISTORY_ENTRIES = 100_000
+MAX_BOOKMARKS_ENTRIES = 100_000
+MAX_UPLOADS_ENTRIES = 100_000
+
+
+def count_history_and_bookmarks(entries):
+    """Return (non_bookmarked_count, bookmarked_count) for a history list."""
+    hist_cnt = 0
+    bm_cnt = 0
+    for it in entries or ():
+        if isinstance(it, dict) and str(it.get("status") or "").lower() == "bookmarked":
+            bm_cnt += 1
+        else:
+            hist_cnt += 1
+    return hist_cnt, bm_cnt
+
+
 def load_history():
     """Load persistent transfer history entries (newest first, AES-256-GCM)."""
     data = _load_state_json(CONFIG["HISTORY_FILE"], "history.json", list)
@@ -484,9 +501,9 @@ def load_history():
 
 
 def save_history(entries):
-    """Persist transfer history atomically (AES-256-GCM, capped at 500 entries)."""
+    """Persist transfer history atomically (AES-256-GCM, without dropping entries)."""
     try:
-        _save_state_json(CONFIG["HISTORY_FILE"], "history.json", list(entries)[:500])
+        _save_state_json(CONFIG["HISTORY_FILE"], "history.json", list(entries))
     except Exception:
         pass
 

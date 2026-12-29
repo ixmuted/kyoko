@@ -161,6 +161,7 @@ def dispatch_api(manager, endpoint, payload):
                     page_size=payload.get("page_size", 15),
                     use_regex=bool(payload.get("regex", False)),
                     sort=payload.get("sort", "newest"),
+                    offset=payload.get("offset"),
                 )
             elif act == "bookmark_torrent":
                 res = manager.toggle_bookmark(
@@ -310,6 +311,7 @@ def dispatch_api(manager, endpoint, payload):
                     page=payload.get("page", 1),
                     page_size=payload.get("page_size", 12),
                     use_regex=bool(payload.get("regex", False)),
+                    offset=payload.get("offset"),
                 )
             elif act == "get_upload_details":
                 res = manager.get_upload_details(payload.get("upload_id", ""))

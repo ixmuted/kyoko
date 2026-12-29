@@ -1,5 +1,6 @@
 package com.kyoko.app.ui.screens.library
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -9,11 +10,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,17 +41,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.engine.HistoryItemUi
+import com.kyoko.app.engine.HistoryPageUi
 import com.kyoko.app.engine.JobUi
 import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
@@ -58,14 +61,21 @@ import com.kyoko.app.ui.components.KyokoMenuItem
 import com.kyoko.app.ui.components.M3ECardGroup
 import com.kyoko.app.ui.components.M3ESegmentedItem
 import com.kyoko.app.ui.components.M3ETextField
+import com.kyoko.app.ui.components.ScrollToTopButton
 import com.kyoko.app.ui.components.StatusSkeletonRows
+import com.kyoko.app.ui.files.KebabButton
 import com.kyoko.app.ui.icons.EmptyStateIllustration
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
-import com.kyoko.app.ui.files.KebabButton
 import com.kyoko.app.ui.screens.workstation.StatusPill
 import com.kyoko.app.util.Formatters
 import com.kyoko.app.util.FuzzySearch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private const val LIB_PAGE_SIZE = 25
+private const val LIB_MAX_WINDOW = 100
+private const val LIB_TOP_BTN_THRESHOLD = 100
 
 /** Finished and seeding transfers first (they carry live state), then everything from history. */
 fun mergeLibrary(items: List<HistoryItemUi>, liveJobs: List<JobUi>): List<HistoryItemUi> {
@@ -122,21 +132,41 @@ fun LibraryScreen(
     onOpenItem: (HistoryItemUi) -> Unit,
     itemMenu: (HistoryItemUi) -> List<KyokoMenuItem>,
     onFilteredIdsChanged: (Set<String>) -> Unit = {},
+    onFetchPage: (suspend (query: String, category: String, status: String, sort: String, offset: Int, limit: Int) -> HistoryPageUi)? = null,
+    refreshRev: Int = 0,
+    onWindowChanged: (List<HistoryItemUi>, Set<String>) -> Unit = { _, _ -> },
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
+    val scope = rememberCoroutineScope()
 
     var query by remember { mutableStateOf("") }
     var categoryFilter by remember { mutableStateOf("all") }
     var statusFilter by remember { mutableStateOf("all") }
     var sortMode by remember { mutableStateOf("newest") }
-    var visibleLimit by remember { mutableIntStateOf(20) }
 
-    val mergedItems = remember(items, liveJobs) { mergeLibrary(items, liveJobs) }
+    // Sliding window state (<= 100 items held in active memory when onFetchPage is provided)
+    val pagedMode = onFetchPage != null
+    var windowItems by remember { mutableStateOf<List<HistoryItemUi>>(emptyList()) }
+    var windowStart by remember { mutableIntStateOf(0) }
+    var totalCount by remember { mutableIntStateOf(0) }
+    var hasMoreDown by remember { mutableStateOf(false) }
+    var loadingInitial by remember { mutableStateOf(pagedMode) }
+    var loadingDown by remember { mutableStateOf(false) }
+    var loadingUp by remember { mutableStateOf(false) }
+    var bookmarkedHashes by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var reqSeq by remember { mutableIntStateOf(0) }
+    var lastFilterKey by remember { mutableStateOf("") }
 
-    val filtered = remember(mergedItems, query, categoryFilter, statusFilter, sortMode) {
+    // Fallback local state when used standalone without onFetchPage (e.g., previews/tests)
+    var localLimit by remember { mutableIntStateOf(LIB_PAGE_SIZE) }
+    val localMerged = remember(items, liveJobs, pagedMode) {
+        if (pagedMode) emptyList() else mergeLibrary(items, liveJobs)
+    }
+    val localFiltered = remember(localMerged, query, categoryFilter, statusFilter, sortMode, pagedMode) {
+        if (pagedMode) return@remember emptyList()
         val q = query.trim()
-        val scored = mergedItems.mapNotNull { it ->
+        val scored = localMerged.mapNotNull { it ->
             val catOk = categoryFilter == "all" || it.category.equals(categoryFilter, ignoreCase = true)
             val stOk = if (statusFilter == "all") {
                 !it.status.equals("bookmarked", ignoreCase = true)
@@ -157,88 +187,237 @@ fun LibraryScreen(
         sorted.map { it.first }
     }
 
-    LaunchedEffect(filtered) {
-        onFilteredIdsChanged(filtered.map { it.id }.toSet())
+    // Reset/search load via Rust backend with 220ms debounce & skeleton animation
+    LaunchedEffect(pagedMode, query, categoryFilter, statusFilter, sortMode, refreshRev) {
+        if (!pagedMode) {
+            localLimit = LIB_PAGE_SIZE
+            return@LaunchedEffect
+        }
+        val filterKey = "$query|$categoryFilter|$statusFilter|$sortMode"
+        val filterChanged = filterKey != lastFilterKey
+        if (filterChanged && lastFilterKey.isNotEmpty() && query.isNotEmpty()) {
+            delay(220L)
+        } else if (filterChanged && lastFilterKey.isNotEmpty()) {
+            delay(60L)
+        }
+        val mySeq = ++reqSeq
+        if (filterChanged || windowItems.isEmpty()) {
+            loadingInitial = true
+        }
+        val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, 0, LIB_PAGE_SIZE)
+        if (mySeq != reqSeq) return@LaunchedEffect
+        val keepWindow = !filterChanged && windowStart > 0
+        if (keepWindow) {
+            val reFetch = onFetchPage.invoke(query, categoryFilter, statusFilter, sortMode, windowStart, windowItems.size.coerceAtLeast(LIB_PAGE_SIZE))
+            if (mySeq != reqSeq) return@LaunchedEffect
+            windowItems = reFetch.items
+            totalCount = reFetch.total
+            hasMoreDown = reFetch.hasMore
+            bookmarkedHashes = reFetch.bookmarkedHashes
+        } else {
+            windowStart = 0
+            windowItems = pg.items
+            totalCount = pg.total
+            hasMoreDown = pg.hasMore
+            bookmarkedHashes = pg.bookmarkedHashes
+            if (filterChanged) {
+                listState.scrollToItem(0)
+            }
+        }
+        lastFilterKey = filterKey
+        loadingInitial = false
+        loadingDown = false
+        loadingUp = false
     }
 
-    LaunchedEffect(query, categoryFilter, statusFilter, sortMode) {
-        visibleLimit = 20
+    // Live completed/seeding items prepend smoothly only at the very top of the unfiltered window
+    val displayed: List<HistoryItemUi> = remember(pagedMode, windowItems, windowStart, liveJobs, query, categoryFilter, statusFilter, localFiltered, localLimit) {
+        if (!pagedMode) {
+            localFiltered.take(localLimit)
+        } else if (windowStart == 0 && query.isBlank()) {
+            val merged = mergeLibrary(windowItems, liveJobs)
+            merged.filter { it ->
+                val catOk = categoryFilter == "all" || it.category.equals(categoryFilter, ignoreCase = true)
+                val stOk = if (statusFilter == "all") {
+                    !it.status.equals("bookmarked", ignoreCase = true)
+                } else {
+                    it.status.equals(statusFilter, ignoreCase = true)
+                }
+                catOk && stOk
+            }
+        } else {
+            windowItems
+        }
     }
 
-    // Infinite lazy loading (uses latest filtered.size & visibleLimit so it never stalls at 20 items)
-    val latestFilteredSize by rememberUpdatedState(filtered.size)
-    val latestVisibleLimit by rememberUpdatedState(visibleLimit)
-    val shouldLoadMore by remember {
+    val effectiveTotal = if (pagedMode) maxOf(totalCount, displayed.size + windowStart) else localFiltered.size
+    val hasAnySource = if (pagedMode) (effectiveTotal > 0 || liveJobs.isNotEmpty() || windowItems.isNotEmpty()) else localMerged.isNotEmpty()
+    val headerCount = 1 + (if (showSearchBar || query.isNotEmpty()) 1 else 0) + (if (hasAnySource) 1 else 0)
+
+    LaunchedEffect(displayed, bookmarkedHashes, pagedMode) {
+        onFilteredIdsChanged(displayed.map { it.id }.toSet())
+        if (pagedMode) {
+            onWindowChanged(displayed, bookmarkedHashes)
+        }
+    }
+
+    // Infinite scroll DOWN (loads next 25, unloads oldest upper items past 100 while anchoring scroll)
+    val latestPaged by rememberUpdatedState(pagedMode)
+    val latestHasMoreDown by rememberUpdatedState(hasMoreDown)
+    val latestLoadingDown by rememberUpdatedState(loadingDown)
+    val latestLoadingUp by rememberUpdatedState(loadingUp)
+    val latestLoadingInitial by rememberUpdatedState(loadingInitial)
+    val latestWindowStart by rememberUpdatedState(windowStart)
+    val latestWindowItems by rememberUpdatedState(windowItems)
+    val latestLocalLimit by rememberUpdatedState(localLimit)
+    val latestLocalTotal by rememberUpdatedState(localFiltered.size)
+    val latestHeaderCount by rememberUpdatedState(headerCount)
+
+    val shouldLoadDown by remember {
         derivedStateOf {
-            val total = latestFilteredSize
-            val limit = latestVisibleLimit
-            if (limit >= total) return@derivedStateOf false
+            if (latestLoadingInitial || latestLoadingDown || latestLoadingUp) return@derivedStateOf false
             val layout = listState.layoutInfo
             val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
             val totalListItems = layout.totalItemsCount
-            totalListItems > 0 && lastVisible >= (totalListItems - 4).coerceAtLeast(0)
-        }
-    }
-    LaunchedEffect(shouldLoadMore, visibleLimit, filtered.size) {
-        if (shouldLoadMore) {
-            kotlinx.coroutines.delay(140L)
-            visibleLimit = (visibleLimit + 20).coerceAtMost(filtered.size)
+            val nearBottom = totalListItems > 0 && lastVisible >= (totalListItems - 4).coerceAtLeast(0)
+            if (!nearBottom) return@derivedStateOf false
+            if (latestPaged) latestHasMoreDown else latestLocalLimit < latestLocalTotal
         }
     }
 
-    val displayed = remember(filtered, visibleLimit) { filtered.take(visibleLimit) }
-    val hasMoreToLoad = displayed.size < filtered.size
+    val shouldLoadUp by remember {
+        derivedStateOf {
+            if (!latestPaged || latestLoadingInitial || latestLoadingUp || latestLoadingDown) return@derivedStateOf false
+            latestWindowStart > 0 && listState.firstVisibleItemIndex <= latestHeaderCount + 2
+        }
+    }
+
+    LaunchedEffect(shouldLoadDown) {
+        if (!shouldLoadDown) return@LaunchedEffect
+        if (!pagedMode) {
+            delay(120L)
+            localLimit = (localLimit + LIB_PAGE_SIZE).coerceAtMost(localFiltered.size)
+            return@LaunchedEffect
+        }
+        val mySeq = reqSeq
+        loadingDown = true
+        val fetchOff = windowStart + windowItems.size
+        val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, fetchOff, LIB_PAGE_SIZE)
+        if (mySeq != reqSeq) return@LaunchedEffect
+        val existingIds = windowItems.map { it.id }.toHashSet()
+        val fresh = pg.items.filter { it.id !in existingIds }
+        var next = windowItems + fresh
+        var nextStart = windowStart
+        var dropCount = 0
+        if (next.size > LIB_MAX_WINDOW) {
+            dropCount = next.size - LIB_MAX_WINDOW
+            next = next.drop(dropCount)
+            nextStart += dropCount
+        }
+        val prevIdx = listState.firstVisibleItemIndex
+        val prevOff = listState.firstVisibleItemScrollOffset
+        windowStart = nextStart
+        windowItems = next
+        totalCount = pg.total
+        hasMoreDown = pg.hasMore
+        val windowHashSet = next.map { it.infoHash.lowercase() }.filter { it.isNotEmpty() }.toHashSet()
+        bookmarkedHashes = (bookmarkedHashes + pg.bookmarkedHashes).filter { it in windowHashSet }.toSet()
+        if (dropCount > 0) {
+            listState.scrollToItem((prevIdx - dropCount).coerceAtLeast(headerCount), prevOff)
+        }
+        loadingDown = false
+    }
+
+    LaunchedEffect(shouldLoadUp) {
+        if (!shouldLoadUp || !pagedMode) return@LaunchedEffect
+        val mySeq = reqSeq
+        loadingUp = true
+        val fetchOff = (windowStart - LIB_PAGE_SIZE).coerceAtLeast(0)
+        val fetchLen = (windowStart - fetchOff).coerceAtLeast(1)
+        val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, fetchOff, fetchLen)
+        if (mySeq != reqSeq) return@LaunchedEffect
+        val existingIds = windowItems.map { it.id }.toHashSet()
+        val fresh = pg.items.filter { it.id !in existingIds }
+        if (fresh.isNotEmpty()) {
+            var next = fresh + windowItems
+            var nextHasMore = hasMoreDown
+            if (next.size > LIB_MAX_WINDOW) {
+                next = next.take(LIB_MAX_WINDOW)
+                nextHasMore = true
+            }
+            val prevIdx = listState.firstVisibleItemIndex
+            val prevOff = listState.firstVisibleItemScrollOffset
+            windowStart = fetchOff
+            windowItems = next
+            totalCount = pg.total
+            hasMoreDown = nextHasMore
+            val windowHashSet = next.map { it.infoHash.lowercase() }.filter { it.isNotEmpty() }.toHashSet()
+            bookmarkedHashes = (bookmarkedHashes + pg.bookmarkedHashes).filter { it in windowHashSet }.toSet()
+            listState.scrollToItem((prevIdx + fresh.size).coerceAtLeast(0), prevOff)
+        } else {
+            windowStart = fetchOff
+        }
+        loadingUp = false
+    }
+
+    // Back-to-top button appears smoothly when scrolled 100+ items deep across the full list
+    val showTopButton by remember {
+        derivedStateOf {
+            (latestWindowStart + listState.firstVisibleItemIndex) >= LIB_TOP_BTN_THRESHOLD
+        }
+    }
 
     val selectionMode = selectedIds.isNotEmpty()
+    val hasMoreToLoadDown = if (pagedMode) hasMoreDown else displayed.size < localFiltered.size
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item(key = "hero") {
-            Text(
-                if (filtered.isEmpty()) "No history yet" else "${filtered.size} ${if (filtered.size == 1) "item" else "items"}",
-                style = typo.caption,
-                color = palette.inkMuted,
-            )
-        }
-
-        if (showSearchBar || query.isNotEmpty()) {
-            item(key = "search_bar") {
-                M3ETextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = "Search library…",
-                    leadingIcon = KyokoIconName.Search,
-                    trailingContent = {
-                        AnimatedVisibility(
-                            visible = query.isNotEmpty(),
-                            enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) + scaleIn(initialScale = 0.78f, animationSpec = tween(160, easing = FastOutSlowInEasing)),
-                            exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) + scaleOut(targetScale = 0.78f, animationSpec = tween(130, easing = FastOutSlowInEasing)),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(KyokoShapes.Pill)
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                    ) { query = "" },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                KyokoIcon(KyokoIconName.X, size = 14.dp, tint = palette.inkMuted)
-                            }
-                        }
-                    },
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "hero") {
+                Text(
+                    if (effectiveTotal == 0 && !loadingInitial) "No history yet" else if (loadingInitial && displayed.isEmpty()) "Loading library..." else "$effectiveTotal ${if (effectiveTotal == 1) "item" else "items"}",
+                    style = typo.caption,
+                    color = palette.inkMuted,
                 )
             }
-        }
 
-        if (mergedItems.isNotEmpty()) {
-            item(key = "chips") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (showSearchBar || query.isNotEmpty()) {
+                item(key = "search_bar") {
+                    M3ETextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = "Search library...",
+                        leadingIcon = KyokoIconName.Search,
+                        trailingContent = {
+                            AnimatedVisibility(
+                                visible = query.isNotEmpty(),
+                                enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) + scaleIn(initialScale = 0.78f, animationSpec = tween(160, easing = FastOutSlowInEasing)),
+                                exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) + scaleOut(targetScale = 0.78f, animationSpec = tween(130, easing = FastOutSlowInEasing)),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(KyokoShapes.Pill)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) { query = "" },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    KyokoIcon(KyokoIconName.X, size = 14.dp, tint = palette.inkMuted)
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+
+            if (hasAnySource) {
+                item(key = "chips") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -262,138 +441,181 @@ fun LibraryScreen(
                     }
                 }
             }
-        }
 
-        if (filtered.isEmpty()) {
-            item(key = "empty") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(palette.bgSurface)
-                        .padding(horizontal = 24.dp, vertical = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    EmptyStateIllustration("library")
-                    Text(
-                        text = if (statusFilter == "bookmarked") "No bookmarked torrents" else "No history entries",
-                        style = typo.sheetTitle,
-                        color = palette.inkPrimary,
-                    )
-                    Text(
-                        text = when {
-                            statusFilter == "bookmarked" -> "Bookmark torrents from Search to save them here without starting a download."
-                            mergedItems.isEmpty() -> "Completed, seeding, and removed transfers appear here."
-                            else -> "Clear your search or category filter to view other items."
-                        },
-                        style = typo.caption,
-                        color = palette.inkMuted,
-                    )
+            if (loadingUp) {
+                item(key = "lazy_skeleton_top") {
+                    StatusSkeletonRows(count = 2)
                 }
             }
-        } else {
-            itemsIndexed(displayed, key = { _, item -> "${item.id}_${item.infoHash}" }) { idx, item ->
-                val isSelected = item.id in selectedIds
-                BusyOverlay(progress = busy[item.id], modifier = Modifier.animateItem()) {
-                M3ECardGroup {
-                    M3ESegmentedItem(
-                        index = idx,
-                        count = displayed.size,
-                        selected = isSelected,
-                        onClick = {
-                            if (selectionMode) onToggleSelect(item.id) else onOpenItem(item)
-                        },
-                        onLongClick = {
-                            if (selectionMode) onToggleSelect(item.id) else onEnterSelection(item.id)
-                        },
-                    ) {
-                        val selSlotWidth by animateDpAsState(
-                            targetValue = if (selectionMode) 34.dp else 0.dp,
-                            animationSpec = tween(180, easing = FastOutSlowInEasing),
-                            label = "libSelW_${item.id}",
-                        )
-                        val selAlpha by animateFloatAsState(
-                            targetValue = if (selectionMode) 1f else 0f,
-                            animationSpec = tween(150, easing = FastOutSlowInEasing),
-                            label = "libSelA_${item.id}",
-                        )
-                        val selScale by animateFloatAsState(
-                            targetValue = if (selectionMode) 1f else 0.75f,
-                            animationSpec = tween(160, easing = FastOutSlowInEasing),
-                            label = "libSelS_${item.id}",
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (selSlotWidth > 0.dp) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(selSlotWidth)
-                                        .graphicsLayer {
-                                            alpha = selAlpha
-                                            scaleX = selScale
-                                            scaleY = selScale
-                                        },
-                                    contentAlignment = Alignment.CenterStart,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isSelected) palette.accent else palette.bgSurface2)
-                                            .border(
-                                                1.5.dp,
-                                                if (isSelected) palette.accent else palette.borderStrong,
-                                                CircleShape,
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (isSelected) {
-                                            KyokoIcon(KyokoIconName.Check, size = 13.dp, tint = palette.btnPrimaryInk)
-                                        }
-                                    }
-                                }
-                            }
 
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (loadingInitial) {
+                item(key = "search_skeleton") {
+                    StatusSkeletonRows(count = 5)
+                }
+            } else if (displayed.isEmpty()) {
+                item(key = "empty") {
+                    AnimatedContent(
+                        targetState = statusFilter to query.isNotBlank(),
+                        transitionSpec = {
+                            fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(150, easing = FastOutSlowInEasing))
+                        },
+                        label = "libEmptyState",
+                    ) { (stFilter, hasQ) ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(palette.bgSurface)
+                                .padding(horizontal = 24.dp, vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            EmptyStateIllustration("library")
+                            Text(
+                                text = if (stFilter == "bookmarked") "No bookmarked torrents" else if (hasQ) "No matching entries" else "No history entries",
+                                style = typo.sheetTitle,
+                                color = palette.inkPrimary,
+                            )
+                            Text(
+                                text = when {
+                                    stFilter == "bookmarked" -> "Bookmark torrents from Search to save them here without starting a download."
+                                    !hasAnySource -> "Completed, seeding, and removed transfers appear here."
+                                    else -> "Clear your search or category filter to view other items."
+                                },
+                                style = typo.caption,
+                                color = palette.inkMuted,
+                            )
+                        }
+                    }
+                }
+            } else {
+                itemsIndexed(displayed, key = { _, item -> "${item.id}_${item.infoHash}" }) { idx, item ->
+                    val isSelected = item.id in selectedIds
+                    BusyOverlay(progress = busy[item.id], modifier = Modifier.animateItem()) {
+                        M3ECardGroup {
+                            M3ESegmentedItem(
+                                index = idx,
+                                count = displayed.size,
+                                selected = isSelected,
+                                onClick = {
+                                    if (selectionMode) onToggleSelect(item.id) else onOpenItem(item)
+                                },
+                                onLongClick = {
+                                    if (selectionMode) onToggleSelect(item.id) else onEnterSelection(item.id)
+                                },
+                            ) {
+                                val selSlotWidth by animateDpAsState(
+                                    targetValue = if (selectionMode) 34.dp else 0.dp,
+                                    animationSpec = tween(180, easing = FastOutSlowInEasing),
+                                    label = "libSelW_${item.id}",
+                                )
+                                val selAlpha by animateFloatAsState(
+                                    targetValue = if (selectionMode) 1f else 0f,
+                                    animationSpec = tween(150, easing = FastOutSlowInEasing),
+                                    label = "libSelA_${item.id}",
+                                )
+                                val selScale by animateFloatAsState(
+                                    targetValue = if (selectionMode) 1f else 0.75f,
+                                    animationSpec = tween(160, easing = FastOutSlowInEasing),
+                                    label = "libSelS_${item.id}",
+                                )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(
-                                        text = item.name,
-                                        style = typo.cardTitle,
-                                        color = palette.inkPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                    )
-                                    StatusPill(status = item.status)
+                                    if (selSlotWidth > 0.dp) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(selSlotWidth)
+                                                .graphicsLayer {
+                                                    alpha = selAlpha
+                                                    scaleX = selScale
+                                                    scaleY = selScale
+                                                },
+                                            contentAlignment = Alignment.CenterStart,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isSelected) palette.accent else palette.bgSurface2)
+                                                    .border(
+                                                        1.5.dp,
+                                                        if (isSelected) palette.accent else palette.borderStrong,
+                                                        CircleShape,
+                                                    ),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (isSelected) {
+                                                    KyokoIcon(KyokoIconName.Check, size = 13.dp, tint = palette.btnPrimaryInk)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = item.name,
+                                                style = typo.cardTitle,
+                                                color = palette.inkPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                            )
+                                            StatusPill(status = item.status)
+                                        }
+                                        Text(
+                                            text = "${Formatters.formatBytes(item.totalBytes)} • ${item.category} • ${Formatters.formatRelativeTime(item.finishedAt)}",
+                                            style = typo.monoMetric,
+                                            color = palette.inkMuted,
+                                        )
+                                    }
+                                    if (!selectionMode) {
+                                        Spacer(Modifier.width(12.dp))
+                                        KebabButton(items = { itemMenu(item) })
+                                    }
                                 }
-                                Text(
-                                    text = "${Formatters.formatBytes(item.totalBytes)} • ${item.category} • ${Formatters.formatRelativeTime(item.finishedAt)}",
-                                    style = typo.monoMetric,
-                                    color = palette.inkMuted,
-                                )
-                            }
-                            if (!selectionMode) {
-                                Spacer(Modifier.width(12.dp))
-                                KebabButton(items = { itemMenu(item) })
                             }
                         }
                     }
                 }
-                }
-            }
-            if (hasMoreToLoad) {
-                item(key = "lazy_skeleton") {
-                    StatusSkeletonRows(count = 2)
+                if (hasMoreToLoadDown || loadingDown) {
+                    item(key = "lazy_skeleton") {
+                        StatusSkeletonRows(count = 2)
+                    }
                 }
             }
         }
+
+        ScrollToTopButton(
+            visible = showTopButton,
+            onClick = {
+                scope.launch {
+                    if (pagedMode && windowStart > 0) {
+                        val mySeq = ++reqSeq
+                        loadingInitial = true
+                        val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, 0, LIB_PAGE_SIZE)
+                        if (mySeq == reqSeq) {
+                            windowStart = 0
+                            windowItems = pg.items
+                            totalCount = pg.total
+                            hasMoreDown = pg.hasMore
+                            bookmarkedHashes = pg.bookmarkedHashes
+                            loadingInitial = false
+                        }
+                    }
+                    listState.animateScrollToItem(0)
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = 92.dp),
+        )
     }
 }
 

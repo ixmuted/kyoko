@@ -1,6 +1,13 @@
-use crate::config::{save_json_vec, save_settings_file, AppSettings, CustomSearchSource, HistoryItem, SearchHistoryEntry, UploadRecord};
+use crate::config::{
+    count_history_and_bookmarks, save_json_vec, save_settings_file, AppSettings,
+    CustomSearchSource, HistoryItem, SearchHistoryEntry, UploadRecord, MAX_BOOKMARKS_ENTRIES,
+    MAX_HISTORY_ENTRIES, MAX_UPLOADS_ENTRIES,
+};
 use crate::engine::stats::build_engine_stats;
-use crate::engine::{ActionResult, EngineSnapshot, EngineStatsInfo, JobDetails, KyokoEngine, KyokoEventListener};
+use crate::engine::{
+    ActionResult, EngineSnapshot, EngineStatsInfo, HistoryPage, JobDetails, KyokoEngine,
+    KyokoEventListener, UploadPage,
+};
 use crate::search::query::execute_search;
 use crate::search::SearchResponse;
 use crate::security::{
@@ -16,8 +23,25 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const MAX_UPLOADS_ENTRIES: usize = 500;
-const MAX_HISTORY_ENTRIES: usize = 2000;
+/// Zero-allocation ASCII case-insensitive substring match for fast 100k-item search.
+fn contains_ci(haystack: &str, needle_lower: &str, needle_ascii: bool) -> bool {
+    if needle_lower.is_empty() {
+        return true;
+    }
+    if needle_ascii {
+        let h = haystack.as_bytes();
+        let n = needle_lower.as_bytes();
+        if n.len() > h.len() {
+            return false;
+        }
+        return h.windows(n.len()).any(|w| {
+            w.iter()
+                .zip(n.iter())
+                .all(|(a, b)| a.to_ascii_lowercase() == *b)
+        });
+    }
+    haystack.to_lowercase().contains(needle_lower)
+}
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct TextResult {
@@ -534,6 +558,14 @@ impl KyokoCore {
                 if !res.info_hash.is_empty() {
                     ups.retain(|existing| !existing.info_hash.eq_ignore_ascii_case(&res.info_hash));
                 }
+                if ups.len() >= MAX_UPLOADS_ENTRIES {
+                    res.ok = false;
+                    res.error = Some(
+                        "Published limit reached (100,000). Delete older items to add more."
+                            .to_string(),
+                    );
+                    return res;
+                }
                 ups.insert(
                     0,
                     UploadRecord {
@@ -555,9 +587,6 @@ impl KyokoCore {
                         job_id,
                     },
                 );
-                if ups.len() > MAX_UPLOADS_ENTRIES {
-                    ups.truncate(MAX_UPLOADS_ENTRIES);
-                }
                 self.engine.save_uploads_if_persistent(&ups);
             }
             {
@@ -568,28 +597,33 @@ impl KyokoCore {
                             || (!res.info_hash.is_empty()
                                 && existing.info_hash.eq_ignore_ascii_case(&res.info_hash)))
                 });
-                hist.insert(
-                    0,
-                    HistoryItem {
-                        id: up_id,
-                        name: res.name.clone(),
-                        category: "Uploads".to_string(),
-                        status: "uploaded".to_string(),
-                        total_bytes: res.total_size,
-                        done_bytes: res.total_size,
-                        info_hash: res.info_hash.clone(),
-                        magnet: res.magnet.clone(),
-                        job_dir: target_path,
-                        added_at: now,
-                        finished_at: now,
-                        note: "Published".to_string(),
-                        disk_name: res.name.clone(),
-                    },
-                );
-                if hist.len() > MAX_HISTORY_ENTRIES {
-                    hist.truncate(MAX_HISTORY_ENTRIES);
+                let (non_bm_count, _) = count_history_and_bookmarks(&hist);
+                if non_bm_count >= MAX_HISTORY_ENTRIES {
+                    self.engine.log(
+                        "warn",
+                        "History limit reached (100,000). Delete older items to add more.",
+                    );
+                } else {
+                    hist.insert(
+                        0,
+                        HistoryItem {
+                            id: up_id,
+                            name: res.name.clone(),
+                            category: "Uploads".to_string(),
+                            status: "uploaded".to_string(),
+                            total_bytes: res.total_size,
+                            done_bytes: res.total_size,
+                            info_hash: res.info_hash.clone(),
+                            magnet: res.magnet.clone(),
+                            job_dir: target_path,
+                            added_at: now,
+                            finished_at: now,
+                            note: "Published".to_string(),
+                            disk_name: res.name.clone(),
+                        },
+                    );
+                    self.engine.save_history_if_persistent(&hist);
                 }
-                self.engine.save_history_if_persistent(&hist);
             }
         }
 
@@ -598,6 +632,36 @@ impl KyokoCore {
 
     pub fn list_uploads(&self) -> Vec<UploadRecord> {
         self.engine.uploads.read().clone()
+    }
+
+    pub fn list_uploads_page(&self, query: String, offset: u32, limit: u32) -> UploadPage {
+        let q = query.trim().to_lowercase();
+        let q_ascii = q.is_ascii();
+        let lim = (limit as usize).clamp(1, 100);
+        let guard = self.engine.uploads.read();
+        let mut matched: Vec<usize> = Vec::new();
+        for (idx, u) in guard.iter().enumerate() {
+            if q.is_empty()
+                || contains_ci(&u.name, &q, q_ascii)
+                || contains_ci(&u.info_hash, &q, q_ascii)
+                || contains_ci(&u.target_path, &q, q_ascii)
+            {
+                matched.push(idx);
+            }
+        }
+        let total = matched.len();
+        let off = (offset as usize).min(total);
+        let end = (off + lim).min(total);
+        let items: Vec<UploadRecord> = matched[off..end]
+            .iter()
+            .map(|&idx| guard[idx].clone())
+            .collect();
+        UploadPage {
+            items,
+            total: total as u32,
+            offset: off as u32,
+            has_more: end < total,
+        }
     }
 
     pub fn remove_uploads(&self, ids: Vec<String>) -> ActionResult {
@@ -704,6 +768,85 @@ impl KyokoCore {
         out
     }
 
+    pub fn list_history_page(
+        &self,
+        query: String,
+        category: String,
+        status: String,
+        sort: String,
+        offset: u32,
+        limit: u32,
+    ) -> HistoryPage {
+        let q = query.trim().to_lowercase();
+        let q_ascii = q.is_ascii();
+        let lim = (limit as usize).clamp(1, 100);
+        let guard = self.engine.history.read();
+        let (non_bm_count, bm_count) = count_history_and_bookmarks(&guard);
+        let mut matched: Vec<usize> = Vec::new();
+        for (idx, h) in guard.iter().enumerate() {
+            let cat_ok = category == "all" || category.is_empty() || h.category.eq_ignore_ascii_case(&category);
+            let st_ok = status == "*"
+                || ((status == "all" || status.is_empty()) && h.status != "bookmarked")
+                || h.status == status;
+            if !cat_ok || !st_ok {
+                continue;
+            }
+            if q.is_empty()
+                || contains_ci(&h.name, &q, q_ascii)
+                || contains_ci(&h.info_hash, &q, q_ascii)
+                || contains_ci(&h.category, &q, q_ascii)
+            {
+                matched.push(idx);
+            }
+        }
+        match sort.as_str() {
+            "oldest" => matched.sort_by_key(|&i| guard[i].finished_at),
+            "name" => matched.sort_by(|&a, &b| {
+                guard[a]
+                    .name
+                    .to_ascii_lowercase()
+                    .cmp(&guard[b].name.to_ascii_lowercase())
+            }),
+            "largest" => matched.sort_by(|&a, &b| guard[b].total_bytes.cmp(&guard[a].total_bytes)),
+            _ => matched.sort_by(|&a, &b| guard[b].finished_at.cmp(&guard[a].finished_at)),
+        }
+        let total = matched.len();
+        let off = (offset as usize).min(total);
+        let end = (off + lim).min(total);
+        let items: Vec<HistoryItem> = matched[off..end]
+            .iter()
+            .map(|&idx| guard[idx].clone())
+            .collect();
+
+        // Only collect bookmark status for the hashes actually present on this small page.
+        let page_hashes: std::collections::HashSet<String> = items
+            .iter()
+            .filter(|h| !h.info_hash.is_empty())
+            .map(|h| h.info_hash.to_ascii_lowercase())
+            .collect();
+        let mut bm_hits: std::collections::HashSet<String> = std::collections::HashSet::new();
+        if !page_hashes.is_empty() {
+            for h in guard.iter() {
+                if h.status == "bookmarked" && !h.info_hash.is_empty() {
+                    let low = h.info_hash.to_ascii_lowercase();
+                    if page_hashes.contains(&low) {
+                        bm_hits.insert(low);
+                    }
+                }
+            }
+        }
+
+        HistoryPage {
+            items,
+            total: total as u32,
+            offset: off as u32,
+            has_more: end < total,
+            history_count: non_bm_count as u32,
+            bookmark_count: bm_count as u32,
+            bookmarked_hashes: bm_hits.into_iter().collect(),
+        }
+    }
+
     pub fn toggle_bookmark(
         &self,
         name: String,
@@ -766,6 +909,12 @@ impl KyokoCore {
         } else {
             format!("{:x}", now)
         };
+        let (_, bm_count) = count_history_and_bookmarks(&hist);
+        if bm_count >= MAX_BOOKMARKS_ENTRIES {
+            return ActionResult::fail(
+                "Bookmarks limit reached (100,000). Delete older bookmarks to add more.",
+            );
+        }
         hist.insert(
             0,
             HistoryItem {
@@ -784,9 +933,6 @@ impl KyokoCore {
                 disk_name: String::new(),
             },
         );
-        if hist.len() > 500 {
-            hist.truncate(500);
-        }
         self.engine.save_history_if_persistent(&hist);
         let mut res = ActionResult::success("Saved to Bookmarks");
         res.count = 1;
@@ -1025,12 +1171,28 @@ impl KyokoCore {
                     return settings_res;
                 }
                 if let Some(items) = history {
+                    let (non_bm_count, bm_count) = count_history_and_bookmarks(&items);
+                    if non_bm_count > MAX_HISTORY_ENTRIES {
+                        return ActionResult::fail(
+                            "Backup exceeds the 100,000 history limit. Delete older items first.",
+                        );
+                    }
+                    if bm_count > MAX_BOOKMARKS_ENTRIES {
+                        return ActionResult::fail(
+                            "Backup exceeds the 100,000 bookmarks limit. Delete older bookmarks first.",
+                        );
+                    }
                     if let Err(e) = save_json_vec(&self.engine.state_dir, "history.json", &items) {
                         return ActionResult::fail(format!("Failed saving restored history: {e}"));
                     }
                     *self.engine.history.write() = items;
                 }
                 if let Some(items) = uploads {
+                    if items.len() > MAX_UPLOADS_ENTRIES {
+                        return ActionResult::fail(
+                            "Backup exceeds the 100,000 published limit. Delete older items first.",
+                        );
+                    }
                     if let Err(e) = save_json_vec(&self.engine.state_dir, "uploads.json", &items) {
                         return ActionResult::fail(format!("Failed saving restored uploads: {e}"));
                     }

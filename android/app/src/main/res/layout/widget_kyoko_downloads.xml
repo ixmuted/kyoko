@@ -17,14 +17,20 @@
         android:orientation="horizontal"
         android:paddingBottom="12dp">
 
-        <ImageView
-            android:id="@+id/widget_title_img"
+        <FrameLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:adjustViewBounds="true"
-            android:contentDescription="@string/widget_title"
-            android:scaleType="fitStart" />
+            android:layout_weight="1">
+
+            <ImageView
+                android:id="@+id/widget_title_img"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start|center_vertical"
+                android:adjustViewBounds="true"
+                android:contentDescription="@string/widget_title"
+                android:scaleType="fitStart" />
+        </FrameLayout>
 
         <ImageView
             android:id="@+id/widget_status_img"
@@ -71,14 +77,20 @@
                 android:importantForAccessibility="no"
                 android:scaleType="fitCenter" />
 
-            <ImageView
-                android:id="@+id/widget_row_1_name_img"
+            <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:adjustViewBounds="true"
-                android:importantForAccessibility="no"
-                android:scaleType="fitStart" />
+                android:layout_weight="1">
+
+                <ImageView
+                    android:id="@+id/widget_row_1_name_img"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="start|center_vertical"
+                    android:adjustViewBounds="true"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitStart" />
+            </FrameLayout>
 
             <ImageView
                 android:id="@+id/widget_row_1_meta_img"
@@ -113,14 +125,20 @@
                 android:importantForAccessibility="no"
                 android:scaleType="fitCenter" />
 
-            <ImageView
-                android:id="@+id/widget_row_2_name_img"
+            <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:adjustViewBounds="true"
-                android:importantForAccessibility="no"
-                android:scaleType="fitStart" />
+                android:layout_weight="1">
+
+                <ImageView
+                    android:id="@+id/widget_row_2_name_img"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="start|center_vertical"
+                    android:adjustViewBounds="true"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitStart" />
+            </FrameLayout>
 
             <ImageView
                 android:id="@+id/widget_row_2_meta_img"
@@ -155,14 +173,20 @@
                 android:importantForAccessibility="no"
                 android:scaleType="fitCenter" />
 
-            <ImageView
-                android:id="@+id/widget_row_3_name_img"
+            <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:adjustViewBounds="true"
-                android:importantForAccessibility="no"
-                android:scaleType="fitStart" />
+                android:layout_weight="1">
+
+                <ImageView
+                    android:id="@+id/widget_row_3_name_img"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="start|center_vertical"
+                    android:adjustViewBounds="true"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitStart" />
+            </FrameLayout>
 
             <ImageView
                 android:id="@+id/widget_row_3_meta_img"

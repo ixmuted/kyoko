@@ -118,9 +118,11 @@ def render_upload_body(trackers, search_box_fn, pager_fn):
         <button class="btn sm primary" id="upSelDone" type="button">Done</button>
       </div>
     </div>
+    <div id="upTopSentinel" class="lib-sentinel hidden" aria-hidden="true"></div>
     <div id="list"></div>
-    {pager_fn("upPager", "upPrev", "upNext", "upInfo")}
+    <div id="upSentinel" class="lib-sentinel hidden" aria-hidden="true"></div>
   </section>
+  <button type="button" class="ky-top-btn" id="upTopBtn" aria-label="Back to top" title="Back to top">{icon("arrow-up", 18)}</button>
 </div>"""
 
 import html as html_lib
@@ -133,7 +135,18 @@ from app.ui.tokens import page_shell
 UPLOAD_JS = r"""
 (function () {
   var el = function (id) { return document.getElementById(id); };
-  var picked = [], upPage = 1, upQuery = '', loading = false, upSel = new Set(), upSelecting = false;
+  var picked = [], upQuery = '', loading = false, upSel = new Set(), upSelecting = false;
+  var UP_PAGE_SIZE = 25, UP_MAX_WINDOW = 100, UP_TOP_BTN_THRESHOLD = 100;
+  var upStart = 0, upHasMore = false, upTotal = 0;
+  function upSkelHtml(n) {
+    var out = '';
+    for (var i = 0; i < (n || 3); i++) {
+      var w1 = 48 + ((i * 17) % 34);
+      var w2 = 24 + ((i * 11) % 22);
+      out += '<div class="sr-skel-card"><div class="sr-skel-bar" style="width:' + w1 + '%"></div><div class="sr-skel-bar" style="width:' + w2 + '%;height:9px"></div></div>';
+    }
+    return '<div class="sr-skel" style="padding:12px 0">' + out + '</div>';
+  }
   var ILL_PUB = __ILL_PUB__;
   var MAX = 2 * 1024 * 1024 * 1024, MAX_FILES = 200, submitting = false;
   var PRESET_PUBLIC = [
@@ -278,7 +291,7 @@ UPLOAD_JS = r"""
       if (u0) {
         var r0 = await act('toggle_upload_seed', { upload_id: u0.id, enable: !u0.seeding });
         toast(r0.ok ? (r0.seeding ? (r0.hours ? 'Seeding for ' + r0.hours + 'h' : 'Seeding started') : 'Seeding stopped') : (r0.error || 'Action failed'), r0.ok ? 'success' : 'error');
-        if (r0.ok) loadUploads(upPage);
+        if (r0.ok) loadUploads('refresh');
       }
       return;
     }
@@ -298,7 +311,7 @@ UPLOAD_JS = r"""
             badge.className = 'pill ' + (us.seeding ? 'ok' : 'plain');
             badge.textContent = us.seeding ? 'Seeding' : 'Idle';
           }
-          loadUploads(upPage);
+          loadUploads('refresh');
         }
       }
       return;
@@ -315,9 +328,9 @@ UPLOAD_JS = r"""
         { label: 'Copy infohash', icon: 'hash', hidden: !ih, onClick: function () { copyText(ih).then(function (ok) { toast(ok ? 'Infohash copied' : 'Copy failed', ok ? 'success' : 'error'); }); } },
         { label: 'Share QR', icon: 'qr-code', hidden: !u.magnet && !ih, onClick: function () { openQrModal(u.name, u.magnet, ih); } },
         { label: 'Download .torrent', icon: 'download', hidden: !u.download_url, onClick: function () { dl(u.download_url); } },
-        { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename publication', label: 'Name', value: u.name, maxlength: 180 }); if (n && n.trim()) { var r = await act('rename_upload', { upload_id: u.id, name: n.trim() }); toast(r.ok ? 'Renamed' : (r.error || 'Rename failed'), r.ok ? 'success' : 'error'); if (r.ok) loadUploads(upPage); } } },
+        { label: 'Rename', icon: 'edit', onClick: async function () { var n = await promptDialog({ title: 'Rename publication', label: 'Name', value: u.name, maxlength: 180 }); if (n && n.trim()) { var r = await act('rename_upload', { upload_id: u.id, name: n.trim() }); toast(r.ok ? 'Renamed' : (r.error || 'Rename failed'), r.ok ? 'success' : 'error'); if (r.ok) loadUploads('refresh'); } } },
         { label: 'Select', icon: 'list-checks', onClick: function () { upSelecting = true; upSel.add(u.id); syncUpToolbar(); renderUploads(); } },
-        { label: u.seeding ? 'Stop seeding' : 'Start seeding', icon: u.seeding ? 'pause' : 'sprout', onClick: async function () { var r = await act('toggle_upload_seed', { upload_id: u.id, enable: !u.seeding }); toast(r.ok ? (r.seeding ? (r.hours ? 'Seeding for ' + r.hours + 'h' : 'Seeding started') : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error'); if (r.ok) loadUploads(upPage); } },
+        { label: u.seeding ? 'Stop seeding' : 'Start seeding', icon: u.seeding ? 'pause' : 'sprout', onClick: async function () { var r = await act('toggle_upload_seed', { upload_id: u.id, enable: !u.seeding }); toast(r.ok ? (r.seeding ? (r.hours ? 'Seeding for ' + r.hours + 'h' : 'Seeding started') : 'Seeding stopped') : (r.error || 'Action failed'), r.ok ? 'success' : 'error'); if (r.ok) loadUploads('refresh'); } },
         { sep: true }, { label: 'Delete', icon: 'trash-2', danger: true, onClick: function () { stopSeeding(u); } }
       ]);
       return;
@@ -410,7 +423,7 @@ UPLOAD_JS = r"""
     if (el('tname')) el('tname').value = '';
     if (el('comment')) el('comment').value = '';
     toast(pubName + (r.seeding_queued ? ' created and queued for seeding' : ' created (seeding off)'), 'success');
-    loadUploads(1);
+    loadUploads('reset');
   });
 
   async function stopSeeding(u) {
@@ -426,7 +439,7 @@ UPLOAD_JS = r"""
     if (!ok) return;
     var r = await act('delete_upload', { upload_id: u.id, delete_file: delFile });
     toast(r.ok ? 'Removed from published torrents' : (r.error || 'Could not remove'), r.ok ? 'success' : 'error');
-    loadUploads(upPage);
+    loadUploads('refresh');
   }
 
   function upSelected() { return (window.__ups || []).filter(function (u) { return upSel.has(u.id); }); }
@@ -487,33 +500,218 @@ UPLOAD_JS = r"""
     }).join('');
   }
 
+  function upScrollerEl() {
+    var sheet = el('mSheetScroll');
+    return (sheet && sheet.offsetParent !== null) ? sheet : null;
+  }
+  function upFirstRowPos() {
+    var box = el('list');
+    if (!box) return 0;
+    var sheet = upScrollerEl();
+    var viewTop = sheet ? sheet.getBoundingClientRect().top : 0;
+    var rows = box.querySelectorAll('.job[data-uid]');
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].getBoundingClientRect().bottom > viewTop) return i;
+    }
+    return 0;
+  }
+  function syncUpTopBtn() {
+    var btn = el('upTopBtn');
+    if (!btn) return;
+    btn.classList.toggle('is-visible', (upStart + upFirstRowPos()) >= UP_TOP_BTN_THRESHOLD);
+  }
+  function scrollUpToTopSmooth() {
+    var sheet = upScrollerEl();
+    if (upStart > 0) {
+      loadUploads('reset').then(function () {
+        if (sheet) sheet.scrollTo({ top: 0, behavior: 'smooth' });
+        else window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    } else {
+      if (sheet) sheet.scrollTo({ top: 0, behavior: 'smooth' });
+      else window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+  function syncUpTopSentinel(busy) {
+    var s = el('upTopSentinel');
+    if (!s) return;
+    var len = (window.__ups || []).length;
+    if (busy) { s.classList.remove('hidden'); s.innerHTML = upSkelHtml(2); }
+    else if (upStart > 0 && len) { s.classList.remove('hidden'); s.innerHTML = ''; }
+    else { s.classList.add('hidden'); s.innerHTML = ''; }
+  }
+  function syncUpSentinel(busy) {
+    var s = el('upSentinel');
+    if (!s) return;
+    var len = (window.__ups || []).length;
+    if (busy) { s.classList.remove('hidden'); s.innerHTML = upSkelHtml(2); }
+    else if (upHasMore && len) { s.classList.remove('hidden'); s.innerHTML = ''; }
+    else { s.classList.add('hidden'); s.innerHTML = ''; }
+  }
+  function upAnchorById(id) {
+    if (!id) return null;
+    var rows = document.querySelectorAll('#list .job[data-uid]');
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].getAttribute('data-uid') === id) return rows[i];
+    }
+    return null;
+  }
+
   var upLoadSeq = 0;
-  async function loadUploads(p) {
+  async function loadUploads(mode) {
+    var kind = (mode === 'down') ? 'down' : (mode === 'up' ? 'up' : (mode === 'refresh' ? 'refresh' : 'reset'));
+    var cur = window.__ups || [];
+    if (kind === 'down' && (loading || !upHasMore)) return;
+    if (kind === 'up' && (loading || upStart <= 0)) return;
     var seq = ++upLoadSeq;
     loading = true;
-    upPage = Math.max(1, p || 1);
-    var r = await act('get_uploads', { query: upQuery, page: upPage, page_size: 10 });
+    var fetchOff = 0, fetchSize = UP_PAGE_SIZE;
+    var box = el('list');
+    if (kind === 'reset') {
+      syncUpTopSentinel(false);
+      syncUpSentinel(false);
+      if (box) { box.className = ''; box.innerHTML = upSkelHtml(5); }
+      fetchOff = 0;
+    } else if (kind === 'down') {
+      syncUpSentinel(true);
+      fetchOff = upStart + cur.length;
+    } else if (kind === 'up') {
+      syncUpTopSentinel(true);
+      fetchOff = Math.max(0, upStart - UP_PAGE_SIZE);
+      fetchSize = Math.max(1, upStart - fetchOff);
+    } else {
+      fetchOff = upStart;
+      fetchSize = Math.max(UP_PAGE_SIZE, Math.min(UP_MAX_WINDOW, cur.length || UP_PAGE_SIZE));
+    }
+    var r = await act('get_uploads', { query: upQuery, offset: fetchOff, page_size: fetchSize });
     if (seq !== upLoadSeq) return;
     loading = false;
-    var box = el('list'), pager = el('upPager');
     if (!r.ok) {
-      box.className = '';
-      box.innerHTML = '<div class="empty"><h3>Could not load published torrents</h3><p>' + esc(r.error || 'Check that the Kyoko engine is running.') + '</p></div>';
+      if (kind === 'down') upHasMore = false;
+      syncUpTopSentinel(false);
+      syncUpSentinel(false);
+      if (kind === 'reset') {
+        box.className = '';
+        box.innerHTML = '<div class="empty"><h3>Could not load published torrents</h3><p>' + esc(r.error || 'Check that the Kyoko engine is running.') + '</p></div>';
+      }
       return;
     }
-    el('count').textContent = String(r.total || 0);
+    upTotal = r.total != null ? Number(r.total) : 0;
+    el('count').textContent = String(upTotal);
     if (r.torrents_dir && el('storage')) el('storage').textContent = r.torrents_dir;
-    window.__ups = r.items || [];
-    var ids = new Set(window.__ups.map(function (u) { return u.id; }));
-    upSel.forEach(function (id) { if (!ids.has(id)) upSel.delete(id); });
-    renderUploads(); syncUpToolbar();
-    if ((r.total_pages || 1) > 1) {
-      pager.classList.remove('hidden');
-      el('upInfo').textContent = 'Page ' + upPage + ' of ' + r.total_pages;
-      el('upPrev').disabled = upPage <= 1;
-      el('upNext').disabled = upPage >= r.total_pages;
-    } else pager.classList.add('hidden');
+    var batch = r.items || [];
+    var serverOff = r.offset != null ? Number(r.offset) : fetchOff;
+    if (kind === 'reset' || kind === 'refresh') {
+      upStart = serverOff;
+      window.__ups = batch;
+      upHasMore = r.has_more != null ? !!r.has_more : (upStart + batch.length) < upTotal;
+      var idsR = new Set(window.__ups.map(function (u) { return u.id; }));
+      upSel.forEach(function (id) { if (!idsR.has(id)) upSel.delete(id); });
+      renderUploads();
+    } else if (kind === 'down') {
+      var curIds = new Set(cur.map(function (u) { return u.id; }));
+      var freshDown = batch.filter(function (u) { return u && u.id && !curIds.has(u.id); });
+      var combinedDown = cur.concat(freshDown);
+      var dropTop = combinedDown.length > UP_MAX_WINDOW ? (combinedDown.length - UP_MAX_WINDOW) : 0;
+      var prevTopId = null, prevTopY = 0;
+      if (dropTop > 0) {
+        var keepFirst = combinedDown[dropTop];
+        prevTopId = keepFirst && keepFirst.id;
+        var elKeep = upAnchorById(prevTopId);
+        if (elKeep) prevTopY = elKeep.getBoundingClientRect().top;
+        combinedDown = combinedDown.slice(dropTop);
+        upStart += dropTop;
+      }
+      window.__ups = combinedDown;
+      upHasMore = r.has_more != null ? !!r.has_more : (upStart + combinedDown.length) < upTotal;
+      var idsD = new Set(window.__ups.map(function (u) { return u.id; }));
+      upSel.forEach(function (id) { if (!idsD.has(id)) upSel.delete(id); });
+      renderUploads();
+      if (dropTop > 0 && prevTopId) {
+        var elAfter = upAnchorById(prevTopId);
+        if (elAfter) {
+          var dy = elAfter.getBoundingClientRect().top - prevTopY;
+          var sh = upScrollerEl();
+          if (sh) sh.scrollTop += dy; else window.scrollBy(0, dy);
+        }
+      }
+    } else if (kind === 'up') {
+      var curFirst = cur[0];
+      var anchorId = curFirst && curFirst.id;
+      var oldEl = upAnchorById(anchorId);
+      var oldY = oldEl ? oldEl.getBoundingClientRect().top : 0;
+      var curIdsU = new Set(cur.map(function (u) { return u.id; }));
+      var freshUp = batch.filter(function (u) { return u && u.id && !curIdsU.has(u.id); });
+      if (freshUp.length) {
+        upStart = Math.max(0, upStart - freshUp.length);
+        var combinedUp = freshUp.concat(cur);
+        if (combinedUp.length > UP_MAX_WINDOW) {
+          combinedUp = combinedUp.slice(0, UP_MAX_WINDOW);
+          upHasMore = true;
+        }
+        window.__ups = combinedUp;
+        var idsU = new Set(window.__ups.map(function (u) { return u.id; }));
+        upSel.forEach(function (id) { if (!idsU.has(id)) upSel.delete(id); });
+        renderUploads();
+        if (anchorId && oldEl) {
+          var newEl = upAnchorById(anchorId);
+          if (newEl) {
+            var dyUp = newEl.getBoundingClientRect().top - oldY;
+            var shUp = upScrollerEl();
+            if (shUp) shUp.scrollTop += dyUp; else window.scrollBy(0, dyUp);
+          }
+        }
+      } else {
+        upStart = 0;
+      }
+    }
+    syncUpToolbar();
+    syncUpTopSentinel(false);
+    syncUpSentinel(false);
+    syncUpTopBtn();
+    if (upHasMore && typeof checkUpSentinels === 'function') {
+      requestAnimationFrame(checkUpSentinels);
+    }
   }
+
+  var upSentinelEl = el('upSentinel');
+  var upTopSentinelEl = el('upTopSentinel');
+  function checkUpSentinels() {
+    syncUpTopBtn();
+    if (loading) return;
+    var sheet = upScrollerEl();
+    var viewTop = sheet ? sheet.getBoundingClientRect().top : 0;
+    var viewBottom = sheet ? sheet.getBoundingClientRect().bottom : window.innerHeight;
+    if (upHasMore && upSentinelEl && !upSentinelEl.classList.contains('hidden')) {
+      if (upSentinelEl.getBoundingClientRect().top <= viewBottom + 280) { loadUploads('down'); return; }
+    }
+    if (upStart > 0 && upTopSentinelEl && !upTopSentinelEl.classList.contains('hidden')) {
+      if (upTopSentinelEl.getBoundingClientRect().bottom >= viewTop - 220) { loadUploads('up'); }
+    }
+  }
+  if (typeof IntersectionObserver !== 'undefined') {
+    if (upSentinelEl) {
+      var upIoDown = new IntersectionObserver(function (entries) {
+        for (var i = 0; i < entries.length; i++) {
+          if (entries[i].isIntersecting && upHasMore && !loading) { loadUploads('down'); break; }
+        }
+      }, { rootMargin: '260px 0px' });
+      upIoDown.observe(upSentinelEl);
+    }
+    if (upTopSentinelEl) {
+      var upIoUp = new IntersectionObserver(function (entries) {
+        for (var j = 0; j < entries.length; j++) {
+          if (entries[j].isIntersecting && upStart > 0 && !loading) { loadUploads('up'); break; }
+        }
+      }, { rootMargin: '200px 0px' });
+      upIoUp.observe(upTopSentinelEl);
+    }
+  }
+  window.addEventListener('scroll', checkUpSentinels, { passive: true });
+  var upSheetEl = el('mSheetScroll');
+  if (upSheetEl) upSheetEl.addEventListener('scroll', checkUpSentinels, { passive: true });
+  var upTopBtnEl = el('upTopBtn');
+  if (upTopBtnEl) upTopBtnEl.addEventListener('click', scrollUpToTopSmooth);
 
   document.addEventListener('change', function (e) { var c = e.target.getAttribute && e.target.getAttribute('data-usel'); if (c) toggleUpSel(c); });
   document.addEventListener('click', function (e) {
@@ -551,7 +749,7 @@ UPLOAD_JS = r"""
     if (!ok) return;
     var r = await act('bulk_delete_uploads', { upload_ids: ids, delete_files: del });
     toast(r.ok ? 'Deleted ' + (r.removed != null ? r.removed : n) : (r.error || 'Could not remove'), r.ok ? 'success' : 'error');
-    upSel.clear(); upSelecting = false; loadUploads(upPage);
+    upSel.clear(); upSelecting = false; loadUploads('refresh');
   });
   window.__escStack.push(function () { if (upSelecting) { setUpSelecting(false); return true; } return false; });
 
@@ -577,10 +775,8 @@ UPLOAD_JS = r"""
     }
   } catch (e) {}
 
-  bindSearch(el('upSearch'), function (q) { upQuery = q; loadUploads(1); }, 220);
-  el('upPrev').addEventListener('click', function () { loadUploads(upPage - 1); });
-  el('upNext').addEventListener('click', function () { loadUploads(upPage + 1); });
-  loadUploads(1);
+  bindSearch(el('upSearch'), function (q) { upQuery = q; loadUploads('reset'); }, 220);
+  loadUploads('reset');
 })();
 """.replace("__ILL_PUB__", json.dumps(illustration("library")))
 

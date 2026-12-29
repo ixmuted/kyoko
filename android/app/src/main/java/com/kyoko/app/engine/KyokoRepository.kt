@@ -492,6 +492,22 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         runCatching { core.listUploads().map { it.toUi() } }.getOrDefault(emptyList())
     }
 
+    override suspend fun listUploadsPage(
+        query: String,
+        offset: Int,
+        limit: Int,
+    ): UploadPageUi = withContext(Dispatchers.IO) {
+        runCatching {
+            val pg = core.listUploadsPage(query, offset.coerceAtLeast(0).toUInt(), limit.coerceIn(1, 100).toUInt())
+            UploadPageUi(
+                items = pg.items.map { it.toUi() },
+                total = pg.total.toInt(),
+                offset = pg.offset.toInt(),
+                hasMore = pg.hasMore,
+            )
+        }.getOrDefault(UploadPageUi())
+    }
+
     override suspend fun removeUploads(ids: List<String>): ActionOutcome = withContext(Dispatchers.IO) {
         runCatching { core.removeUploads(ids).toUi() }
             .getOrElse { ActionOutcome(ok = false, error = it.message ?: "Unable to delete.") }
@@ -504,6 +520,35 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
         sort: String,
     ): List<HistoryItemUi> = withContext(Dispatchers.IO) {
         runCatching { core.listHistory(query, category, status, sort).map { it.toUi() } }.getOrDefault(emptyList())
+    }
+
+    override suspend fun listHistoryPage(
+        query: String,
+        category: String,
+        status: String,
+        sort: String,
+        offset: Int,
+        limit: Int,
+    ): HistoryPageUi = withContext(Dispatchers.IO) {
+        runCatching {
+            val pg = core.listHistoryPage(
+                query = query,
+                category = category,
+                status = status,
+                sort = sort,
+                offset = offset.coerceAtLeast(0).toUInt(),
+                limit = limit.coerceIn(1, 100).toUInt(),
+            )
+            HistoryPageUi(
+                items = pg.items.map { it.toUi() },
+                total = pg.total.toInt(),
+                offset = pg.offset.toInt(),
+                hasMore = pg.hasMore,
+                historyCount = pg.historyCount.toInt(),
+                bookmarkCount = pg.bookmarkCount.toInt(),
+                bookmarkedHashes = pg.bookmarkedHashes.map { it.lowercase() }.toSet(),
+            )
+        }.getOrDefault(HistoryPageUi())
     }
 
     override suspend fun toggleBookmark(

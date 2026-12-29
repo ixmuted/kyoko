@@ -16,7 +16,6 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const MAX_TORRENT_FILE_BYTES: usize = 20 * 1024 * 1024;
-const MAX_HISTORY_ENTRIES: usize = 2000;
 
 impl KyokoEngine {
     pub fn add_seed_torrent(
