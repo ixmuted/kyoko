@@ -7,6 +7,7 @@ import com.kyoko.app.engine.EngineSnapshotUi
 import com.kyoko.app.engine.EngineStatsUi
 import com.kyoko.app.engine.FileUi
 import com.kyoko.app.engine.HistoryItemUi
+import com.kyoko.app.engine.HistoryPageUi
 import com.kyoko.app.engine.JobDetailsUi
 import com.kyoko.app.engine.JobUi
 import com.kyoko.app.engine.KyokoEngineClient
@@ -18,6 +19,7 @@ import com.kyoko.app.engine.SearchResultUi
 import com.kyoko.app.engine.SecurityScanUi
 import com.kyoko.app.engine.TextOutcome
 import com.kyoko.app.engine.TorrentBuildUi
+import com.kyoko.app.engine.UploadPageUi
 import com.kyoko.app.engine.UploadRecordUi
 import com.kyoko.app.engine.ZipBundleUi
 import kotlinx.coroutines.flow.Flow
