@@ -38,6 +38,7 @@ impl KyokoEngine {
         let mut summaries = Vec::new();
 
         let mut missing_reverify_ids: Vec<String> = Vec::new();
+        let mut finished_verify_ids: Vec<String> = Vec::new();
         static LAST_MISSING_SCAN: OnceLock<
             std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
         > = OnceLock::new();
