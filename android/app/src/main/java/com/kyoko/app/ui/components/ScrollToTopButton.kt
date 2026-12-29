@@ -86,7 +86,7 @@ fun ScrollToTopButton(
             contentAlignment = Alignment.Center,
         ) {
             KyokoIcon(
-                name = KyokoIconName.ArrowUp,
+                icon = KyokoIconName.ArrowUp,
                 size = 20.dp,
                 tint = palette.inkPrimary,
             )
