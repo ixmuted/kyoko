@@ -565,16 +565,27 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
         self.assertNotIn("Sintel", preview_xml)
 
         widget_xml = (repo_root / "android/app/src/main/res/layout/widget_kyoko_downloads.xml").read_text(encoding="utf-8")
-        self.assertIn('android:fontFamily="sans-serif"', widget_xml)
-        self.assertIn('android:textStyle="bold"', widget_xml)
-        self.assertIn('android:ellipsize="end"', widget_xml)
-        self.assertIn('android:singleLine="true"', widget_xml)
+        self.assertIn('widget_title_img', widget_xml)
+        self.assertIn('widget_row_1_ring', widget_xml)
+        self.assertIn('widget_add_circle_dark', widget_xml)
         self.assertNotIn('android:fontFamily="serif"', preview_xml)
+
+        widget_text_kt = (repo_root / "android/app/src/main/java/com/kyoko/app/widget/WidgetText.kt").read_text(encoding="utf-8")
+        self.assertIn('R.font.plus_jakarta_bold', widget_text_kt)
+        self.assertIn('drawProgressRing(', widget_text_kt)
 
         colors_light = (repo_root / "android/app/src/main/res/values/colors.xml").read_text(encoding="utf-8")
         colors_dark = (repo_root / "android/app/src/main/res/values-night/colors.xml").read_text(encoding="utf-8")
-        self.assertIn('<color name="widget_bg">#FFF0EDE6</color>', colors_light)
-        self.assertIn('<color name="widget_bg">#FF252422</color>', colors_dark)
+        self.assertIn('<color name="widget_bg">#FFFFFFFF</color>', colors_light)
+        self.assertIn('<color name="widget_bg">#FF000000</color>', colors_dark)
+
+        widget_info_v26 = (repo_root / "android/app/src/main/res/xml/kyoko_widget_info.xml").read_text(encoding="utf-8")
+        widget_info_v28 = (repo_root / "android/app/src/main/res/xml-v28/kyoko_widget_info.xml").read_text(encoding="utf-8")
+        widget_info_v31 = (repo_root / "android/app/src/main/res/xml-v31/kyoko_widget_info.xml").read_text(encoding="utf-8")
+        self.assertIn('KyokoWidgetConfigActivity', widget_info_v26)
+        self.assertNotIn('widgetFeatures', widget_info_v26)
+        self.assertIn('reconfigurable', widget_info_v28)
+        self.assertIn('configuration_optional', widget_info_v31)
 
         # Custom notification sound layout, generous 5 MB limit, 10s cap & notification truncation
         self.assertIn('[data-setting-row="custom_sound"] #soundStatus', s_html)

@@ -28,7 +28,7 @@ internal class WidgetText(private val context: Context, @Suppress("UNUSED_PARAME
     private fun font(id: Int, fallback: Typeface): Typeface =
         runCatching { ResourcesCompat.getFont(context, id) }.getOrNull() ?: fallback
 
-    /** Draws one line of text with crisp geometric typeface and configurable ellipsis. */
+    /** Draws one line of text with crisp geometric typeface, optional wallpaper shadow, and ellipsis. */
     fun draw(
         text: String,
         face: Typeface,
@@ -36,21 +36,33 @@ internal class WidgetText(private val context: Context, @Suppress("UNUSED_PARAME
         color: Int,
         maxWidthPx: Int = MAX_BITMAP_WIDTH_PX,
         truncate: TextUtils.TruncateAt = TextUtils.TruncateAt.END,
+        shadowColor: Int? = null,
     ): Bitmap {
         val metrics = context.resources.displayMetrics
+        val shadowPad = if (shadowColor != null) {
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 2f, metrics).toInt().coerceAtLeast(2)
+        } else {
+            0
+        }
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             typeface = face
             textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sizeSp, metrics)
             this.color = color
+            if (shadowColor != null) {
+                val radius = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 2.5f, metrics)
+                val dy = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 0.8f, metrics)
+                setShadowLayer(radius, 0f, dy, shadowColor)
+            }
         }
-        val limitPx = maxWidthPx.coerceIn(1, MAX_BITMAP_WIDTH_PX)
+        val limitPx = (maxWidthPx - shadowPad * 2).coerceIn(1, MAX_BITMAP_WIDTH_PX)
         val line = TextUtils.ellipsize(text, paint, limitPx.toFloat(), truncate).toString()
         val fm = paint.fontMetricsInt
-        val width = ceil(paint.measureText(line).toDouble()).toInt().coerceIn(1, MAX_BITMAP_WIDTH_PX)
-        val height = (fm.descent - fm.ascent).coerceAtLeast(1)
+        val width = (ceil(paint.measureText(line).toDouble()).toInt() + shadowPad * 2)
+            .coerceIn(1, MAX_BITMAP_WIDTH_PX)
+        val height = ((fm.descent - fm.ascent) + shadowPad * 2).coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         bitmap.density = metrics.densityDpi
-        Canvas(bitmap).drawText(line, 0f, -fm.ascent.toFloat(), paint)
+        Canvas(bitmap).drawText(line, shadowPad.toFloat(), (shadowPad - fm.ascent).toFloat(), paint)
         return bitmap
     }
 
@@ -65,7 +77,7 @@ internal class WidgetText(private val context: Context, @Suppress("UNUSED_PARAME
     ): Bitmap {
         val metrics = context.resources.displayMetrics
         val sizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, sizeDp, metrics).toInt().coerceAtLeast(16)
-        val strokePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, strokeDp, metrics).coerceAtLeast(2f)
+        val strokePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, strokeDp, metrics).toInt().coerceAtLeast(2).toFloat()
         val pad = strokePx / 2f + 1f
         val rect = RectF(pad, pad, sizePx - pad, sizePx - pad)
 

@@ -11,14 +11,16 @@
     <color name="claude_ink_muted">#9E9E9E</color>
     <color name="claude_border">#2F2F2F</color>
 
-    <!-- Widget follows device theme: Light -->
-    <color name="widget_bg">#FFF0EDE6</color>
+    <!-- Widget follows device theme: Light (pure white) -->
+    <color name="widget_bg">#FFFFFFFF</color>
     <color name="widget_surface">#FFFFFFFF</color>
-    <color name="widget_surface2">#FFEFECE5</color>
-    <color name="widget_border">#241C1B19</color>
-    <color name="widget_accent">#C95E3C</color>
+    <color name="widget_surface2">#FFF0F0F0</color>
+    <color name="widget_border">#14000000</color>
+    <color name="widget_accent">#FFC95E3C</color>
     <color name="widget_accent_soft">#22C95E3C</color>
-    <color name="widget_ink_primary">#1C1B19</color>
-    <color name="widget_ink_muted">#66625B</color>
-    <color name="widget_divider">#1F1C1B19</color>
+    <color name="widget_ink_primary">#FF141413</color>
+    <color name="widget_ink_muted">#FF6E6E6E</color>
+    <color name="widget_divider">#FFECECEC</color>
+    <color name="widget_add_bg">#FFF0F0F0</color>
+    <color name="widget_ring">#FF6D5AE6</color>
 </resources>

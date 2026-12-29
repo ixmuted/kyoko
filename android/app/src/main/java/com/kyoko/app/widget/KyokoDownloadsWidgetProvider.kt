@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.os.Bundle
 import android.text.TextUtils
 import android.util.TypedValue
@@ -30,7 +29,8 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
         val app = context.applicationContext as? KyokoApplication
         val snap = if (app?.isClientInitialized == true) app.client.snapshot.value else null
         for (id in appWidgetIds) {
-            runCatching { appWidgetManager.updateAppWidget(id, buildViews(context, snap)) }
+            val cfg = WidgetPrefs.load(context, id)
+            runCatching { appWidgetManager.updateAppWidget(id, buildViews(context, snap, cfg)) }
         }
     }
 
@@ -43,6 +43,16 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
         onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        synchronized(signatureLock) {
+            for (id in appWidgetIds) {
+                WidgetPrefs.delete(context, id)
+                lastSignatures.remove(id)
+            }
+        }
+    }
+
     private class RowIds(val root: Int, val ring: Int, val nameImg: Int, val metaImg: Int)
 
     companion object {
@@ -51,9 +61,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
         private const val MAX_TITLE_CHARS = 24
         private val RELEASE_TAG_RE = Regex("(?i)\\b(S\\d{1,2}E\\d{1,2}|\\d{3,4}p|WEB[-.]?DL|BluRay|HEVC|x264|x265|AAC|FLAC|HDR|10bit|REPACK|PROPER)\\b")
         private val signatureLock = Any()
-
-        @Volatile
-        private var lastSignature: String = ""
+        private val lastSignatures = mutableMapOf<Int, String>()
 
         /**
          * Turns long dotted/underscored torrent names into short, readable titles for the widget
@@ -73,61 +81,60 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
             return if (picked.length <= MAX_TITLE_CHARS) picked else picked.take(MAX_TITLE_CHARS - 1).trimEnd() + "…"
         }
 
+        fun updateWidget(context: Context, appWidgetId: Int) {
+            val manager = AppWidgetManager.getInstance(context)
+            val app = context.applicationContext as? KyokoApplication
+            val snap = if (app?.isClientInitialized == true) app.client.snapshot.value else null
+            val cfg = WidgetPrefs.load(context, appWidgetId)
+            val active = activeDownloads(snap)
+            val sig = buildSignature(context, snap, active, cfg)
+            synchronized(signatureLock) {
+                val ok = runCatching { manager.updateAppWidget(appWidgetId, buildViews(context, snap, cfg)) }.isSuccess
+                if (ok) {
+                    lastSignatures[appWidgetId] = sig
+                }
+            }
+        }
+
         fun updateAll(context: Context, snapshot: EngineSnapshotUi?, force: Boolean = false) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, KyokoDownloadsWidgetProvider::class.java))
             if (ids.isEmpty()) return
 
-            // Everything the widget shows is in the signature, so unchanged content is never redrawn.
             val active = activeDownloads(snapshot)
-            val isDark = resolveAppDarkTheme(context, snapshot)
+            synchronized(signatureLock) {
+                for (id in ids) {
+                    val cfg = WidgetPrefs.load(context, id)
+                    val sig = buildSignature(context, snapshot, active, cfg)
+                    if (!force && sig == lastSignatures[id]) continue
+                    val ok = runCatching { manager.updateAppWidget(id, buildViews(context, snapshot, cfg)) }.isSuccess
+                    if (ok) {
+                        lastSignatures[id] = sig
+                    }
+                }
+            }
+        }
+
+        private fun buildSignature(
+            context: Context,
+            snapshot: EngineSnapshotUi?,
+            active: List<JobUi>,
+            cfg: WidgetConfig,
+        ): String {
+            val isDark = cfg.resolveIsDark(context)
             val redact = snapshot?.settings?.ephemeralMode == true
-            val sig = buildString {
-                append(if (isDark) "amoled" else "light")
-                    .append(':')
-                    .append(if (redact) "anon" else "show")
-                    .append(':')
-                    .append(active.size)
-                    .append(':')
-                    .append(isOffline(context))
+            return buildString {
+                append(if (isDark) "dark" else "light")
+                    .append(':').append(cfg.bgEnabled)
+                    .append(':').append(cfg.snappedTransparency)
+                    .append(':').append(if (redact) "anon" else "show")
+                    .append(':').append(active.size)
+                    .append(':').append(isOffline(context))
                 active.take(MAX_ROWS).forEach { j ->
                     val label = if (redact) "Active download" else shortTitle(j.name.ifBlank { j.infoHash })
                     append('|').append(j.id).append(':').append(label).append(':')
                     append(j.pct.roundToInt()).append(':').append(j.status)
                 }
-            }
-            synchronized(signatureLock) {
-                if (!force && sig == lastSignature) return
-                val views = buildViews(context, snapshot)
-                var anyUpdated = false
-                for (id in ids) {
-                    val ok = runCatching { manager.updateAppWidget(id, views) }.isSuccess
-                    if (ok) anyUpdated = true
-                }
-                if (anyUpdated) {
-                    lastSignature = sig
-                }
-            }
-        }
-
-        private fun resolveAppDarkTheme(context: Context, snapshot: EngineSnapshotUi?): Boolean {
-            val fromSnap = snapshot?.settings?.theme?.lowercase()
-            val themeMode = if (!fromSnap.isNullOrBlank()) {
-                fromSnap
-            } else {
-                // Fallback to persisted settings.json if process just started for a widget refresh
-                runCatching {
-                    val f = java.io.File(context.filesDir, "kyoko_state/settings.json")
-                    if (f.isFile) {
-                        val txt = f.readText()
-                        Regex("\"theme\"\\s*:\\s*\"([a-zA-Z]+)\"").find(txt)?.groupValues?.getOrNull(1)?.lowercase()
-                    } else null
-                }.getOrNull() ?: "system"
-            }
-            return when (themeMode) {
-                "dark" -> true
-                "light" -> false
-                else -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
             }
         }
 
@@ -157,23 +164,49 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
         private fun dp(context: Context, value: Float): Int =
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics).toInt()
 
-        private fun buildViews(context: Context, snapshot: EngineSnapshotUi?): RemoteViews {
+        private fun buildViews(
+            context: Context,
+            snapshot: EngineSnapshotUi?,
+            cfg: WidgetConfig,
+        ): RemoteViews {
             val rv = RemoteViews(context.packageName, R.layout.widget_kyoko_downloads)
-            val isDark = resolveAppDarkTheme(context, snapshot)
+            val isDark = cfg.resolveIsDark(context)
+            val clearBg = cfg.isMostlyClear
             val redact = snapshot?.settings?.ephemeralMode == true
             val wt = WidgetText(context)
 
             val inkPrimary = if (isDark) 0xFFFFFFFF.toInt() else 0xFF141413.toInt()
-            val inkMuted = if (isDark) 0xFF8C8C8C.toInt() else 0xFF66625B.toInt()
+            val inkMuted = when {
+                isDark && clearBg -> 0xFFD9D9D9.toInt()
+                isDark -> 0xFF8C8C8C.toInt()
+                clearBg -> 0xFF3A3A38.toInt()
+                else -> 0xFF6E6E6E.toInt()
+            }
             val statusCoral = if (isDark) 0xFFE67E56.toInt() else 0xFFC95E3C.toInt()
-            val ringActive = 0xFF7B68EE.toInt()
-            val ringTrack = if (isDark) 0xFF232329.toInt() else 0x267B68EE
-            val dividerColor = if (isDark) 0xFF222222.toInt() else 0x1A1C1B19
+            val ringActive = if (isDark) 0xFF7B68EE.toInt() else 0xFF6D5AE6.toInt()
+            val ringTrack = when {
+                isDark && clearBg -> 0x55FFFFFF
+                isDark -> 0xFF232329.toInt()
+                clearBg -> 0x44000000
+                else -> 0x246D5AE6
+            }
+            val dividerColor = when {
+                isDark && clearBg -> 0x40FFFFFF
+                isDark -> 0xFF222222.toInt()
+                clearBg -> 0x28000000
+                else -> 0xFFECECEC.toInt()
+            }
+            val shadowColor: Int? = when {
+                clearBg && isDark -> 0x99000000.toInt()
+                clearBg -> 0x66FFFFFF
+                else -> null
+            }
 
-            rv.setInt(android.R.id.background, "setBackgroundResource", if (isDark) R.drawable.widget_bg_dark else R.drawable.widget_bg_light)
+            rv.setInt(android.R.id.background, "setBackgroundResource", cfg.bgDrawableRes(isDark))
             rv.setInt(R.id.widget_divider_1, "setBackgroundColor", dividerColor)
             rv.setInt(R.id.widget_divider_2, "setBackgroundColor", dividerColor)
-            rv.setInt(R.id.widget_add, "setColorFilter", inkPrimary)
+            rv.setInt(R.id.widget_add, "setBackgroundResource", cfg.addCircleRes(isDark))
+            rv.setImageViewResource(R.id.widget_add, cfg.addIconRes(isDark))
 
             rv.setOnClickPendingIntent(android.R.id.background, openApp(context, 1001))
             rv.setOnClickPendingIntent(R.id.widget_add, openApp(context, 1002, MainActivity.ACTION_ADD_TORRENT))
@@ -187,6 +220,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                 sizeSp = 20f,
                 color = inkPrimary,
                 maxWidthPx = dp(context, 210f),
+                shadowColor = shadowColor,
             )
             rv.setImageViewBitmap(R.id.widget_title_img, titleBitmap)
 
@@ -202,7 +236,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                 rv.setViewVisibility(R.id.widget_status_img, View.VISIBLE)
                 rv.setImageViewBitmap(
                     R.id.widget_status_img,
-                    wt.draw(status, wt.muted, 11.5f, inkMuted, maxWidthPx = dp(context, 90f)),
+                    wt.draw(status, wt.muted, 11.5f, inkMuted, maxWidthPx = dp(context, 90f), shadowColor = shadowColor),
                 )
             }
 
@@ -213,11 +247,11 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                 val emptyHint = context.getString(if (offline) R.string.widget_offline_hint else R.string.widget_empty_hint)
                 rv.setImageViewBitmap(
                     R.id.widget_empty_title_img,
-                    wt.draw(emptyTitle, wt.body, 15.5f, inkPrimary, maxWidthPx = dp(context, 260f)),
+                    wt.draw(emptyTitle, wt.body, 15.5f, inkPrimary, maxWidthPx = dp(context, 260f), shadowColor = shadowColor),
                 )
                 rv.setImageViewBitmap(
                     R.id.widget_empty_hint_img,
-                    wt.draw(emptyHint, wt.muted, 12.5f, inkMuted, maxWidthPx = dp(context, 260f)),
+                    wt.draw(emptyHint, wt.muted, 12.5f, inkMuted, maxWidthPx = dp(context, 260f), shadowColor = shadowColor),
                 )
                 return rv
             }
@@ -264,6 +298,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                         color = inkPrimary,
                         maxWidthPx = dp(context, 195f),
                         truncate = TextUtils.TruncateAt.END,
+                        shadowColor = shadowColor,
                     ),
                 )
 
@@ -281,6 +316,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                         color = statusCoral,
                         maxWidthPx = dp(context, 115f),
                         truncate = TextUtils.TruncateAt.END,
+                        shadowColor = shadowColor,
                     ),
                 )
             }

@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Widget follows device theme: Dark -->
-    <color name="widget_bg">#FF252422</color>
-    <color name="widget_surface">#FF2A2927</color>
-    <color name="widget_surface2">#FF343330</color>
-    <color name="widget_border">#26FFFFFF</color>
-    <color name="widget_accent">#D46B47</color>
-    <color name="widget_accent_soft">#2ED46B47</color>
-    <color name="widget_ink_primary">#F3F0EA</color>
-    <color name="widget_ink_muted">#A09C94</color>
-    <color name="widget_divider">#24FFFFFF</color>
+    <!-- Widget follows device theme: Dark (AMOLED black) -->
+    <color name="widget_bg">#FF000000</color>
+    <color name="widget_surface">#FF141414</color>
+    <color name="widget_surface2">#FF262626</color>
+    <color name="widget_border">#00000000</color>
+    <color name="widget_accent">#FFE67E56</color>
+    <color name="widget_accent_soft">#2EE67E56</color>
+    <color name="widget_ink_primary">#FFFFFFFF</color>
+    <color name="widget_ink_muted">#FF8C8C8C</color>
+    <color name="widget_divider">#FF222222</color>
+    <color name="widget_add_bg">#FF262626</color>
+    <color name="widget_ring">#FF7B68EE</color>
 </resources>
