@@ -22,6 +22,15 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import com.kyoko.app.util.HapticsHelper
+import com.kyoko.app.ui.components.LocalKyokoHapticsEnabled
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -82,6 +91,7 @@ import com.kyoko.app.ui.navigation.ClaudeSearchTopBar
 import com.kyoko.app.util.Formatters
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SearchTorrentsSheet(
     visible: Boolean,
@@ -107,6 +117,9 @@ fun SearchTorrentsSheet(
     val typo = KyokoTheme.typo
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val view = LocalView.current
+    val hapticsEnabled = LocalKyokoHapticsEnabled.current
+    var longPressedItem by remember { mutableStateOf<SearchResultUi?>(null) }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -852,34 +865,41 @@ fun SearchTorrentsSheet(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(14.dp))
-                                            .clickable(
+                                            .combinedClickable(
                                                 enabled = !isAdding,
                                                 interactionSource = remember { MutableInteractionSource() },
                                                 indication = null,
-                                            ) {
-                                                if (!isAdded) {
-                                                    if (itemKey !in addingKeys) {
-                                                        addingKeys = addingKeys + itemKey
-                                                        val beforeIds = currentJobIds()
-                                                        scope.launch {
-                                                            val ok = try {
-                                                                onAddResultMagnet(item)
-                                                            } catch (_: Throwable) {
-                                                                false
-                                                            }
-                                                            addingKeys = addingKeys - itemKey
-                                                            if (ok && itemKeys.isEmpty()) {
-                                                                val addedIds = currentJobIds() - beforeIds
-                                                                if (addedIds.isNotEmpty()) {
-                                                                    addedFallbackJobs = addedFallbackJobs + (itemKey to addedIds)
+                                                onClick = {
+                                                    if (!isAdded) {
+                                                        if (itemKey !in addingKeys) {
+                                                            addingKeys = addingKeys + itemKey
+                                                            val beforeIds = currentJobIds()
+                                                            scope.launch {
+                                                                val ok = try {
+                                                                    onAddResultMagnet(item)
+                                                                } catch (_: Throwable) {
+                                                                    false
+                                                                }
+                                                                addingKeys = addingKeys - itemKey
+                                                                if (ok && itemKeys.isEmpty()) {
+                                                                    val addedIds = currentJobIds() - beforeIds
+                                                                    if (addedIds.isNotEmpty()) {
+                                                                        addedFallbackJobs = addedFallbackJobs + (itemKey to addedIds)
+                                                                    }
                                                                 }
                                                             }
                                                         }
+                                                    } else {
+                                                        onCopyMagnet(item.magnet)
                                                     }
-                                                } else {
-                                                    onCopyMagnet(item.magnet)
-                                                }
-                                            }
+                                                },
+                                                onLongClick = {
+                                                    if (hapticsEnabled) {
+                                                        HapticsHelper.performClick(context, view)
+                                                    }
+                                                    longPressedItem = item
+                                                },
+                                            )
                                             .padding(horizontal = 8.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1083,6 +1103,178 @@ fun SearchTorrentsSheet(
                 }
             }
         }
+
+        longPressedItem?.let { target ->
+            val rawIh = target.infoHash.trim().lowercase()
+            val rawMag = target.magnet.trim().lowercase()
+            val itemKeys = remember(rawIh, rawMag) { extractNormalizedTorrentKeys(rawIh, rawMag) }
+            val itemKey = itemKeys.firstOrNull() ?: rawMag
+            val isAdded = itemKeys.any { it in activeTransferKeys } || (itemKey in addedFallbackJobs)
+            val isAdding = itemKey in addingKeys
+            val isBookmarked = itemKeys.any { it in localBookmarked } ||
+                (rawMag.isNotEmpty() && rawMag in localBookmarked)
+            val isBookmarking = itemKey in bookmarkingKeys
+            val risky = isSuspiciousResult(target.name)
+
+            Dialog(onDismissRequest = { longPressedItem = null }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(KyokoShapes.ModalCard)
+                        .background(palette.bgSheet)
+                        .border(1.dp, palette.borderSubtle, KyokoShapes.ModalCard)
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Torrent Actions",
+                            style = typo.sheetTitle,
+                            color = palette.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(palette.circleButton)
+                                .clickable { longPressedItem = null },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            KyokoIcon(
+                                icon = KyokoIconName.X,
+                                size = 15.dp,
+                                tint = palette.inkPrimary,
+                                contentDescription = "Close",
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 72.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.bgSurface)
+                            .border(1.dp, palette.borderHairline, RoundedCornerShape(12.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = target.name,
+                            style = typo.bodyMedium,
+                            color = palette.inkPrimary,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = buildString {
+                                append(formatIndexerLabel(target.source))
+                                if (target.sizeBytes > 0) {
+                                    append(" • ")
+                                    append(Formatters.formatBytes(target.sizeBytes))
+                                }
+                                append(" • ▲ ")
+                                append(target.seeders)
+                            },
+                            style = typo.caption,
+                            color = palette.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (risky) {
+                            KyokoIcon(
+                                icon = KyokoIconName.ShieldAlert,
+                                size = 14.dp,
+                                tint = palette.statusWarn,
+                                contentDescription = "Potentially unsafe file type",
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        M3EPillButton(
+                            text = if (isBookmarked) "Bookmarked" else "Bookmark",
+                            icon = if (isBookmarked) KyokoIconName.BookmarkFilled else KyokoIconName.Bookmark,
+                            active = isBookmarked,
+                            enabled = !isBookmarking,
+                            compact = true,
+                            onClick = {
+                                if (itemKey !in bookmarkingKeys) {
+                                    bookmarkingKeys = bookmarkingKeys + itemKey
+                                    scope.launch {
+                                        val nextState = try {
+                                            onToggleBookmark(target)
+                                        } catch (_: Throwable) {
+                                            null
+                                        }
+                                        bookmarkingKeys = bookmarkingKeys - itemKey
+                                        val matchKeys = (itemKeys + listOf(itemKey, rawMag)).filter { it.isNotEmpty() }
+                                        if (nextState == true) {
+                                            localBookmarked = localBookmarked + matchKeys
+                                            bmOverrides = bmOverrides + matchKeys.associateWith { true }
+                                        } else if (nextState == false) {
+                                            localBookmarked = localBookmarked - matchKeys.toSet()
+                                            bmOverrides = bmOverrides + matchKeys.associateWith { false }
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        M3EPillButton(
+                            text = when {
+                                isAdding -> "Adding…"
+                                isAdded -> "Added"
+                                else -> "Download"
+                            },
+                            icon = if (isAdded) KyokoIconName.Check else KyokoIconName.Download,
+                            primary = !isAdded,
+                            enabled = !isAdding && !isAdded,
+                            compact = true,
+                            onClick = {
+                                if (itemKey !in addingKeys) {
+                                    addingKeys = addingKeys + itemKey
+                                    val beforeIds = currentJobIds()
+                                    scope.launch {
+                                        val ok = try {
+                                            onAddResultMagnet(target)
+                                        } catch (_: Throwable) {
+                                            false
+                                        }
+                                        addingKeys = addingKeys - itemKey
+                                        if (ok) {
+                                            if (itemKeys.isEmpty()) {
+                                                val addedIds = currentJobIds() - beforeIds
+                                                if (addedIds.isNotEmpty()) {
+                                                    addedFallbackJobs = addedFallbackJobs + (itemKey to addedIds)
+                                                }
+                                            }
+                                            longPressedItem = null
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
-
