@@ -95,6 +95,9 @@ fun SearchTorrentsSheet(
     onExecuteSearch: suspend (query: String, source: String, sortBy: String, minSeeders: Int, page: Int) -> Result<SearchResponseUi>,
     onSearchCustomUrl: suspend (url: String, query: String, name: String, saveSource: Boolean) -> Result<List<SearchResultUi>>,
     bookmarkedKeys: Set<String> = emptySet(),
+    activeTransferKeys: Set<String> = emptySet(),
+    activeJobIds: Set<String> = emptySet(),
+    currentJobIds: () -> Set<String> = { activeJobIds },
     onAddResultMagnet: suspend (SearchResultUi) -> Boolean,
     onToggleBookmark: suspend (SearchResultUi) -> Boolean? = { null },
     onCopyMagnet: (String) -> Unit,
@@ -161,8 +164,18 @@ fun SearchTorrentsSheet(
     var loading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var searchGen by remember { mutableIntStateOf(0) }
-    var addedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var addedFallbackJobs by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
     var addingKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(activeJobIds) {
+        if (addedFallbackJobs.isNotEmpty()) {
+            val next = addedFallbackJobs.filterValues { trackedIds ->
+                trackedIds.any { it in activeJobIds }
+            }
+            if (next.size != addedFallbackJobs.size) {
+                addedFallbackJobs = next
+            }
+        }
+    }
     var localBookmarked by remember { mutableStateOf(bookmarkedKeys) }
     var bmOverrides by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var bookmarkingKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -811,15 +824,13 @@ fun SearchTorrentsSheet(
                                 ) { _, item ->
                                     val rawIh = item.infoHash.trim().lowercase()
                                     val rawMag = item.magnet.trim().lowercase()
-                                    val magBtih = remember(rawMag) {
-                                        Regex("btih:([a-f0-9]{32,40}|[a-z2-7]{32})").find(rawMag)?.groupValues?.getOrNull(1).orEmpty()
+                                    val itemKeys = remember(rawIh, rawMag) {
+                                        extractNormalizedTorrentKeys(rawIh, rawMag)
                                     }
-                                    val itemKey = rawIh.ifEmpty { magBtih.ifEmpty { rawMag } }
-                                    val isAdded = itemKey in addedKeys
+                                    val itemKey = itemKeys.firstOrNull() ?: rawMag
+                                    val isAdded = itemKeys.any { it in activeTransferKeys } || (itemKey in addedFallbackJobs)
                                     val isAdding = itemKey in addingKeys
-                                    val isBookmarked = (itemKey in localBookmarked) ||
-                                        (rawIh.isNotEmpty() && rawIh in localBookmarked) ||
-                                        (magBtih.isNotEmpty() && magBtih in localBookmarked) ||
+                                    val isBookmarked = itemKeys.any { it in localBookmarked } ||
                                         (rawMag.isNotEmpty() && rawMag in localBookmarked)
                                     val isBookmarking = itemKey in bookmarkingKeys
                                     val btnState = when {
@@ -840,6 +851,7 @@ fun SearchTorrentsSheet(
                                                 if (!isAdded) {
                                                     if (itemKey !in addingKeys) {
                                                         addingKeys = addingKeys + itemKey
+                                                        val beforeIds = currentJobIds()
                                                         scope.launch {
                                                             val ok = try {
                                                                 onAddResultMagnet(item)
@@ -847,10 +859,11 @@ fun SearchTorrentsSheet(
                                                                 false
                                                             }
                                                             addingKeys = addingKeys - itemKey
-                                                            if (ok) {
-                                                                addedKeys = addedKeys + itemKey
-                                                            } else {
-                                                                addedKeys = addedKeys - itemKey
+                                                            if (ok && itemKeys.isEmpty()) {
+                                                                val addedIds = currentJobIds() - beforeIds
+                                                                if (addedIds.isNotEmpty()) {
+                                                                    addedFallbackJobs = addedFallbackJobs + (itemKey to addedIds)
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -946,7 +959,7 @@ fun SearchTorrentsSheet(
                                                                 null
                                                             }
                                                             bookmarkingKeys = bookmarkingKeys - itemKey
-                                                            val matchKeys = listOf(itemKey, rawIh, magBtih, rawMag).filter { it.isNotEmpty() }
+                                                            val matchKeys = (itemKeys + listOf(itemKey, rawMag)).filter { it.isNotEmpty() }
                                                             if (nextState == true) {
                                                                 localBookmarked = localBookmarked + matchKeys
                                                                 bmOverrides = bmOverrides + matchKeys.associateWith { true }

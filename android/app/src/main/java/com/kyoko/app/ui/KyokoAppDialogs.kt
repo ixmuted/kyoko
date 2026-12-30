@@ -2,6 +2,7 @@ package com.kyoko.app.ui
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import com.kyoko.app.engine.EngineSnapshotUi
 import com.kyoko.app.engine.EngineStatsUi
 import com.kyoko.app.engine.FileUi
@@ -29,7 +30,9 @@ import com.kyoko.app.ui.screens.upload.UploadDetailSheet
 import com.kyoko.app.ui.sheets.AddTransferDialog
 import com.kyoko.app.ui.sheets.EngineStatusDialog
 import com.kyoko.app.ui.sheets.InspectorSheet
+import com.kyoko.app.ui.sheets.ScanStore
 import com.kyoko.app.ui.sheets.SearchTorrentsSheet
+import com.kyoko.app.ui.sheets.extractNormalizedTorrentKeys
 import com.kyoko.app.util.ContentFiles
 import com.kyoko.app.util.Formatters
 import com.kyoko.app.util.MediaExportHelper
@@ -148,6 +151,7 @@ internal fun KyokoInspectorOverlay(
             actions.runBusy(listOf(id)) {
                 delay(350)
                 val res = client.removeJob(id, del)
+                if (res.ok) ScanStore.clear(id)
                 showToast(res.message ?: res.error ?: "Removed", !res.ok)
             }
         },
@@ -404,6 +408,7 @@ internal fun KyokoAppConfirmDialogs(
                 actions.runBusy(ids) {
                     delay(350)
                     val res = client.bulkAction("remove", ids, deleteFiles = deleteFiles)
+                    if (res.ok) ids.forEach { ScanStore.clear(it) }
                     showToast(res.message ?: res.error ?: "Removed", !res.ok)
                 }
             },
@@ -558,6 +563,16 @@ internal fun KyokoSecondarySheetsOverlay(
     showToast: (String, Boolean) -> Unit,
 ) {
     val settings = snapshot.settings
+    val activeTransferKeys = remember(snapshot.jobs) {
+        buildSet {
+            snapshot.jobs.forEach { j ->
+                addAll(extractNormalizedTorrentKeys(j.infoHash, j.magnet))
+            }
+        }
+    }
+    val activeJobIds = remember(snapshot.jobs) {
+        snapshot.jobs.mapTo(HashSet()) { it.id }
+    }
     SearchTorrentsSheet(
         visible = showSearchSheet,
         isOffline = isOffline,
@@ -584,13 +599,11 @@ internal fun KyokoSecondarySheetsOverlay(
         },
         bookmarkedKeys = bookmarkedKeys + historyItems
             .filter { it.status.equals("bookmarked", ignoreCase = true) }
-            .flatMap { h ->
-                listOfNotNull(
-                    h.infoHash.trim().lowercase().takeIf { it.isNotEmpty() },
-                    h.magnet.trim().lowercase().takeIf { it.isNotEmpty() },
-                )
-            }
+            .flatMap { h -> extractNormalizedTorrentKeys(h.infoHash, h.magnet) }
             .toSet(),
+        activeTransferKeys = activeTransferKeys,
+        activeJobIds = activeJobIds,
+        currentJobIds = { client.snapshot.value.jobs.mapTo(HashSet()) { it.id } },
         onToggleBookmark = { item ->
             val res = client.toggleBookmark(
                 name = item.name,

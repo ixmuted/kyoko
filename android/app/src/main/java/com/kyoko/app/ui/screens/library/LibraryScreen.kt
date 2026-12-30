@@ -470,38 +470,52 @@ fun LibraryScreen(
                 }
             } else if (displayed.isEmpty()) {
                 item(key = "empty") {
-                    AnimatedContent(
-                        targetState = statusFilter to query.isNotBlank(),
-                        transitionSpec = {
-                            fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(120, easing = FastOutSlowInEasing))
-                        },
-                        modifier = Modifier.animateItem(),
-                        label = "libEmptyState",
-                    ) { (stFilter, hasQ) ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(palette.bgSurface)
-                                .padding(horizontal = 24.dp, vertical = 28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            EmptyStateIllustration("library")
-                            Text(
-                                text = if (stFilter == "bookmarked") "No bookmarked torrents" else if (hasQ) "No matching entries" else "No history entries",
-                                style = typo.sheetTitle,
-                                color = palette.inkPrimary,
-                            )
-                            Text(
-                                text = when {
-                                    stFilter == "bookmarked" -> "Bookmark torrents from Search to save them here without starting a download."
-                                    !hasAnySource -> "Completed, seeding, and removed transfers appear here."
-                                    else -> "Clear your search or category filter to view other items."
-                                },
-                                style = typo.caption,
-                                color = palette.inkMuted,
-                            )
+                    val emptyTitle = when {
+                        statusFilter == "bookmarked" -> "No bookmarked torrents"
+                        query.isNotBlank() -> "No matching entries"
+                        else -> "No history entries"
+                    }
+                    val emptySubtitle = when {
+                        statusFilter == "bookmarked" -> "Bookmark torrents from Search to save them here without starting a download."
+                        !hasAnySource -> "Completed, seeding, and removed transfers appear here."
+                        else -> "Clear your search or category filter to view other items."
+                    }
+                    Column(
+                        modifier = Modifier
+                            .animateItem()
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(palette.bgSurface)
+                            .padding(horizontal = 24.dp, vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        EmptyStateIllustration("library")
+                        AnimatedContent(
+                            targetState = emptyTitle to emptySubtitle,
+                            transitionSpec = {
+                                fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(tween(120, easing = FastOutSlowInEasing))
+                            },
+                            label = "libEmptyCopy",
+                        ) { (title, subtitle) ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = title,
+                                    style = typo.sheetTitle,
+                                    color = palette.inkPrimary,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Text(
+                                    text = subtitle,
+                                    style = typo.caption,
+                                    color = palette.inkMuted,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                         }
                     }
                 }

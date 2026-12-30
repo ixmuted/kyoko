@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.engine.UploadPageUi
@@ -369,38 +370,45 @@ fun UploadScreen(
                 }
             } else if (displayed.isEmpty()) {
                 item(key = "empty") {
-                    AnimatedContent(
-                        targetState = searchQuery.isNotBlank(),
-                        transitionSpec = {
-                            fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(120, easing = FastOutSlowInEasing))
-                        },
-                        modifier = Modifier.animateItem(),
-                        label = "upEmptyState",
-                    ) { hasQ ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(palette.bgSurface)
-                                .padding(horizontal = 24.dp, vertical = 26.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            EmptyStateIllustration("upload")
-                            Text(
-                                if (hasQ) "No matching torrents" else "No published torrents yet",
-                                style = typo.sheetTitle,
-                                color = palette.inkPrimary,
-                            )
-                            Text(
-                                if (hasQ) {
-                                    "Try a different search term."
-                                } else {
-                                    "Pick a folder or media file above to generate a BitTorrent manifest and magnet URI."
-                                },
-                                style = typo.caption,
-                                color = palette.inkMuted,
-                            )
+                    Column(
+                        modifier = Modifier
+                            .animateItem()
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(palette.bgSurface)
+                            .padding(horizontal = 24.dp, vertical = 26.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        EmptyStateIllustration("upload")
+                        AnimatedContent(
+                            targetState = searchQuery.isNotBlank(),
+                            transitionSpec = {
+                                fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(120, easing = FastOutSlowInEasing))
+                            },
+                            label = "upEmptyCopy",
+                        ) { hasQ ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    if (hasQ) "No matching torrents" else "No published torrents yet",
+                                    style = typo.sheetTitle,
+                                    color = palette.inkPrimary,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Text(
+                                    if (hasQ) {
+                                        "Try a different search term."
+                                    } else {
+                                        "Pick a folder or media file above to generate a BitTorrent manifest and magnet URI."
+                                    },
+                                    style = typo.caption,
+                                    color = palette.inkMuted,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                         }
                     }
                 }

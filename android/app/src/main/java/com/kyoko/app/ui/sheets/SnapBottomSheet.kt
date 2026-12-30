@@ -121,10 +121,13 @@ fun KyokoSnapBottomSheet(
             LaunchedEffect(targetHeightPx, visible, screenHeightPx) {
                 val hPx = targetHeightPx ?: return@LaunchedEffect
                 if (visible && hasOpened.value && !isDismissing.value) {
-                    sheetTopPx.animateTo(
-                        targetValue = dynamicTopFor(hPx),
-                        animationSpec = KyokoMotion.sheetSnapSpring(),
-                    )
+                    val dest = dynamicTopFor(hPx)
+                    if (abs(sheetTopPx.targetValue - dest) > 1f) {
+                        sheetTopPx.animateTo(
+                            targetValue = dest,
+                            animationSpec = KyokoMotion.sheetSnapSpring(),
+                        )
+                    }
                 }
             }
 

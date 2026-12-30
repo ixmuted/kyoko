@@ -131,6 +131,60 @@ internal data class SearchBodySnapshot(
 )
 
 
+internal fun base32BtihToHex(b32: String): String {
+    val clean = b32.trim().uppercase()
+    if (clean.length != 32) return ""
+    val out = StringBuilder(40)
+    var buffer = 0
+    var bitsLeft = 0
+    for (ch in clean) {
+        val v = when (ch) {
+            in 'A'..'Z' -> ch - 'A'
+            in '2'..'7' -> 26 + (ch - '2')
+            else -> return ""
+        }
+        buffer = (buffer shl 5) or v
+        bitsLeft += 5
+        while (bitsLeft >= 4) {
+            bitsLeft -= 4
+            val nibble = (buffer ushr bitsLeft) and 0xF
+            out.append("0123456789abcdef"[nibble])
+        }
+    }
+    return if (out.length == 40) out.toString() else ""
+}
+
+private val BtihExtractRegex = Regex("btih:([a-f0-9]{32,40}|[a-z2-7]{32})", RegexOption.IGNORE_CASE)
+private val BtmhExtractRegex = Regex("btmh:(1220[a-f0-9]{64})", RegexOption.IGNORE_CASE)
+
+internal fun extractNormalizedTorrentKeys(infoHash: String, magnet: String): Set<String> = buildSet {
+    val rawIh = infoHash.trim().lowercase()
+    if (rawIh.isNotEmpty()) {
+        add(rawIh)
+        if (rawIh.length == 32 && rawIh.all { it in 'a'..'z' || it in '2'..'7' }) {
+            val hex = base32BtihToHex(rawIh)
+            if (hex.isNotEmpty()) add(hex)
+        }
+    }
+    val rawMag = magnet.trim().lowercase()
+    if (rawMag.isNotEmpty()) {
+        BtihExtractRegex.find(rawMag)?.groupValues?.getOrNull(1)?.let { btih ->
+            val low = btih.lowercase()
+            add(low)
+            if (low.length == 32 && low.all { it in 'a'..'z' || it in '2'..'7' }) {
+                val hex = base32BtihToHex(low)
+                if (hex.isNotEmpty()) add(hex)
+            }
+        }
+        BtmhExtractRegex.find(rawMag)?.groupValues?.getOrNull(1)?.let { btmh ->
+            add(btmh.lowercase())
+        }
+        if (isEmpty() && rawMag.startsWith("magnet:")) {
+            add(rawMag)
+        }
+    }
+}
+
 @Composable
 internal fun EqualChip(
     label: String,

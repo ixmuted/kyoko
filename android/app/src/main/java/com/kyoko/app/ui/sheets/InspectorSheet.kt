@@ -2,24 +2,22 @@ package com.kyoko.app.ui.sheets
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -33,8 +31,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,9 +59,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -90,6 +84,8 @@ import com.kyoko.app.ui.components.M3EPillButton
 import com.kyoko.app.ui.components.M3ESectionLabel
 import com.kyoko.app.ui.components.M3ESegmentedItem
 import com.kyoko.app.ui.components.M3ETextField
+import com.kyoko.app.ui.components.rememberShimmerSweepState
+import com.kyoko.app.ui.components.skeletonShimmer
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.ui.screens.workstation.StatusPill
@@ -153,7 +149,6 @@ fun InspectorSheet(
     var currentPage by remember(job?.id, visible) { mutableStateOf(InspectorPage.MENU) }
     var details by remember(job?.id) { mutableStateOf<JobDetailsUi?>(null) }
     var engineStats by remember(visible) { mutableStateOf<EngineStatsUi?>(null) }
-    var analysisExpanded by remember(job?.id) { mutableStateOf(false) }
     var recheckPending by remember(job?.id) { mutableStateOf(false) }
     var selectedIndices by remember(job?.id) { mutableStateOf<Set<Int>>(emptySet()) }
     var trackerDraft by remember(job?.id) { mutableStateOf("") }
@@ -162,7 +157,6 @@ fun InspectorSheet(
     var headerHeightPx by remember { mutableIntStateOf(0) }
     var menuContentPx by remember(job?.id, offline) { mutableIntStateOf(0) }
     var overviewContentPx by remember(job?.id) { mutableIntStateOf(0) }
-    var actionsContentPx by remember(job?.id) { mutableIntStateOf(0) }
 
     BackHandler(enabled = visible && currentPage != InspectorPage.MENU) {
         currentPage = InspectorPage.MENU
@@ -187,8 +181,7 @@ fun InspectorSheet(
             else screenHeightPx * 0.78f
         }
         InspectorPage.ACTIONS -> {
-            if (actionsContentPx > 0) headerHeightPx + actionsContentPx + chromePx
-            else screenHeightPx * 0.84f
+            screenHeightPx * 0.92f
         }
         InspectorPage.FILES -> {
             val count = details?.files?.size ?: (job?.fileCount ?: 1)
@@ -657,7 +650,6 @@ fun InspectorSheet(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .onSizeChanged { actionsContentPx = it.height }
                                     .padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
@@ -765,34 +757,56 @@ fun InspectorSheet(
                                         subtitle = scanResult?.let {
                                             if (!it.ok) it.error ?: "Security check failed"
                                             else "Score ${it.riskScore}/100 • ${it.filesScanned} file(s) scanned"
-                                        } ?: "Deep offline scan (up to 10,000 files, zero uploads)",
+                                        } ?: "Run a deep security scan offline",
                                         icon = KyokoIconName.ShieldAlert,
                                         index = 0,
                                         count = 1,
                                         enabled = canScan && !scanning,
                                         onClick = {
-                                            analysisExpanded = false
                                             ScanStore.startScan(j.id, onScanSecurity)
                                         },
                                     )
                                 }
-                                AnimatedVisibility(
-                                    visible = scanning,
-                                    enter = fadeIn(tween(200)) + expandVertically(),
-                                    exit = fadeOut(tween(180)) + shrinkVertically(),
-                                ) {
-                                    OfflineScanRunningCard()
+                                var lastActiveScanState by remember(j.id) { mutableStateOf<JobScanState?>(null) }
+                                LaunchedEffect(scanState) {
+                                    if (scanState !is JobScanState.Idle) {
+                                        lastActiveScanState = scanState
+                                    }
                                 }
-                                scanResult?.let { scan ->
-                                    SecurityScanResultCard(
-                                        scan = scan,
-                                        expanded = analysisExpanded,
-                                        onToggleExpanded = { analysisExpanded = !analysisExpanded },
-                                        onCopyHash = { label, value ->
-                                            MediaExportHelper.copyToClipboard(context, label, value)
-                                            onNotifyToast("$label copied")
-                                        },
-                                    )
+                                AnimatedVisibility(
+                                    visible = scanState !is JobScanState.Idle,
+                                    enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) + expandVertically(tween(240, easing = FastOutSlowInEasing)),
+                                    exit = fadeOut(tween(160, easing = FastOutSlowInEasing)) + shrinkVertically(tween(200, easing = FastOutSlowInEasing)),
+                                ) {
+                                    val activeState = (scanState as? JobScanState.Running)
+                                        ?: (scanState as? JobScanState.Done)
+                                        ?: lastActiveScanState
+                                    if (activeState != null) {
+                                        AnimatedContent(
+                                            targetState = activeState,
+                                            contentKey = { st ->
+                                                when (st) {
+                                                    is JobScanState.Running -> "running"
+                                                    is JobScanState.Done -> "done:${st.result.ok}:${st.result.riskScore}:${st.result.durationMs}:${st.result.filesScanned}"
+                                                    is JobScanState.Idle -> "idle"
+                                                }
+                                            },
+                                            transitionSpec = {
+                                                fadeIn(tween(240, easing = FastOutSlowInEasing)) togetherWith
+                                                    fadeOut(tween(170, easing = FastOutSlowInEasing)) using
+                                                    SizeTransform(clip = false) { _, _ ->
+                                                        tween(240, easing = FastOutSlowInEasing)
+                                                    }
+                                            },
+                                            label = "securityScanState",
+                                        ) { st ->
+                                            when (st) {
+                                                is JobScanState.Running -> SecurityScanSkeletonCard()
+                                                is JobScanState.Done -> SecurityScanResultCard(scan = st.result)
+                                                is JobScanState.Idle -> Unit
+                                            }
+                                        }
+                                    }
                                 }
 
                                 M3EPillButton(
@@ -936,30 +950,11 @@ private fun ZipProgressBanner(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun OfflineScanRunningCard() {
+private fun SecurityScanSkeletonCard() {
     val palette = KyokoTheme.palette
-    val typo = KyokoTheme.typo
-    val inf = rememberInfiniteTransition(label = "offlineScanAnim")
-    val angle by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "radarAngle",
-    )
-    val shimmer by inf.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1350, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "scanShimmer",
-    )
-    val accent = palette.accent
-    val track = palette.bgSurface2
+    val shimmer = rememberShimmerSweepState(durationMillis = 1250)
+    val base = if (palette.isDark) palette.bgSurface2 else palette.bgSurface3
+    val highlight = if (palette.isDark) palette.borderMedium else palette.bgSurface
 
     Column(
         modifier = Modifier
@@ -975,81 +970,123 @@ private fun OfflineScanRunningCard() {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // Circular safety ring skeleton (matches 62.dp score ring)
             Box(
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(62.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val strokeW = 2.4.dp.toPx()
+                    val strokeW = 5.dp.toPx()
                     val r = (size.minDimension - strokeW) / 2f
-                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val c = Offset(size.width / 2f, size.height / 2f)
+                    val progress = ((shimmer.value + 0.45f) / 1.90f).coerceIn(0f, 1f)
+                    val sweepAngle = progress * 360f
                     drawCircle(
-                        color = track,
+                        color = base,
                         radius = r,
-                        center = center,
+                        center = c,
                         style = Stroke(width = strokeW),
                     )
                     drawArc(
-                        color = accent,
-                        startAngle = angle - 90f,
-                        sweepAngle = 110f,
+                        color = highlight,
+                        startAngle = sweepAngle - 90f,
+                        sweepAngle = 115f,
                         useCenter = false,
-                        topLeft = Offset(center.x - r, center.y - r),
+                        topLeft = Offset(c.x - r, c.y - r),
                         size = Size(r * 2f, r * 2f),
                         style = Stroke(width = strokeW, cap = StrokeCap.Round),
                     )
                 }
-                KyokoIcon(KyokoIconName.Shield, size = 18.dp, tint = accent)
+                Box(
+                    modifier = Modifier
+                        .size(width = 24.dp, height = 12.dp)
+                        .skeletonShimmer(shimmer, base, highlight, cornerRadius = 4.dp),
+                )
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Scanning files offline", style = typo.cardTitle, color = palette.inkPrimary)
-                Text(
-                    "Inspecting headers, entropy, scripts, archives, and signatures locally.",
-                    style = typo.caption,
-                    color = palette.inkMuted,
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 68.dp, height = 22.dp)
+                            .skeletonShimmer(shimmer, base, highlight, cornerRadius = 99.dp),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 54.dp, height = 22.dp)
+                            .skeletonShimmer(shimmer, base, highlight, cornerRadius = 99.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .height(13.dp)
+                        .skeletonShimmer(shimmer, base, highlight, cornerRadius = 6.dp),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.62f)
+                        .height(13.dp)
+                        .skeletonShimmer(shimmer, base, highlight, cornerRadius = 6.dp),
                 )
             }
         }
-        Box(
+
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(4.dp)
-                .clip(KyokoShapes.Pill)
-                .background(track),
+                .clip(RoundedCornerShape(14.dp))
+                .background(palette.bgSurface1)
+                .border(1.dp, palette.borderHairline, RoundedCornerShape(14.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val barW = size.width * 0.34f
-                val startX = (shimmer * size.width) - barW * 0.5f
-                drawRoundRect(
-                    color = accent,
-                    topLeft = Offset(startX, 0f),
-                    size = Size(barW, size.height),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f),
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SkeletonMetricCell(labelWidth = 74.dp, valueWidth = 32.dp, shimmer = shimmer, base = base, highlight = highlight, modifier = Modifier.weight(1f))
+                SkeletonMetricCell(labelWidth = 54.dp, valueWidth = 28.dp, shimmer = shimmer, base = base, highlight = highlight, modifier = Modifier.weight(1f))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SkeletonMetricCell(labelWidth = 50.dp, valueWidth = 96.dp, shimmer = shimmer, base = base, highlight = highlight, modifier = Modifier.weight(1f))
+                SkeletonMetricCell(labelWidth = 60.dp, valueWidth = 40.dp, shimmer = shimmer, base = base, highlight = highlight, modifier = Modifier.weight(1f))
             }
         }
     }
 }
 
-private fun findingCategoryIcon(category: String): KyokoIconName {
-    val c = category.lowercase()
-    return when {
-        "zip" in c || "archive" in c -> KyokoIconName.FileArchive
-        "pe" in c || "elf" in c || "mach" in c || "binary" in c || "entropy" in c -> KyokoIconName.Cpu
-        "apk" in c || "dex" in c || "malware" in c || "threat" in c || "reputation" in c -> KyokoIconName.ShieldAlert
-        "encrypt" in c || "password" in c || "symlink" in c -> KyokoIconName.Lock
-        "url" in c || "network" in c || "online" in c -> KyokoIconName.Globe
-        else -> KyokoIconName.FileText
+@Composable
+private fun SkeletonMetricCell(
+    labelWidth: androidx.compose.ui.unit.Dp,
+    valueWidth: androidx.compose.ui.unit.Dp,
+    shimmer: androidx.compose.runtime.State<Float>,
+    base: androidx.compose.ui.graphics.Color,
+    highlight: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(
+            modifier = Modifier
+                .size(width = labelWidth, height = 9.dp)
+                .skeletonShimmer(shimmer, base, highlight, cornerRadius = 4.dp),
+        )
+        Box(
+            modifier = Modifier
+                .size(width = valueWidth, height = 14.dp)
+                .skeletonShimmer(shimmer, base, highlight, cornerRadius = 5.dp),
+        )
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SecurityScanResultCard(
     scan: SecurityScanUi,
-    expanded: Boolean,
-    onToggleExpanded: () -> Unit,
-    onCopyHash: (label: String, value: String) -> Unit,
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -1083,16 +1120,15 @@ private fun SecurityScanResultCard(
         else -> "Normal"
     }
     val score = scan.riskScore.coerceIn(0, 100)
-    val animatedFill by animateFloatAsState(
-        targetValue = score / 100f,
-        animationSpec = tween(durationMillis = 520),
-        label = "safetyMeterFill",
-    )
-    val chevAngle by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(durationMillis = 220),
-        label = "analysisChev",
-    )
+    val animatedFill = remember(scan) { Animatable(0f) }
+    LaunchedEffect(scan) {
+        if (scan.ok) {
+            animatedFill.animateTo(
+                targetValue = score / 100f,
+                animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing),
+            )
+        }
+    }
     val durText = if (scan.durationMs >= 1000L) {
         String.format(java.util.Locale.US, "%.1fs", scan.durationMs / 1000.0)
     } else if (scan.durationMs > 0L) {
@@ -1143,7 +1179,7 @@ private fun SecurityScanResultCard(
                         drawArc(
                             color = accentColor,
                             startAngle = -90f,
-                            sweepAngle = 360f * animatedFill.coerceIn(0f, 1f),
+                            sweepAngle = 360f * animatedFill.value.coerceIn(0f, 1f),
                             useCenter = false,
                             topLeft = Offset(c.x - r, c.y - r),
                             size = Size(r * 2f, r * 2f),
@@ -1247,249 +1283,6 @@ private fun SecurityScanResultCard(
                     )
                 }
             }
-
-            // Expandable Detailed Analysis Toggle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(palette.bgSurface1)
-                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(12.dp))
-                    .clickable(onClick = onToggleExpanded)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    KyokoIcon(KyokoIconName.ListChecks, size = 15.dp, tint = palette.inkSecondary)
-                    Text(
-                        "Result analysis ($totalFindings)",
-                        style = typo.bodyMedium,
-                        color = palette.inkPrimary,
-                    )
-                }
-                KyokoIcon(
-                    KyokoIconName.ChevronDown,
-                    size = 16.dp,
-                    tint = palette.inkSecondary,
-                    modifier = Modifier.rotate(chevAngle),
-                )
-            }
-
-            AnimatedVisibility(
-                visible = expanded,
-                enter = fadeIn(tween(180)) + expandVertically(tween(240)),
-                exit = fadeOut(tween(140)) + shrinkVertically(tween(200)),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Safety score bar
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Safety score (higher is safer)", style = typo.caption, color = palette.inkMuted)
-                            Text("$score / 100", style = typo.monoMetric.copy(fontWeight = FontWeight.SemiBold), color = accentColor)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(KyokoShapes.Pill)
-                                .background(palette.bgSurface2),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(animatedFill.coerceIn(0f, 1f))
-                                    .height(6.dp)
-                                    .clip(KyokoShapes.Pill)
-                                    .background(accentColor),
-                            )
-                        }
-                    }
-
-                    if (scan.truncated) {
-                        Text(
-                            "Stopped at safety limit (10,000 files or 45s budget). Showing ${scan.findings.size} of $totalFindings finding(s).",
-                            style = typo.caption,
-                            color = palette.statusWarn,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.statusWarnSoft)
-                                .padding(10.dp),
-                        )
-                    }
-
-                    if (scan.checksRun.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("CHECKS PERFORMED", style = typo.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold), color = palette.inkMuted)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                scan.checksRun.forEach { chk ->
-                                    Text(
-                                        chk,
-                                        style = typo.caption,
-                                        color = palette.inkSecondary,
-                                        modifier = Modifier
-                                            .clip(KyokoShapes.Pill)
-                                            .background(palette.bgSurface2)
-                                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Structured Findings Table
-                    if (scan.findings.isEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(palette.bgSurface1)
-                                .border(1.dp, palette.borderHairline, RoundedCornerShape(12.dp))
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            KyokoIcon(KyokoIconName.ShieldCheck, size = 18.dp, tint = palette.statusOk)
-                            Text(
-                                "All checks passed — no suspicious indicators detected.",
-                                style = typo.caption,
-                                color = palette.inkSecondary,
-                            )
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(palette.bgSurface1)
-                                .border(1.dp, palette.borderHairline, RoundedCornerShape(12.dp)),
-                        ) {
-                            // Table Header
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(palette.bgSurface2.copy(alpha = 0.65f))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    "FILE & INDICATOR",
-                                    style = typo.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                                    color = palette.inkMuted,
-                                )
-                                Text(
-                                    "SEVERITY",
-                                    style = typo.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                                    color = palette.inkMuted,
-                                )
-                            }
-                            scan.findings.forEachIndexed { idx, f ->
-                                val fSev = f.severity.lowercase()
-                                val fTint = when (fSev) {
-                                    "high" -> palette.statusDanger
-                                    "medium" -> palette.statusWarn
-                                    else -> palette.inkSecondary
-                                }
-                                val fBg = when (fSev) {
-                                    "high" -> palette.statusDangerSoft
-                                    "medium" -> palette.statusWarnSoft
-                                    else -> palette.bgSurface2
-                                }
-                                if (idx > 0) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(1.dp)
-                                            .background(palette.borderHairline),
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.Top,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .padding(top = 2.dp)
-                                            .size(26.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(fBg),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        KyokoIcon(findingCategoryIcon(f.category), size = 14.dp, tint = fTint)
-                                    }
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Text(
-                                            f.file,
-                                            style = typo.monoCode.copy(fontWeight = FontWeight.Medium),
-                                            color = palette.inkPrimary,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        if (f.category.isNotBlank()) {
-                                            Text(f.category, style = typo.caption.copy(fontWeight = FontWeight.Medium), color = palette.inkMuted)
-                                        }
-                                        Text(f.reason, style = typo.caption, color = palette.inkSecondary)
-                                    }
-                                    Text(
-                                        text = when (fSev) {
-                                            "high" -> "HIGH"
-                                            "medium" -> "MED"
-                                            else -> "LOW"
-                                        },
-                                        style = typo.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                        color = fTint,
-                                        modifier = Modifier
-                                            .clip(KyokoShapes.Pill)
-                                            .background(fBg)
-                                            .padding(horizontal = 7.dp, vertical = 3.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Cryptographic Digests
-                    if (scan.sha256.isNotBlank() || scan.sha512.isNotBlank()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(palette.bgSurface1)
-                                .border(1.dp, palette.borderHairline, RoundedCornerShape(12.dp))
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                "CRYPTOGRAPHIC DIGESTS",
-                                style = typo.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                                color = palette.inkMuted,
-                            )
-                            if (scan.sha256.isNotBlank()) {
-                                HashDigestRow("SHA-256", scan.sha256) { onCopyHash("SHA-256", scan.sha256) }
-                            }
-                            if (scan.sha512.isNotBlank()) {
-                                HashDigestRow("SHA-512", scan.sha512) { onCopyHash("SHA-512", scan.sha512) }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -1517,41 +1310,5 @@ private fun ScanMetricCell(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-private fun HashDigestRow(
-    label: String,
-    hash: String,
-    onCopy: () -> Unit,
-) {
-    val palette = KyokoTheme.palette
-    val typo = KyokoTheme.typo
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, style = typo.caption.copy(fontWeight = FontWeight.SemiBold), color = palette.inkMuted)
-            Text(
-                hash,
-                style = typo.monoCode,
-                color = palette.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(palette.circleButton)
-                .clickable(onClick = onCopy),
-            contentAlignment = Alignment.Center,
-        ) {
-            KyokoIcon(KyokoIconName.Copy, size = 13.dp, tint = palette.inkSecondary)
-        }
     }
 }

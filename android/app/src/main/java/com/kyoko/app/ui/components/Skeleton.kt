@@ -1,5 +1,6 @@
 package com.kyoko.app.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -20,16 +21,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.theme.KyokoTheme
@@ -38,10 +44,10 @@ import com.kyoko.app.theme.KyokoTheme
 fun rememberSkeletonAlpha(): Float {
     val transition = rememberInfiniteTransition(label = "skeletonPulse")
     val alpha by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.85f,
+        initialValue = 0.40f,
+        targetValue = 0.88f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 750, easing = LinearEasing),
+            animation = tween(durationMillis = 850, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "skeletonAlpha",
@@ -50,12 +56,66 @@ fun rememberSkeletonAlpha(): Float {
 }
 
 @Composable
+fun rememberSkeletonPulseState(): State<Float> {
+    val transition = rememberInfiniteTransition(label = "skeletonPulseState")
+    return transition.animateFloat(
+        initialValue = 0.42f,
+        targetValue = 0.88f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "skeletonAlphaState",
+    )
+}
+
+@Composable
+fun rememberShimmerSweepState(durationMillis: Int = 1250): State<Float> {
+    val transition = rememberInfiniteTransition(label = "shimmerSweep")
+    return transition.animateFloat(
+        initialValue = -0.45f,
+        targetValue = 1.45f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = durationMillis, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "shimmerSweepProgress",
+    )
+}
+
+fun Modifier.skeletonShimmer(
+    progress: State<Float>,
+    baseColor: Color,
+    highlightColor: Color,
+    cornerRadius: Dp = 6.dp,
+): Modifier = drawBehind {
+    val cr = cornerRadius.toPx()
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return@drawBehind
+    val band = (w * 0.65f).coerceAtLeast(h * 2f)
+    val startX = progress.value * (w + band) - band
+    val brush = Brush.linearGradient(
+        colors = listOf(baseColor, highlightColor, baseColor),
+        start = Offset(startX, 0f),
+        end = Offset(startX + band, h * 0.6f),
+    )
+    drawRoundRect(
+        brush = brush,
+        cornerRadius = CornerRadius(cr, cr),
+    )
+}
+
+fun Modifier.graphicsAlpha(alphaState: State<Float>): Modifier =
+    graphicsLayer { alpha = alphaState.value }
+
+@Composable
 fun SearchSkeletonList(
     count: Int = 6,
     modifier: Modifier = Modifier,
 ) {
     val palette = KyokoTheme.palette
-    val pulse = rememberSkeletonAlpha()
+    val pulse = rememberSkeletonPulseState()
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -68,7 +128,7 @@ fun SearchSkeletonList(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .padding(horizontal = 8.dp, vertical = 10.dp)
-                    .alpha(pulse),
+                    .graphicsAlpha(pulse),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -121,14 +181,14 @@ fun StatusSkeletonRows(
     modifier: Modifier = Modifier,
 ) {
     val palette = KyokoTheme.palette
-    val pulse = rememberSkeletonAlpha()
+    val pulse = rememberSkeletonPulseState()
     M3ECardGroup(modifier = modifier) {
         repeat(count) { idx ->
             M3ESegmentedItem(index = idx, count = count, contentPadding = 11.dp) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .alpha(pulse),
+                        .graphicsAlpha(pulse),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
