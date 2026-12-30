@@ -123,7 +123,7 @@
     var lvlRaw = String(sr.protection_level || 'normal').toLowerCase();
     var lvlLbl = lvlRaw === 'off' ? 'Off' : (lvlRaw === 'strict' ? 'Strict' : 'Normal');
     var durTxt = sr.duration_ms != null ? (Number(sr.duration_ms) >= 1000 ? (Number(sr.duration_ms) / 1000).toFixed(1) + 's' : Number(sr.duration_ms) + 'ms') : '--';
-    var engines = Array.isArray(sr.engines_used) && sr.engines_used.length ? sr.engines_used : ['Offline Deep Scan'];
+    var engines = Array.isArray(sr.engines_used) && sr.engines_used.length ? sr.engines_used : ['Deep Scan'];
     var checks = Array.isArray(sr.checks_run) ? sr.checks_run : [];
     var finds = Array.isArray(sr.findings) ? sr.findings : [];
     var totalFinds = Number(sr.total_findings != null ? sr.total_findings : finds.length);
@@ -896,4 +896,3 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(true); });
   window.addEventListener('focus', function () { if (!document.hidden) poll(true); });
   window.addEventListener('beforeunload', function () { clearInterval(_wsPollTimer); });
-
