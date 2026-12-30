@@ -12,11 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import android.os.Build
-import android.view.HapticFeedbackConstants
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,6 +35,7 @@ import com.kyoko.app.ui.components.M3EToggleRow
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.ui.icons.ThemePreviewGraphic
+import com.kyoko.app.util.HapticsHelper
 
 @Composable
 fun SettingsAppearancePage(
@@ -44,6 +44,7 @@ fun SettingsAppearancePage(
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
+    val context = LocalContext.current
     val view = LocalView.current
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -184,12 +185,7 @@ fun SettingsAppearancePage(
                 checked = settings.hapticsEnabled,
                 onCheckedChange = { enabled ->
                     if (enabled) {
-                        val hapticConst = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            HapticFeedbackConstants.CONFIRM
-                        } else {
-                            HapticFeedbackConstants.CONTEXT_CLICK
-                        }
-                        view.performHapticFeedback(hapticConst)
+                        HapticsHelper.performClick(context, view)
                     }
                     onUpdate(settings.copy(hapticsEnabled = enabled), false)
                 },

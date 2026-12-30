@@ -50,7 +50,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
@@ -64,6 +66,7 @@ import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
+import com.kyoko.app.util.HapticsHelper
 import kotlin.math.roundToInt
 
 val LocalKyokoHapticsEnabled = compositionLocalOf { true }
@@ -166,6 +169,8 @@ fun M3ESegmentedItem(
     }
 
     val hapticsAllowed = LocalKyokoHapticsEnabled.current
+    val context = LocalContext.current
+    val view = LocalView.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -179,7 +184,10 @@ fun M3ESegmentedItem(
                         interactionSource = interaction,
                         indication = null,
                         hapticFeedbackEnabled = hapticsAllowed,
-                        onClick = { onClick?.invoke() },
+                        onClick = {
+                            if (hapticsAllowed) HapticsHelper.performClick(context, view)
+                            onClick?.invoke()
+                        },
                         onLongClick = onLongClick,
                     )
                 } else {
@@ -262,6 +270,9 @@ fun KyokoSwitch(
     modifier: Modifier = Modifier,
 ) {
     val palette = KyokoTheme.palette
+    val hapticsAllowed = LocalKyokoHapticsEnabled.current
+    val context = LocalContext.current
+    val view = LocalView.current
     val trackColor by animateColorAsState(
         targetValue = if (checked) palette.accent else palette.toggleOff,
         animationSpec = KyokoMotion.pressMorphSpring(),
@@ -290,7 +301,10 @@ fun KyokoSwitch(
             .size(width = 46.dp, height = 28.dp)
             .clip(KyokoShapes.Pill)
             .background(trackColor)
-            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            .clickable(role = Role.Switch) {
+                if (hapticsAllowed) HapticsHelper.performClick(context, view)
+                onCheckedChange(!checked)
+            }
             .padding(4.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -363,6 +377,9 @@ fun M3EPillButton(
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
+    val hapticsAllowed = LocalKyokoHapticsEnabled.current
+    val context = LocalContext.current
+    val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -405,7 +422,10 @@ fun M3EPillButton(
                 interactionSource = interaction,
                 indication = null,
                 enabled = enabled,
-                onClick = onClick,
+                onClick = {
+                    if (hapticsAllowed) HapticsHelper.performClick(context, view)
+                    onClick()
+                },
             )
             .padding(
                 horizontal = if (compact) 14.dp else 18.dp,
@@ -437,6 +457,9 @@ fun M3ESegmentedControl(
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
+    val hapticsAllowed = LocalKyokoHapticsEnabled.current
+    val context = LocalContext.current
+    val view = LocalView.current
     if (options.isEmpty()) return
     val clamped = if (selectedIndex in options.indices) selectedIndex else -1
     val targetIdx = if (clamped >= 0) clamped.toFloat() else 0f
@@ -501,7 +524,10 @@ fun M3ESegmentedControl(
                         indication = null,
                         role = Role.RadioButton,
                     ) {
-                        if (!active) onSelect(idx)
+                        if (!active) {
+                            if (hapticsAllowed) HapticsHelper.performClick(context, view)
+                            onSelect(idx)
+                        }
                     },
                 contentAlignment = Alignment.Center,
             ) {
