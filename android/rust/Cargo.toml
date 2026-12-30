@@ -41,7 +41,7 @@ sha2 = "0.11"
 sha1 = "0.11"
 aes-gcm = "0.11"
 pbkdf2 = { version = "0.13", features = ["hmac"] }
-argon2 = "0.5"
+argon2 = "0.6"
 hmac = "0.13"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }

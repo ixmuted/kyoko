@@ -1243,18 +1243,13 @@ pub fn compute_risk_score(hits: &[(&str, &str)]) -> u32 {
     100u32.saturating_sub(penalty.min(100))
 }
 
-pub fn build_summary_text(risk: &str, level: &str, findings_count: usize, files_scanned: usize, truncated: bool) -> String {
-    let lvl = match level {
-        "off" => "Off",
-        "strict" => "Strict",
-        _ => "Normal",
-    };
+pub fn build_summary_text(risk: &str, _level: &str, findings_count: usize, files_scanned: usize, truncated: bool) -> String {
     let tail = if truncated { " (stopped at safety limit)" } else { "" };
     match risk {
-        "high" => format!("High-risk threats found across {files_scanned} file(s) under {lvl} protection{tail}. Review before opening."),
-        "medium" => format!("{findings_count} caution item(s) found across {files_scanned} file(s) under {lvl} protection{tail}."),
-        "low" => format!("Minor notes only across {files_scanned} file(s) under {lvl} protection{tail}."),
-        _ => format!("No threats found across {files_scanned} file(s) with {lvl} offline protection{tail}."),
+        "high" => format!("High-risk threats found across {files_scanned} file(s){tail}. Review before opening."),
+        "medium" => format!("{findings_count} caution item(s) found across {files_scanned} file(s){tail}."),
+        "low" => format!("Minor notes only across {files_scanned} file(s){tail}."),
+        _ => format!("No threats found across {files_scanned} file(s){tail}."),
     }
 }
 

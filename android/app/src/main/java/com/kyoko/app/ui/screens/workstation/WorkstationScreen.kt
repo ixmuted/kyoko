@@ -291,6 +291,13 @@ fun WorkstationScreen(
             }
 
             item(key = "list_header") {
+                val filterDisplayLabel = when (filterMode) {
+                    "downloading" -> "Downloading"
+                    "seeding" -> "Seeding"
+                    "paused" -> "Paused"
+                    "error" -> "Failed"
+                    else -> filterMode.replaceFirstChar { it.titlecase() }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -302,17 +309,14 @@ fun WorkstationScreen(
                         text = if (filterMode == "all") {
                             "${filteredJobs.size} ${if (filteredJobs.size == 1) "item" else "items"}"
                         } else {
-                            "$filterMode (${filteredJobs.size})"
+                            "$filterDisplayLabel (${filteredJobs.size})"
                         },
                         style = typo.sectionTitle,
                         color = palette.inkPrimary,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box {
-                            val filterLabel = when (filterMode) {
-                                "all" -> "Filter"
-                                else -> filterMode.replaceFirstChar { it.uppercase() }
-                            }
+                            val filterLabel = if (filterMode == "all") "Filter" else filterDisplayLabel
                             SmallFilterPill(
                                 text = filterLabel,
                                 icon = KyokoIconName.Filter,

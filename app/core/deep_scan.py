@@ -1103,16 +1103,16 @@ def compute_risk_score(findings: list[dict]) -> int:
 
 
 def build_summary_text(risk: str, level: str, findings_count: int, files_scanned: int, truncated: bool = False) -> str:
-    """Return a clear, plain-English verdict sentence tailored to the active protection level."""
-    lvl_lbl = {"off": "Off", "strict": "Strict"}.get((level or "normal").lower(), "Normal")
+    """Return a clear, plain-English verdict sentence for the scan result."""
+    _ = level
     tail = " (stopped at safety limit)" if truncated else ""
     if risk == "high":
-        return f"High-risk threats found across {files_scanned} file(s) under {lvl_lbl} protection{tail}. Review before opening."
+        return f"High-risk threats found across {files_scanned} file(s){tail}. Review before opening."
     if risk == "medium":
-        return f"{findings_count} caution item(s) found across {files_scanned} file(s) under {lvl_lbl} protection{tail}."
+        return f"{findings_count} caution item(s) found across {files_scanned} file(s){tail}."
     if risk == "low":
-        return f"Minor notes only across {files_scanned} file(s) under {lvl_lbl} protection{tail}."
-    return f"No threats found across {files_scanned} file(s) with {lvl_lbl} offline protection{tail}."
+        return f"Minor notes only across {files_scanned} file(s){tail}."
+    return f"No threats found across {files_scanned} file(s){tail}."
 
 
 def quarantine_threat_files(

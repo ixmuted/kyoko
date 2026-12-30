@@ -300,7 +300,7 @@ impl KyokoCore {
                 safe: false,
                 protection_level: cfg.security_protection_level.clone(),
                 summary: "Transfer path is outside the allowed download directory.".to_string(),
-                engines_used: vec!["Offline Deep Scan".to_string()],
+                engines_used: vec!["Deep Scan".to_string()],
                 checks_run: Vec::new(),
                 duration_ms: 0,
                 truncated: false,
