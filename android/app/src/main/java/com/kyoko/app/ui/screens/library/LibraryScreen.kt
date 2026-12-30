@@ -592,7 +592,7 @@ fun LibraryScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Text(
-                                                text = item.name,
+                                                text = clampLibraryName(item.name),
                                                 style = typo.cardTitle,
                                                 color = palette.inkPrimary,
                                                 maxLines = 1,
@@ -605,6 +605,8 @@ fun LibraryScreen(
                                             text = "${Formatters.formatBytes(item.totalBytes)} • ${item.category} • ${Formatters.formatRelativeTime(item.finishedAt)}",
                                             style = typo.monoMetric,
                                             color = palette.inkMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                     if (!selectionMode) {
