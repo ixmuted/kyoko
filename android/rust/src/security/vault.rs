@@ -5,15 +5,12 @@ use aes_gcm::{
 };
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-use hmac::{Hmac, Mac};
 use pbkdf2::pbkdf2_hmac;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
 use std::sync::atomic::{compiler_fence, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-
-type HmacSha512 = Hmac<Sha512>;
 
 const VAULT_FORMAT_V1: &str = "KYOKO-E2EE-VAULT-1";
 const VAULT_FORMAT_V2: &str = "KYOKO-E2EE-VAULT-2";
@@ -108,14 +105,44 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+/// RFC 2104 HMAC-SHA512 implemented directly over `sha2::Sha512` (128-byte block size),
+/// wiping intermediate key pads from stack memory before returning.
 fn hmac_sha512(key: &[u8], parts: &[&[u8]]) -> [u8; 64] {
-    let mut mac = <HmacSha512 as Mac>::new_from_slice(key).expect("HMAC accepts any key length");
-    for p in parts {
-        mac.update(p);
+    const BLOCK_SIZE: usize = 128;
+    let mut key_block = [0u8; BLOCK_SIZE];
+    if key.len() > BLOCK_SIZE {
+        let mut kh = Sha512::new();
+        kh.update(key);
+        let digest = kh.finalize();
+        key_block[..64].copy_from_slice(&digest);
+    } else {
+        key_block[..key.len()].copy_from_slice(key);
     }
-    let res = mac.finalize().into_bytes();
+
+    let mut ipad = [0x36u8; BLOCK_SIZE];
+    let mut opad = [0x5cu8; BLOCK_SIZE];
+    for i in 0..BLOCK_SIZE {
+        ipad[i] ^= key_block[i];
+        opad[i] ^= key_block[i];
+    }
+    wipe_bytes(&mut key_block);
+
+    let mut inner = Sha512::new();
+    inner.update(&ipad);
+    for p in parts {
+        inner.update(p);
+    }
+    let inner_digest = inner.finalize();
+    wipe_bytes(&mut ipad);
+
+    let mut outer = Sha512::new();
+    outer.update(&opad);
+    outer.update(&inner_digest);
+    let final_digest = outer.finalize();
+    wipe_bytes(&mut opad);
+
     let mut out = [0u8; 64];
-    out.copy_from_slice(&res);
+    out.copy_from_slice(&final_digest);
     out
 }
 
