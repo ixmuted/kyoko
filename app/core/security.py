@@ -778,7 +778,7 @@ def scan_path_security(
         for hit in ds.check_media_bait_mismatch(p.name, targets):
             _add(hit)
 
-    engines_used = ["Offline Deep Scan"]
+    engines_used = ["Deep Scan"]
     if allow_native_av and cfg.get("native_av_scan", True):
         def_ok, def_hits = ds.scan_with_windows_defender(p, remediate=bool(remediate_av))
         if def_ok:
