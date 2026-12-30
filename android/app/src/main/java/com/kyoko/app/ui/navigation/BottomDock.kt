@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -68,9 +69,16 @@ fun KyokoBottomDock(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(palette.bgSheet)
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to palette.bgSheet.copy(alpha = 0f),
+                        0.28f to palette.bgSheet.copy(alpha = 0.78f),
+                        0.55f to palette.bgSheet.copy(alpha = 0.96f),
+                        1.0f to palette.bgSheet,
+                    ),
+                )
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 8.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
             Row(
