@@ -663,16 +663,16 @@ pub fn check_media_bait_mismatch(display_name: &str, targets: &[std::path::PathB
 }
 
 pub fn compute_risk_score(hits: &[(&str, &str)]) -> u32 {
-    let mut score = 0u32;
+    let mut penalty = 0u32;
     for (sev, cat) in hits {
         match *sev {
-            "high" => score += if *cat == "antivirus" || *cat == "reputation" { 45 } else { 30 },
-            "medium" => score += 15,
-            "low" => score += 5,
+            "high" => penalty += if *cat == "antivirus" || *cat == "reputation" { 45 } else { 30 },
+            "medium" => penalty += 15,
+            "low" => penalty += 5,
             _ => {}
         }
     }
-    score.min(100)
+    100u32.saturating_sub(penalty.min(100))
 }
 
 pub fn build_summary_text(risk: &str, level: &str, findings_count: usize, files_scanned: usize, truncated: bool) -> String {

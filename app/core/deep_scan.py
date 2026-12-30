@@ -631,6 +631,8 @@ def lookup_hash_reputation(sha256_hex: str, settings: dict | None = None) -> tup
     findings: list[dict] = []
     digest = sha256_hex.lower()
 
+    import urllib.error
+
     # 1. CIRCL Hashlookup (free, no key, known-good verification)
     try:
         with open_safe_external_url(
@@ -649,6 +651,9 @@ def lookup_hash_reputation(sha256_hex: str, settings: dict | None = None) -> tup
                         "category": "reputation",
                         "reason": "Known legitimate file hash confirmed by CIRCL Hashlookup",
                     })
+    except urllib.error.HTTPError as he:
+        if getattr(he, "code", 0) == 404:
+            engines.append("CIRCL Hashlookup")
     except Exception:
         pass
 
@@ -681,12 +686,15 @@ def lookup_hash_reputation(sha256_hex: str, settings: dict | None = None) -> tup
                         "category": "reputation",
                         "reason": f"VirusTotal reported {susp} suspicious engine hits",
                     })
+        except urllib.error.HTTPError as he:
+            if getattr(he, "code", 0) == 404:
+                engines.append("VirusTotal")
         except Exception:
             pass
 
-    # 3. MalwareBazaar (abuse.ch), user-supplied Auth-Key (skip direct POST when proxy is set)
+    # 3. MalwareBazaar (abuse.ch), user-supplied Auth-Key
     mb_key = str(cfg.get("malwarebazaar_api_key") or "").strip()
-    if mb_key and not proxy:
+    if mb_key:
         try:
             import urllib.request
             from app.core.security import validate_safe_external_url
@@ -700,10 +708,15 @@ def lookup_hash_reputation(sha256_hex: str, settings: dict | None = None) -> tup
                     headers={"Auth-Key": mb_key, "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "KYOKO-Security/1.4"},
                     method="POST",
                 )
-                with urllib.request.urlopen(req, timeout=8) as resp:
+                opener = urllib.request.build_opener(
+                    urllib.request.ProxyHandler({"http": proxy, "https": proxy})
+                ) if proxy else urllib.request.build_opener()
+                with opener.open(req, timeout=8) as resp:
                     mb = json.loads(resp.read(131072).decode("utf-8", errors="ignore"))
-                engines.append("MalwareBazaar")
-                if mb.get("query_status") == "ok" and mb.get("data"):
+                qst = str(mb.get("query_status") or "").lower()
+                if qst not in ("unknown_auth_key", "invalid_auth_key", "no_auth_key"):
+                    engines.append("MalwareBazaar")
+                if qst == "ok" and mb.get("data"):
                     sig = str((mb["data"][0] or {}).get("signature") or "known malware")
                     findings.append({
                         "file": digest[:16],
@@ -717,19 +730,99 @@ def lookup_hash_reputation(sha256_hex: str, settings: dict | None = None) -> tup
     return engines, findings
 
 
+_PROBE_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+
+def verify_threat_api_key(provider: str, api_key: str, settings: dict | None = None) -> dict:
+    """Verify a VirusTotal v3 or MalwareBazaar v1 API key live before accepting it."""
+    prov = str(provider or "").strip().lower()
+    key = str(api_key or "").strip()
+    if not key:
+        return {"ok": True, "provider": prov, "message": "Key cleared."}
+    if len(key) > 256 or any(ord(ch) < 33 or ord(ch) > 126 for ch in key):
+        return {"ok": False, "provider": prov, "error": "Invalid API key format (no spaces or control characters)."}
+
+    import urllib.error
+    import urllib.request
+    from app.core.security import open_safe_external_url, validate_safe_external_url
+
+    cfg = settings or {}
+    proxy = str(cfg.get("tor_socks5_proxy") or cfg.get("proxy_url") or "").strip() or None
+
+    if prov in ("virustotal", "virustotal_api_key", "vt"):
+        try:
+            with open_safe_external_url(
+                f"https://www.virustotal.com/api/v3/files/{_PROBE_SHA256}",
+                headers={"x-apikey": key, "Accept": "application/json", "User-Agent": "KYOKO-Security/1.4"},
+                timeout=8,
+                proxy=proxy,
+            ) as resp:
+                code = getattr(resp, "status", 200)
+                if code in (200, 404, 429):
+                    return {"ok": True, "provider": "virustotal", "message": "VirusTotal API key verified."}
+                return {"ok": False, "provider": "virustotal", "error": f"VirusTotal rejected this API key (HTTP {code})."}
+        except urllib.error.HTTPError as he:
+            code = getattr(he, "code", 0)
+            if code in (404, 429):
+                return {"ok": True, "provider": "virustotal", "message": "VirusTotal API key verified."}
+            if code in (401, 403):
+                return {"ok": False, "provider": "virustotal", "error": "Invalid VirusTotal API key — rejected by VirusTotal."}
+            return {"ok": False, "provider": "virustotal", "error": f"VirusTotal verification failed (HTTP {code})."}
+        except Exception:
+            return {"ok": False, "provider": "virustotal", "network_error": True, "error": "Could not reach VirusTotal to verify the key. Check your internet connection."}
+
+    if prov in ("malwarebazaar", "malwarebazaar_api_key", "mb"):
+        url = "https://mb-api.abuse.ch/api/v1/"
+        ok_u, clean_u, _ = validate_safe_external_url(url)
+        if not ok_u:
+            return {"ok": False, "provider": "malwarebazaar", "error": "Blocked MalwareBazaar endpoint."}
+        try:
+            payload = urllib.parse.urlencode({"query": "get_info", "hash": _PROBE_SHA256}).encode("utf-8")
+            req = urllib.request.Request(
+                clean_u,
+                data=payload,
+                headers={
+                    "Auth-Key": key,
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "User-Agent": "KYOKO-Security/1.4",
+                },
+                method="POST",
+            )
+            opener = urllib.request.build_opener(
+                urllib.request.ProxyHandler({"http": proxy, "https": proxy})
+            ) if proxy else urllib.request.build_opener()
+            with opener.open(req, timeout=8) as resp:
+                mb = json.loads(resp.read(65536).decode("utf-8", errors="ignore"))
+            qst = str((mb or {}).get("query_status") or "").lower()
+            if qst in ("ok", "hash_not_found", "no_results"):
+                return {"ok": True, "provider": "malwarebazaar", "message": "MalwareBazaar Auth-Key verified."}
+            if qst in ("unknown_auth_key", "invalid_auth_key", "no_auth_key", "user_blacklisted"):
+                return {"ok": False, "provider": "malwarebazaar", "error": "Invalid MalwareBazaar Auth-Key — rejected by abuse.ch."}
+            return {"ok": False, "provider": "malwarebazaar", "error": f"MalwareBazaar rejected this key ({qst or 'invalid'})."}
+        except urllib.error.HTTPError as he:
+            code = getattr(he, "code", 0)
+            if code in (401, 403):
+                return {"ok": False, "provider": "malwarebazaar", "error": "Invalid MalwareBazaar Auth-Key — rejected by abuse.ch."}
+            return {"ok": False, "provider": "malwarebazaar", "error": f"MalwareBazaar verification failed (HTTP {code})."}
+        except Exception:
+            return {"ok": False, "provider": "malwarebazaar", "network_error": True, "error": "Could not reach MalwareBazaar to verify the key. Check your internet connection."}
+
+    return {"ok": False, "provider": prov, "error": "Unknown API key provider."}
+
+
 def compute_risk_score(findings: list[dict]) -> int:
-    """Compute a 0 to 100 risk score summarizing findings cleanly."""
-    score = 0
+    """Compute a 0 to 100 safety score (100 = clean/safe, lower = higher risk)."""
+    penalty = 0
     for f in findings:
         sev = str(f.get("severity") or "").lower()
         cat = str(f.get("category") or "").lower()
         if sev == "high":
-            score += 45 if cat in ("antivirus", "reputation") else 30
+            penalty += 45 if cat in ("antivirus", "reputation") else 30
         elif sev == "medium":
-            score += 15
+            penalty += 15
         elif sev == "low":
-            score += 5
-    return min(100, score)
+            penalty += 5
+    return max(0, 100 - min(100, penalty))
 
 
 def build_summary_text(risk: str, level: str, findings_count: int, files_scanned: int, truncated: bool = False) -> str:

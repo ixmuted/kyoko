@@ -73,6 +73,7 @@ internal fun KyokoInspectorOverlay(
         visible = shownJob != null,
         job = shownJob,
         offline = offlineJob != null,
+        zipBusy = zipBusy,
         queueIndex = inspectedQueueIdx,
         queueSize = activeQueueJobs.size,
         onDismiss = onDismiss,
@@ -525,6 +526,7 @@ internal fun KyokoSecondarySheetsOverlay(
     initialSearchResults: List<SearchResultUi>,
     initialSearchQuery: String,
     historyItems: List<HistoryItemUi> = emptyList(),
+    bookmarkedKeys: Set<String> = emptySet(),
     libraryDetail: HistoryItemUi?,
     onDismissLibraryDetail: () -> Unit,
     libraryHandlers: LibraryHandlers,
@@ -580,9 +582,14 @@ internal fun KyokoSecondarySheetsOverlay(
             if (resp.ok) Result.success(resp.results)
             else Result.failure(IllegalStateException(resp.error ?: "Custom URL error"))
         },
-        bookmarkedKeys = historyItems
+        bookmarkedKeys = bookmarkedKeys + historyItems
             .filter { it.status.equals("bookmarked", ignoreCase = true) }
-            .map { it.infoHash.ifBlank { it.magnet }.lowercase() }
+            .flatMap { h ->
+                listOfNotNull(
+                    h.infoHash.trim().lowercase().takeIf { it.isNotEmpty() },
+                    h.magnet.trim().lowercase().takeIf { it.isNotEmpty() },
+                )
+            }
             .toSet(),
         onToggleBookmark = { item ->
             val res = client.toggleBookmark(

@@ -9,6 +9,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.PowerManager
+import androidx.core.content.ContextCompat
 
 data class PowerNetworkState(
     val batterySaver: Boolean = false,
@@ -53,7 +54,7 @@ class PowerNetworkObserver(
                     addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
                     addAction(Intent.ACTION_BATTERY_CHANGED)
                 }
-                context.registerReceiver(powerReceiver, filter)
+                ContextCompat.registerReceiver(context, powerReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
             }
             runCatching {
                 connectivityManager.registerDefaultNetworkCallback(networkCallback)

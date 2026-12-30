@@ -133,7 +133,6 @@ impl KyokoEngine {
                                 .unwrap_or(false);
                             if missing {
                                 missing_reverify_ids.push(jm.id.clone());
-                                note = "Missing files detected. Verifying and restoring.".to_string();
                             }
                         }
                     }
@@ -177,10 +176,9 @@ impl KyokoEngine {
                                     if done_bytes > 0 && note.is_empty() {
                                         note = "Verifying existing files on disk...".to_string();
                                     }
-                                } else if done_bytes > 0
-                                    && (jm.completed_at > 0
-                                        || jm.is_upload_owned
-                                        || jm.manual_seed_override)
+                                } else if jm.completed_at > 0
+                                    || jm.is_upload_owned
+                                    || jm.manual_seed_override
                                 {
                                     let is_seed_job = jm.is_upload_owned || jm.manual_seed_override;
                                     status = if is_paused_state {

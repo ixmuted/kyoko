@@ -208,6 +208,7 @@ class JobsControlMixin:
                 if job_id in self.jobs:
                     self.jobs[job_id]["gid"] = new_gid
                     self.jobs[job_id]["status"] = "downloading"
+                    self.jobs[job_id]["show_verify_status"] = True
                     self.jobs[job_id]["note"] = "Verifying piece integrity..."
                     self.jobs[job_id]["note_level"] = "info"
             self._log("info", f"Started integrity recheck for {jname}")

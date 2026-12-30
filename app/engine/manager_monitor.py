@@ -481,7 +481,12 @@ class MonitorMixin(SnapshotStorageMixin):
                     is_seeding_now = is_seed_job and (status == "complete" or (status == "active" and total_b > 0 and done_b >= total_b))
 
                     is_checking_now = bool(st.get("is_checking"))
-                    job["is_checking"] = is_checking_now
+                    if not is_checking_now and job.get("show_verify_status"):
+                        job["show_verify_status"] = False
+                        if str(job.get("note") or "").startswith(("Verifying existing files", "Verifying piece integrity", "Missing file(s) detected")):
+                            job["note"] = ""
+                    show_verify = bool(job.get("show_verify_status"))
+                    job["is_checking"] = bool(is_checking_now and show_verify)
                     job["done_bytes"] = done_b if (done_b > 0 or not is_seeding_now) else job.get("done_bytes", 0)
                     job["total_bytes"] = total_b if (total_b > 0 or not is_seeding_now) else job.get("total_bytes", 0)
                     job["ul_bytes"] = ul_b
@@ -577,14 +582,24 @@ class MonitorMixin(SnapshotStorageMixin):
                                 job["note"] = "Seeding to peers."
                             job["note_level"] = "ok"
                     elif is_checking_now:
-                        job["status"] = "downloading"
                         job["indeterminate"] = False
-                        job["note"] = (
-                            f"Missing file(s) detected — rechecking & re-downloading ({job['pct']:.0f}%)..."
-                            if missing_files_now
-                            else f"Verifying existing files on disk ({job['pct']:.0f}%)..."
-                        )
-                        job["note_level"] = "warn" if missing_files_now else "info"
+                        if show_verify:
+                            job["status"] = "downloading"
+                            job["note"] = (
+                                f"Missing file(s) detected — rechecking & re-downloading ({job['pct']:.0f}%)..."
+                                if missing_files_now
+                                else f"Verifying existing files on disk ({job['pct']:.0f}%)..."
+                            )
+                            job["note_level"] = "warn" if missing_files_now else "info"
+                        else:
+                            if prev_status == "complete" or job.get("completed_at"):
+                                job["status"] = "seeding" if is_seed_job else "complete"
+                            elif is_seed_job:
+                                job["status"] = "seeding"
+                            else:
+                                job["status"] = "downloading"
+                            if str(job.get("note") or "").startswith(("Verifying existing files", "Verifying piece integrity")):
+                                job["note"] = ""
                     elif status == "active":
                         job["status"] = "resolving" if is_metadata else "downloading"
                         job["indeterminate"] = is_metadata

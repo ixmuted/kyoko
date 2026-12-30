@@ -411,7 +411,9 @@
     document.body.classList.toggle('is-selecting', selOn);
     var msc = el('mbSelCount'); if (msc) msc.textContent = selected.size + ' selected';
     var msz = el('mbSelZip'), msd = el('mbSelDel'), mst = el('mbSelToggleLbl');
-    if (msz) msz.disabled = selected.size === 0; if (msd) msd.disabled = selected.size === 0;
+    var selJobsPre = all.filter(function (j) { return selected.has(j.id); });
+    var canZipSel = selJobsPre.some(function (j) { return (j.files && j.files.length > 0) || Number(j.done_bytes || 0) > 0; });
+    if (msz) msz.disabled = selected.size === 0 || !canZipSel; if (msd) msd.disabled = selected.size === 0;
     var liveList = filtered().filter(function (j) { return !j.is_webrtc; });
     if (mst) mst.textContent = (liveList.length > 0 && selected.size >= liveList.length) ? 'Deselect all' : 'Select all';
     var smb = el('btnSelectMode');
@@ -420,7 +422,8 @@
     var selJobs = all.filter(function (j) { return selected.has(j.id); });
     if (el('bPause')) el('bPause').disabled = !selJobs.some(function (j) { return groupOf(j) === 'active'; });
     if (el('bResume')) el('bResume').disabled = !selJobs.some(function (j) { return groupOf(j) === 'paused'; });
-    ['bZip', 'bRemove'].forEach(function (id) { var b = el(id); if (b) b.disabled = selected.size === 0; });
+    if (el('bZip')) el('bZip').disabled = selected.size === 0 || !canZipSel;
+    if (el('bRemove')) el('bRemove').disabled = selected.size === 0;
     var base = 'queue-list' + (selOn ? ' selecting' : '');
     if (!all.length) {
       pager.classList.add('hidden');

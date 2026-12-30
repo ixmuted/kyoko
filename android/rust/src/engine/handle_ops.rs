@@ -836,10 +836,9 @@ impl KyokoEngine {
                     if let Some(j) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
                         j.rqbit_id = Some(new_h.id());
                         j.notified_complete = false;
-                        j.show_verify_status = true;
-                        if let Some(reason) = missing_reason {
-                            j.last_note = reason.to_string();
-                        } else {
+                        let is_manual = missing_reason.is_none();
+                        j.show_verify_status = is_manual;
+                        if is_manual {
                             j.last_note = "Verifying existing files on disk...".to_string();
                         }
                     }

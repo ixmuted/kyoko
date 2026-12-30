@@ -745,11 +745,31 @@ def scan_path_security(
     sha256_hex = ""
     if include_hash:
         sha512 = compute_sha512(p)
-        if p.is_file():
+        hash_candidate = p if p.is_file() else None
+        if hash_candidate is None and targets:
+            # Pick the highest-priority (flagged or largest < 512 MB) file in directory torrents for hash reputation
+            flagged_names = {str(f.get("file") or "").split("!/", 1)[0] for f in findings if f.get("severity") in ("high", "medium")}
+            best_sz = -1
+            for cand in targets[:200]:
+                try:
+                    if cand.is_symlink() or not cand.is_file():
+                        continue
+                    sz = cand.stat().st_size
+                    if sz <= 0 or sz >= 512 * 1024 * 1024:
+                        continue
+                    if cand.name in flagged_names:
+                        hash_candidate = cand
+                        break
+                    if sz > best_sz:
+                        best_sz = sz
+                        hash_candidate = cand
+                except OSError:
+                    continue
+        if hash_candidate is not None:
             try:
                 h256 = hashlib.sha256()
                 read_b = 0
-                with open(p, "rb") as fh:
+                with open(hash_candidate, "rb") as fh:
                     while read_b < 512 * 1024 * 1024:
                         chunk = fh.read(256 * 1024)
                         if not chunk:
@@ -815,6 +835,8 @@ def _cleanup_old_zips(zip_dir, max_age_sec=1800):
 
 def create_safe_zip(paths, allowed_roots, archive_name="kyoko_bundle.zip", max_total_bytes=2 * 1024 ** 3, compression_level="store"):
     """Safely zip one or more files/folders strictly within allowed_roots (skipping symlinks and STATE_DIR secrets)."""
+    if not paths:
+        return {"ok": False, "error": "No files selected to zip."}
     _ensure_private_dir(CONFIG["TMP_ZIPS_DIR"])
     _cleanup_old_zips(CONFIG["TMP_ZIPS_DIR"])
 
@@ -855,7 +877,7 @@ def create_safe_zip(paths, allowed_roots, archive_name="kyoko_bundle.zip", max_t
     total_bytes = 0
     seen_arcnames = set()
 
-    lvl_map = {"store": (zipfile.ZIP_STORED, None), "fast": (zipfile.ZIP_DEFLATED, 1), "balanced": (zipfile.ZIP_DEFLATED, 6), "max": (zipfile.ZIP_DEFLATED, 9)}
+    lvl_map = {"store": (zipfile.ZIP_STORED, None), "fast": (zipfile.ZIP_DEFLATED, 1), "balanced": (zipfile.ZIP_DEFLATED, 6), "max": (zipfile.ZIP_DEFLATED, 9), "best": (zipfile.ZIP_DEFLATED, 9)}
     comp_mode, comp_lvl = lvl_map.get(str(compression_level or "store").lower(), (zipfile.ZIP_STORED, None))
     zf_kwargs = {"compression": comp_mode}
     if comp_lvl is not None:

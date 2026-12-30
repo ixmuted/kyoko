@@ -1,5 +1,16 @@
 package com.kyoko.app.ui.screens.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,6 +81,8 @@ fun SettingsStorageEnginePage(
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     var pendingRemoval by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     pendingRemoval?.let { (label, remove) ->
         KyokoConfirmDialog(
@@ -325,10 +338,14 @@ fun SettingsStorageEnginePage(
                 M3ESegmentedItem(index = 5, count = queueCardCount) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("ZIP compression", style = typo.cardTitle, color = palette.inkPrimary)
-                        val zipModes = listOf("store", "fast", "best")
-                        val zIdx = zipModes.indexOf(settings.zipCompressionLevel.lowercase()).coerceAtLeast(0)
+                        val zipModes = listOf("store", "fast", "balanced", "max")
+                        val normZip = when (settings.zipCompressionLevel.lowercase()) {
+                            "best" -> "max"
+                            else -> settings.zipCompressionLevel.lowercase()
+                        }
+                        val zIdx = zipModes.indexOf(normZip).coerceAtLeast(0)
                         M3ESegmentedControl(
-                            options = listOf("Store", "Fast", "Best"),
+                            options = listOf("Store", "Fast", "Balanced", "Max"),
                             selectedIndex = zIdx,
                             onSelect = { onUpdate(settings.copy(zipCompressionLevel = zipModes[it]), false) },
                         )
@@ -422,7 +439,14 @@ fun SettingsStorageEnginePage(
             }
         }
         val catCardCount = if (visibleCategories.isNotEmpty()) 2 else 1
-        M3ECardGroup {
+        M3ECardGroup(
+            modifier = Modifier.animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ),
+        ) {
             M3ESegmentedItem(index = 0, count = catCardCount) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     M3ETextField(
@@ -445,12 +469,23 @@ fun SettingsStorageEnginePage(
                             onUpdate(settings.copy(categories = visibleCategories + clean), false)
                             if (selectedRuleCat.isBlank()) selectedRuleCat = clean
                             newCategory = ""
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
                         },
                     )
                 }
             }
-            if (visibleCategories.isNotEmpty()) {
-                M3ESegmentedItem(index = 1, count = catCardCount) {
+            AnimatedVisibility(
+                visible = visibleCategories.isNotEmpty(),
+                enter = fadeIn(tween(220)) + expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                ),
+                exit = fadeOut(tween(150)) + shrinkVertically(tween(200)),
+            ) {
+                M3ESegmentedItem(index = 1, count = 2) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -502,7 +537,17 @@ fun SettingsStorageEnginePage(
         }
 
         // Real working auto-categorize rules (executes directly inside Rust handle_ops::infer_category)
-        if (visibleCategories.isNotEmpty()) {
+        AnimatedVisibility(
+            visible = visibleCategories.isNotEmpty(),
+            enter = fadeIn(tween(240)) + expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ),
+            exit = fadeOut(tween(150)) + shrinkVertically(tween(200)),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             M3ESectionLabel("Auto-categorize Rules")
             val ruleCount = visibleRules.size + 1
             M3ECardGroup {
@@ -601,6 +646,7 @@ fun SettingsStorageEnginePage(
                         }
                     }
                 }
+            }
             }
         }
 

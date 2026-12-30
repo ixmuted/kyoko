@@ -677,22 +677,39 @@ fn scan_target_list(
 
     let mut sha256_hex = String::new();
     let sha512 = if compute_hash {
+        let mut sha256_file: Option<PathBuf> = None;
         if let Some(ht) = hash_target {
             if let Ok(m) = fs::symlink_metadata(ht) {
                 if !m.file_type().is_symlink() && m.is_file() && m.len() < 512 * 1024 * 1024 {
-                    if let Ok(mut fh) = open_file_nofollow(ht) {
-                        let mut h256 = Sha256::new();
-                        let mut b = vec![0u8; 256 * 1024];
-                        while let Ok(n) = fh.read(&mut b) {
-                            if n == 0 {
-                                break;
-                            }
-                            h256.update(&b[..n]);
-                        }
-                        sha256_hex = hex::encode(h256.finalize());
+                    sha256_file = Some(ht.to_path_buf());
+                }
+            }
+        }
+        if sha256_file.is_none() && !targets.is_empty() {
+            let mut best_sz = 0u64;
+            for cand in targets.iter().take(200) {
+                if let Ok(m) = fs::symlink_metadata(cand) {
+                    if !m.file_type().is_symlink() && m.is_file() && m.len() > best_sz && m.len() < 512 * 1024 * 1024 {
+                        best_sz = m.len();
+                        sha256_file = Some(cand.clone());
                     }
                 }
             }
+        }
+        if let Some(ref sf) = sha256_file {
+            if let Ok(mut fh) = open_file_nofollow(sf) {
+                let mut h256 = Sha256::new();
+                let mut b = vec![0u8; 256 * 1024];
+                while let Ok(n) = fh.read(&mut b) {
+                    if n == 0 {
+                        break;
+                    }
+                    h256.update(&b[..n]);
+                }
+                sha256_hex = hex::encode(h256.finalize());
+            }
+        }
+        if let Some(ht) = hash_target {
             compute_sha512(ht)
         } else {
             String::new()
@@ -826,7 +843,7 @@ pub fn scan_path_security_level(
             path: path.to_string_lossy().to_string(),
             files_scanned: 0,
             risk: "high".to_string(),
-            risk_score: 30,
+            risk_score: 70,
             safe: false,
             protection_level: level.to_string(),
             summary: "Refusing to scan symbolic link.".to_string(),

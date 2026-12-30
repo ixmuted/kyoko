@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.ContentTransform
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
@@ -40,7 +41,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import com.kyoko.app.engine.EngineEvent
 import com.kyoko.app.engine.EngineStatsUi
@@ -170,7 +174,28 @@ fun KyokoAppRoot(
     var uploads by remember { mutableStateOf<List<UploadRecordUi>>(emptyList()) }
     var historyItems by remember { mutableStateOf<List<HistoryItemUi>>(emptyList()) }
     var libraryBookmarkedHashes by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var allBookmarkedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var libraryRefreshRev by remember { mutableIntStateOf(0) }
+    LaunchedEffect(libraryRefreshRev, showSearchSheet) {
+        val bmPage = runCatching {
+            client.listHistoryPage(status = "bookmarked", offset = 0, limit = 100)
+        }.getOrNull()
+        if (bmPage != null) {
+            val keys = buildSet {
+                bmPage.items.forEach { h ->
+                    val ih = h.infoHash.trim().lowercase()
+                    val mag = h.magnet.trim().lowercase()
+                    if (ih.isNotEmpty()) add(ih)
+                    if (mag.isNotEmpty()) {
+                        add(mag)
+                        val m = Regex("btih:([a-f0-9]{32,40}|[a-z2-7]{32})").find(mag)
+                        if (m != null) add(m.groupValues[1])
+                    }
+                }
+            }
+            allBookmarkedKeys = keys
+        }
+    }
     var uploadRefreshRev by remember { mutableIntStateOf(0) }
     var inspectUpload by remember { mutableStateOf<UploadRecordUi?>(null) }
 
@@ -432,7 +457,18 @@ fun KyokoAppRoot(
             LocalHapticFeedback provides effectiveHaptics,
             LocalKyokoHapticsEnabled provides settings.hapticsEnabled,
         ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        val focusManager = LocalFocusManager.current
+        val keyboardController = LocalSoftwareKeyboardController.current
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = {
+                        focusManager.clearFocus(force = true)
+                        keyboardController?.hide()
+                    })
+                },
+        ) {
             KyokoShell(
             selectedTab = selectedTab,
             onSelectTab = { next ->
@@ -917,6 +953,7 @@ fun KyokoAppRoot(
                 initialSearchResults = initialSearchResults,
                 initialSearchQuery = initialSearchQuery,
                 historyItems = historyItems,
+                bookmarkedKeys = allBookmarkedKeys,
                 libraryDetail = libraryDetail,
                 onDismissLibraryDetail = { libraryDetail = null },
                 libraryHandlers = libraryHandlers,

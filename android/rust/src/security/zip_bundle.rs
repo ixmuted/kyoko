@@ -129,14 +129,24 @@ pub fn create_safe_zip(
     let zip_id = uuid::Uuid::new_v4().simple().to_string();
     let out_path = tmp_zips_dir.join(format!("{}__{}", &zip_id[..12], filename));
 
+    if paths.is_empty() {
+        return ZipBundleResult {
+            ok: false,
+            error: Some("No files selected to zip.".to_string()),
+            zip_path: String::new(),
+            filename,
+            files_count: 0,
+            size: 0,
+        };
+    }
     let method = match compression_level.to_ascii_lowercase().as_str() {
-        "fast" | "balanced" | "max" => CompressionMethod::Deflated,
+        "fast" | "balanced" | "max" | "best" => CompressionMethod::Deflated,
         _ => CompressionMethod::Stored,
     };
     let lvl = match compression_level.to_ascii_lowercase().as_str() {
         "fast" => Some(1),
         "balanced" => Some(6),
-        "max" => Some(9),
+        "max" | "best" => Some(9),
         _ => None,
     };
     let mut opts = SimpleFileOptions::default().compression_method(method);

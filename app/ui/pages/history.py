@@ -8,7 +8,7 @@ HISTORY_JS = r"""
 (function () {
   var el = function (id) { return document.getElementById(id); }, K = window.KYOKO;
   var ILL = __ILL_LIB__;
-  var hp = 1, hasMore = true, loadSeq = 0, q = '', statusFilter = 'all', items = [], seenIds = new Set(), loading = false, sel = new Set(), selecting = false;
+  var hp = 1, hasMore = true, loadSeq = 0, hasLoadedOnce = false, q = '', statusFilter = 'all', items = [], seenIds = new Set(), loading = false, sel = new Set(), selecting = false;
   var LIB_ST = {
     complete: ['Completed', 'ok', 'circle-check'],
     error: ['Failed', 'err', 'triangle-alert'],
@@ -309,7 +309,7 @@ HISTORY_JS = r"""
       syncTopSentinel(false);
       syncSentinel(false);
       var box0 = el('libList');
-      if (box0) { box0.className = ''; box0.innerHTML = libSkelHtml(5); }
+      if (box0 && !hasLoadedOnce) { box0.className = ''; box0.innerHTML = libSkelHtml(5); }
       fetchOff = 0;
     } else if (kind === 'down') {
       syncSentinel(true);
@@ -332,6 +332,7 @@ HISTORY_JS = r"""
     });
     if (seq !== loadSeq) return;
     loading = false;
+    if (r.ok) hasLoadedOnce = true;
     if (!r.ok) {
       if (kind === 'down') hasMore = false;
       syncTopSentinel(false);

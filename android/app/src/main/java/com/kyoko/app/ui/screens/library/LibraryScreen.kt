@@ -150,6 +150,7 @@ fun LibraryScreen(
     var windowItems by remember { mutableStateOf<List<HistoryItemUi>>(emptyList()) }
     var windowStart by remember { mutableIntStateOf(0) }
     var totalCount by remember { mutableIntStateOf(0) }
+    var unfilteredTotal by remember { mutableIntStateOf(0) }
     var hasMoreDown by remember { mutableStateOf(false) }
     var loadingInitial by remember { mutableStateOf(pagedMode) }
     var loadingDown by remember { mutableStateOf(false) }
@@ -195,13 +196,12 @@ fun LibraryScreen(
         }
         val filterKey = "$query|$categoryFilter|$statusFilter|$sortMode"
         val filterChanged = filterKey != lastFilterKey
-        if (filterChanged && lastFilterKey.isNotEmpty() && query.isNotEmpty()) {
-            delay(220L)
-        } else if (filterChanged && lastFilterKey.isNotEmpty()) {
-            delay(60L)
+        val isFirstLoad = lastFilterKey.isEmpty()
+        if (filterChanged && !isFirstLoad && query.isNotEmpty()) {
+            delay(140L)
         }
         val mySeq = ++reqSeq
-        if (filterChanged || windowItems.isEmpty()) {
+        if (isFirstLoad) {
             loadingInitial = true
         }
         val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, 0, LIB_PAGE_SIZE)
@@ -212,15 +212,17 @@ fun LibraryScreen(
             if (mySeq != reqSeq) return@LaunchedEffect
             windowItems = reFetch.items
             totalCount = reFetch.total
+            unfilteredTotal = reFetch.historyCount + reFetch.bookmarkCount
             hasMoreDown = reFetch.hasMore
             bookmarkedHashes = reFetch.bookmarkedHashes
         } else {
             windowStart = 0
             windowItems = pg.items
             totalCount = pg.total
+            unfilteredTotal = pg.historyCount + pg.bookmarkCount
             hasMoreDown = pg.hasMore
             bookmarkedHashes = pg.bookmarkedHashes
-            if (filterChanged) {
+            if (filterChanged && !isFirstLoad && listState.firstVisibleItemIndex > 0) {
                 listState.scrollToItem(0)
             }
         }
@@ -251,7 +253,12 @@ fun LibraryScreen(
     }
 
     val effectiveTotal = if (pagedMode) maxOf(totalCount, displayed.size + windowStart) else localFiltered.size
-    val hasAnySource = if (pagedMode) (effectiveTotal > 0 || liveJobs.isNotEmpty() || windowItems.isNotEmpty()) else localMerged.isNotEmpty()
+    val hasAnySource = if (pagedMode) {
+        unfilteredTotal > 0 || effectiveTotal > 0 || liveJobs.isNotEmpty() || windowItems.isNotEmpty() ||
+            statusFilter != "all" || categoryFilter != "all" || query.isNotBlank()
+    } else {
+        localMerged.isNotEmpty() || statusFilter != "all" || categoryFilter != "all" || query.isNotBlank()
+    }
     val headerCount = 1 + (if (showSearchBar || query.isNotEmpty()) 1 else 0) + (if (hasAnySource) 1 else 0)
 
     LaunchedEffect(displayed, bookmarkedHashes, pagedMode) {
@@ -379,7 +386,11 @@ fun LibraryScreen(
         ) {
             item(key = "hero") {
                 Text(
-                    if (effectiveTotal == 0 && !loadingInitial) "No history yet" else if (loadingInitial && displayed.isEmpty()) "Loading library..." else "$effectiveTotal ${if (effectiveTotal == 1) "item" else "items"}",
+                    when {
+                        loadingInitial && displayed.isEmpty() -> "Loading library"
+                        effectiveTotal == 0 && !hasAnySource -> "No history yet"
+                        else -> "$effectiveTotal ${if (effectiveTotal == 1) "item" else "items"}"
+                    },
                     style = typo.caption,
                     color = palette.inkMuted,
                 )
@@ -390,25 +401,30 @@ fun LibraryScreen(
                     M3ETextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = "Search library...",
+                        placeholder = "Search library",
                         leadingIcon = KyokoIconName.Search,
                         trailingContent = {
-                            AnimatedVisibility(
-                                visible = query.isNotEmpty(),
-                                enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) + scaleIn(initialScale = 0.78f, animationSpec = tween(160, easing = FastOutSlowInEasing)),
-                                exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) + scaleOut(targetScale = 0.78f, animationSpec = tween(130, easing = FastOutSlowInEasing)),
+                            Box(
+                                modifier = Modifier.size(24.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(KyokoShapes.Pill)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                        ) { query = "" },
-                                    contentAlignment = Alignment.Center,
+                                AnimatedVisibility(
+                                    visible = query.isNotEmpty(),
+                                    enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) + scaleIn(initialScale = 0.78f, animationSpec = tween(160, easing = FastOutSlowInEasing)),
+                                    exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) + scaleOut(targetScale = 0.78f, animationSpec = tween(130, easing = FastOutSlowInEasing)),
                                 ) {
-                                    KyokoIcon(KyokoIconName.X, size = 14.dp, tint = palette.inkMuted)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(KyokoShapes.Pill)
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                            ) { query = "" },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        KyokoIcon(KyokoIconName.X, size = 14.dp, tint = palette.inkMuted)
+                                    }
                                 }
                             }
                         },
@@ -457,8 +473,9 @@ fun LibraryScreen(
                     AnimatedContent(
                         targetState = statusFilter to query.isNotBlank(),
                         transitionSpec = {
-                            fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(150, easing = FastOutSlowInEasing))
+                            fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(120, easing = FastOutSlowInEasing))
                         },
+                        modifier = Modifier.animateItem(),
                         label = "libEmptyState",
                     ) { (stFilter, hasQ) ->
                         Column(

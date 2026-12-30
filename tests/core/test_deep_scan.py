@@ -155,7 +155,7 @@ class DeepScanTests(unittest.TestCase):
             self.assertEqual(res_strict["protection_level"], "strict")
             self.assertTrue(len(res_normal["sha256"]) == 64)
             self.assertTrue(len(res_normal["sha512"]) == 128)
-            self.assertTrue(res_strict["risk_score"] >= res_normal["risk_score"])
+            self.assertTrue(res_strict["risk_score"] <= res_normal["risk_score"])
 
             fake_proc = mock.Mock(returncode=2, stdout="Threat : Trojan:Win32/Test\n", stderr="")
             with mock.patch.object(ds, "_find_windows_defender", return_value="MpCmdRun.exe"), \
@@ -229,6 +229,73 @@ class DeepScanTests(unittest.TestCase):
         dlg_kt = Path("android/app/src/main/java/com/kyoko/app/ui/KyokoAppDialogs.kt").read_text(encoding="utf-8")
         self.assertIn("client.refreshSnapshot()", dlg_kt)
 
+
+    def test_safety_score_direction_and_directory_hash(self):
+        with tempfile.TemporaryDirectory() as td:
+            clean_file = Path(td) / "readme.txt"
+            clean_file.write_text("Hello world", encoding="utf-8")
+            clean_res = security.scan_path_security(str(clean_file), level="normal", include_hash=True)
+            self.assertEqual(clean_res["risk_score"], 100)
+            self.assertEqual(clean_res["risk"], "clean")
+
+            # Directory scan should populate sha256 from representative file
+            dir_res = security.scan_path_security(td, level="normal", include_hash=True)
+            self.assertEqual(len(dir_res["sha256"]), 64)
+            self.assertEqual(dir_res["risk_score"], 100)
+
+    def test_create_safe_zip_rejects_empty_and_supports_best(self):
+        with tempfile.TemporaryDirectory() as td:
+            empty_res = security.create_safe_zip([], [td], archive_name="out.zip", compression_level="balanced")
+            self.assertFalse(empty_res["ok"])
+            self.assertIn("no files", empty_res["error"].lower())
+
+            sample = Path(td) / "a.txt"
+            sample.write_text("test data " * 50, encoding="utf-8")
+            res = security.create_safe_zip([str(sample)], [td], archive_name="out.zip", compression_level="best")
+            self.assertTrue(res["ok"])
+            self.assertTrue(Path(res["path"]).exists())
+            with zipfile.ZipFile(res["path"], "r") as zf:
+                info = zf.getinfo("a.txt")
+                self.assertEqual(info.compress_type, zipfile.ZIP_DEFLATED)
+
+    def test_verify_threat_api_key_validation(self):
+        # Empty clears key (ok=True); invalid whitespace/control chars rejected
+        self.assertTrue(ds.verify_threat_api_key("virustotal", "")["ok"])
+        self.assertFalse(ds.verify_threat_api_key("malwarebazaar", "bad key with spaces")["ok"])
+
+        import urllib.error
+        err_401 = urllib.error.HTTPError("https://example.com", 401, "Unauthorized", {}, None)
+        with mock.patch("app.core.security.open_safe_external_url", side_effect=err_401):
+            res_vt = ds.verify_threat_api_key("virustotal", "a" * 32)
+            self.assertFalse(res_vt["ok"])
+            self.assertIn("invalid", res_vt["error"].lower())
+
+        err_404 = urllib.error.HTTPError("https://example.com", 404, "Not Found", {}, None)
+        with mock.patch("app.core.security.open_safe_external_url", side_effect=err_404):
+            res_vt2 = ds.verify_threat_api_key("virustotal", "b" * 32)
+            self.assertTrue(res_vt2["ok"])
+
+        class _FakeResp:
+            def __init__(self, body):
+                self._body = body
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n=-1): return self._body
+
+        class _FakeOpener:
+            def __init__(self, body):
+                self._body = body
+            def open(self, req, timeout=8):
+                return _FakeResp(self._body)
+
+        with mock.patch("app.core.security.validate_safe_external_url", return_value=(True, "https://mb-api.abuse.ch/api/v1/", "")),              mock.patch("urllib.request.build_opener", return_value=_FakeOpener(b'{"query_status":"invalid_auth_key"}')):
+            res_mb = ds.verify_threat_api_key("malwarebazaar", "c" * 32)
+            self.assertFalse(res_mb["ok"])
+            self.assertIn("invalid", res_mb["error"].lower())
+
+        with mock.patch("app.core.security.validate_safe_external_url", return_value=(True, "https://mb-api.abuse.ch/api/v1/", "")),              mock.patch("urllib.request.build_opener", return_value=_FakeOpener(b'{"query_status":"hash_not_found"}')):
+            res_mb2 = ds.verify_threat_api_key("malwarebazaar", "d" * 32)
+            self.assertTrue(res_mb2["ok"])
 
 if __name__ == "__main__":
     unittest.main()

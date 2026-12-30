@@ -1427,7 +1427,9 @@ async fn lookup_hash_reputation_async(
         .send()
         .await
     {
-        if resp.status().is_success() {
+        if resp.status().as_u16() == 404 {
+            engines.push("CIRCL Hashlookup".to_string());
+        } else if resp.status().is_success() {
             if let Ok(val) = resp.json::<serde_json::Value>().await {
                 engines.push("CIRCL Hashlookup".to_string());
                 if let Some(fname) = val.get("FileName").and_then(|v| v.as_str()) {
@@ -1450,7 +1452,9 @@ async fn lookup_hash_reputation_async(
             .send()
             .await
         {
-            if resp.status().is_success() {
+            if resp.status().as_u16() == 404 {
+                engines.push("VirusTotal".to_string());
+            } else if resp.status().is_success() {
                 if let Ok(val) = resp.json::<serde_json::Value>().await {
                     engines.push("VirusTotal".to_string());
                     let stats = val.pointer("/data/attributes/last_analysis_stats");
@@ -1488,8 +1492,11 @@ async fn lookup_hash_reputation_async(
         {
             if resp.status().is_success() {
                 if let Ok(val) = resp.json::<serde_json::Value>().await {
-                    engines.push("MalwareBazaar".to_string());
-                    if val.get("query_status").and_then(|v| v.as_str()) == Some("ok") {
+                    let qst = val.get("query_status").and_then(|v| v.as_str()).unwrap_or("");
+                    if !matches!(qst, "unknown_auth_key" | "invalid_auth_key" | "no_auth_key") {
+                        engines.push("MalwareBazaar".to_string());
+                    }
+                    if qst == "ok" {
                         let sig = val
                             .pointer("/data/0/signature")
                             .and_then(|v| v.as_str())

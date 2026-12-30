@@ -383,12 +383,17 @@
   }
   async function savePatch(patch, restartHint, sourceCtl) {
     if (!patch || !Object.keys(patch).length) return true;
+    var verifyingApiKey = ('virustotal_api_key' in patch && patch.virustotal_api_key && patch.virustotal_api_key !== '********') ||
+      ('malwarebazaar_api_key' in patch && patch.malwarebazaar_api_key && patch.malwarebazaar_api_key !== '********');
+    if (verifyingApiKey) toast('Verifying API key\u2026', 'info');
     var r = await api('settings', patch);
     if (!r.ok) {
-      if (sourceCtl) reportInvalidCtl(sourceCtl, r.error || 'Could not save setting');
-      else if (!isMobileUi()) toast(r.error || 'Could not save setting', 'error');
+      var errCtl = sourceCtl || (r.invalid_key ? document.querySelector('[data-key="' + r.invalid_key + '"]') : null);
+      if (errCtl) reportInvalidCtl(errCtl, r.error || 'Could not save setting');
+      if (verifyingApiKey || r.invalid_key || (!errCtl && !isMobileUi())) toast(r.error || 'Could not save setting', 'error');
       return false;
     }
+    if (verifyingApiKey) toast('API key verified and saved', 'success');
     serverSettings = Object.assign(serverSettings, r.settings || patch);
     K.settings = Object.assign(K.settings || {}, serverSettings);
     K.timeFormat = serverSettings.time_format || K.timeFormat;

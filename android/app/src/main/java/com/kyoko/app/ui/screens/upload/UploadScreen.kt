@@ -114,6 +114,7 @@ fun UploadScreen(
     var windowItems by remember { mutableStateOf<List<UploadRecordUi>>(emptyList()) }
     var windowStart by remember { mutableIntStateOf(0) }
     var totalCount by remember { mutableIntStateOf(0) }
+    var unfilteredTotal by remember { mutableIntStateOf(0) }
     var hasMoreDown by remember { mutableStateOf(false) }
     var loadingInitial by remember { mutableStateOf(pagedMode) }
     var loadingDown by remember { mutableStateOf(false) }
@@ -142,14 +143,13 @@ fun UploadScreen(
             localLimit = UP_PAGE_SIZE
             return@LaunchedEffect
         }
+        val isFirstLoad = lastQueryKey == null
         val queryChanged = searchQuery != lastQueryKey
-        if (queryChanged && lastQueryKey != null && searchQuery.isNotEmpty()) {
-            delay(220L)
-        } else if (queryChanged && lastQueryKey != null) {
-            delay(60L)
+        if (queryChanged && !isFirstLoad && searchQuery.isNotEmpty()) {
+            delay(140L)
         }
         val mySeq = ++reqSeq
-        if (queryChanged || windowItems.isEmpty()) {
+        if (isFirstLoad) {
             loadingInitial = true
         }
         if (!queryChanged && windowStart > 0) {
@@ -157,6 +157,7 @@ fun UploadScreen(
             if (mySeq != reqSeq) return@LaunchedEffect
             windowItems = pg.items
             totalCount = pg.total
+            if (searchQuery.isBlank()) unfilteredTotal = pg.total
             hasMoreDown = pg.hasMore
         } else {
             val pg = onFetchPage!!.invoke(searchQuery, 0, UP_PAGE_SIZE)
@@ -164,6 +165,7 @@ fun UploadScreen(
             windowStart = 0
             windowItems = pg.items
             totalCount = pg.total
+            if (searchQuery.isBlank()) unfilteredTotal = pg.total
             hasMoreDown = pg.hasMore
         }
         lastQueryKey = searchQuery
@@ -176,7 +178,7 @@ fun UploadScreen(
         if (pagedMode) windowItems else localFiltered.take(localLimit)
     }
     val effectiveTotal = if (pagedMode) maxOf(totalCount, displayed.size + windowStart) else localFiltered.size
-    val showSearchBar = effectiveTotal > 0 || searchQuery.isNotEmpty() || !pagedMode && uploads.isNotEmpty()
+    val showSearchBar = unfilteredTotal > 0 || effectiveTotal > 0 || searchQuery.isNotEmpty() || uploads.isNotEmpty()
     val headerCount = 3 + (if (showSearchBar) 1 else 0)
 
     LaunchedEffect(displayed, pagedMode) {
@@ -324,25 +326,30 @@ fun UploadScreen(
                     M3ETextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = "Search published torrents...",
+                        placeholder = "Search published torrents",
                         leadingIcon = KyokoIconName.Search,
                         trailingContent = {
-                            AnimatedVisibility(
-                                visible = searchQuery.isNotEmpty(),
-                                enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) + scaleIn(initialScale = 0.78f, animationSpec = tween(160, easing = FastOutSlowInEasing)),
-                                exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) + scaleOut(targetScale = 0.78f, animationSpec = tween(130, easing = FastOutSlowInEasing)),
+                            Box(
+                                modifier = Modifier.size(24.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(KyokoShapes.Pill)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                        ) { searchQuery = "" },
-                                    contentAlignment = Alignment.Center,
+                                AnimatedVisibility(
+                                    visible = searchQuery.isNotEmpty(),
+                                    enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) + scaleIn(initialScale = 0.78f, animationSpec = tween(160, easing = FastOutSlowInEasing)),
+                                    exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) + scaleOut(targetScale = 0.78f, animationSpec = tween(130, easing = FastOutSlowInEasing)),
                                 ) {
-                                    KyokoIcon(KyokoIconName.X, size = 14.dp, tint = palette.inkMuted)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(KyokoShapes.Pill)
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                            ) { searchQuery = "" },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        KyokoIcon(KyokoIconName.X, size = 14.dp, tint = palette.inkMuted)
+                                    }
                                 }
                             }
                         },
@@ -365,8 +372,9 @@ fun UploadScreen(
                     AnimatedContent(
                         targetState = searchQuery.isNotBlank(),
                         transitionSpec = {
-                            fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(150, easing = FastOutSlowInEasing))
+                            fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(120, easing = FastOutSlowInEasing))
                         },
+                        modifier = Modifier.animateItem(),
                         label = "upEmptyState",
                     ) { hasQ ->
                         Column(

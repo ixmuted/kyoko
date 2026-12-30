@@ -265,6 +265,28 @@ class SettingsQueueMixin:
         if not isinstance(patch, dict):
             return {"ok": False, "error": "Invalid settings payload."}
 
+        # Live-verify newly entered VirusTotal / MalwareBazaar keys before acquiring engine lock
+        keys_to_verify = []
+        with self.lock:
+            cur_s = dict(self.settings)
+        for k_name in ("virustotal_api_key", "malwarebazaar_api_key"):
+            if k_name in patch:
+                raw_k = str(patch.get(k_name) if patch.get(k_name) is not None else "").strip()
+                if raw_k and raw_k != "********" and raw_k != str(cur_s.get(k_name) or ""):
+                    if len(raw_k) > 256 or any(ord(ch) < 33 or ord(ch) > 126 for ch in raw_k):
+                        return {"ok": False, "error": "Enter a valid API key with no spaces or control characters (max 256 chars).", "invalid_key": k_name}
+                    keys_to_verify.append((k_name, raw_k))
+        if keys_to_verify and not patch.get("_skip_key_verify"):
+            from app.core.deep_scan import verify_threat_api_key
+            eff_cfg = dict(cur_s)
+            for net_k in ("proxy_url", "tor_socks5_proxy"):
+                if net_k in patch:
+                    eff_cfg[net_k] = patch[net_k]
+            for k_name, raw_k in keys_to_verify:
+                vres = verify_threat_api_key(k_name, raw_k, settings=eff_cfg)
+                if not vres.get("ok"):
+                    return {"ok": False, "error": vres.get("error") or f"Invalid {k_name}.", "invalid_key": k_name}
+
         import ipaddress
         restart_needed = False
         backend_changed = False

@@ -82,65 +82,117 @@
     if (risk === 'low') return { cls: 'info', card: 'is-warn', lbl: 'Minor notes', bar: '' };
     return { cls: 'success', card: 'is-clean', lbl: 'Clean', bar: '' };
   }
+  function _catSvg(cat) {
+    var c = String(cat || '').toLowerCase();
+    if (c === 'archive') return I('file-archive', 12);
+    if (c === 'reputation') return I('globe', 12);
+    if (c === 'antivirus') return I('shield-alert', 12);
+    if (c === 'magic' || c === 'content' || c === 'entropy') return I('fingerprint', 12);
+    if (c === 'bait') return I('triangle-alert', 12);
+    return I('file-text', 12);
+  }
   function _renderScanBlock(id) {
     var entry = inspScanMap[id];
     if (!entry) return '';
     if (entry.status === 'running') {
       var secs = Math.max(0, Math.round((Date.now() - (entry.startedAt || Date.now())) / 1000));
-      return '<div class="insp-scan-pulse"><span class="insp-scan-dot" aria-hidden="true"></span>' +
-        '<div style="min-width:0"><div style="font-size:13px;font-weight:600;color:var(--ink-primary)">Scanning files in background\u2026</div>' +
-        '<div class="text-muted" style="font-size:12px">You can close this drawer and return anytime. Running ' + secs + 's</div></div></div>';
+      return '<div class="insp-scan-pulse" data-scan-running="' + esc(id) + '">' +
+        '<div class="insp-scan-pulse-row">' +
+          '<div class="insp-radar" aria-hidden="true">' +
+            '<span class="insp-radar-ring"></span>' +
+            '<svg class="insp-radar-sweep" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9" opacity="0.22"/><path d="M12 3a9 9 0 0 1 9 9"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/></svg>' +
+          '</div>' +
+          '<div style="min-width:0;flex:1">' +
+            '<div style="font-size:13.5px;font-weight:600;color:var(--ink-primary)">Inspecting files offline</div>' +
+            '<div class="text-muted" style="font-size:12px;margin-top:2px">Checking signatures, archives &amp; heuristics \u00b7 <span id="iScanElapsed" class="mono">' + secs + 's</span></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="insp-scan-bar" aria-hidden="true"><div class="insp-scan-bar-indet"></div></div>' +
+      '</div>';
     }
     var sr = entry.result;
     if (!sr || !sr.ok) {
-      return '<div class="insp-scan-card is-high"><div class="insp-scan-head"><span class="badge bad">Scan failed</span></div>' +
+      return '<div class="insp-scan-card is-high"><div class="insp-scan-head"><span class="insp-scan-verdict is-high">' + I('shield-alert', 16) + '<span>Scan failed</span></span><span class="badge bad">Error</span></div>' +
         '<div class="insp-scan-summary">' + esc((sr && sr.error) || 'Could not scan files.') + '</div></div>';
     }
     var bi = _scanBadgeInfo(sr);
-    var score = Math.max(0, Math.min(100, Number(sr.risk_score != null ? sr.risk_score : (sr.safe ? 0 : 40))));
+    var score = Math.max(0, Math.min(100, Number(sr.risk_score != null ? sr.risk_score : (sr.safe ? 100 : 40))));
+    var ringCls = score >= 85 ? 'is-clean' : (score >= 60 ? 'is-warn' : 'is-high');
+    var barCls = score >= 85 ? '' : (score >= 60 ? 'medium' : 'high');
+    var verdictIco = bi.card === 'is-high' ? 'shield-alert' : (bi.card === 'is-warn' ? 'triangle-alert' : 'shield-check');
     var lvlRaw = String(sr.protection_level || 'normal').toLowerCase();
     var lvlLbl = lvlRaw === 'off' ? 'Off' : (lvlRaw === 'strict' ? 'Strict' : 'Normal');
-    var durTxt = sr.duration_ms != null ? (Number(sr.duration_ms) >= 1000 ? (Number(sr.duration_ms) / 1000).toFixed(1) + 's' : Number(sr.duration_ms) + 'ms') : '';
-    var engines = Array.isArray(sr.engines_used) && sr.engines_used.length ? sr.engines_used : ['Offline analyzer'];
+    var durTxt = sr.duration_ms != null ? (Number(sr.duration_ms) >= 1000 ? (Number(sr.duration_ms) / 1000).toFixed(1) + 's' : Number(sr.duration_ms) + 'ms') : '--';
+    var engines = Array.isArray(sr.engines_used) && sr.engines_used.length ? sr.engines_used : ['Offline Deep Scan'];
     var checks = Array.isArray(sr.checks_run) ? sr.checks_run : [];
     var finds = Array.isArray(sr.findings) ? sr.findings : [];
     var totalFinds = Number(sr.total_findings != null ? sr.total_findings : finds.length);
     var summaryTxt = sr.summary || (sr.safe ? 'No threats found across ' + (sr.files_scanned || 0) + ' file(s).' : totalFinds + ' finding(s) require review.');
     var isOpen = !!inspScanOpen[id];
-    var findsHtml = finds.length ? finds.map(function (x) {
-      var sev = String((x && x.severity) || 'medium').toLowerCase();
-      var pill = sev === 'high' ? 'bad' : (sev === 'medium' ? 'warn' : 'info');
-      var cat = x && x.category ? '<span class="insp-chip">' + esc(x.category) + '</span>' : '';
-      return '<div class="insp-finding sev-' + esc(sev) + '"><div class="insp-finding-top"><span class="insp-finding-file">' + esc((x && x.file) || 'item') + '</span><span class="badge ' + pill + '">' + esc(sev) + '</span>' + cat + '</div><div class="insp-finding-reason">' + esc((x && x.reason) || '') + '</div></div>';
-    }).join('') : '<div class="text-muted" style="font-size:12.5px">No suspicious indicators found.</div>';
-    var truncHtml = sr.truncated ? '<div class="insp-trunc-note">Scan stopped at the safety limit (10,000 files or 45s budget). Showing ' + (sr.files_scanned || 0) + ' scanned file(s)' + (totalFinds > finds.length ? ' and ' + finds.length + ' of ' + totalFinds + ' findings.' : '.') + '</div>' : '';
-    var checksHtml = checks.length ? '<div><div class="text-muted" style="font-size:11.5px;margin-bottom:5px">Checks run</div><div class="insp-chip-row">' + checks.map(function (c) { return '<span class="insp-chip">' + esc(c) + '</span>'; }).join('') + '</div></div>' : '';
+    var r = 25, circ = 2 * Math.PI * r, dashOff = (circ * (1 - score / 100)).toFixed(2);
+    var findsHtml = finds.length
+      ? '<div><div class="insp-sec-sub">' + I('shield-alert', 12) + '<span>Findings (' + totalFinds + ')</span></div>' +
+        '<div class="insp-find-table-wrap"><table class="insp-find-table"><thead><tr><th>Severity</th><th>File &amp; Type</th><th>Details</th></tr></thead><tbody>' +
+        finds.map(function (x) {
+          var sev = String((x && x.severity) || 'medium').toLowerCase();
+          var pill = sev === 'high' ? 'bad' : (sev === 'medium' ? 'warn' : 'info');
+          var cat = x && x.category ? '<div class="insp-find-cat">' + _catSvg(x.category) + '<span>' + esc(x.category) + '</span></div>' : '';
+          return '<tr><td><span class="badge ' + pill + '">' + esc(sev) + '</span></td>' +
+            '<td><div class="insp-find-file" title="' + esc((x && x.file) || 'item') + '">' + esc((x && x.file) || 'item') + '</div>' + cat + '</td>' +
+            '<td>' + esc((x && x.reason) || '') + '</td></tr>';
+        }).join('') +
+        '</tbody></table></div></div>'
+      : '<div class="insp-clean-box">' + I('circle-check', 16) + '<span>All offline checks passed with no suspicious indicators detected.</span></div>';
+    var truncHtml = sr.truncated ? '<div class="insp-trunc-note">' + I('triangle-alert', 14) + '<span>Scan stopped at the safety limit (10,000 files or 45s budget). Showing ' + (sr.files_scanned || 0) + ' scanned file(s)' + (totalFinds > finds.length ? ' and ' + finds.length + ' of ' + totalFinds + ' findings.' : '.') + '</span></div>' : '';
+    var checksHtml = checks.length ? '<div><div class="insp-sec-sub">' + I('list-checks', 12) + '<span>Verification Layers</span></div><div class="insp-chip-row">' + checks.map(function (c) { return '<span class="insp-chip">' + I('check', 11) + '<span>' + esc(c) + '</span></span>'; }).join('') + '</div></div>' : '';
     var hashBlock = '';
     if (sr.sha256 || sr.sha512) {
-      hashBlock = '<div class="field"><label>File digests (SHA-256 / SHA-512)</label>' +
-        (sr.sha256 ? '<div class="hash" title="SHA-256">' + esc(sr.sha256) + '</div>' : '') +
-        (sr.sha512 ? '<div class="hash" title="SHA-512">' + esc(sr.sha512) + '</div>' : '') +
-        '<div class="insp-hash-btns">' +
-        (sr.sha256 ? '<button class="btn sm" type="button" data-copy="' + esc(sr.sha256) + '">' + I('copy', 13) + '<span>Copy SHA-256</span></button>' : '') +
-        (sr.sha512 ? '<button class="btn sm" type="button" data-copy="' + esc(sr.sha512) + '">' + I('copy', 13) + '<span>Copy SHA-512</span></button>' : '') +
+      hashBlock = '<div><div class="insp-sec-sub">' + I('fingerprint', 12) + '<span>Cryptographic Digests</span></div><div class="insp-hash-table">' +
+        (sr.sha256 ? '<div class="insp-hash-row"><span class="insp-hash-tag">SHA-256</span><span class="insp-hash-val" title="' + esc(sr.sha256) + '">' + esc(sr.sha256) + '</span><button class="icon-btn sm" type="button" data-copy="' + esc(sr.sha256) + '" title="Copy SHA-256" aria-label="Copy SHA-256">' + I('copy', 13) + '</button></div>' : '') +
+        (sr.sha512 ? '<div class="insp-hash-row"><span class="insp-hash-tag">SHA-512</span><span class="insp-hash-val" title="' + esc(sr.sha512) + '">' + esc(sr.sha512) + '</span><button class="icon-btn sm" type="button" data-copy="' + esc(sr.sha512) + '" title="Copy SHA-512" aria-label="Copy SHA-512">' + I('copy', 13) + '</button></div>' : '') +
         '</div></div>';
     }
     return '<div class="insp-scan-fade"><div class="insp-scan-card ' + bi.card + '">' +
-      '<div class="insp-scan-head"><span class="badge ' + bi.cls + '">' + esc(bi.lbl) + '</span><span class="mono" style="font-size:12px;color:var(--ink-muted)">Score ' + score + '/100 \u00b7 ' + esc(lvlLbl) + '</span></div>' +
-      '<div class="insp-scan-summary">' + esc(summaryTxt) + '</div>' +
-      '<div class="insp-scan-meta"><span>' + (sr.files_scanned || 0) + ' file(s)</span><span>' + esc(engines.join(', ')) + '</span>' + (durTxt ? '<span>' + esc(durTxt) + '</span>' : '') + '</div>' +
-      '<button type="button" class="insp-analysis-toggle" data-scan-toggle="' + esc(id) + '" aria-expanded="' + (isOpen ? 'true' : 'false') + '"><span>View analysis (' + totalFinds + ')</span><span class="insp-analysis-chev">' + I('chevron-down', 15) + '</span></button>' +
+      '<div class="insp-scan-hero">' +
+        '<div class="insp-score-ring-wrap" aria-label="Safety score ' + score + ' out of 100">' +
+          '<svg class="insp-score-ring" viewBox="0 0 62 62">' +
+            '<circle class="insp-score-track" cx="31" cy="31" r="' + r + '"/>' +
+            '<circle class="insp-score-arc ' + ringCls + '" cx="31" cy="31" r="' + r + '" stroke-dasharray="' + circ.toFixed(2) + '" stroke-dashoffset="' + dashOff + '"/>' +
+          '</svg>' +
+          '<div class="insp-score-num"><strong>' + score + '</strong><small>/100</small></div>' +
+        '</div>' +
+        '<div class="insp-scan-hero-body">' +
+          '<div class="insp-scan-head"><span class="insp-scan-verdict ' + ringCls + '">' + I(verdictIco, 16) + '<span>' + esc(bi.lbl) + '</span></span><span class="badge ' + bi.cls + '">' + esc(lvlLbl) + '</span></div>' +
+          '<div class="insp-scan-summary">' + esc(summaryTxt) + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="insp-scan-metrics">' +
+        '<div class="insp-metric-cell"><span class="insp-metric-lbl">' + I('files', 11) + 'Files</span><span class="insp-metric-val">' + (sr.files_scanned || 0) + ' scanned</span></div>' +
+        '<div class="insp-metric-cell"><span class="insp-metric-lbl">' + I('hourglass', 11) + 'Duration</span><span class="insp-metric-val mono">' + esc(durTxt) + '</span></div>' +
+        '<div class="insp-metric-cell"><span class="insp-metric-lbl">' + I('shield', 11) + 'Engines</span><span class="insp-metric-val" title="' + esc(engines.join(', ')) + '">' + esc(engines.join(', ')) + '</span></div>' +
+        '<div class="insp-metric-cell"><span class="insp-metric-lbl">' + I('activity', 11) + 'Findings</span><span class="insp-metric-val">' + totalFinds + (totalFinds === 1 ? ' item' : ' items') + '</span></div>' +
+      '</div>' +
+      '<button type="button" class="insp-analysis-toggle" data-scan-toggle="' + esc(id) + '" aria-expanded="' + (isOpen ? 'true' : 'false') + '"><span class="insp-analysis-toggle-l">' + I('scan-search', 14) + '<span>Detailed analysis (' + totalFinds + ')</span></span><span class="insp-analysis-chev">' + I('chevron-down', 15) + '</span></button>' +
       '<div class="insp-analysis-wrap' + (isOpen ? ' is-open' : '') + '" data-scan-panel="' + esc(id) + '"><div class="insp-analysis-inner"><div class="insp-analysis-pad">' +
-      '<div class="insp-risk-meter"><div class="insp-scan-head" style="font-size:12px"><span class="text-muted">Risk score</span><span class="mono">' + score + ' / 100</span></div><div class="insp-risk-track"><div class="insp-risk-fill ' + bi.bar + '" style="width:' + score + '%"></div></div></div>' +
+      '<div class="insp-risk-meter"><div class="insp-scan-head" style="font-size:12px"><span class="text-muted">Safety score (100 = clean)</span><span class="mono">' + score + ' / 100</span></div><div class="insp-risk-track"><div class="insp-risk-fill ' + barCls + '" style="transform:scaleX(' + (score / 100).toFixed(3) + ')"></div></div></div>' +
       truncHtml + checksHtml + findsHtml + hashBlock +
       '</div></div></div></div></div>';
   }
   function _paintScanOut(id) {
     if (inspId !== id || inspTab !== 'actions') return;
     var out = el('iScanOut');
-    if (out) out.innerHTML = _renderScanBlock(id);
+    var entry = inspScanMap[id];
+    var running = !!(entry && entry.status === 'running');
+    if (out) {
+      var runningNode = out.querySelector('[data-scan-running="' + String(id).replace(/"/g, '\\"') + '"]');
+      if (running && runningNode) {
+        var elap = el('iScanElapsed');
+        if (elap) elap.textContent = Math.max(0, Math.round((Date.now() - (entry.startedAt || Date.now())) / 1000)) + 's';
+      } else {
+        out.innerHTML = _renderScanBlock(id);
+      }
+    }
     var sBtn = el('insp') && el('insp').querySelector('[data-i="scan"]');
-    var running = !!(inspScanMap[id] && inspScanMap[id].status === 'running');
     if (sBtn) { sBtn.disabled = running; sBtn.classList.toggle('is-busy', running); var sp = sBtn.querySelector('span'); if (sp) sp.textContent = running ? 'Scanning\u2026' : 'Run scan'; }
   }
   function _ensureScanPoller() {
@@ -298,16 +350,22 @@
   }
   function syncFilesBar() {
     var bar = el('iFilesBar'); if (!bar) return;
-    var boxes = $$('.fsel', el('insp')), total = boxes.length, checked = 0, dirty = false;
+    var boxes = $$('.fsel', el('insp')), total = boxes.length, checked = 0, readyChecked = 0, dirty = false;
     boxes.forEach(function (b) {
-      if (b.checked) checked++;
+      if (b.checked) {
+        checked++;
+        if (b.getAttribute('data-path')) readyChecked++;
+      }
       if (!!b.checked !== !!inspInitSel[String(b.value)]) dirty = true;
     });
     var bApply = el('iBtnApply'), bAll = el('iBtnAll'), bNone = el('iBtnNone'), bZip = el('iBtnZip');
     if (bApply) bApply.hidden = !(dirty && checked > 0);
     if (bAll) bAll.hidden = !(total > 0 && checked < total);
     if (bNone) bNone.hidden = !(checked > 0);
-    if (bZip) bZip.hidden = !(checked > 0);
+    if (bZip) {
+      bZip.disabled = readyChecked === 0;
+      bZip.hidden = !(readyChecked > 0);
+    }
     bar.hidden = !((bApply && !bApply.hidden) || (bAll && !bAll.hidden) || (bNone && !bNone.hidden) || (bZip && !bZip.hidden));
   }
   function renderFiles() {
@@ -363,8 +421,16 @@
     if (a === 'zipsel') {
       var paths = boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.getAttribute('data-path'); }).filter(Boolean);
       if (!paths.length) { toast('Select at least one file', 'error'); return; }
-      var z = await act('zip_items', { paths: paths, archive_name: 'kyoko_files.zip' });
-      if (z.ok && z.url) { download(z.url, z.path, z.filename); toast('Saving archive', 'success'); } else toast(z.error || 'Failed', 'error'); return;
+      var zBtn = el('iBtnZip');
+      var prevZipHtml = zBtn ? zBtn.innerHTML : '';
+      if (zBtn) { zBtn.classList.add('is-zipping'); zBtn.disabled = true; zBtn.innerHTML = I('file-archive', 15) + '<span>Zipping…</span>'; }
+      try {
+        var z = await act('zip_items', { paths: paths, archive_name: 'kyoko_files.zip' });
+        if (z.ok && z.url) { download(z.url, z.path, z.filename); toast('Saving archive', 'success'); } else toast(z.error || 'Failed', 'error');
+      } finally {
+        if (zBtn) { zBtn.classList.remove('is-zipping'); zBtn.innerHTML = prevZipHtml; syncFilesBar(); }
+      }
+      return;
     }
     if (a === 'addtr') { var t = (el('iAddTr').value || '').trim(); if (!t) return; var r2 = await run('add_trackers', id, { trackers: t }); if (r2.ok) { toast('Trackers added', 'success'); el('iAddTr').value = ''; } }
   }
@@ -517,7 +583,15 @@
   if (el('bDone')) el('bDone').addEventListener('click', function () { setSelecting(false); });
   if (el('bPause')) el('bPause').addEventListener('click', async function () { if (!selected.size) return; var r = await run('bulk_action', null, { sub_action: 'pause', job_ids: Array.from(selected) }); poll(); setSelecting(false); toast(r.ok ? ('Paused ' + (r.count || 0) + ' transfer(s)') : (r.error || 'Could not pause'), r.ok ? 'success' : 'error'); });
   if (el('bResume')) el('bResume').addEventListener('click', async function () { if (!selected.size) return; var r = await run('bulk_action', null, { sub_action: 'resume', job_ids: Array.from(selected) }); if (r && r.cancelled) return; poll(); setSelecting(false); toast(r.ok ? ('Resumed ' + (r.count || 0) + ' transfer(s)') : (r.error || 'Could not resume'), r.ok ? 'success' : 'error'); });
-  if (el('bZip')) el('bZip').addEventListener('click', async function () { if (!selected.size) return; await saveToDevice(Array.from(selected), 'kyoko_selected.zip'); setSelecting(false); });
+  if (el('bZip')) el('bZip').addEventListener('click', async function () {
+    if (!selected.size) return;
+    var btn = el('bZip');
+    var prevHtml = btn.innerHTML;
+    btn.classList.add('is-zipping'); btn.disabled = true;
+    btn.innerHTML = I('file-archive', 15) + '<span>Zipping…</span>';
+    try { await saveToDevice(Array.from(selected), 'kyoko_selected.zip'); setSelecting(false); }
+    finally { btn.classList.remove('is-zipping'); btn.innerHTML = prevHtml; syncBulk(); }
+  });
   if (el('bRemove')) el('bRemove').addEventListener('click', async function () {
     var del = false;
     var ok = await dialog({

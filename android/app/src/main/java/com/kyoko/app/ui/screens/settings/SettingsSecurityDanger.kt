@@ -53,6 +53,7 @@ import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.util.LogHygiene
 import com.kyoko.app.util.MediaExportHelper
+import com.kyoko.app.util.ApiKeyValidator
 import com.kyoko.app.util.VirusTotalHelper
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -123,6 +124,8 @@ fun SettingsSecurityPage(
     var virusTotalEnabled by remember { mutableStateOf(VirusTotalHelper.isEnabled(context)) }
     var vtKeyDraft by remember(settings.virustotalApiKey) { mutableStateOf(settings.virustotalApiKey) }
     var mbKeyDraft by remember(settings.malwarebazaarApiKey) { mutableStateOf(settings.malwarebazaarApiKey) }
+    var keysVerifying by remember { mutableStateOf(false) }
+    var keysError by remember { mutableStateOf<String?>(null) }
 
     fun clearPendingImport() {
         pendingImportVault = null
@@ -331,7 +334,10 @@ fun SettingsSecurityPage(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         M3ETextField(
                             value = vtKeyDraft,
-                            onValueChange = { vtKeyDraft = it },
+                            onValueChange = {
+                                vtKeyDraft = it
+                                keysError = null
+                            },
                             label = "VirusTotal API key (optional)",
                             placeholder = "Paste virustotal.com API key",
                             visualTransformation = PasswordVisualTransformation(),
@@ -339,34 +345,75 @@ fun SettingsSecurityPage(
                         )
                         M3ETextField(
                             value = mbKeyDraft,
-                            onValueChange = { mbKeyDraft = it },
+                            onValueChange = {
+                                mbKeyDraft = it
+                                keysError = null
+                            },
                             label = "MalwareBazaar Auth-Key (optional)",
                             placeholder = "Paste abuse.ch Auth-Key",
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         )
+                        keysError?.let { err ->
+                            Text(
+                                text = err,
+                                style = typo.caption,
+                                color = palette.statusDanger,
+                            )
+                        }
                         val keysDirty = vtKeyDraft.trim() != settings.virustotalApiKey ||
                             mbKeyDraft.trim() != settings.malwarebazaarApiKey
                         M3EPillButton(
-                            text = "Save API keys",
+                            text = if (keysVerifying) "Verifying…" else "Verify & Save keys",
                             primary = true,
                             compact = true,
-                            enabled = keysDirty,
+                            enabled = keysDirty && !keysVerifying,
                             onClick = {
                                 val vt = vtKeyDraft.trim()
                                 val mb = mbKeyDraft.trim()
                                 if (vt.length > 256 || mb.length > 256 || vt.any { it.code < 33 || it.code > 126 } || mb.any { it.code < 33 || it.code > 126 }) {
-                                    onNotifyToast("API keys cannot contain spaces or control characters (max 256 chars).", true)
+                                    keysError = "API keys cannot contain spaces or control characters (max 256 chars)."
+                                    onNotifyToast(keysError!!, true)
                                     return@M3EPillButton
                                 }
-                                onUpdate(
-                                    settings.copy(
-                                        virustotalApiKey = vt,
-                                        malwarebazaarApiKey = mb,
-                                    ),
-                                    false,
-                                )
-                                onNotifyToast("Threat feed API keys saved", false)
+                                keysError = null
+                                keysVerifying = true
+                                scope.launch {
+                                    val vtChanged = vt != settings.virustotalApiKey
+                                    val mbChanged = mb != settings.malwarebazaarApiKey
+                                    if (vtChanged && vt.isNotEmpty()) {
+                                        val vr = ApiKeyValidator.verifyVirusTotal(vt)
+                                        if (!vr.ok) {
+                                            keysVerifying = false
+                                            keysError = vr.message
+                                            onNotifyToast(vr.message, true)
+                                            return@launch
+                                        }
+                                    }
+                                    if (mbChanged && mb.isNotEmpty()) {
+                                        val mr = ApiKeyValidator.verifyMalwareBazaar(mb)
+                                        if (!mr.ok) {
+                                            keysVerifying = false
+                                            keysError = mr.message
+                                            onNotifyToast(mr.message, true)
+                                            return@launch
+                                        }
+                                    }
+                                    keysVerifying = false
+                                    onUpdate(
+                                        settings.copy(
+                                            virustotalApiKey = vt,
+                                            malwarebazaarApiKey = mb,
+                                        ),
+                                        false,
+                                    )
+                                    val verifiedMsg = if (vt.isNotEmpty() || mb.isNotEmpty()) {
+                                        "API keys verified and saved"
+                                    } else {
+                                        "API keys cleared"
+                                    }
+                                    onNotifyToast(verifiedMsg, false)
+                                }
                             },
                         )
                     }

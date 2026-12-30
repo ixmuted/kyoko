@@ -303,7 +303,7 @@ def build_ui_html(port, token, standalone=True, default_theme="system", time_for
     <div class="tb-group" data-when="select">
       <button class="btn sm" id="bPause" type="button">{icon("pause", 14)}<span>Pause</span></button>
       <button class="btn sm" id="bResume" type="button">{icon("play", 14)}<span>Resume</span></button>
-      <button class="btn sm" id="bZip" type="button">{icon("file-archive", 14)}<span>Save as zip</span></button>
+      <button class="btn sm" id="bZip" type="button" disabled>{icon("file-archive", 14)}<span>Save as zip</span></button>
       <button class="btn sm danger" id="bRemove" type="button">{icon("trash-2", 14)}<span>Remove</span></button>
       <button class="btn sm primary" id="bDone" type="button">Done</button>
     </div>

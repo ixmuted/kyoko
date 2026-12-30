@@ -22,6 +22,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -161,8 +163,16 @@ fun SearchTorrentsSheet(
     var searchGen by remember { mutableIntStateOf(0) }
     var addedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var addingKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var localBookmarked by remember(bookmarkedKeys) { mutableStateOf(bookmarkedKeys) }
+    var localBookmarked by remember { mutableStateOf(bookmarkedKeys) }
+    var bmOverrides by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var bookmarkingKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(bookmarkedKeys) {
+        val merged = bookmarkedKeys.toMutableSet()
+        bmOverrides.forEach { (k, saved) ->
+            if (saved) merged.add(k) else merged.remove(k)
+        }
+        localBookmarked = merged
+    }
     var sourceMenuOpen by remember { mutableStateOf(false) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var seedsMenuOpen by remember { mutableStateOf(false) }
@@ -799,10 +809,18 @@ fun SearchTorrentsSheet(
                                     items = snap.items,
                                     key = { idx, item -> "${item.infoHash}_${item.magnet.hashCode()}_$idx" },
                                 ) { _, item ->
-                                    val itemKey = item.infoHash.ifBlank { item.magnet }.lowercase()
+                                    val rawIh = item.infoHash.trim().lowercase()
+                                    val rawMag = item.magnet.trim().lowercase()
+                                    val magBtih = remember(rawMag) {
+                                        Regex("btih:([a-f0-9]{32,40}|[a-z2-7]{32})").find(rawMag)?.groupValues?.getOrNull(1).orEmpty()
+                                    }
+                                    val itemKey = rawIh.ifEmpty { magBtih.ifEmpty { rawMag } }
                                     val isAdded = itemKey in addedKeys
                                     val isAdding = itemKey in addingKeys
-                                    val isBookmarked = itemKey in localBookmarked
+                                    val isBookmarked = (itemKey in localBookmarked) ||
+                                        (rawIh.isNotEmpty() && rawIh in localBookmarked) ||
+                                        (magBtih.isNotEmpty() && magBtih in localBookmarked) ||
+                                        (rawMag.isNotEmpty() && rawMag in localBookmarked)
                                     val isBookmarking = itemKey in bookmarkingKeys
                                     val btnState = when {
                                         isAdded -> "added"
@@ -928,10 +946,13 @@ fun SearchTorrentsSheet(
                                                                 null
                                                             }
                                                             bookmarkingKeys = bookmarkingKeys - itemKey
+                                                            val matchKeys = listOf(itemKey, rawIh, magBtih, rawMag).filter { it.isNotEmpty() }
                                                             if (nextState == true) {
-                                                                localBookmarked = localBookmarked + itemKey
+                                                                localBookmarked = localBookmarked + matchKeys
+                                                                bmOverrides = bmOverrides + matchKeys.associateWith { true }
                                                             } else if (nextState == false) {
-                                                                localBookmarked = localBookmarked - itemKey
+                                                                localBookmarked = localBookmarked - matchKeys.toSet()
+                                                                bmOverrides = bmOverrides + matchKeys.associateWith { false }
                                                             }
                                                         }
                                                     },
