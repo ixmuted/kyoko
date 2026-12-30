@@ -62,7 +62,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import com.kyoko.app.util.VirusTotalHelper
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,7 +93,6 @@ import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.ui.screens.workstation.StatusPill
 import com.kyoko.app.util.Formatters
 import androidx.activity.compose.BackHandler
-import androidx.compose.ui.platform.LocalContext
 import com.kyoko.app.util.MediaExportHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -1090,6 +1091,7 @@ private fun SecurityScanResultCard(
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
+    val context = LocalContext.current
 
     val riskLow = scan.risk.lowercase()
     val badgeBg = when {
@@ -1137,7 +1139,7 @@ private fun SecurityScanResultCard(
         "—"
     }
     val totalFindings = if (scan.totalFindings > 0) scan.totalFindings else scan.findings.size
-    val enginesText = if (scan.enginesUsed.isNotEmpty()) scan.enginesUsed.joinToString(", ") else "Offline analyzer"
+    val enginesText = if (scan.enginesUsed.isNotEmpty()) scan.enginesUsed.joinToString(", ") else "Deep Scan"
     val summaryText = when {
         !scan.ok -> scan.error ?: "Could not complete security scan."
         scan.summary.isNotBlank() -> scan.summary
@@ -1282,6 +1284,85 @@ private fun SecurityScanResultCard(
                         modifier = Modifier.weight(1f),
                     )
                 }
+            }
+
+            if (scan.findings.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.bgSurface1)
+                        .border(1.dp, palette.borderHairline, RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "FINDINGS ($totalFindings)",
+                        style = typo.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                        color = palette.inkMuted,
+                    )
+                    scan.findings.take(10).forEach { finding ->
+                        val sevLow = finding.severity.lowercase()
+                        val sevColor = when (sevLow) {
+                            "high" -> palette.statusDanger
+                            "medium", "low" -> palette.statusWarn
+                            else -> palette.inkSecondary
+                        }
+                        val sevBg = when (sevLow) {
+                            "high" -> palette.statusDangerSoft
+                            "medium", "low" -> palette.statusWarnSoft
+                            else -> palette.bgSurface2
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = sevLow.replaceFirstChar { it.titlecase() },
+                                    style = typo.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                                    color = sevColor,
+                                    modifier = Modifier
+                                        .clip(KyokoShapes.Pill)
+                                        .background(sevBg)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                                if (finding.file.isNotBlank()) {
+                                    Text(
+                                        text = finding.file,
+                                        style = typo.monoMetric.copy(fontWeight = FontWeight.Medium),
+                                        color = palette.inkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = finding.reason,
+                                style = typo.caption,
+                                color = palette.inkSecondary,
+                            )
+                        }
+                    }
+                    if (totalFindings > 10) {
+                        Text(
+                            text = "+${totalFindings - 10} more finding(s)",
+                            style = typo.caption,
+                            color = palette.inkMuted,
+                        )
+                    }
+                }
+            }
+
+            if (scan.sha256.isNotBlank() && VirusTotalHelper.isEnabled(context)) {
+                M3EPillButton(
+                    text = "Check on VirusTotal",
+                    icon = KyokoIconName.ShieldCheck,
+                    compact = true,
+                    onClick = { VirusTotalHelper.openHashReport(context, scan.sha256) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
