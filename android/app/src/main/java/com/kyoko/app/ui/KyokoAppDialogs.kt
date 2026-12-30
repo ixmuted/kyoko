@@ -43,6 +43,35 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+internal fun bookmarkKeysFor(infoHash: String, magnet: String): Set<String> = buildSet {
+    val ih = infoHash.trim().lowercase()
+    val rawMag = magnet.trim().lowercase()
+    if (ih.isNotEmpty()) add(ih)
+    if (rawMag.isNotEmpty()) add(rawMag)
+    addAll(extractNormalizedTorrentKeys(infoHash, magnet))
+}
+
+internal fun isHistoryItemBookmarked(
+    item: HistoryItemUi,
+    bookmarkedKeys: Set<String>,
+    libraryBookmarkedHashes: Set<String>,
+    historyItems: List<HistoryItemUi>,
+): Boolean {
+    if (item.status.equals("bookmarked", ignoreCase = true)) return true
+    val ih = item.infoHash.trim().lowercase()
+    if (ih.isNotEmpty() && ih in libraryBookmarkedHashes) return true
+    val rawMag = item.magnet.trim().lowercase()
+    if (rawMag.isNotEmpty() && rawMag in bookmarkedKeys) return true
+    val itemKeys = extractNormalizedTorrentKeys(item.infoHash, item.magnet)
+    if (itemKeys.any { it in bookmarkedKeys || it in libraryBookmarkedHashes }) return true
+    return historyItems.any { h ->
+        h.status.equals("bookmarked", ignoreCase = true) && (
+            (ih.isNotEmpty() && h.infoHash.equals(ih, ignoreCase = true)) ||
+                (rawMag.isNotEmpty() && h.magnet.equals(rawMag, ignoreCase = true))
+            )
+    }
+}
+
 @Composable
 internal fun KyokoInspectorOverlay(
     context: Context,
@@ -532,6 +561,8 @@ internal fun KyokoSecondarySheetsOverlay(
     initialSearchQuery: String,
     historyItems: List<HistoryItemUi> = emptyList(),
     bookmarkedKeys: Set<String> = emptySet(),
+    libraryBookmarkedHashes: Set<String> = emptySet(),
+    onBookmarkToggled: (infoHash: String, magnet: String, saved: Boolean) -> Unit = { _, _, _ -> },
     libraryDetail: HistoryItemUi?,
     onDismissLibraryDetail: () -> Unit,
     libraryHandlers: LibraryHandlers,
@@ -615,8 +646,8 @@ internal fun KyokoSecondarySheetsOverlay(
             )
             if (res.ok) {
                 val saved = res.count > 0
+                onBookmarkToggled(item.infoHash, item.magnet, saved)
                 showToast(if (saved) "Saved to Bookmarks" else "Removed from Bookmarks", false)
-                onHistoryRefreshed(client.listHistory())
                 saved
             } else {
                 showToast(res.error ?: "Could not update bookmark", true)
@@ -652,12 +683,12 @@ internal fun KyokoSecondarySheetsOverlay(
     val detailRoot = detailEntry?.let { contentOf(it.jobDir, it.lookupName, it.infoHash) }
     val detailHasFiles = detailEntry != null && ContentFiles.hasAnyFile(detailRoot)
     val detailCanPlay = detailHasFiles && ContentFiles.hasPlayableMedia(detailRoot)
-    val detailBookmarked = detailEntry != null && historyItems.any { h ->
-        h.status.equals("bookmarked", ignoreCase = true) && (
-            (detailEntry.infoHash.isNotBlank() && h.infoHash.equals(detailEntry.infoHash, ignoreCase = true)) ||
-                (detailEntry.magnet.isNotBlank() && h.magnet.equals(detailEntry.magnet, ignoreCase = true))
-            )
-    }
+    val detailBookmarked = detailEntry != null && isHistoryItemBookmarked(
+        item = detailEntry,
+        bookmarkedKeys = bookmarkedKeys,
+        libraryBookmarkedHashes = libraryBookmarkedHashes,
+        historyItems = historyItems,
+    )
     val detailBusy = detailEntry != null && detailEntry.id in actions.busy
     LibraryDetailSheet(
         item = detailEntry,
@@ -810,6 +841,9 @@ internal fun buildLibraryHandlers(
     onInspectOffline: (HistoryItemUi) -> Unit,
     onDelete: (HistoryItemUi) -> Unit,
     onHistoryRefreshed: (List<HistoryItemUi>) -> Unit,
+    bookmarkBusyKeys: () -> Set<String> = { emptySet() },
+    onBookmarkBusyChanged: (Set<String>, Boolean) -> Unit = { _, _ -> },
+    onBookmarkToggled: (infoHash: String, magnet: String, saved: Boolean) -> Unit = { _, _, _ -> },
     onSwitchToWorkstation: () -> Unit,
     showToast: (String, Boolean) -> Unit,
 ): LibraryHandlers = LibraryHandlers(
@@ -902,21 +936,29 @@ internal fun buildLibraryHandlers(
         showToast("Magnet URI copied", false)
     },
     bookmark = { item ->
-        scope.launch {
-            val res = client.toggleBookmark(
-                name = item.name,
-                magnet = item.magnet,
-                infoHash = item.infoHash,
-                sizeBytes = item.totalBytes,
-                category = item.category.ifBlank { "Default" },
-                source = "Library",
-            )
-            if (res.ok) {
-                val saved = res.count > 0
-                showToast(if (saved) "Saved to Bookmarks" else "Removed from Bookmarks", false)
-                onHistoryRefreshed(client.listHistory())
-            } else {
-                showToast(res.error ?: "Could not update bookmark", true)
+        val keys = bookmarkKeysFor(item.infoHash, item.magnet).ifEmpty { setOf(item.id) }
+        if (keys.none { it in bookmarkBusyKeys() }) {
+            onBookmarkBusyChanged(keys, true)
+            scope.launch {
+                try {
+                    val res = client.toggleBookmark(
+                        name = item.name,
+                        magnet = item.magnet,
+                        infoHash = item.infoHash,
+                        sizeBytes = item.totalBytes,
+                        category = item.category.ifBlank { "Default" },
+                        source = "Library",
+                    )
+                    if (res.ok) {
+                        val saved = res.count > 0
+                        onBookmarkToggled(item.infoHash, item.magnet, saved)
+                        showToast(if (saved) "Saved to Bookmarks" else "Removed from Bookmarks", false)
+                    } else {
+                        showToast(res.error ?: "Could not update bookmark", true)
+                    }
+                } finally {
+                    onBookmarkBusyChanged(keys, false)
+                }
             }
         }
     },

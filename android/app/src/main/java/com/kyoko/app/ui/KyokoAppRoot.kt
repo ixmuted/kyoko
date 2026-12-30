@@ -175,7 +175,20 @@ fun KyokoAppRoot(
     var historyItems by remember { mutableStateOf<List<HistoryItemUi>>(emptyList()) }
     var libraryBookmarkedHashes by remember { mutableStateOf<Set<String>>(emptySet()) }
     var allBookmarkedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var bookmarkBusyKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var libraryRefreshRev by remember { mutableIntStateOf(0) }
+    fun handleBookmarkToggled(infoHash: String, magnet: String, saved: Boolean) {
+        val keys = bookmarkKeysFor(infoHash, magnet)
+        val ih = infoHash.trim().lowercase()
+        if (saved) {
+            allBookmarkedKeys = allBookmarkedKeys + keys
+            if (ih.isNotEmpty()) libraryBookmarkedHashes = libraryBookmarkedHashes + ih
+        } else {
+            allBookmarkedKeys = allBookmarkedKeys - keys
+            libraryBookmarkedHashes = libraryBookmarkedHashes - keys
+        }
+        libraryRefreshRev++
+    }
     LaunchedEffect(libraryRefreshRev, showSearchSheet) {
         val bmPage = runCatching {
             client.listHistoryPage(status = "bookmarked", offset = 0, limit = 100)
@@ -183,14 +196,7 @@ fun KyokoAppRoot(
         if (bmPage != null) {
             val keys = buildSet {
                 bmPage.items.forEach { h ->
-                    val ih = h.infoHash.trim().lowercase()
-                    val mag = h.magnet.trim().lowercase()
-                    if (ih.isNotEmpty()) add(ih)
-                    if (mag.isNotEmpty()) {
-                        add(mag)
-                        val m = Regex("btih:([a-f0-9]{32,40}|[a-z2-7]{32})").find(mag)
-                        if (m != null) add(m.groupValues[1])
-                    }
+                    addAll(bookmarkKeysFor(h.infoHash, h.magnet))
                 }
             }
             allBookmarkedKeys = keys
@@ -440,9 +446,16 @@ fun KyokoAppRoot(
         onInspectOffline = { offlineInspect = it },
         onDelete = { pendingHistoryDelete = listOf(it) },
         onHistoryRefreshed = {
-            historyItems = it
+            if (selectedTab != KyokoTab.Library) {
+                historyItems = it
+            }
             libraryRefreshRev++
         },
+        bookmarkBusyKeys = { bookmarkBusyKeys },
+        onBookmarkBusyChanged = { keys, busy ->
+            bookmarkBusyKeys = if (busy) bookmarkBusyKeys + keys else bookmarkBusyKeys - keys
+        },
+        onBookmarkToggled = ::handleBookmarkToggled,
         onSwitchToWorkstation = {
             libraryDetail = null
             selectedTab = KyokoTab.Workstation
@@ -837,13 +850,12 @@ fun KyokoAppRoot(
                                 val live = liveJobFor(item.infoHash)
                                 val _rev = actions.revision
                                 val hasRealFiles = ContentFiles.hasAnyFile(contentOf(item.jobDir, item.lookupName, item.infoHash))
-                                val isBmInLib = (item.infoHash.isNotBlank() && item.infoHash.lowercase() in libraryBookmarkedHashes) ||
-                                    historyItems.any { h ->
-                                        h.status.equals("bookmarked", ignoreCase = true) && (
-                                            (item.infoHash.isNotBlank() && h.infoHash.equals(item.infoHash, ignoreCase = true)) ||
-                                                (item.magnet.isNotBlank() && h.magnet.equals(item.magnet, ignoreCase = true))
-                                            )
-                                    }
+                                val isBmInLib = isHistoryItemBookmarked(
+                                    item = item,
+                                    bookmarkedKeys = allBookmarkedKeys,
+                                    libraryBookmarkedHashes = libraryBookmarkedHashes,
+                                    historyItems = historyItems,
+                                )
                                 libraryMenu(
                                     item = item,
                                     hasFiles = hasRealFiles,
@@ -912,6 +924,7 @@ fun KyokoAppRoot(
                                     historyItems = emptyList()
                                     uploads = emptyList()
                                     libraryBookmarkedHashes = emptySet()
+                                    allBookmarkedKeys = emptySet()
                                     libraryRefreshRev++
                                     uploadRefreshRev++
                                     showToast(res.message ?: "Data deleted", !res.ok)
@@ -925,6 +938,7 @@ fun KyokoAppRoot(
                                     historyItems = emptyList()
                                     uploads = emptyList()
                                     libraryBookmarkedHashes = emptySet()
+                                    allBookmarkedKeys = emptySet()
                                     libraryRefreshRev++
                                     uploadRefreshRev++
                                     showToast(res.message ?: "Local traces wiped", !res.ok)
@@ -955,13 +969,17 @@ fun KyokoAppRoot(
                 initialSearchQuery = initialSearchQuery,
                 historyItems = historyItems,
                 bookmarkedKeys = allBookmarkedKeys,
+                libraryBookmarkedHashes = libraryBookmarkedHashes,
+                onBookmarkToggled = ::handleBookmarkToggled,
                 libraryDetail = libraryDetail,
                 onDismissLibraryDetail = { libraryDetail = null },
                 libraryHandlers = libraryHandlers,
                 pendingHistoryRename = pendingHistoryRename,
                 onDismissHistoryRename = { pendingHistoryRename = null },
                 onHistoryRefreshed = {
-                    historyItems = it
+                    if (selectedTab != KyokoTab.Library) {
+                        historyItems = it
+                    }
                     libraryRefreshRev++
                 },
                 onUploadsRefreshed = {

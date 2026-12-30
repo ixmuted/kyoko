@@ -133,7 +133,7 @@ fun LibraryDetailSheet(
 ) {
     val density = LocalDensity.current
     val chromePx = with(density) { 88.dp.toPx() }
-    var contentHeightPx by remember(item?.id, hasFiles) { mutableIntStateOf(0) }
+    var contentHeightPx by remember(item?.id) { mutableIntStateOf(0) }
     val targetHeightPx = if (contentHeightPx > 0) contentHeightPx + chromePx else null
 
     KyokoSnapBottomSheet(
@@ -215,10 +215,11 @@ fun LibraryDetailSheet(
                 } else if (entry.magnet.isNotBlank() || entry.infoHash.isNotBlank()) {
                     ButtonRow {
                         M3EPillButton(
-                            if (isBookmarkedInLibrary) "Remove bookmark" else "Bookmark",
-                            { handlers.bookmark(entry) },
-                            Modifier.weight(1f),
-                            if (isBookmarkedInLibrary) KyokoIconName.BookmarkFilled else KyokoIconName.Bookmark,
+                            text = if (isBookmarkedInLibrary) "Remove bookmark" else "Bookmark",
+                            onClick = { handlers.bookmark(entry) },
+                            modifier = Modifier.weight(1f),
+                            icon = if (isBookmarkedInLibrary) KyokoIconName.BookmarkFilled else KyokoIconName.Bookmark,
+                            active = isBookmarkedInLibrary,
                             compact = true,
                         )
                         M3EPillButton("Transfer details", { handlers.details(entry) }, Modifier.weight(1f), KyokoIconName.Info, compact = true)

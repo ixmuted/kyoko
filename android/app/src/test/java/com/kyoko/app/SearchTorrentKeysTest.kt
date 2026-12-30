@@ -1,5 +1,8 @@
 package com.kyoko.app
 
+import com.kyoko.app.engine.HistoryItemUi
+import com.kyoko.app.ui.bookmarkKeysFor
+import com.kyoko.app.ui.isHistoryItemBookmarked
 import com.kyoko.app.ui.sheets.base32BtihToHex
 import com.kyoko.app.ui.sheets.extractNormalizedTorrentKeys
 import org.junit.Assert.assertEquals
@@ -55,5 +58,51 @@ class SearchTorrentKeysTest {
             )
         }
         assertTrue(!blocked.ok)
+    }
+
+    @Test
+    fun libraryDetailBookmarkMatchesPagedHashesAndNormalizedKeys() {
+        val hexHash = "5e0fb5d079f91918abf0a36389b1448be299f55e"
+        val removedEntry = HistoryItemUi(
+            id = "hist_1",
+            name = "Sample.mp4",
+            category = "General",
+            status = "removed",
+            totalBytes = 0L,
+            doneBytes = 0L,
+            infoHash = hexHash.uppercase(),
+            magnet = "magnet:?xt=urn:btih:$hexHash",
+            jobDir = "/storage/emulated/0/Download/Kyoko/",
+            addedAt = 1L,
+            finishedAt = 2L,
+            note = "",
+        )
+        // Paged non-bookmarked window does not contain status="bookmarked" entries
+        val pagedWindow = listOf(removedEntry)
+
+        assertTrue(
+            !isHistoryItemBookmarked(
+                item = removedEntry,
+                bookmarkedKeys = emptySet(),
+                libraryBookmarkedHashes = emptySet(),
+                historyItems = pagedWindow,
+            ),
+        )
+        assertTrue(
+            isHistoryItemBookmarked(
+                item = removedEntry,
+                bookmarkedKeys = emptySet(),
+                libraryBookmarkedHashes = setOf(hexHash),
+                historyItems = pagedWindow,
+            ),
+        )
+        assertTrue(
+            isHistoryItemBookmarked(
+                item = removedEntry,
+                bookmarkedKeys = bookmarkKeysFor("", "magnet:?xt=urn:btih:$hexHash"),
+                libraryBookmarkedHashes = emptySet(),
+                historyItems = pagedWindow,
+            ),
+        )
     }
 }
