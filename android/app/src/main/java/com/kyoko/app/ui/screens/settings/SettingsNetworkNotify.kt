@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import com.kyoko.app.engine.AppSettingsUi
 import com.kyoko.app.service.NotificationHelper
+import com.kyoko.app.util.UpdateNotifier
 import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.components.M3EActionTile
 import com.kyoko.app.ui.components.M3ECardGroup
@@ -557,7 +558,7 @@ fun SettingsNotificationsPage(
                 subtitle = if (notificationsGranted) "Active only during downloads or alerts" else "Tap to enable download alerts",
                 icon = KyokoIconName.Bell,
                 index = 0,
-                count = 5,
+                count = 6,
                 onClick = onOpenNotificationPermission,
             )
             M3EToggleRow(
@@ -566,7 +567,7 @@ fun SettingsNotificationsPage(
                 onCheckedChange = { onUpdate(settings.copy(notifyOnComplete = it), false) },
                 icon = KyokoIconName.CircleCheck,
                 index = 1,
-                count = 5,
+                count = 6,
             )
             M3EToggleRow(
                 title = "Failed downloads",
@@ -574,15 +575,27 @@ fun SettingsNotificationsPage(
                 onCheckedChange = { onUpdate(settings.copy(notifyOnError = it), false) },
                 icon = KyokoIconName.TriangleAlert,
                 index = 2,
-                count = 5,
+                count = 6,
+            )
+            M3EToggleRow(
+                title = "Software updates",
+                subtitle = "Notify when a new Kyoko release is available",
+                checked = settings.autoUpdateCheck,
+                onCheckedChange = { enabled ->
+                    UpdateNotifier.setAutoUpdateEnabled(ctx, enabled)
+                    onUpdate(settings.copy(autoUpdateCheck = enabled), false)
+                },
+                icon = KyokoIconName.Refresh,
+                index = 3,
+                count = 6,
             )
             M3EToggleRow(
                 title = "App icon badge",
                 checked = settings.notifyBadge,
                 onCheckedChange = { onUpdate(settings.copy(notifyBadge = it), false) },
                 icon = KyokoIconName.CircleCheck,
-                index = 3,
-                count = 5,
+                index = 4,
+                count = 6,
             )
             M3EToggleRow(
                 title = "Sound",
@@ -593,8 +606,8 @@ fun SettingsNotificationsPage(
                     if (enabled) NotificationHelper.playPreviewSound(ctx)
                 },
                 icon = KyokoIconName.Bell,
-                index = 4,
-                count = 5,
+                index = 5,
+                count = 6,
             )
         }
     }
