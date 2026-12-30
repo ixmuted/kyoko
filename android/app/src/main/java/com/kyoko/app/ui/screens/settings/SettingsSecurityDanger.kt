@@ -809,7 +809,17 @@ fun SettingsSecurityPage(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Engine Logs", style = typo.sheetTitle, color = palette.inkPrimary)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Engine Logs", style = typo.sheetTitle, color = palette.inkPrimary)
+                    if (logsList.isNotEmpty()) {
+                        Text(
+                            "${logsList.size} entries • Newest first",
+                            style = typo.caption,
+                            color = palette.inkMuted,
+                        )
+                    }
+                }
+                val orderedLogs = remember(logsList) { logsList.asReversed() }
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -819,10 +829,10 @@ fun SettingsSecurityPage(
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (logsList.isEmpty()) {
+                    if (orderedLogs.isEmpty()) {
                         item { Text("No log messages recorded yet.", style = typo.monoCode, color = palette.inkMuted) }
                     } else {
-                        items(logsList) { line ->
+                        items(orderedLogs) { line ->
                             Text(line, style = typo.monoCode, color = palette.inkSecondary)
                         }
                     }
