@@ -548,14 +548,12 @@ fun UploadScreen(
                 scope.launch {
                     if (pagedMode && windowStart > 0) {
                         val mySeq = ++reqSeq
-                        loadingInitial = true
                         val pg = onFetchPage!!.invoke(searchQuery, 0, UP_PAGE_SIZE)
                         if (mySeq == reqSeq) {
                             windowStart = 0
                             windowItems = pg.items
                             totalCount = pg.total
                             hasMoreDown = pg.hasMore
-                            loadingInitial = false
                         }
                     }
                     listState.animateScrollToItem(0)
