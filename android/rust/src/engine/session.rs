@@ -483,7 +483,6 @@ impl KyokoEngine {
                         mode: ListenerMode::TcpAndUtp,
                         listen_addr,
                         enable_upnp_port_forwarding: cfg.enable_upnp,
-                        ipv4_only: !use_ipv6,
                         ..Default::default()
                     })
                 },
