@@ -189,10 +189,10 @@ fun KyokoIconName.toImageVector(): ImageVector = iconCache.getOrPut(this) {
     buildVector(name) {
         when (this@toImageVector) {
             KyokoIconName.Workstation -> {
-                stroke("M4 11.4a3.2 3.2 0 0 1 1.25-2.55l4.9-3.75a3 3 0 0 1 3.7 0l4.9 3.75A3.2 3.2 0 0 1 20 11.4v5.3A3.8 3.8 0 0 1 16.2 20.5H7.8A3.8 3.8 0 0 1 4 16.7Z", 1.85f)
+                stroke(rectPathString(4.2f, 4.2f, 15.6f, 15.6f, rx = 5.4f), 1.85f)
             }
             KyokoIconName.WorkstationFilled -> {
-                stroke("M4 11.4a3.2 3.2 0 0 1 1.25-2.55l4.9-3.75a3 3 0 0 1 3.7 0l4.9 3.75A3.2 3.2 0 0 1 20 11.4v5.3A3.8 3.8 0 0 1 16.2 20.5H7.8A3.8 3.8 0 0 1 4 16.7Z", 2.35f)
+                stroke(rectPathString(4.2f, 4.2f, 15.6f, 15.6f, rx = 5.4f), 2.45f)
             }
             KyokoIconName.UploadNav -> {
                 stroke("M4 15.5v2.25A2.75 2.75 0 0 0 6.75 20.5h10.5A2.75 2.75 0 0 0 20 17.75V15.5")

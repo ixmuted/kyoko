@@ -39,6 +39,7 @@ impl KyokoEngine {
 
         let mut missing_reverify_ids: Vec<String> = Vec::new();
         let mut finished_verify_ids: Vec<String> = Vec::new();
+        let mut enforce_pause_tids: Vec<usize> = Vec::new();
         static LAST_MISSING_SCAN: OnceLock<
             std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
         > = OnceLock::new();
@@ -210,6 +211,12 @@ impl KyokoEngine {
                                 if jm.show_verify_status {
                                     finished_verify_ids.push(jm.id.clone());
                                 }
+                                if jm.user_paused || jm.paused_by_battery || jm.malware_detected {
+                                    if let Some(tid) = jm.rqbit_id {
+                                        enforce_pause_tids.push(tid);
+                                    }
+                                    status = "paused".to_string();
+                                } else {
                                 status = "downloading".to_string();
                                 if let Some(live) = st.live {
                                     dl_speed = live.download_speed.as_bytes();
@@ -219,6 +226,7 @@ impl KyokoEngine {
                                     if dl_speed > 0 && total_bytes > done_bytes {
                                         eta_seconds = Some((total_bytes - done_bytes) / dl_speed);
                                     }
+                                }
                                 }
                             }
                             librqbit::TorrentStatsState::Error => {
@@ -343,6 +351,15 @@ impl KyokoEngine {
             jobs: summaries,
             settings: cfg,
         };
+        if !enforce_pause_tids.is_empty() {
+            if let Some(sess) = sess_guard.as_ref() {
+                for tid in enforce_pause_tids {
+                    if let Some(h) = sess.get(tid.into()) {
+                        let _ = self.runtime.block_on(sess.pause(&h));
+                    }
+                }
+            }
+        }
         drop(sess_guard);
         if !finished_verify_ids.is_empty() {
             let mut note_cleared = false;

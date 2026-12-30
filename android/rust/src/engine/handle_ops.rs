@@ -793,7 +793,7 @@ impl KyokoEngine {
         let torrent_bytes = mgr.with_metadata(|m| m.torrent_bytes.clone()).ok();
         let only_files = mgr.only_files();
         let out_dir = mgr.output_folder().to_path_buf();
-        let is_paused = meta.user_paused || meta.paused_by_battery;
+        let is_paused = meta.user_paused || meta.paused_by_battery || meta.malware_detected;
 
         let Some(raw_bytes) = torrent_bytes.filter(|b| !b.is_empty()) else {
             // Metadata not available yet; fall back to pause/unpause cycle.
@@ -873,7 +873,7 @@ impl KyokoEngine {
                 if let Some(mgr) = sess.get(tid.into()) {
                     let _ = self.runtime.block_on(sess.pause(&mgr));
                     std::thread::sleep(Duration::from_millis(120));
-                    if !meta.user_paused {
+                    if !meta.user_paused && !meta.paused_by_battery && !meta.malware_detected {
                         let _ = self.runtime.block_on(sess.unpause(&mgr));
                     }
                     self.log(

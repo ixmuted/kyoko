@@ -6,6 +6,21 @@ use std::path::Path;
 pub const MAX_HISTORY_ENTRIES: usize = 100_000;
 pub const MAX_BOOKMARKS_ENTRIES: usize = 100_000;
 pub const MAX_UPLOADS_ENTRIES: usize = 100_000;
+pub const MAX_HISTORY_NAME_CHARS: usize = 120;
+
+pub fn clamp_history_name(raw: &str) -> String {
+    let cleaned = raw.replace(['\r', '\n'], " ");
+    let trimmed = cleaned.trim();
+    if trimmed.chars().count() <= MAX_HISTORY_NAME_CHARS {
+        return trimmed.to_string();
+    }
+    let mut out: String = trimmed.chars().take(MAX_HISTORY_NAME_CHARS - 1).collect();
+    while out.ends_with(' ') {
+        out.pop();
+    }
+    out.push('…');
+    out
+}
 
 pub fn count_history_and_bookmarks(hist: &[HistoryItem]) -> (usize, usize) {
     let mut non_bm = 0usize;
@@ -20,10 +35,19 @@ pub fn count_history_and_bookmarks(hist: &[HistoryItem]) -> (usize, usize) {
     (non_bm, bm)
 }
 
+fn deserialize_history_name<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let s = String::deserialize(deserializer)?;
+    Ok(clamp_history_name(&s))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(default)]
 pub struct HistoryItem {
     pub id: String,
+    #[serde(default, deserialize_with = "deserialize_history_name")]
     pub name: String,
     pub category: String,
     pub status: String,

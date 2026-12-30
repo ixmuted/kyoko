@@ -84,7 +84,7 @@ fun UploadDetailSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(rec.name, style = typo.sheetTitle, color = palette.inkPrimary)
+                    Text(rec.name, style = typo.sheetTitle, color = palette.inkPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text(
                         "${Formatters.formatBytes(rec.totalSize)} • ${rec.fileCount} $fileLabel • ${rec.pieceCount} $pieceLabel (${Formatters.formatBytes(rec.pieceLength)})",
                         style = typo.caption,
@@ -172,7 +172,7 @@ fun UploadDetailSheet(
                             },
                         ) {
                             Text("InfoHash", style = typo.caption, color = palette.inkMuted)
-                            Text(rec.infoHash, style = typo.monoCode, color = palette.inkPrimary)
+                            Text(rec.infoHash, style = typo.monoCode, color = palette.inkPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         M3ESegmentedItem(index = 1, count = 3) {
                             Text("Source Path", style = typo.caption, color = palette.inkMuted)
@@ -180,7 +180,7 @@ fun UploadDetailSheet(
                                 text = rec.targetPath.ifBlank { "—" },
                                 style = typo.monoCode,
                                 color = palette.inkSecondary,
-                                maxLines = 4,
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }

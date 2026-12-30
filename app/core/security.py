@@ -1064,35 +1064,146 @@ def _derive_argon2id_key(passphrase: str, salt: bytes, memory_kib: int, iteratio
         return None
 
 
+_VAULT_FORMAT_V1 = "KYOKO-E2EE-VAULT-1"
+_VAULT_FORMAT_V2 = "KYOKO-E2EE-VAULT-2"
+_VAULT_ORIGIN_V2 = "kyoko.vault"
+_VAULT_FEATURE_PROFILE_KEY = b"KYOKO::FEATURE-PROFILE::V2"
+_VAULT_ENVELOPE_SEAL_KEY = b"KYOKO::VAULT-ORIGIN-SEAL::V2"
+_VAULT_APP_DOMAIN_TAG = b"KYOKO-TORRENT-E2EE-V2"
+_VAULT_FEATURE_KEYS = (
+    "auto_update_check",
+    "deep_content_scan",
+    "dht",
+    "e2ee_backup_enabled",
+    "ephemeral_mode",
+    "malware_guard",
+    "malware_magic_scan",
+    "pex",
+    "proxy_enabled",
+    "rss_enabled",
+    "safe_search",
+    "security_protection_level",
+    "theme",
+    "upnp",
+)
+
+
+def _vault_hmac_sha512(key_bytes, *parts):
+    m = hmac.new(key_bytes, digestmod=hashlib.sha512)
+    for part in parts:
+        m.update(part)
+    return m.digest()
+
+
+def _compute_vault_feature_code(data_obj, salt):
+    canonical = "kyoko.features.v2:"
+    settings_obj = None
+    if isinstance(data_obj, dict):
+        if isinstance(data_obj.get("settings"), dict):
+            settings_obj = data_obj["settings"]
+        else:
+            settings_obj = data_obj
+    if isinstance(settings_obj, dict):
+        for k in _VAULT_FEATURE_KEYS:
+            canonical += f"{k}="
+            v = settings_obj.get(k)
+            if isinstance(v, bool):
+                canonical += "1" if v else "0"
+            elif isinstance(v, str):
+                canonical += v.strip().lower()
+            elif isinstance(v, (int, float)):
+                canonical += str(v)
+            else:
+                canonical += "-"
+            canonical += ";"
+    digest = _vault_hmac_sha512(_VAULT_FEATURE_PROFILE_KEY, canonical.encode("utf-8"), b"|", salt)
+    return "KYK-" + digest[:8].hex().upper()
+
+
+def _is_valid_feature_code(code):
+    if not isinstance(code, str) or not code.startswith("KYK-"):
+        return False
+    rest = code[4:]
+    return len(rest) == 16 and all(c in "0123456789abcdefABCDEF" for c in rest)
+
+
+def _derive_v2_subkeys(base_key, feature_code):
+    fc_bytes = feature_code.encode("ascii")
+    enc_key = _vault_hmac_sha512(
+        base_key, b"KYOKO-VAULT-V2::ENC-KEY::", fc_bytes, b"::", _VAULT_APP_DOMAIN_TAG
+    )[:32]
+    auth_key = _vault_hmac_sha512(
+        base_key, b"KYOKO-VAULT-V2::AUTH-KEY::", fc_bytes, b"::", _VAULT_APP_DOMAIN_TAG
+    )[:32]
+    return enc_key, auth_key
+
+
+def _compute_kyoko_seal(algorithm, feature_code, salt, nonce, ct):
+    return _vault_hmac_sha512(
+        _VAULT_ENVELOPE_SEAL_KEY,
+        _VAULT_FORMAT_V2.encode("ascii"),
+        b"|",
+        algorithm.encode("ascii"),
+        b"|",
+        feature_code.encode("ascii"),
+        b"|",
+        salt,
+        nonce,
+        ct,
+    ).hex()
+
+
+def _compute_vault_mac(auth_key, feature_code, salt, nonce, ct, kyoko_seal):
+    return _vault_hmac_sha512(
+        auth_key,
+        b"KYOKO-VAULT-MAC-V2|",
+        feature_code.encode("ascii"),
+        b"|",
+        salt,
+        nonce,
+        ct,
+        kyoko_seal.encode("ascii"),
+    ).hex()
+
+
 def encrypt_e2ee_vault(data_obj, passphrase):
-    """Encrypt any JSON-serializable object end-to-end with AES-256-GCM + Argon2id (PBKDF2 fallback)."""
+    """Encrypt any JSON-serializable object end-to-end with KYOKO-E2EE-VAULT-2 (AES-256-GCM + Argon2id + feature-bound HMAC-SHA512)."""
     pw = str(passphrase or "")
     if len(pw) < 12:
         return {"ok": False, "error": "Passphrase must be at least 12 characters."}
     raw = json.dumps(data_obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
     salt = secrets.token_bytes(16)
     nonce = secrets.token_bytes(12)
-    key = _derive_argon2id_key(pw, salt, _VAULT_ARGON2ID_MEM_KIB, _VAULT_ARGON2ID_TIME, _VAULT_ARGON2ID_PAR)
-    use_argon2 = key is not None
+    feature_code = _compute_vault_feature_code(data_obj, salt)
+    base_key = _derive_argon2id_key(pw, salt, _VAULT_ARGON2ID_MEM_KIB, _VAULT_ARGON2ID_TIME, _VAULT_ARGON2ID_PAR)
+    use_argon2 = base_key is not None
     if not use_argon2:
-        key = hashlib.pbkdf2_hmac("sha512", pw.encode("utf-8"), salt, 210000, dklen=32)
+        base_key = hashlib.pbkdf2_hmac("sha512", pw.encode("utf-8"), salt, 210000, dklen=32)
+    algo = "AES-256-GCM+ARGON2ID" if use_argon2 else "AES-256-GCM+PBKDF2-SHA512"
+    enc_key, auth_key = _derive_v2_subkeys(base_key, feature_code)
+    aad = f"KYOKO-E2EE-V2|{feature_code}|{algo}".encode("ascii")
     try:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-        ct = AESGCM(key).encrypt(nonce, raw, b"KYOKO-E2EE-V1")
-        algo = "AES-256-GCM+ARGON2ID" if use_argon2 else "AES-256-GCM+PBKDF2-SHA512"
+        ct = AESGCM(enc_key).encrypt(nonce, raw, aad)
     except Exception as e:
         return {"ok": False, "error": f"AES-256-GCM unavailable: {e}"}
+    kyoko_seal = _compute_kyoko_seal(algo, feature_code, salt, nonce, ct)
+    vault_mac = _compute_vault_mac(auth_key, feature_code, salt, nonce, ct, kyoko_seal)
     crypto = get_crypto()
     sig = crypto.sign_sha512(salt + nonce + ct)
     out = {
         "ok": True,
-        "format": "KYOKO-E2EE-VAULT-1",
+        "format": _VAULT_FORMAT_V2,
+        "kyoko_origin": _VAULT_ORIGIN_V2,
         "algorithm": algo,
         "kdf_iterations": _VAULT_ARGON2ID_TIME if use_argon2 else 210000,
+        "feature_code": feature_code,
         "salt_b64": base64.b64encode(salt).decode("ascii"),
         "nonce_b64": base64.b64encode(nonce).decode("ascii"),
         "ciphertext_b64": base64.b64encode(ct).decode("ascii"),
         "sha512": hashlib.sha512(ct).hexdigest(),
+        "kyoko_seal": kyoko_seal,
+        "vault_mac": vault_mac,
         "rsa_signature_sha512": sig,
         "rsa_fingerprint": crypto.get_public_info().get("fingerprint_short", ""),
     }
@@ -1104,11 +1215,16 @@ def encrypt_e2ee_vault(data_obj, passphrase):
 
 
 def decrypt_e2ee_vault(vault_obj, passphrase):
-    """Decrypt an AES-256-GCM vault (Argon2id or legacy PBKDF2-HMAC-SHA512) back into JSON."""
+    """Verify and decrypt a KYOKO-E2EE-VAULT-2 (or legacy VAULT-1) encrypted backup back into JSON."""
     if not isinstance(vault_obj, dict) or not vault_obj.get("ciphertext_b64"):
-        return {"ok": False, "error": "Invalid E2EE vault object."}
-    if vault_obj.get("format") != "KYOKO-E2EE-VAULT-1":
-        return {"ok": False, "error": "Unsupported E2EE vault format."}
+        return {"ok": False, "error": "Not a valid Kyoko encrypted vault file."}
+    fmt = vault_obj.get("format")
+    if fmt == _VAULT_FORMAT_V2:
+        is_v2 = True
+    elif fmt == _VAULT_FORMAT_V1:
+        is_v2 = False
+    else:
+        return {"ok": False, "error": "Unsupported or unrecognized vault format. Only Kyoko vaults are accepted."}
     algo = vault_obj.get("algorithm")
     if algo is not None and algo not in ("AES-256-GCM+ARGON2ID", "AES-256-GCM+PBKDF2-SHA512"):
         return {"ok": False, "error": "Unsupported E2EE vault algorithm."}
@@ -1117,24 +1233,58 @@ def decrypt_e2ee_vault(vault_obj, passphrase):
         salt = base64.b64decode(vault_obj["salt_b64"], validate=True)
         nonce = base64.b64decode(vault_obj["nonce_b64"], validate=True)
         ct = base64.b64decode(vault_obj["ciphertext_b64"], validate=True)
-        if len(salt) != 16 or len(nonce) != 12:
+        if len(salt) != 16 or len(nonce) != 12 or len(ct) < 16:
             return {"ok": False, "error": "Invalid E2EE vault parameters."}
+        sha_expected = str(vault_obj.get("sha512") or "").lower()
+        if sha_expected:
+            if not hmac.compare_digest(hashlib.sha512(ct).hexdigest(), sha_expected):
+                return {"ok": False, "error": "Vault verification failed: checksum mismatch."}
+        elif is_v2:
+            return {"ok": False, "error": "Vault verification failed: missing SHA-512 digest."}
+
+        feature_code = None
+        seal_low = None
+        if is_v2:
+            if vault_obj.get("kyoko_origin") != _VAULT_ORIGIN_V2:
+                return {"ok": False, "error": "Vault verification failed: file was not created by Kyoko."}
+            feature_code = vault_obj.get("feature_code")
+            if not _is_valid_feature_code(feature_code):
+                return {"ok": False, "error": "Vault verification failed: missing or invalid Kyoko feature code."}
+            seal_low = str(vault_obj.get("kyoko_seal") or "").lower()
+            if len(seal_low) != 128:
+                return {"ok": False, "error": "Vault verification failed: missing Kyoko origin seal."}
+            expected_seal = _compute_kyoko_seal(algo or "AES-256-GCM+ARGON2ID", feature_code, salt, nonce, ct)
+            if not hmac.compare_digest(expected_seal, seal_low):
+                return {"ok": False, "error": "Vault verification failed: invalid Kyoko authenticity seal."}
+            if len(str(vault_obj.get("vault_mac") or "")) != 128:
+                return {"ok": False, "error": "Vault verification failed: missing vault authentication MAC."}
+
         if algo == "AES-256-GCM+ARGON2ID":
             iters = int(vault_obj.get("kdf_iterations") or _VAULT_ARGON2ID_TIME)
             mem_kib = int(vault_obj.get("kdf_memory_kib") or _VAULT_ARGON2ID_MEM_KIB)
             par = int(vault_obj.get("kdf_parallelism") or _VAULT_ARGON2ID_PAR)
             if not (2 <= iters <= 10 and 16_384 <= mem_kib <= 262_144 and 1 <= par <= 8):
                 return {"ok": False, "error": "E2EE vault Argon2id parameters out of allowed range."}
-            key = _derive_argon2id_key(str(passphrase or ""), salt, mem_kib, iters, par)
-            if key is None:
+            base_key = _derive_argon2id_key(str(passphrase or ""), salt, mem_kib, iters, par)
+            if base_key is None:
                 return {"ok": False, "error": "Argon2id KDF unavailable; install argon2-cffi or cryptography>=44."}
         else:
             raw_iters = vault_obj.get("kdf_iterations")
             iters = int(210000 if raw_iters is None else raw_iters)
             if iters < 100_000 or iters > 500_000:
                 return {"ok": False, "error": "E2EE vault KDF iterations out of allowed range (100000..500000)."}
-            key = hashlib.pbkdf2_hmac("sha512", str(passphrase or "").encode("utf-8"), salt, iters, dklen=32)
-        pt = AESGCM(key).decrypt(nonce, ct, b"KYOKO-E2EE-V1")
+            base_key = hashlib.pbkdf2_hmac("sha512", str(passphrase or "").encode("utf-8"), salt, iters, dklen=32)
+
+        if is_v2:
+            enc_key, auth_key = _derive_v2_subkeys(base_key, feature_code)
+            expected_mac = _compute_vault_mac(auth_key, feature_code, salt, nonce, ct, seal_low)
+            actual_mac = str(vault_obj.get("vault_mac") or "").lower()
+            if not hmac.compare_digest(expected_mac, actual_mac):
+                return {"ok": False, "error": "Decryption failed: wrong passphrase or tampered vault."}
+            aad = f"KYOKO-E2EE-V2|{feature_code}|{algo or 'AES-256-GCM+ARGON2ID'}".encode("ascii")
+            pt = AESGCM(enc_key).decrypt(nonce, ct, aad)
+        else:
+            pt = AESGCM(base_key).decrypt(nonce, ct, b"KYOKO-E2EE-V1")
         return {"ok": True, "data": json.loads(pt.decode("utf-8"))}
     except Exception:
         return {"ok": False, "error": "Decryption failed: wrong passphrase or tampered vault."}

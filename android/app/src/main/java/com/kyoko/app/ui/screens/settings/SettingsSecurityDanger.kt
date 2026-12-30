@@ -51,6 +51,7 @@ import com.kyoko.app.ui.components.M3ETextField
 import com.kyoko.app.ui.components.M3EToggleRow
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
+import com.kyoko.app.util.KyokoVaultVerifier
 import com.kyoko.app.util.LogHygiene
 import com.kyoko.app.util.MediaExportHelper
 import com.kyoko.app.util.ApiKeyValidator
@@ -118,6 +119,7 @@ fun SettingsSecurityPage(
     var exportBusy by remember { mutableStateOf(false) }
     var pendingImportVault by remember { mutableStateOf<String?>(null) }
     var pendingImportName by remember { mutableStateOf("") }
+    var pendingImportBadge by remember { mutableStateOf("") }
     var importError by remember { mutableStateOf<String?>(null) }
     var importBusy by remember { mutableStateOf(false) }
     var showPlainJsonConfirm by remember { mutableStateOf(false) }
@@ -138,6 +140,7 @@ fun SettingsSecurityPage(
     fun clearPendingImport() {
         pendingImportVault = null
         pendingImportName = ""
+        pendingImportBadge = ""
         importError = null
         importBusy = false
         showE2eeImport = false
@@ -196,10 +199,19 @@ fun SettingsSecurityPage(
                 }
             }
             loaded.onSuccess { (name, text) ->
-                pendingImportName = name
-                pendingImportVault = text
-                importError = null
-                showE2eeImport = true
+                val verified = withContext(Dispatchers.Default) {
+                    KyokoVaultVerifier.verify(name, text)
+                }
+                if (!verified.ok) {
+                    clearPendingImport()
+                    onNotifyToast(verified.error.ifBlank { "Not a genuine Kyoko backup file" }, true)
+                } else {
+                    pendingImportName = name
+                    pendingImportVault = text
+                    pendingImportBadge = verified.badge
+                    importError = null
+                    showE2eeImport = true
+                }
             }.onFailure { err ->
                 clearPendingImport()
                 onNotifyToast(
@@ -508,7 +520,7 @@ fun SettingsSecurityPage(
                 count = 4,
                 onClick = {
                     runCatching {
-                        importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        importLauncher.launch(arrayOf("application/json"))
                     }.onFailure { err ->
                         onNotifyToast(
                             LogHygiene.sanitize(err.message).ifBlank { "Unable to open file picker" },
@@ -732,6 +744,21 @@ fun SettingsSecurityPage(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (pendingImportBadge.isNotBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                KyokoIcon(KyokoIconName.ShieldCheck, size = 12.dp, tint = palette.statusOk)
+                                Text(
+                                    text = pendingImportBadge,
+                                    style = typo.caption,
+                                    color = palette.statusOk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
                 M3ETextField(

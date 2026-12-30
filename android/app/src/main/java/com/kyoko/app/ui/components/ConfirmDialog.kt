@@ -75,6 +75,8 @@ fun KyokoConfirmDialog(
                     text = title,
                     style = typo.sheetTitle,
                     color = palette.inkPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -83,7 +85,7 @@ fun KyokoConfirmDialog(
                 text = body,
                 style = typo.body,
                 color = palette.inkSecondary,
-                maxLines = 4,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
 
@@ -115,7 +117,7 @@ fun KyokoConfirmDialog(
                             KyokoIcon(KyokoIconName.Check, size = 13.dp, tint = palette.btnPrimaryInk)
                         }
                     }
-                    Text(checkboxLabel, style = typo.body, color = palette.inkPrimary)
+                    Text(checkboxLabel, style = typo.body, color = palette.inkPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
 

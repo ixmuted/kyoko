@@ -18,6 +18,14 @@ android {
         versionCode = 14000
         versionName = "1.4.0"
 
+        val expectedCertSha256 = (System.getenv("KYOKO_RELEASE_CERT_SHA256") ?: "")
+            .split(",", ";", " ", "\n", "\r")
+            .map { it.trim().replace(":", "").uppercase() }
+            .filter { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'A'..'F' } }
+            .distinct()
+            .joinToString(",")
+        buildConfigField("String", "EXPECTED_SIGNING_CERT_SHA256", "\"$expectedCertSha256\"")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val enableAbiSplits = project.findProperty("enableAbiSplits")?.toString()?.toBoolean() == true
         if (!enableAbiSplits) {

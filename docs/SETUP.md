@@ -332,7 +332,7 @@ Output locations:
 - Release APK: `android/app/build/outputs/apk/sideload/release/`
 - Play AAB: `android/app/build/outputs/bundle/playRelease/app-play-release.aab`
 
-Note: to produce a signed release APK, configure `SIGNING_KEYSTORE_PATH`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, and `SIGNING_KEY_PASSWORD` in your environment.
+Note: to produce a signed release APK, configure `SIGNING_KEYSTORE_PATH`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, and `SIGNING_KEY_PASSWORD` in your environment. Set `KYOKO_RELEASE_CERT_SHA256` to your keystore certificate's SHA-256 fingerprint to enable startup APK tamper verification.
 
 ### Updating Android
 
@@ -928,7 +928,7 @@ If you run Kyoko on a headless home server or Raspberry Pi:
 | `Test Rust Core` | `ubuntu-latest` | Runs `cargo test --manifest-path android/rust/Cargo.toml` and `cargo-audit` (ignoring pinned transitive `RUSTSEC-2026-0293`) | — |
 | `Build Android (Kotlin + Rust)` | `ubuntu-latest` | Installs JDK 21, SDK 37.2, Build-Tools 37.0.0, NDK 29; compiles 3 ABI `.so` files via `cargo-ndk`; regenerates UniFFI bindings; runs `:app:testSideloadDebugUnitTest`, `:app:assembleSideloadDebug`, `:app:assembleSideloadRelease`, `:app:bundlePlayRelease` | `Kyoko Debug.apk`, `Kyoko.apk`, `Kyoko.aab` |
 
-Note: on `v*` release tags, CI requires Android signing secrets (`SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`) so release tags never publish unsigned APKs.
+Note: on `v*` release tags, CI requires Android signing secrets (`SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`) so release tags never publish unsigned APKs. Optionally set `KYOKO_RELEASE_CERT_SHA256` in GitHub Secrets (colon-separated or plain 64-hex, comma-separated for multiple keys such as sideload + Play App Signing) so release APKs verify their own signing certificate on startup.
 
 ---
 

@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.kyoko.app.engine.HistoryItemUi
@@ -41,6 +42,11 @@ import com.kyoko.app.ui.sheets.SheetSnapDetent
 import com.kyoko.app.util.Formatters
 
 const val RENAME_MAX_CHARS = 120
+
+fun clampLibraryName(raw: String, maxChars: Int = RENAME_MAX_CHARS): String {
+    val clean = raw.replace("\r", " ").replace("\n", " ").trim()
+    return if (clean.length <= maxChars) clean else clean.take(maxChars - 1).trimEnd() + "…"
+}
 
 /** Every action available for one library entry. */
 data class LibraryHandlers(
@@ -159,7 +165,7 @@ fun LibraryDetailSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(entry.name, style = typo.sheetTitle, color = palette.inkPrimary)
+                    Text(clampLibraryName(entry.name), style = typo.sheetTitle, color = palette.inkPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     val datePrefix = if (isBookmarked) "Saved" else "Finished"
                     Text(
                         "${Formatters.formatBytes(entry.totalBytes)} • ${entry.category} • $datePrefix ${Formatters.formatDateTime(entry.finishedAt)}",
@@ -232,7 +238,7 @@ fun LibraryDetailSheet(
                         M3ECardGroup {
                             M3ESegmentedItem(index = 0, count = 1, onClick = { handlers.copyInfoHash(entry) }) {
                                 Text("InfoHash", style = typo.caption, color = palette.inkMuted)
-                                Text(entry.infoHash, style = typo.monoCode, color = palette.inkPrimary)
+                                Text(entry.infoHash, style = typo.monoCode, color = palette.inkPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -242,11 +248,11 @@ fun LibraryDetailSheet(
                         M3ECardGroup {
                             M3ESegmentedItem(index = 0, count = 2, onClick = { handlers.copyInfoHash(entry) }) {
                                 Text("InfoHash", style = typo.caption, color = palette.inkMuted)
-                                Text(entry.infoHash, style = typo.monoCode, color = palette.inkPrimary)
+                                Text(entry.infoHash, style = typo.monoCode, color = palette.inkPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                             M3ESegmentedItem(index = 1, count = 2) {
                                 Text("Saved directory", style = typo.caption, color = palette.inkMuted)
-                                Text(entry.jobDir.ifBlank { "—" }, style = typo.monoCode, color = palette.inkSecondary)
+                                Text(entry.jobDir.ifBlank { "—" }, style = typo.monoCode, color = palette.inkSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

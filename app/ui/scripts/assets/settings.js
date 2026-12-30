@@ -784,11 +784,34 @@
     panic: async function () { if (!await typedConfirm({ title: 'Run panic wipe?', text: 'Immediately erases history, logs, and local auth keys.', word: 'WIPE', confirm: 'Panic wipe' })) return; var r = await act('panic_wipe'); toast(r.ok ? 'Local traces wiped' : (r.error || 'Failed'), r.ok ? 'success' : 'error'); }
   };
   document.addEventListener('click', function (e) { var b = e.target.closest('[data-do]'); if (b && actions[b.dataset.do]) actions[b.dataset.do](); });
+  function verifyKyokoVaultEnvelope(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: 'Not a valid Kyoko encrypted vault file.' };
+    var fmt = data.format;
+    if (fmt !== 'KYOKO-E2EE-VAULT-2' && fmt !== 'KYOKO-E2EE-VAULT-1') {
+      return { ok: false, error: 'Not a genuine Kyoko vault file.' };
+    }
+    if (!data.salt_b64 || !data.nonce_b64 || !data.ciphertext_b64) {
+      return { ok: false, error: 'Incomplete or corrupted Kyoko vault.' };
+    }
+    if (fmt === 'KYOKO-E2EE-VAULT-2') {
+      if (data.kyoko_origin !== 'kyoko.vault') return { ok: false, error: 'Vault origin check failed: not created by Kyoko.' };
+      if (!/^KYK-[0-9A-Fa-f]{16}$/.test(String(data.feature_code || ''))) return { ok: false, error: 'Invalid Kyoko vault feature code.' };
+      if (!/^[0-9a-fA-F]{128}$/.test(String(data.kyoko_seal || '')) || !/^[0-9a-fA-F]{128}$/.test(String(data.vault_mac || ''))) {
+        return { ok: false, error: 'Missing or invalid Kyoko authenticity seal.' };
+      }
+      return { ok: true, badge: 'Verified Kyoko Vault (' + data.feature_code + ')' };
+    }
+    return { ok: true, badge: 'Kyoko Vault (Legacy v1)' };
+  }
   el('importFile').addEventListener('change', async function (e) {
     var f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    if (!/\.json$/i.test(f.name || '')) { toast('Only .json backup files are accepted', 'error'); return; }
+    if (f.size > 1048576) { toast('Backup file exceeds 1 MB limit', 'error'); return; }
     var data; try { data = JSON.parse(await f.text()); } catch (err) { toast('Invalid JSON file', 'error'); return; }
     if (importMode === 'vault') {
-      if (!await dialog({ title: 'Restore encrypted backup', confirm: 'Restore', html: '<div class="field"><label for="rsPass">Passphrase</label><input id="rsPass" class="input" type="password" autocomplete="off"></div>' })) return;
+      var check = verifyKyokoVaultEnvelope(data);
+      if (!check.ok) { toast(check.error, 'error'); return; }
+      if (!await dialog({ title: 'Restore encrypted backup', text: check.badge, confirm: 'Restore', html: '<div class="field"><label for="rsPass">Passphrase</label><input id="rsPass" class="input" type="password" autocomplete="off"></div>' })) return;
       var r = await act('import_e2ee_backup', { vault: data, passphrase: document.getElementById('rsPass').value });
       toast(r.ok ? 'Backup restored' : (r.error || 'Wrong passphrase or damaged file'), r.ok ? 'success' : 'error');
       if (r.ok) setTimeout(function () { location.reload(); }, 700);

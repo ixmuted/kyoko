@@ -453,60 +453,81 @@ impl KyokoEngine {
         let eff_dht = cfg.enable_dht && !(anon && cfg.disable_dht_anon);
         let eff_lpd = cfg.enable_lpd && !(anon && cfg.disable_lpd_pex_anon);
 
-        let opts = SessionOptions {
-            dht: if eff_dht {
-                Some(DhtSessionConfig {
-                    bootstrap_addrs: None,
-                    port: None,
-                    persistence: Default::default(),
-                })
+        let ipv6_supported = cfg.enable_dht6
+            && std::net::TcpListener::bind(SocketAddr::from(([0u16; 8], 0))).is_ok();
+
+        let build_opts = |use_ipv6: bool| -> SessionOptions {
+            let listen_addr = if use_ipv6 {
+                SocketAddr::from(([0u16; 8], cfg.bt_port))
             } else {
-                None
-            },
-            fastresume: true,
-            persistence: Some(SessionPersistenceConfig::Json {
-                folder: Some(persist_dir),
-            }),
-            listen: if anon {
-                None
-            } else {
-                Some(ListenerOptions {
-                    mode: ListenerMode::TcpAndUtp,
-                    listen_addr: SocketAddr::from(([0, 0, 0, 0], cfg.bt_port)),
-                    enable_upnp_port_forwarding: cfg.enable_upnp,
-                    ipv4_only: !cfg.enable_dht6,
-                    ..Default::default()
-                })
-            },
-            connect: Some(ConnectionOptions {
-                enable_tcp: true,
-                proxy_url: if eff_proxy.is_empty() {
+                SocketAddr::from(([0, 0, 0, 0], cfg.bt_port))
+            };
+            SessionOptions {
+                dht: if eff_dht {
+                    Some(DhtSessionConfig {
+                        bootstrap_addrs: None,
+                        port: None,
+                        persistence: Default::default(),
+                    })
+                } else {
+                    None
+                },
+                fastresume: true,
+                persistence: Some(SessionPersistenceConfig::Json {
+                    folder: Some(persist_dir.clone()),
+                }),
+                listen: if proxied_or_anon {
                     None
                 } else {
-                    Some(eff_proxy.clone())
+                    Some(ListenerOptions {
+                        mode: ListenerMode::TcpAndUtp,
+                        listen_addr,
+                        enable_upnp_port_forwarding: cfg.enable_upnp,
+                        ..Default::default()
+                    })
                 },
-                peer_opts: Some(PeerConnectionOptions {
-                    connect_timeout: Some(Duration::from_secs(cfg.connect_timeout as u64)),
-                    ..Default::default()
+                connect: Some(ConnectionOptions {
+                    enable_tcp: true,
+                    proxy_url: if eff_proxy.is_empty() {
+                        None
+                    } else {
+                        Some(eff_proxy.clone())
+                    },
+                    peer_opts: Some(PeerConnectionOptions {
+                        connect_timeout: Some(Duration::from_secs(cfg.connect_timeout as u64)),
+                        ..Default::default()
+                    }),
                 }),
-            }),
-            ratelimits: self.effective_limits(&cfg),
-            peer_limit: peer_cap,
-            trackers,
-            disable_local_service_discovery: !eff_lpd,
-            ipv4_only: !cfg.enable_dht6,
-            client_name_and_version: if anon {
-                None
-            } else {
-                Some("Kyoko/1.4.0".to_string())
-            },
-            ..Default::default()
+                ratelimits: self.effective_limits(&cfg),
+                peer_limit: peer_cap,
+                trackers: trackers.clone(),
+                disable_local_service_discovery: !eff_lpd,
+                ipv4_only: !use_ipv6,
+                client_name_and_version: if anon {
+                    None
+                } else {
+                    Some("Kyoko/1.4.0".to_string())
+                },
+                ..Default::default()
+            }
         };
 
-        let sess = self
+        let sess = match self
             .runtime
-            .block_on(Session::new_with_opts(dl_dir, opts))
-            .map_err(|e| format!("Session startup error: {e}"))?;
+            .block_on(Session::new_with_opts(dl_dir.clone(), build_opts(ipv6_supported)))
+        {
+            Ok(s) => s,
+            Err(first_err) if ipv6_supported => {
+                self.log(
+                    "warn",
+                    &format!("IPv6 listener failed ({first_err}); falling back to IPv4 0.0.0.0"),
+                );
+                self.runtime
+                    .block_on(Session::new_with_opts(dl_dir, build_opts(false)))
+                    .map_err(|e| format!("Session startup error: {e}"))?
+            }
+            Err(e) => return Err(format!("Session startup error: {e}")),
+        };
 
         self.last_total_transferred.store(0, Ordering::Relaxed);
         *self.session.write() = Some(Arc::clone(&sess));
@@ -544,7 +565,7 @@ impl KyokoEngine {
             let user_paused = mw_detected
                 || match_prev.map(|p| p.status == "paused").unwrap_or(false);
             let bat_paused = low_bat && !user_paused && !mw_detected;
-            if mw_detected || bat_paused {
+            if mw_detected || bat_paused || user_paused {
                 if let Some(h) = sess.get(tid.into()) {
                     let _ = self.runtime.block_on(sess.pause(&h));
                 }
