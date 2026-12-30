@@ -179,9 +179,18 @@ fun SearchTorrentsSheet(
     var localBookmarked by remember { mutableStateOf(bookmarkedKeys) }
     var bmOverrides by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var bookmarkingKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(visible) {
+        if (!visible && bmOverrides.isNotEmpty()) {
+            bmOverrides = emptyMap()
+        }
+    }
     LaunchedEffect(bookmarkedKeys) {
+        val remaining = bmOverrides.filterNot { (k, saved) -> (k in bookmarkedKeys) == saved }
+        if (remaining.size != bmOverrides.size) {
+            bmOverrides = remaining
+        }
         val merged = bookmarkedKeys.toMutableSet()
-        bmOverrides.forEach { (k, saved) ->
+        remaining.forEach { (k, saved) ->
             if (saved) merged.add(k) else merged.remove(k)
         }
         localBookmarked = merged
