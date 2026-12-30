@@ -147,7 +147,7 @@ pub fn normalize_history_item(val: &Value) -> Result<HistoryItem, String> {
 
     Ok(HistoryItem {
         id: value_to_string(obj.get("id")),
-        name: value_to_string(obj.get("name")),
+        name: crate::config::clamp_history_name(&value_to_string(obj.get("name"))),
         category: value_to_string(obj.get("category")),
         status,
         total_bytes,
