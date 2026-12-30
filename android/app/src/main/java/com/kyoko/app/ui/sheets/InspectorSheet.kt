@@ -46,6 +46,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -167,7 +168,7 @@ fun InspectorSheet(
         if (visible && job != null) {
             val loaded = onLoadDetails(job.id)
             details = loaded
-            selectedIndices = loaded.files.filter { it.selected }.map { it.index }.toSet()
+            selectedIndices = emptySet()
             engineStats = onLoadEngineStats()
         }
     }
@@ -401,6 +402,31 @@ fun InspectorSheet(
                                     InfoPairRow("Added", Formatters.formatDateTime(j.createdAt), 6, 7)
                                 }
                                 Spacer(Modifier.height(6.dp))
+                                M3ECardGroup {
+                                    M3ESegmentedItem(index = 0, count = 1, onClick = {
+                                        val fullName = j.name.ifBlank { j.infoHash }
+                                        if (fullName.isNotBlank()) {
+                                            MediaExportHelper.copyToClipboard(context, "Filename", fullName)
+                                            onNotifyToast("Filename copied")
+                                        }
+                                    }) {
+                                        Text("Filename", style = typo.caption, color = palette.inkMuted)
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                        ) {
+                                            Text(
+                                                text = j.name.ifBlank { j.infoHash.ifBlank { "—" } },
+                                                style = typo.monoCode,
+                                                color = palette.inkPrimary,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
                                 M3ESectionLabel("Metadata & Storage")
                                 M3ECardGroup {
                                     M3ESegmentedItem(index = 0, count = 2, onClick = {
@@ -408,11 +434,23 @@ fun InspectorSheet(
                                         onNotifyToast("InfoHash copied")
                                     }) {
                                         Text("InfoHash", style = typo.caption, color = palette.inkMuted)
-                                        Text(j.infoHash, style = typo.monoCode, color = palette.inkPrimary)
+                                        Text(
+                                            text = j.infoHash,
+                                            style = typo.monoCode,
+                                            color = palette.inkPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                     M3ESegmentedItem(index = 1, count = 2) {
                                         Text("Output directory", style = typo.caption, color = palette.inkMuted)
-                                        Text(j.jobDir.ifBlank { "—" }, style = typo.monoCode, color = palette.inkSecondary)
+                                        Text(
+                                            text = j.jobDir.ifBlank { "—" },
+                                            style = typo.monoCode,
+                                            color = palette.inkSecondary,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
                             }
@@ -552,13 +590,15 @@ fun InspectorSheet(
                                                     text = f.rel,
                                                     style = typo.bodyMedium,
                                                     color = palette.inkPrimary,
-                                                    maxLines = 3,
+                                                    maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                                 Text(
                                                     text = "${Formatters.formatPercent(f.pct / 100.0)} • ${Formatters.formatBytes(f.size)}",
                                                     style = typo.monoMetric,
                                                     color = palette.inkMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
                                             if (fileMenu != null) {
@@ -628,8 +668,8 @@ fun InspectorSheet(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(p.ip, style = typo.monoMetric, color = palette.inkPrimary)
-                                                Text("${p.client} • ${p.connKind} • ${p.state}", style = typo.caption, color = palette.inkMuted)
+                                                Text(p.ip, style = typo.monoMetric, color = palette.inkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text("${p.client} • ${p.connKind} • ${p.state}", style = typo.caption, color = palette.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             Column(horizontalAlignment = Alignment.End) {
                                                 Text("↓ ${Formatters.formatBytes(p.fetchedBytes)}", style = typo.monoMetric, color = palette.accent)
