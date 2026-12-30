@@ -24,6 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -31,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
+import com.kyoko.app.util.HapticsHelper
 
 /**
  * Floating circular back-to-top button shown smoothly once a user scrolls 100+ items down
@@ -69,6 +72,9 @@ fun ScrollToTopButton(
             ),
     ) {
         val interaction = remember { MutableInteractionSource() }
+        val hapticsAllowed = LocalKyokoHapticsEnabled.current
+        val context = LocalContext.current
+        val view = LocalView.current
         Box(
             modifier = Modifier
                 .size(46.dp)
@@ -81,7 +87,10 @@ fun ScrollToTopButton(
                     interactionSource = interaction,
                     indication = null,
                     role = Role.Button,
-                    onClick = onClick,
+                    onClick = {
+                        if (hapticsAllowed) HapticsHelper.performClick(context, view)
+                        onClick()
+                    },
                 ),
             contentAlignment = Alignment.Center,
         ) {

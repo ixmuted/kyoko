@@ -16,6 +16,18 @@ object UpdateNotifier {
     private const val KEY_LAST_CHECK_AT = "last_check_at_ms"
     private const val KEY_LAST_NOTIFIED_VERSION = "last_notified_version"
     private const val KEY_LAST_NOTIFIED_AT = "last_notified_at_ms"
+    private const val KEY_AUTO_UPDATE_ENABLED = "auto_update_enabled"
+
+    fun isAutoUpdateEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUTO_UPDATE_ENABLED, true)
+
+    fun setAutoUpdateEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_AUTO_UPDATE_ENABLED, enabled)
+            .apply()
+    }
 
     internal fun shouldNotify(
         latestVersion: String,
@@ -40,9 +52,11 @@ object UpdateNotifier {
         context: Context,
         useBadge: Boolean,
         playSound: Boolean,
+        enabled: Boolean = true,
         nowMs: Long = System.currentTimeMillis(),
     ) {
         if (BuildConfig.PLAY_BUILD) return
+        if (!enabled || !isAutoUpdateEnabled(context)) return
         if (!PermissionHelper.hasNotificationPermission(context)) return
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
