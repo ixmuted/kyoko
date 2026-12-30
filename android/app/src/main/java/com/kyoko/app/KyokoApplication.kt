@@ -132,6 +132,7 @@ class KyokoApplication : Application() {
                                 context = this@KyokoApplication,
                                 useBadge = cfg?.notifyBadge ?: true,
                                 playSound = cfg?.notifySound ?: false,
+                                enabled = cfg?.autoUpdateCheck ?: true,
                             )
                         }
                     }

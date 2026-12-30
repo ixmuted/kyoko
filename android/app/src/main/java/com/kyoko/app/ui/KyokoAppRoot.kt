@@ -889,10 +889,8 @@ fun KyokoAppRoot(
                             onRequestAllFilesAccess = onRequestAllFilesAccess,
                             onRequestNotificationPerm = onRequestNotificationPerm,
                             onPollRssNow = {
-                                scope.launch {
-                                    val res = client.pollRssNow()
-                                    showToast(res.message ?: res.error ?: "Polled RSS feeds", !res.ok)
-                                }
+                                val res = client.pollRssNow()
+                                showToast(res.message ?: res.error ?: "Polled RSS feeds", !res.ok)
                             },
                             onExportE2ee = { pass -> client.exportE2eeBackup(pass) },
                             onImportE2ee = { raw, pass ->
@@ -1119,4 +1117,3 @@ fun KyokoAppRoot(
         }
     }
 }
-

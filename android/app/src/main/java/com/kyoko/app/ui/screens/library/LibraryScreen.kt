@@ -637,9 +637,11 @@ fun LibraryScreen(
                             totalCount = pg.total
                             hasMoreDown = pg.hasMore
                             bookmarkedHashes = pg.bookmarkedHashes
+                            listState.scrollToItem(0)
                         }
+                    } else {
+                        listState.animateScrollToItem(0)
                     }
-                    listState.animateScrollToItem(0)
                 }
             },
             modifier = Modifier

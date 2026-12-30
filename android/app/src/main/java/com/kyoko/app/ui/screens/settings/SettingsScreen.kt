@@ -80,7 +80,7 @@ fun SettingsScreen(
     onPickDownloadFolder: () -> Unit,
     onRequestAllFilesAccess: () -> Unit,
     onRequestNotificationPerm: () -> Unit,
-    onPollRssNow: () -> Unit,
+    onPollRssNow: suspend () -> Unit,
     onExportE2ee: suspend (String) -> TextOutcome,
     onImportE2ee: suspend (String, String) -> ActionOutcome,
     onExportPlainJson: suspend () -> String,
@@ -200,7 +200,6 @@ fun SettingsScreen(
                 }
 
                 val q = searchQuery.trim().lowercase()
-                val feedSuffix = if (settings.rssFeeds.isNotEmpty()) " • ${settings.rssFeeds.size} RSS" else ""
                 val themeLabel = when (settings.theme.lowercase()) {
                     "light" -> "Light"
                     "dark" -> "Dark"
@@ -217,7 +216,7 @@ fun SettingsScreen(
                     MenuEntry(
                         sub = SettingsSubPage.STORAGE,
                         title = "Downloads & Queue",
-                        subtitle = "Folder, queue limits, RSS$feedSuffix",
+                        subtitle = "Folder, queue limits, RSS",
                         icon = KyokoIconName.FolderOpen,
                         keywords = "storage folder sdcard all files sequential parallel seed ratio zip categories rss",
                     ),

@@ -2,7 +2,14 @@ package com.kyoko.app.ui.screens.settings
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -11,6 +18,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,20 +29,28 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -62,6 +78,11 @@ import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.util.Formatters
 import com.kyoko.app.util.PermissionHelper
 import com.kyoko.app.util.StorageRoots
+import androidx.compose.ui.platform.LocalView
+import com.kyoko.app.ui.components.LocalKyokoHapticsEnabled
+import com.kyoko.app.util.HapticsHelper
+import com.kyoko.app.util.RssFeedVerifier
+import kotlinx.coroutines.launch
 import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -75,7 +96,7 @@ fun SettingsStorageEnginePage(
     onUpdate: (AppSettingsUi, Boolean) -> Unit,
     onPickDownloadFolder: () -> Unit,
     onRequestAllFilesAccess: () -> Unit,
-    onPollRssNow: () -> Unit,
+    onPollRssNow: suspend () -> Unit,
     onNotifyToast: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val palette = KyokoTheme.palette
@@ -103,6 +124,15 @@ fun SettingsStorageEnginePage(
         mutableStateOf(settings.categories.firstOrNull { it.isNotBlank() && it != "Default" } ?: "")
     }
     var newFeedUrl by remember { mutableStateOf("") }
+    var pollingRss by remember { mutableStateOf(false) }
+    var verifyingRss by remember { mutableStateOf(false) }
+    var rssError by remember { mutableStateOf<String?>(null) }
+    var showRssOptions by remember { mutableStateOf(false) }
+    var newFeedFilter by remember { mutableStateOf("") }
+    var newFeedCategory by remember { mutableStateOf("Default") }
+    val hapticsEnabled = LocalKyokoHapticsEnabled.current
+    val hostView = LocalView.current
+    val scope = rememberCoroutineScope()
     var maxParDraft by remember(settings.maxParallel) { mutableStateOf(settings.maxParallel.toString()) }
     var seedRatioDraft by remember(settings.seedRatio) { mutableStateOf(settings.seedRatio.toString()) }
     var maxStorageDraft by remember(settings.maxStorageLimit) { mutableStateOf(SettingsValidators.formatSizeDisplay(settings.maxStorageLimit)) }
@@ -651,35 +681,153 @@ fun SettingsStorageEnginePage(
         }
 
         M3ESectionLabel("RSS Feeds")
-        val rssCardCount = settings.rssFeeds.size + if (settings.rssFeeds.isNotEmpty()) 2 else 1
+        val hasFeeds = settings.rssFeeds.isNotEmpty()
+        val rssCardCount = settings.rssFeeds.size + if (hasFeeds) 3 else 1
         M3ECardGroup {
             M3ESegmentedItem(index = 0, count = rssCardCount) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    M3ETextField(
-                        value = newFeedUrl,
-                        onValueChange = { newFeedUrl = it },
-                        placeholder = "https://example.org/rss.xml",
-                        modifier = Modifier.weight(1f),
-                    )
-                    M3EPillButton(
-                        text = "Add",
-                        primary = true,
-                        compact = true,
-                        enabled = newFeedUrl.isNotBlank(),
-                        onClick = {
-                            val validUrl = SettingsValidators.normalizeHttpUrl(newFeedUrl)
-                            if (validUrl == null) {
-                                newFeedUrl = ""
-                                return@M3EPillButton
-                            }
-                            val feed = RssFeedUi(
-                                id = "rss_${java.util.UUID.randomUUID()}",
-                                url = validUrl,
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        M3ETextField(
+                            value = newFeedUrl,
+                            onValueChange = {
+                                newFeedUrl = it
+                                if (rssError != null) rssError = null
+                            },
+                            placeholder = "https://example.org/rss.xml",
+                            modifier = Modifier.weight(1f),
+                        )
+                        M3EPillButton(
+                            text = if (verifyingRss) "Checking…" else "Add",
+                            primary = true,
+                            compact = true,
+                            enabled = newFeedUrl.isNotBlank() && !verifyingRss,
+                            onClick = {
+                                val validUrl = SettingsValidators.normalizeHttpUrl(newFeedUrl)
+                                if (validUrl == null) {
+                                    rssError = "Enter a valid http:// or https:// RSS feed URL"
+                                    onNotifyToast(rssError!!, true)
+                                    return@M3EPillButton
+                                }
+                                if (settings.rssFeeds.any { it.url.equals(validUrl, ignoreCase = true) }) {
+                                    rssError = "This RSS feed is already added"
+                                    onNotifyToast(rssError!!, true)
+                                    return@M3EPillButton
+                                }
+                                val filterTrim = newFeedFilter.trim()
+                                if (filterTrim.isNotEmpty()) {
+                                    val regexOk = runCatching { Regex(filterTrim) }.isSuccess
+                                    if (!regexOk) {
+                                        rssError = "Invalid filter regex syntax"
+                                        onNotifyToast(rssError!!, true)
+                                        return@M3EPillButton
+                                    }
+                                }
+                                scope.launch {
+                                    verifyingRss = true
+                                    rssError = null
+                                    try {
+                                        val check = RssFeedVerifier.verify(validUrl)
+                                        if (!check.ok) {
+                                            rssError = check.error ?: "Invalid RSS feed"
+                                            onNotifyToast(rssError!!, true)
+                                            return@launch
+                                        }
+                                        val feed = RssFeedUi(
+                                            id = "rss_${java.util.UUID.randomUUID()}",
+                                            url = validUrl,
+                                            category = if (newFeedCategory == "Default") "" else newFeedCategory,
+                                            filterRegex = filterTrim,
+                                            enabled = true,
+                                        )
+                                        onUpdate(settings.copy(rssFeeds = settings.rssFeeds + feed), false)
+                                        newFeedUrl = ""
+                                        newFeedFilter = ""
+                                        newFeedCategory = "Default"
+                                        showRssOptions = false
+                                        val summary = buildString {
+                                            append(if (!check.title.isNullOrBlank()) "Added ${check.title}" else "RSS feed verified & added")
+                                            if (check.itemCount > 0) append(" • ${check.itemCount} items")
+                                            if (!check.hasTorrentLinks) append(" (no torrent links yet)")
+                                        }
+                                        onNotifyToast(summary, false)
+                                    } finally {
+                                        verifyingRss = false
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    AnimatedVisibility(visible = rssError != null) {
+                        Text(
+                            text = rssError.orEmpty(),
+                            style = typo.caption,
+                            color = palette.statusDanger,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showRssOptions = !showRssOptions }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        KyokoIcon(
+                            if (showRssOptions) KyokoIconName.ChevronUp else KyokoIconName.ChevronDown,
+                            size = 13.dp,
+                            tint = palette.accent,
+                        )
+                        Text(
+                            text = if (showRssOptions) "Hide filter & category" else "Filter & auto-category (optional)",
+                            style = typo.caption,
+                            color = palette.accent,
+                        )
+                    }
+                    AnimatedVisibility(visible = showRssOptions) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            M3ETextField(
+                                value = newFeedFilter,
+                                onValueChange = {
+                                    newFeedFilter = it
+                                    if (rssError != null) rssError = null
+                                },
+                                label = "Match keyword or regex (optional)",
+                                placeholder = "e.g. 1080p|2160p",
+                                modifier = Modifier.fillMaxWidth(),
                             )
-                            onUpdate(settings.copy(rssFeeds = settings.rssFeeds + feed), false)
-                            newFeedUrl = ""
-                        },
-                    )
+                            val catChoices = remember(settings.categories) {
+                                listOf("Default") + settings.categories.filter { it.isNotBlank() && !it.equals("Default", ignoreCase = true) }
+                            }
+                            if (catChoices.size > 1) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Auto-category", style = typo.caption, color = palette.inkMuted)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        catChoices.forEach { cat ->
+                                            val selected = newFeedCategory.equals(cat, ignoreCase = true)
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(if (selected) palette.accentTint else palette.bgSurface2)
+                                                    .clickable { newFeedCategory = cat }
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                            ) {
+                                                Text(
+                                                    text = cat,
+                                                    style = typo.caption,
+                                                    color = if (selected) palette.accent else palette.inkSecondary,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             settings.rssFeeds.forEachIndexed { idx, feed ->
@@ -689,18 +837,53 @@ fun SettingsStorageEnginePage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        KyokoIcon(KyokoIconName.Rss, size = 16.dp, tint = palette.inkSecondary)
-                        Column(modifier = Modifier.weight(1f)) {
+                        KyokoIcon(
+                            KyokoIconName.Rss,
+                            size = 16.dp,
+                            tint = if (feed.enabled) palette.accent else palette.inkSubtle,
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = feed.url,
                                 style = typo.bodyMedium,
-                                color = palette.inkPrimary,
+                                color = if (feed.enabled) palette.inkPrimary else palette.inkMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (feed.category.isNotBlank() && feed.category != "Default") {
-                                Text(feed.category, style = typo.caption, color = palette.inkMuted)
+                            val metaParts = buildList {
+                                if (!feed.enabled) add("Paused")
+                                if (feed.category.isNotBlank() && feed.category != "Default") add(feed.category)
+                                if (feed.filterRegex.isNotBlank()) add("Filter: ${feed.filterRegex}")
                             }
+                            if (metaParts.isNotEmpty()) {
+                                Text(
+                                    text = metaParts.joinToString(" • "),
+                                    style = typo.caption,
+                                    color = palette.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (feed.enabled) palette.accentTint else palette.circleButton)
+                                .semantics { contentDescription = if (feed.enabled) "Pause RSS feed" else "Enable RSS feed" }
+                                .clickable {
+                                    if (hapticsEnabled) HapticsHelper.performClick(context, hostView)
+                                    val updated = settings.rssFeeds.map {
+                                        if (it.id == feed.id) it.copy(enabled = !it.enabled) else it
+                                    }
+                                    onUpdate(settings.copy(rssFeeds = updated), false)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text(
+                                text = if (feed.enabled) "Active" else "Paused",
+                                style = typo.caption,
+                                color = if (feed.enabled) palette.accent else palette.inkSecondary,
+                            )
                         }
                         Box(
                             modifier = Modifier
@@ -720,15 +903,181 @@ fun SettingsStorageEnginePage(
                     }
                 }
             }
-            if (settings.rssFeeds.isNotEmpty()) {
-                M3EActionTile(
-                    title = "Refresh RSS feeds",
-                    subtitle = "Check active feeds now",
-                    icon = KyokoIconName.Refresh,
-                    index = settings.rssFeeds.size + 1,
+            if (hasFeeds) {
+                M3ESegmentedItem(index = settings.rssFeeds.size + 1, count = rssCardCount) {
+                    val pollPresets = listOf(15 to "15m", 30 to "30m", 60 to "1h", 180 to "3h", 360 to "6h")
+                    val selectedPollIdx = pollPresets.indexOfFirst { it.first == settings.rssPollMinutes }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Auto-check interval", style = typo.cardTitle, color = palette.inkPrimary)
+                            Text(
+                                text = if (settings.rssPollMinutes >= 60 && settings.rssPollMinutes % 60 == 0) {
+                                    "${settings.rssPollMinutes / 60}h"
+                                } else {
+                                    "${settings.rssPollMinutes}m"
+                                },
+                                style = typo.caption,
+                                color = palette.accent,
+                            )
+                        }
+                        M3ESegmentedControl(
+                            options = pollPresets.map { it.second },
+                            selectedIndex = selectedPollIdx,
+                            onSelect = { idx ->
+                                onUpdate(settings.copy(rssPollMinutes = pollPresets[idx].first), false)
+                            },
+                        )
+                    }
+                }
+                val activeFeedCount = settings.rssFeeds.count { it.enabled }
+                RssRefreshActionTile(
+                    feedCount = activeFeedCount,
+                    polling = pollingRss,
+                    index = settings.rssFeeds.size + 2,
                     count = rssCardCount,
-                    onClick = onPollRssNow,
+                    onClick = {
+                        if (!pollingRss) {
+                            if (activeFeedCount == 0) {
+                                onNotifyToast("All RSS feeds are paused", true)
+                                return@RssRefreshActionTile
+                            }
+                            scope.launch {
+                                pollingRss = true
+                                try {
+                                    onPollRssNow()
+                                } finally {
+                                    pollingRss = false
+                                }
+                            }
+                        }
+                    },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RssRefreshActionTile(
+    feedCount: Int,
+    polling: Boolean,
+    index: Int,
+    count: Int,
+    onClick: () -> Unit,
+) {
+    val palette = KyokoTheme.palette
+    val typo = KyokoTheme.typo
+    val inf = rememberInfiniteTransition(label = "rssPollAnim")
+    val spinDeg by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "rssSpin",
+    )
+    val sweep by inf.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "rssSweep",
+    )
+    val iconBg by animateColorAsState(
+        targetValue = if (polling) palette.accentTint else palette.bgSurface2,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "rssIconBg",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (polling) palette.accent else palette.inkSecondary,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "rssIconTint",
+    )
+
+    M3ESegmentedItem(
+        index = index,
+        count = count,
+        onClick = if (polling) null else onClick,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(13.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(iconBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    KyokoIcon(
+                        icon = KyokoIconName.Refresh,
+                        size = 18.dp,
+                        tint = iconTint,
+                        modifier = Modifier.graphicsLayer {
+                            rotationZ = if (polling) spinDeg else 0f
+                        },
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (polling) "Checking RSS feeds…" else "Refresh RSS feeds",
+                        style = typo.cardTitle,
+                        color = palette.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (polling) {
+                            "Fetching & scanning $feedCount active ${if (feedCount == 1) "feed" else "feeds"}"
+                        } else {
+                            "Check active feeds now"
+                        },
+                        style = typo.caption,
+                        color = if (polling) palette.accent else palette.inkMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (!polling) {
+                    KyokoIcon(KyokoIconName.ChevronRight, size = 16.dp, tint = palette.inkSubtle)
+                }
+            }
+            AnimatedVisibility(
+                visible = polling,
+                enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) + expandVertically(tween(220, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(140, easing = FastOutSlowInEasing)) + shrinkVertically(tween(180, easing = FastOutSlowInEasing)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(KyokoShapes.Pill)
+                        .background(palette.bgSurface2),
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val barW = size.width * 0.34f
+                        val startX = (sweep * size.width) - barW * 0.5f
+                        drawRoundRect(
+                            color = palette.accent,
+                            topLeft = Offset(startX, 0f),
+                            size = Size(barW, size.height),
+                            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                        )
+                    }
+                }
             }
         }
     }
