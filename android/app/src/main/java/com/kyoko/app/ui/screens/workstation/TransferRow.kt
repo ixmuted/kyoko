@@ -326,7 +326,7 @@ fun StatusPill(status: String) {
     val typo = KyokoTheme.typo
     val norm = status.lowercase()
     val (bg, fg) = when (norm) {
-        "seeding", "completed" -> palette.statusOkSoft to palette.statusOk
+        "seeding", "complete", "completed" -> palette.statusOkSoft to palette.statusOk
         "downloading", "bookmarked" -> palette.accentTint to palette.accent
         "error", "failed" -> palette.statusDangerSoft to palette.statusDanger
         "resolving", "checking", "queued" -> palette.statusWarnSoft to palette.statusWarn

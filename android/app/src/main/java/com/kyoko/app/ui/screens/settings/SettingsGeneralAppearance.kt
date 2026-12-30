@@ -12,9 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +44,7 @@ fun SettingsAppearancePage(
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
+    val view = LocalView.current
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         M3ESectionLabel("Color Theme")
@@ -178,7 +182,17 @@ fun SettingsAppearancePage(
                 title = "Haptic feedback",
                 subtitle = "Subtle vibrations on taps and actions",
                 checked = settings.hapticsEnabled,
-                onCheckedChange = { onUpdate(settings.copy(hapticsEnabled = it), false) },
+                onCheckedChange = { enabled ->
+                    if (enabled) {
+                        val hapticConst = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            HapticFeedbackConstants.CONFIRM
+                        } else {
+                            HapticFeedbackConstants.CONTEXT_CLICK
+                        }
+                        view.performHapticFeedback(hapticConst)
+                    }
+                    onUpdate(settings.copy(hapticsEnabled = enabled), false)
+                },
                 icon = KyokoIconName.Vibrate,
                 index = 3,
                 count = 4,
