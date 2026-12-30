@@ -359,6 +359,7 @@ fun M3EPillButton(
     danger: Boolean = false,
     enabled: Boolean = true,
     compact: Boolean = false,
+    active: Boolean = false,
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
@@ -369,18 +370,30 @@ fun M3EPillButton(
         animationSpec = KyokoMotion.pressMorphSpring(),
         label = "btnScale",
     )
-    val bg = when {
+    val targetBg = when {
         !enabled -> palette.bgSurface2.copy(alpha = 0.5f)
         danger -> palette.dangerButtonBg
         primary -> palette.btnPrimaryBg
+        active -> palette.accentTint
         else -> palette.bgSurface2
     }
-    val fg = when {
+    val targetFg = when {
         !enabled -> palette.inkSubtle
         danger -> palette.dangerButtonInk
         primary -> palette.btnPrimaryInk
+        active -> palette.accent
         else -> palette.inkPrimary
     }
+    val bg by animateColorAsState(
+        targetValue = targetBg,
+        animationSpec = tween(160, easing = FastOutSlowInEasing),
+        label = "btnBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = targetFg,
+        animationSpec = tween(160, easing = FastOutSlowInEasing),
+        label = "btnFg",
+    )
 
     Row(
         modifier = modifier
