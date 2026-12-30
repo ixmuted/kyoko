@@ -630,7 +630,6 @@ fun LibraryScreen(
                 scope.launch {
                     if (pagedMode && windowStart > 0) {
                         val mySeq = ++reqSeq
-                        loadingInitial = true
                         val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, 0, LIB_PAGE_SIZE)
                         if (mySeq == reqSeq) {
                             windowStart = 0
@@ -638,7 +637,6 @@ fun LibraryScreen(
                             totalCount = pg.total
                             hasMoreDown = pg.hasMore
                             bookmarkedHashes = pg.bookmarkedHashes
-                            loadingInitial = false
                         }
                     }
                     listState.animateScrollToItem(0)
