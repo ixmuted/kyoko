@@ -90,6 +90,7 @@ fun SettingsScreen(
     onDeleteAllData: () -> Unit,
     onPanicWipe: () -> Unit,
     onOpenUpdates: () -> Unit,
+    onVerifyThreatApiKey: suspend (String, String) -> ActionOutcome = { _, _ -> ActionOutcome(ok = false, error = "Verification unavailable.") },
     onNotifyToast: (String, Boolean) -> Unit,
     onToggleAdvancedMode: (Boolean) -> Unit = {},
 ) {
@@ -364,6 +365,7 @@ fun SettingsScreen(
                         onClearDownloadedFiles = onClearDownloadedFiles,
                         onDeleteAllData = onDeleteAllData,
                         onPanicWipe = onPanicWipe,
+                        onVerifyThreatApiKey = onVerifyThreatApiKey,
                         onNotifyToast = onNotifyToast,
                     )
                         SettingsSubPage.INFO -> SettingsInfoPage()

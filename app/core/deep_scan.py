@@ -131,57 +131,207 @@ def _level_allows(level: str, sev: str) -> bool:
     return sev in ("high", "medium", "low")
 
 
+def _rva_to_file_offset(rva: int, sections: list[tuple[int, int, int, int]]) -> int | None:
+    if rva == 0:
+        return None
+    for va, vsz, rptr, rsz in sections:
+        span = max(vsz, rsz)
+        if span > 0 and va <= rva < va + span:
+            off = rptr + (rva - va)
+            if off < rptr + rsz or rsz == 0:
+                return off
+    if rva < 0x1000:
+        return rva
+    return None
+
+
+def _read_pe_region(data: bytes, fh, file_size: int, offset: int, length: int) -> bytes:
+    if offset < 0 or length <= 0 or offset >= file_size:
+        return b""
+    want = min(length, file_size - offset)
+    if offset + want <= len(data):
+        return data[offset:offset + want]
+    if fh is None:
+        if offset < len(data):
+            return data[offset:offset + want]
+        return b""
+    try:
+        fh.seek(offset)
+        return fh.read(want)
+    except OSError:
+        return b""
+
+
+def _parse_pe_imports(
+    data: bytes,
+    fh,
+    file_size: int,
+    sections: list[tuple[int, int, int, int]],
+    imp_rva: int,
+    is_pe64: bool,
+) -> list[str]:
+    """Parse IMAGE_IMPORT_DESCRIPTOR + ILT/INT thunks to extract real imported API names."""
+    imp_off = _rva_to_file_offset(imp_rva, sections)
+    if imp_off is None:
+        return []
+    desc_buf = _read_pe_region(data, fh, file_size, imp_off, 128 * 20)
+    if len(desc_buf) < 20:
+        return []
+    names: list[str] = []
+    seen_low: set[bytes] = set()
+    thunk_size = 8 if is_pe64 else 4
+    ord_mask = (1 << 63) if is_pe64 else 0x80000000
+    max_entries = 2048
+    total_thunks = 0
+    for idx in range(0, len(desc_buf) - 19, 20):
+        oft, _ts, _fwd, name_rva, ft = struct.unpack_from("<IIIII", desc_buf, idx)
+        if oft == 0 and ft == 0 and name_rva == 0:
+            break
+        thunk_rva = oft if oft != 0 else ft
+        thunk_off = _rva_to_file_offset(thunk_rva, sections)
+        if thunk_off is None:
+            continue
+        thunk_buf = _read_pe_region(data, fh, file_size, thunk_off, 512 * thunk_size)
+        for pos in range(0, len(thunk_buf) - thunk_size + 1, thunk_size):
+            total_thunks += 1
+            if total_thunks > max_entries:
+                return names
+            val = struct.unpack_from("<Q" if is_pe64 else "<I", thunk_buf, pos)[0]
+            if val == 0:
+                break
+            if val & ord_mask:
+                continue
+            hint_rva = val & 0x7FFFFFFF
+            sym_off = _rva_to_file_offset(hint_rva, sections)
+            if sym_off is None:
+                continue
+            raw_sym = _read_pe_region(data, fh, file_size, sym_off + 2, 128)
+            if not raw_sym:
+                continue
+            sym = raw_sym.split(b"\x00", 1)[0]
+            if 2 <= len(sym) <= 120 and all(32 <= b < 127 for b in sym):
+                low = sym.lower()
+                if low not in seen_low:
+                    seen_low.add(low)
+                    names.append(sym.decode("ascii", errors="ignore"))
+    return names
+
+
+def inspect_pe_file(fpath: Path, fname: str, level: str = "normal", head_data: bytes | None = None) -> list[dict]:
+    """Seek-capable PE analyzer handling >2 MB binaries, real Import Table, sections, and Authenticode."""
+    try:
+        file_size = fpath.stat().st_size
+    except OSError:
+        return []
+    try:
+        with open(fpath, "rb") as fh:
+            if head_data and len(head_data) >= 4096:
+                buf = head_data
+            else:
+                buf = fh.read(min(file_size, 65_536))
+            return _inspect_pe_impl(buf, fname, level=level, fh=fh, file_size=file_size)
+    except OSError:
+        if head_data:
+            return _inspect_pe_impl(head_data, fname, level=level, fh=None, file_size=len(head_data))
+        return []
+
+
 def inspect_pe_bytes(data: bytes, fname: str, level: str = "normal") -> list[dict]:
     """Parse DOS/PE headers, section entropy, packer names, Authenticode directory, and API imports."""
+    return _inspect_pe_impl(data, fname, level=level, fh=None, file_size=len(data))
+
+
+def _inspect_pe_impl(
+    data: bytes,
+    fname: str,
+    level: str = "normal",
+    fh=None,
+    file_size: int | None = None,
+) -> list[dict]:
     findings: list[dict] = []
     if len(data) < 64 or data[:2] != b"MZ":
         return findings
+    fsize = file_size if file_size is not None else len(data)
     try:
         pe_off = struct.unpack_from("<I", data, 0x3C)[0]
-        if pe_off + 24 > len(data) or data[pe_off:pe_off + 4] != b"PE\x00\x00":
+        pe_hdr = _read_pe_region(data, fh, fsize, pe_off, 264)
+        if len(pe_hdr) < 26 or pe_hdr[:4] != b"PE\x00\x00":
             return findings
-        num_sections = struct.unpack_from("<H", data, pe_off + 6)[0]
-        opt_size = struct.unpack_from("<H", data, pe_off + 20)[0]
-        opt_off = pe_off + 24
-        if opt_off + opt_size > len(data) or opt_size < 2:
+        num_sections = struct.unpack_from("<H", pe_hdr, 6)[0]
+        opt_size = struct.unpack_from("<H", pe_hdr, 20)[0]
+        opt_off_rel = 24
+        opt_hdr = _read_pe_region(data, fh, fsize, pe_off + opt_off_rel, opt_size)
+        if len(opt_hdr) < 2 or opt_size < 2:
             return findings
-        magic = struct.unpack_from("<H", data, opt_off)[0]
-        cert_size = 0
-        if magic == 0x10B and opt_size >= 136:  # PE32
-            cert_size = struct.unpack_from("<I", data, opt_off + 96 + 4 * 8 + 4)[0]
-        elif magic == 0x20B and opt_size >= 152:  # PE32+
-            cert_size = struct.unpack_from("<I", data, opt_off + 112 + 4 * 8 + 4)[0]
+        magic = struct.unpack_from("<H", opt_hdr, 0)[0]
+        is_pe64 = (magic == 0x20B)
+        dd_base = 112 if is_pe64 else (96 if magic == 0x10B else -1)
 
-        if cert_size == 0:
+        imp_rva, imp_size = 0, 0
+        cert_off, cert_size = 0, 0
+        if dd_base >= 0:
+            if len(opt_hdr) >= dd_base + 16:
+                imp_rva, imp_size = struct.unpack_from("<II", opt_hdr, dd_base + 8)
+            if len(opt_hdr) >= dd_base + 40:
+                cert_off, cert_size = struct.unpack_from("<II", opt_hdr, dd_base + 4 * 8)
+
+        cert_corrupt = False
+        if cert_off == 0 or cert_size == 0:
             if level == "strict":
-                findings.append({"file": fname, "severity": "medium", "category": "pe", "reason": "Unsigned Windows executable (no Authenticode signature)"})
+                findings.append({"file": fname, "severity": "low", "category": "pe", "reason": "Unsigned Windows executable (no Authenticode signature)"})
             elif level == "normal":
-                findings.append({"file": fname, "severity": "low", "category": "pe", "reason": "Unsigned Windows executable"})
+                findings.append({"file": fname, "severity": "info", "category": "pe", "reason": "Unsigned Windows executable"})
+        else:
+            if cert_size < 8 or cert_off < 0x80 or cert_off + cert_size > fsize:
+                cert_corrupt = True
+            else:
+                win_cert = _read_pe_region(data, fh, fsize, cert_off, 16)
+                if len(win_cert) < 8:
+                    cert_corrupt = True
+                else:
+                    dw_len, w_rev, w_type = struct.unpack_from("<IHH", win_cert, 0)
+                    if dw_len < 8 or dw_len > cert_size or cert_off + dw_len > fsize or w_rev not in (0x0100, 0x0200) or w_type not in (1, 2, 3, 4):
+                        cert_corrupt = True
+            if cert_corrupt:
+                findings.append({
+                    "file": fname,
+                    "severity": "high",
+                    "category": "pe",
+                    "reason": "Tampered or corrupt Authenticode signature table",
+                })
 
-        sec_off = opt_off + opt_size
+        sec_off = pe_off + opt_off_rel + opt_size
+        sec_count = min(num_sections, 64)
+        sec_tbl = _read_pe_region(data, fh, fsize, sec_off, sec_count * 40)
         packed_sec = None
         high_ent_sec = None
-        for i in range(min(num_sections, 32)):
-            sh = sec_off + i * 40
-            if sh + 40 > len(data):
+        sections: list[tuple[int, int, int, int]] = []
+        for i in range(sec_count):
+            sh = i * 40
+            if sh + 40 > len(sec_tbl):
                 break
-            raw_name = data[sh:sh + 8].split(b"\x00", 1)[0].decode("ascii", errors="ignore").lower()
-            raw_size = struct.unpack_from("<I", data, sh + 16)[0]
-            raw_ptr = struct.unpack_from("<I", data, sh + 20)[0]
-            chars = struct.unpack_from("<I", data, sh + 36)[0]
+            raw_name = sec_tbl[sh:sh + 8].split(b"\x00", 1)[0].decode("ascii", errors="ignore").lower()
+            vsize = struct.unpack_from("<I", sec_tbl, sh + 8)[0]
+            va = struct.unpack_from("<I", sec_tbl, sh + 12)[0]
+            raw_size = struct.unpack_from("<I", sec_tbl, sh + 16)[0]
+            raw_ptr = struct.unpack_from("<I", sec_tbl, sh + 20)[0]
+            chars = struct.unpack_from("<I", sec_tbl, sh + 36)[0]
+            sections.append((va, vsize, raw_ptr, raw_size))
             if raw_name in _PACKER_SECTIONS:
                 packed_sec = raw_name
-            if raw_size >= 4096 and raw_ptr < len(data):
-                sample = data[raw_ptr:min(len(data), raw_ptr + min(raw_size, 262_144))]
-                ent = shannon_entropy(sample)
-                is_exec = bool(chars & 0x20000000)
-                if ent >= 7.25 and (is_exec or raw_size >= 32_768):
-                    high_ent_sec = (raw_name or f"sec{i}", round(ent, 2))
+            if raw_size >= 4096 and raw_ptr < fsize:
+                sample = _read_pe_region(data, fh, fsize, raw_ptr, min(raw_size, 262_144))
+                if len(sample) >= 4096:
+                    ent = shannon_entropy(sample)
+                    is_exec = bool(chars & 0x20000000)
+                    if ent >= 7.25 and (is_exec or raw_size >= 32_768):
+                        if high_ent_sec is None or ent > high_ent_sec[1]:
+                            high_ent_sec = (raw_name or f"sec{i}", round(ent, 2))
 
         if packed_sec:
             findings.append({
                 "file": fname,
-                "severity": "high" if cert_size == 0 else "medium",
+                "severity": "high" if (cert_size == 0 or cert_corrupt) else "medium",
                 "category": "pe",
                 "reason": f"Executable appears packed with known packer section ({packed_sec})",
             })
@@ -189,13 +339,31 @@ def inspect_pe_bytes(data: bytes, fname: str, level: str = "normal") -> list[dic
             s_name, s_ent = high_ent_sec
             findings.append({
                 "file": fname,
-                "severity": "high" if (cert_size == 0 and level == "strict") else "medium",
+                "severity": "high" if ((cert_size == 0 or cert_corrupt) and level == "strict") else "medium",
                 "category": "pe",
                 "reason": f"Very high section entropy ({s_name}: {s_ent}/8.0), possibly packed or encrypted",
             })
 
-        high_apis = [api.decode("ascii") for api in _HIGH_RISK_PE_APIS if api in data]
-        med_apis = [api.decode("ascii") for api in _MED_RISK_PE_APIS if api in data]
+        # Parse real PE Import Table (even beyond 2 MB), falling back to raw scan only when no IAT was parsed
+        imported = _parse_pe_imports(data, fh, fsize, sections, imp_rva, is_pe64) if imp_rva else []
+        if imported:
+            imp_lows = [(s, s.lower()) for s in imported]
+            high_apis = [
+                api.decode("ascii")
+                for api in _HIGH_RISK_PE_APIS
+                if any(low.startswith(api.lower().decode("ascii")) for _, low in imp_lows)
+            ]
+            med_apis = [
+                api.decode("ascii")
+                for api in _MED_RISK_PE_APIS
+                if any(low.startswith(api.lower().decode("ascii")) for _, low in imp_lows)
+            ]
+        else:
+            high_apis = [api.decode("ascii") for api in _HIGH_RISK_PE_APIS if api in data]
+            med_apis = [api.decode("ascii") for api in _MED_RISK_PE_APIS if api in data]
+
+        # ShellExecute + IsDebuggerPresent is linked by default in many legitimate MSVC/NSIS installers.
+        non_crt_med = [a for a in med_apis if a not in ("ShellExecute", "IsDebuggerPresent")]
         if len(high_apis) >= 2:
             findings.append({
                 "file": fname,
@@ -203,7 +371,7 @@ def inspect_pe_bytes(data: bytes, fname: str, level: str = "normal") -> list[dic
                 "category": "pe",
                 "reason": f"Contains multiple process-injection/keylogging APIs ({', '.join(high_apis[:4])})",
             })
-        elif high_apis or len(med_apis) >= 2:
+        elif high_apis or len(med_apis) >= 3 or (len(med_apis) >= 2 and len(non_crt_med) >= 1):
             shown = (high_apis + med_apis)[:3]
             findings.append({
                 "file": fname,
@@ -432,17 +600,122 @@ def inspect_tar_archive(path: Path, fname: str, check_name_fn, blocked: set[str]
     return findings
 
 
-def inspect_raw_archive_peek(data: bytes, fname: str) -> tuple[bool, list[dict]]:
-    """Lightweight bounded peek for .rar and .7z headers and embedded dangerous filenames."""
+def _read_vint(buf: bytes, pos: int) -> tuple[int, int]:
+    """Decode RAR5 unsigned LEB128 varint returning (value, next_pos)."""
+    val = 0
+    shift = 0
+    limit = min(len(buf), pos + 10)
+    while pos < limit:
+        b = buf[pos]
+        pos += 1
+        val |= (b & 0x7F) << shift
+        if not (b & 0x80):
+            return val, pos
+        shift += 7
+    return val, pos
+
+
+def inspect_raw_archive_peek(data: bytes, fname: str, fpath: Path | None = None) -> tuple[bool, list[dict]]:
+    """Bounded parser for .rar (RAR4/RAR5) and .7z headers, encryption flags, and embedded dangerous filenames."""
     findings: list[dict] = []
     encrypted = False
-    if data.startswith(b"Rar!\x1a\x07"):
-        # RAR5 encrypted header flag appears as 0x04 in header type; simple marker check
-        if b"\x04\x00" in data[:64] and len(data) > 16:
-            pass
+    extra_text_chunks: list[bytes] = []
+
+    if data.startswith(b"Rar!\x1a\x07\x01\x00"):
+        # RAR5 format: blocks start right after the 8-byte signature.
+        pos = 8
+        for _ in range(64):
+            if pos + 6 > len(data):
+                break
+            pos += 4  # CRC32
+            hdr_size, pos = _read_vint(data, pos)
+            if hdr_size == 0 or pos + hdr_size > len(data):
+                break
+            hdr_end = pos + hdr_size
+            hdr_type, cur = _read_vint(data, pos)
+            hdr_flags, cur = _read_vint(data, cur)
+            if hdr_type == 4:
+                # HEAD_CRYPT: Archive Encryption Header (whole archive metadata encrypted)
+                encrypted = True
+                break
+            extra_size = 0
+            data_size = 0
+            if hdr_flags & 0x0001:  # HFL_EXTRA
+                extra_size, cur = _read_vint(data, cur)
+            if hdr_flags & 0x0002:  # HFL_DATA
+                data_size, cur = _read_vint(data, cur)
+            if hdr_type == 2 and extra_size > 0 and extra_size <= hdr_end - cur:
+                # Parse extra area at the tail of File Header; rec_type == 0x01 is FHEXTRA_CRYPT
+                ex_pos = hdr_end - extra_size
+                while ex_pos < hdr_end:
+                    rec_sz, nx = _read_vint(data, ex_pos)
+                    if rec_sz == 0 or nx + rec_sz > hdr_end:
+                        break
+                    rec_type, _ = _read_vint(data, nx)
+                    if rec_type == 0x01:
+                        encrypted = True
+                        break
+                    ex_pos = nx + rec_sz
+            pos = hdr_end + data_size
+    elif data.startswith(b"Rar!\x1a\x07\x00"):
+        # RAR4 format: blocks start right after the 7-byte signature.
+        pos = 7
+        for _ in range(64):
+            if pos + 7 > len(data):
+                break
+            head_type = data[pos + 2]
+            head_flags, head_size = struct.unpack_from("<HH", data, pos + 3)
+            if head_size < 7 or pos + head_size > len(data):
+                break
+            if head_type == 0x73 and (head_flags & 0x0080):  # MHD_PASSWORD
+                encrypted = True
+                break
+            if head_type == 0x74 and (head_flags & 0x0004):  # LHD_PASSWORD
+                encrypted = True
+                break
+            add_size = 0
+            if ((head_flags & 0x8000) or head_type == 0x74) and pos + 11 <= len(data):
+                add_size = struct.unpack_from("<I", data, pos + 7)[0]
+            nxt = pos + head_size + add_size
+            if nxt <= pos or nxt > len(data):
+                break
+            pos = nxt
+    elif data.startswith(b"7z\xbc\xaf\x27\x1c") and len(data) >= 32:
+        # 7z signature header stores NextHeaderOffset (relative to byte 32) and NextHeaderSize.
+        rel_off, next_sz = struct.unpack_from("<QQ", data, 12)
+        next_off = 32 + rel_off
+        hdr_buf = b""
+        if 0 < next_sz <= 1024 * 1024:
+            if next_off + next_sz <= len(data):
+                hdr_buf = data[next_off:next_off + next_sz]
+            elif fpath is not None:
+                try:
+                    fsize = fpath.stat().st_size
+                    if next_off + next_sz <= fsize:
+                        with open(fpath, "rb") as fh:
+                            fh.seek(next_off)
+                            hdr_buf = fh.read(next_sz)
+                except OSError:
+                    hdr_buf = b""
+        if hdr_buf:
+            # 7zAES-256 + SHA-256 codec ID is 06 F1 07 01 (present for both -p and -mhe=on)
+            if b"\x06\xf1\x07\x01" in hdr_buf:
+                encrypted = True
+            # 7z stores plaintext filenames as UTF-16LE inside unencrypted kHeader (0x01)
+            if hdr_buf[0] == 0x01:
+                extra_text_chunks.append(hdr_buf.decode("utf-16le", errors="ignore").encode("ascii", errors="ignore"))
+
+    scan_blob = data[:512 * 1024]
+    if extra_text_chunks:
+        scan_blob = scan_blob + b"\n" + b"\n".join(extra_text_chunks)
     pat = re.compile(rb"[A-Za-z0-9 _.\-]{1,64}\.(?:exe|scr|lnk|bat|cmd|ps1|vbs|hta|apk|dex)\b", re.IGNORECASE)
-    for m in pat.finditer(data[:512 * 1024]):
+    seen_hits: set[str] = set()
+    for m in pat.finditer(scan_blob):
         hit = m.group(0).decode("ascii", errors="ignore")
+        low = hit.lower()
+        if low in seen_hits:
+            continue
+        seen_hits.add(low)
         findings.append({
             "file": f"{fname}!/{hit}",
             "severity": "medium",
@@ -540,15 +813,19 @@ def _find_windows_defender() -> str | None:
     return None
 
 
-def scan_with_windows_defender(target_path: Path, timeout: int = 40) -> tuple[bool, list[dict]]:
-    """Run Windows Defender custom read-only scan (-DisableRemediation) if available."""
+def scan_with_windows_defender(target_path: Path, timeout: int = 40, remediate: bool = False) -> tuple[bool, list[dict]]:
+    """Run Windows Defender custom scan (read-only by default, or with remediation when enabled)."""
     mp = _find_windows_defender()
     if not mp:
         return False, []
     try:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        cmd = [mp, "-Scan", "-ScanType", "3"]
+        if not remediate:
+            cmd.append("-DisableRemediation")
+        cmd.extend(["-File", str(target_path)])
         proc = subprocess.run(
-            [mp, "-Scan", "-ScanType", "3", "-DisableRemediation", "-File", str(target_path)],
+            cmd,
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -836,3 +1113,129 @@ def build_summary_text(risk: str, level: str, findings_count: int, files_scanned
     if risk == "low":
         return f"Minor notes only across {files_scanned} file(s) under {lvl_lbl} protection{tail}."
     return f"No threats found across {files_scanned} file(s) with {lvl_lbl} offline protection{tail}."
+
+
+def quarantine_threat_files(
+    target_path: Path | str,
+    state_dir: Path | str | None = None,
+    flagged_files: list[str] | None = None,
+    reason: str = "",
+) -> dict:
+    """Safely isolate detected malware payloads out of the downloads directory into a locked quarantine vault."""
+    import hashlib
+    import secrets
+
+    p = Path(target_path)
+    if p.is_symlink() or not p.exists():
+        return {"ok": False, "error": "Target path does not exist or is a symlink.", "quarantined_count": 0, "files": []}
+
+    base_state = Path(state_dir) if state_dir else Path(os.environ.get("KYOKO_STATE_DIR") or (Path.home() / ".config" / "kyoko"))
+    q_root = base_state / "quarantine"
+    try:
+        q_root.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(q_root, 0o700)
+        except OSError:
+            pass
+    except OSError as exc:
+        return {"ok": False, "error": str(exc), "quarantined_count": 0, "files": []}
+
+    safe_tag = re.sub(r"[^A-Za-z0-9._-]+", "_", p.name or "threat").strip("._")[:40] or "threat"
+    entry_dir = q_root / f"{int(time.time())}_{secrets.token_hex(4)}_{safe_tag}"
+    try:
+        entry_dir.mkdir(parents=True, exist_ok=False)
+        try:
+            os.chmod(entry_dir, 0o700)
+        except OSError:
+            pass
+    except OSError as exc:
+        return {"ok": False, "error": str(exc), "quarantined_count": 0, "files": []}
+
+    flagged_basenames = {
+        Path(str(item).split("!/", 1)[0]).name.lower()
+        for item in (flagged_files or [])
+        if str(item).strip()
+    }
+
+    candidates: list[Path] = []
+    p_real = os.path.realpath(p)
+    if p.is_file():
+        candidates.append(p)
+    elif p.is_dir():
+        all_files: list[Path] = []
+        for root, dirs, files in os.walk(p, followlinks=False):
+            dirs[:] = [d for d in dirs if not Path(root, d).is_symlink()]
+            for fn in files:
+                fp = Path(root) / fn
+                if fp.is_symlink():
+                    continue
+                fp_real = os.path.realpath(fp)
+                if fp_real != p_real and not fp_real.startswith(p_real + os.sep):
+                    continue
+                all_files.append(fp)
+                if len(all_files) >= 500:
+                    break
+            if len(all_files) >= 500:
+                break
+        if flagged_basenames:
+            for fp in all_files:
+                if fp.name.lower() in flagged_basenames:
+                    candidates.append(fp)
+        if not candidates:
+            candidates = all_files
+
+    moved: list[dict] = []
+    for idx, src in enumerate(candidates):
+        if idx >= 100:
+            break
+        try:
+            if src.is_symlink() or not src.is_file():
+                continue
+            sha = ""
+            try:
+                sz = src.stat().st_size
+                if sz <= 64 * 1024 * 1024:
+                    h = hashlib.sha256()
+                    with open(src, "rb") as fh:
+                        while True:
+                            ch = fh.read(256 * 1024)
+                            if not ch:
+                                break
+                            h.update(ch)
+                    sha = h.hexdigest()
+            except OSError:
+                pass
+            clean_name = re.sub(r"[^A-Za-z0-9._-]+", "_", src.name or f"file_{idx}").strip("._") or f"file_{idx}"
+            dst_name = f"{idx:02d}_{clean_name}.quarantined"
+            dst = entry_dir / dst_name
+            shutil.move(str(src), str(dst))
+            try:
+                os.chmod(dst, 0o600)
+            except OSError:
+                pass
+            moved.append({"original": str(src), "quarantined": str(dst), "sha256": sha})
+        except OSError:
+            continue
+
+    manifest = {
+        "target_path": str(p),
+        "reason": str(reason or "High-risk malware detected")[:300],
+        "timestamp": int(time.time()),
+        "files": moved,
+    }
+    try:
+        m_path = entry_dir / "quarantine_manifest.json"
+        m_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        try:
+            os.chmod(m_path, 0o600)
+        except OSError:
+            pass
+    except OSError:
+        pass
+
+    return {
+        "ok": bool(moved),
+        "quarantined_count": len(moved),
+        "quarantine_dir": str(entry_dir),
+        "files": moved,
+    }

@@ -267,6 +267,8 @@ class MonitorMixin(SnapshotStorageMixin):
             if res.get("malware_detected"):
                 detected = True
                 reason = res.get("reason") or "Suspicious executable detected"
+        flagged_files: list[str] = []
+        disk_detected = False
         if not detected and done_bytes > 0 and job_dir and os.path.exists(job_dir) and (now - last_scan >= 6.0):
             with self.lock:
                 if jid in self.jobs:
@@ -279,25 +281,48 @@ class MonitorMixin(SnapshotStorageMixin):
                 include_hash=False,
                 level=prot_level,
                 settings=self.settings,
+                allow_native_av=bool(self.settings.get("native_av_scan", True)),
+                remediate_av=True,
             )
             if res.get("ok") and res.get("risk") == "high":
                 detected = True
+                disk_detected = True
                 findings = res.get("findings") or []
                 reason = findings[0].get("reason") if findings else "High-risk malware indicator"
+                flagged_files = [f.get("file") for f in findings if isinstance(f, dict) and f.get("file")]
         if detected:
             try:
                 self.engine.rpc("aria2.forcePause", [gid])
             except Exception:
                 pass
+            q_ok = False
+            q_dir = ""
+            if disk_detected and job_dir and os.path.exists(job_dir):
+                try:
+                    from app.core.deep_scan import quarantine_threat_files
+                    qres = quarantine_threat_files(
+                        job_dir,
+                        state_dir=CONFIG.get("STATE_DIR"),
+                        flagged_files=flagged_files,
+                        reason=reason,
+                    )
+                    q_ok = bool(qres.get("ok"))
+                    q_dir = str(qres.get("quarantine_dir") or "")
+                except Exception:
+                    pass
             with self.lock:
                 j = self.jobs.get(jid)
                 if j:
                     j["malware_detected"] = True
                     j["malware_reason"] = reason
+                    if q_ok:
+                        j["quarantined"] = True
+                        j["quarantine_dir"] = q_dir
                     j["status"] = "paused"
+                    j["user_paused"] = True
                     j["dl_speed"] = 0
                     j["ul_speed"] = 0
-                    j["note"] = f"Malware detected: {reason}"
+                    j["note"] = f"Malware quarantined: {reason}" if q_ok else f"Malware detected: {reason}"
                     j["note_level"] = "err"
             self._log("err", f"Malware detected — paused transfer: {reason}")
             return True
@@ -790,7 +815,21 @@ class MonitorMixin(SnapshotStorageMixin):
             self._record_history(done_snap, "complete")
         self._last_storage_scan = 0.0
         self._persist_queue(force=True)
+        clear_on_complete = (not is_seed_job) and bool(self.settings.get("clear_workstation_on_complete"))
         prot_level = str(self.settings.get("security_protection_level", "normal") or "normal").lower()
+
+        def _finish_post_actions():
+            if not (should_auto_drive or clear_on_complete):
+                return
+            with self.lock:
+                jj_act = self.jobs.get(job_id)
+                if not jj_act or jj_act.get("malware_detected"):
+                    return
+            if should_auto_drive:
+                self.start_drive_sync(job_id)
+            elif clear_on_complete:
+                self.remove_job(job_id, delete_files=False)
+
         if prot_level != "off" and self.settings.get("malware_guard", True) and job_dir and os.path.isdir(job_dir):
             def _post_complete_scan():
                 try:
@@ -799,45 +838,68 @@ class MonitorMixin(SnapshotStorageMixin):
                         if not jj_chk or jj_chk.get("malware_detected"):
                             return
                     from app.core.security import scan_path_security
+                    from app.core.deep_scan import quarantine_threat_files
                     res = scan_path_security(
                         job_dir,
                         blocked_exts=self.settings.get("blocked_extensions", ""),
                         magic_scan=bool(self.settings.get("malware_magic_scan", True)),
                         strict=(prot_level == "strict"),
-                        include_hash=False,
+                        include_hash=True,
                         level=prot_level,
                         settings=self.settings,
                         allow_native_av=bool(self.settings.get("native_av_scan", True)),
+                        allow_online_hash=bool(self.settings.get("online_hash_reputation", False)),
+                        remediate_av=True,
                     )
                     if res.get("ok") and res.get("risk") == "high":
                         findings = res.get("findings") or []
                         reason = findings[0].get("reason") if findings else "High-risk threat detected by safety scan"
+                        flagged_files = [f.get("file") for f in findings if isinstance(f, dict) and f.get("file")]
+                        g_pause = None
                         with self.lock:
                             jj = self.jobs.get(job_id)
                             if not jj:
                                 return
                             g_pause = jj.get("gid")
-                            jj["malware_detected"] = True
-                            jj["malware_reason"] = reason
-                            if jj.get("status") in ("downloading", "resolving", "seeding"):
-                                jj["status"] = "paused"
-                                jj["user_paused"] = True
-                                jj["dl_speed"] = 0
-                                jj["ul_speed"] = 0
-                            jj["note"] = f"Malware detected: {reason}"
-                            jj["note_level"] = "err"
                         if g_pause:
                             try:
                                 self.engine.rpc("aria2.forcePause", [g_pause])
                             except Exception:
                                 pass
+                        qres = quarantine_threat_files(
+                            job_dir,
+                            state_dir=CONFIG.get("STATE_DIR"),
+                            flagged_files=flagged_files,
+                            reason=reason,
+                        )
+                        q_ok = bool(qres.get("ok"))
+                        with self.lock:
+                            jj = self.jobs.get(job_id)
+                            if not jj:
+                                return
+                            jj["malware_detected"] = True
+                            jj["malware_reason"] = reason
+                            if q_ok:
+                                jj["quarantined"] = True
+                                jj["quarantine_dir"] = str(qres.get("quarantine_dir") or "")
+                            if jj.get("status") in ("downloading", "resolving", "seeding"):
+                                jj["status"] = "paused"
+                            jj["user_paused"] = True
+                            jj["dl_speed"] = 0
+                            jj["ul_speed"] = 0
+                            jj["note"] = f"Malware quarantined: {reason}" if q_ok else f"Malware detected: {reason}"
+                            jj["note_level"] = "err"
                         self._persist_queue(force=True)
                         self._log("err", f"Safety scan flagged completed download: {reason}")
                 except Exception:
                     pass
-            threading.Thread(target=_post_complete_scan, name=f"kyoko-scan-end-{str(job_id)[:8]}", daemon=True).start()
-        if should_auto_drive:
-            self.start_drive_sync(job_id)
-        elif (not is_seed_job) and bool(self.settings.get("clear_workstation_on_complete")):
-            self.remove_job(job_id, delete_files=False)
+                finally:
+                    _finish_post_actions()
+
+            if should_auto_drive or clear_on_complete:
+                _post_complete_scan()
+            else:
+                threading.Thread(target=_post_complete_scan, name=f"kyoko-scan-end-{str(job_id)[:8]}", daemon=True).start()
+        else:
+            _finish_post_actions()
 

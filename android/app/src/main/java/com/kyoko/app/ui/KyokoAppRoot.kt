@@ -931,6 +931,7 @@ fun KyokoAppRoot(
                                 }
                             },
                             onOpenUpdates = { showUpdatesDialog = true },
+                            onVerifyThreatApiKey = { provider, key -> client.verifyThreatApiKey(provider, key) },
                             onNotifyToast = ::showToast,
                             onToggleAdvancedMode = { advancedSettings = it },
                         )

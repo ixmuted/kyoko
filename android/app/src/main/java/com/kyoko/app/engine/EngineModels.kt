@@ -105,6 +105,8 @@ data class AppSettingsUi(
     val securityProtectionLevel: String = "normal",
     val malwareGuard: Boolean = true,
     val malwareMagicScan: Boolean = true,
+    val deepContentScan: Boolean = true,
+    val blockedExtensions: String = "",
     val onlineHashReputation: Boolean = false,
     val virustotalApiKey: String = "",
     val malwarebazaarApiKey: String = "",
@@ -458,6 +460,8 @@ interface KyokoEngineClient {
     suspend fun addTrackers(jobId: String, trackersRaw: String): ActionOutcome
     suspend fun getJobDetails(jobId: String): JobDetailsUi
     suspend fun scanJobSecurity(jobId: String): SecurityScanUi
+    suspend fun verifyThreatApiKey(provider: String, apiKey: String): ActionOutcome =
+        ActionOutcome(ok = false, error = "Verification unavailable.")
     suspend fun zipPaths(paths: List<String>, archiveName: String): ZipBundleUi
 
     suspend fun searchTorrents(

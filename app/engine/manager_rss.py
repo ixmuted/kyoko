@@ -271,33 +271,59 @@ class RssSecurityMixin:
             settings=self.settings,
             allow_native_av=True,
             allow_online_hash=True,
+            remediate_av=bool(job_id and self.settings.get("malware_guard", True)),
         )
         if job_id and res.get("ok") and res.get("risk") == "high":
             findings = res.get("findings") or []
             reason = findings[0].get("reason") if findings else "High-risk threat detected by manual scan"
+            flagged_files = [f.get("file") for f in findings if isinstance(f, dict) and f.get("file")]
             g_pause = None
             with self.lock:
                 j = self.jobs.get(job_id)
                 if j:
-                    j["malware_detected"] = True
-                    j["malware_reason"] = reason
-                    if j.get("status") in ("downloading", "resolving", "seeding"):
-                        g_pause = j.get("gid")
-                        j["status"] = "paused"
-                        j["user_paused"] = True
-                        j["dl_speed"] = 0
-                        j["ul_speed"] = 0
-                    j["note"] = f"Malware detected: {reason}"
-                    j["note_level"] = "err"
+                    g_pause = j.get("gid")
             if g_pause:
                 try:
                     self.engine.rpc("aria2.forcePause", [g_pause])
                 except Exception:
                     pass
+            q_ok = False
+            q_dir = ""
+            if self.settings.get("malware_guard", True) and os.path.exists(target):
+                try:
+                    from app.core.deep_scan import quarantine_threat_files
+                    qres = quarantine_threat_files(
+                        target,
+                        state_dir=CONFIG.get("STATE_DIR"),
+                        flagged_files=flagged_files,
+                        reason=reason,
+                    )
+                    q_ok = bool(qres.get("ok"))
+                    q_dir = str(qres.get("quarantine_dir") or "")
+                except Exception:
+                    pass
+            with self.lock:
+                j = self.jobs.get(job_id)
+                if j:
+                    j["malware_detected"] = True
+                    j["malware_reason"] = reason
+                    if q_ok:
+                        j["quarantined"] = True
+                        j["quarantine_dir"] = q_dir
+                    if j.get("status") in ("downloading", "resolving", "seeding"):
+                        j["status"] = "paused"
+                    j["user_paused"] = True
+                    j["dl_speed"] = 0
+                    j["ul_speed"] = 0
+                    j["note"] = f"Malware quarantined: {reason}" if q_ok else f"Malware detected: {reason}"
+                    j["note_level"] = "err"
             try:
                 self._persist_queue(force=True)
             except Exception:
                 pass
+            if q_ok:
+                res["quarantined"] = True
+                res["quarantine_dir"] = q_dir
             self._log("err", f"Manual scan flagged transfer: {reason}")
         return res
 

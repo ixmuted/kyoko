@@ -37,4 +37,23 @@ class SearchTorrentKeysTest {
         val urlKeys = extractNormalizedTorrentKeys("", "https://archive.org/download/item/item_archive.torrent")
         assertTrue(urlKeys.isEmpty())
     }
+
+    @Test
+    fun widgetShortTitleShowsExtraLettersCleanly() {
+        val shortened = com.kyoko.app.widget.KyokoDownloadsWidgetProvider.shortTitle(
+            "[SubsPlease] Jujutsu Kaisen - S02E01 1080p",
+        )
+        assertTrue("Expected >= 25 chars in '$shortened'", shortened.length >= 25)
+    }
+
+    @Test
+    fun apiKeyValidatorEnforcesKillSwitchAndProxy() {
+        val blocked = kotlinx.coroutines.runBlocking {
+            com.kyoko.app.util.ApiKeyValidator.verifyVirusTotal(
+                "a".repeat(64),
+                com.kyoko.app.engine.AppSettingsUi(privacyKillSwitch = true, proxyUrl = ""),
+            )
+        }
+        assertTrue(!blocked.ok)
+    }
 }

@@ -242,7 +242,15 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                     }
                     if !final_scans.is_empty() {
                         let magic_scan = cfg.malware_magic_scan;
+                        let deep_scan = cfg.deep_content_scan;
+                        let blocked_exts = cfg.blocked_extensions.clone();
                         let prot_level = cfg.security_protection_level.clone();
+                        let online_hash = cfg.online_hash_reputation
+                            && !cfg.anonymous_mode
+                            && !cfg.privacy_kill_switch;
+                        let vt_key = cfg.virustotal_api_key.trim().to_string();
+                        let mb_key = cfg.malwarebazaar_api_key.trim().to_string();
+                        let proxy_url = cfg.effective_proxy_url();
                         let sess_opt = core.session.read().clone();
                         let mut flagged_done = false;
                         for (jid, rq_opt, jname, actual) in final_scans {
@@ -255,19 +263,36 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                                 continue;
                             }
                             let lvl_c = prot_level.clone();
-                            if let Ok(res) = tokio::task::spawn_blocking(move || {
-                                crate::security::scan_files_security_level(
+                            let blk_c = blocked_exts.clone();
+                            let files_for_q = actual.clone();
+                            if let Ok((mut res, digests)) = tokio::task::spawn_blocking(move || {
+                                crate::security::scan_files_security_full(
                                     &actual,
                                     &jname,
                                     "",
-                                    "",
+                                    &blk_c,
                                     magic_scan,
+                                    deep_scan,
                                     &lvl_c,
-                                    false,
+                                    online_hash,
                                 )
                             })
                             .await
                             {
+                                if res.ok && online_hash && !digests.is_empty() {
+                                    let (rep_engines, rep_hits) = crate::uniffi_api::lookup_hashes_reputation_async(
+                                        &digests,
+                                        &vt_key,
+                                        &mb_key,
+                                        &proxy_url,
+                                    )
+                                    .await;
+                                    crate::uniffi_api::merge_reputation_into_result(
+                                        &mut res,
+                                        rep_engines,
+                                        rep_hits,
+                                    );
+                                }
                                 if res.ok && res.risk == "high" {
                                     let reason = res
                                         .findings
@@ -276,18 +301,34 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                                         .unwrap_or_else(|| {
                                             "High-risk malware indicator".to_string()
                                         });
+                                    let flagged_files: Vec<String> = res
+                                        .findings
+                                        .iter()
+                                        .map(|f| f.file.clone())
+                                        .filter(|s| !s.is_empty())
+                                        .collect();
                                     if let (Some(sess), Some(rq_id)) = (&sess_opt, rq_opt) {
                                         if let Some(h) = sess.get(rq_id.into()) {
                                             let _ = sess.pause(&h).await;
                                         }
                                     }
+                                    let q_dir = crate::security::deep_inspect::quarantine_threat_files(
+                                        &files_for_q,
+                                        &core.state_dir,
+                                        &flagged_files,
+                                        &reason,
+                                    );
                                     if let Some(jm) =
                                         core.jobs.write().iter_mut().find(|j| j.id == jid)
                                     {
                                         jm.malware_detected = true;
                                         jm.malware_reason = reason.clone();
                                         jm.user_paused = true;
-                                        jm.last_note = format!("Malware detected: {reason}");
+                                        jm.last_note = if q_dir.is_some() {
+                                            format!("Malware quarantined: {reason}")
+                                        } else {
+                                            format!("Malware detected: {reason}")
+                                        };
                                         flagged_done = true;
                                     }
                                     core.log(
@@ -545,7 +586,7 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                                     }
                                     let (risk, reason) = crate::security::scan_filenames_security(
                                         &fnames,
-                                        "",
+                                        &cfg.blocked_extensions,
                                         strict_shield,
                                     );
                                     if risk == "high" {
@@ -555,6 +596,8 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                             }
                         }
                     }
+                    let mut flagged_files_live: Vec<String> = Vec::new();
+                    let mut disk_files_live: Vec<std::path::PathBuf> = Vec::new();
                     if detected_reason.is_none() && (now - last_scan >= 6) {
                         let actual_files = collect_job_actual_files(&core, rq_opt);
                         if !actual_files.is_empty() {
@@ -562,15 +605,19 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                                 jm.last_mw_scan = now;
                             }
                             let magic_scan = cfg.malware_magic_scan;
+                            let deep_scan = cfg.deep_content_scan;
+                            let blocked_exts = cfg.blocked_extensions.clone();
                             let prot_level = cfg.security_protection_level.clone();
                             let jname_clone = jname.clone();
-                            if let Ok(res) = tokio::task::spawn_blocking(move || {
-                                crate::security::scan_files_security_level(
+                            disk_files_live = actual_files.clone();
+                            if let Ok((res, _)) = tokio::task::spawn_blocking(move || {
+                                crate::security::scan_files_security_full(
                                     &actual_files,
                                     &jname_clone,
                                     "",
-                                    "",
+                                    &blocked_exts,
                                     magic_scan,
+                                    deep_scan,
                                     &prot_level,
                                     false,
                                 )
@@ -585,6 +632,12 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                                         .unwrap_or_else(|| {
                                             "High-risk malware indicator".to_string()
                                         });
+                                    flagged_files_live = res
+                                        .findings
+                                        .iter()
+                                        .map(|f| f.file.clone())
+                                        .filter(|s| !s.is_empty())
+                                        .collect();
                                     detected_reason = Some(reason);
                                 }
                             }
@@ -596,11 +649,25 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                                 let _ = sess.pause(&h).await;
                             }
                         }
+                        let q_dir = if !disk_files_live.is_empty() {
+                            crate::security::deep_inspect::quarantine_threat_files(
+                                &disk_files_live,
+                                &core.state_dir,
+                                &flagged_files_live,
+                                &reason,
+                            )
+                        } else {
+                            None
+                        };
                         if let Some(jm) = core.jobs.write().iter_mut().find(|j| j.id == jid) {
                             jm.malware_detected = true;
                             jm.malware_reason = reason.clone();
                             jm.user_paused = true;
-                            jm.last_note = format!("Malware detected: {reason}");
+                            jm.last_note = if q_dir.is_some() {
+                                format!("Malware quarantined: {reason}")
+                            } else {
+                                format!("Malware detected: {reason}")
+                            };
                             flagged_any = true;
                         }
                         core.log(

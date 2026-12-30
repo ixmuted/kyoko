@@ -361,6 +361,11 @@ class KyokoRepository(context: Context) : KyokoEngineClient {
             }
     }
 
+    override suspend fun verifyThreatApiKey(provider: String, apiKey: String): ActionOutcome = withContext(Dispatchers.IO) {
+        runCatching { core.verifyThreatApiKey(provider, apiKey).toUi() }
+            .getOrElse { ActionOutcome(ok = false, error = it.message ?: "API key verification failed.") }
+    }
+
     override suspend fun zipPaths(paths: List<String>, archiveName: String): ZipBundleUi = withContext(Dispatchers.IO) {
         runCatching { core.zipPaths(paths, archiveName).toUi() }
             .getOrElse {

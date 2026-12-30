@@ -382,17 +382,30 @@ private fun WidgetLivePreview(
                         .background(addBg),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = "+",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Light,
-                        color = inkPrimary,
-                    )
+                    Canvas(modifier = Modifier.size(16.dp)) {
+                        val stroke = 1.7.dp.toPx()
+                        val pad = 1.5.dp.toPx()
+                        val mid = size.width / 2f
+                        drawLine(
+                            color = inkPrimary,
+                            start = Offset(mid, pad),
+                            end = Offset(mid, size.height - pad),
+                            strokeWidth = stroke,
+                            cap = StrokeCap.Round,
+                        )
+                        drawLine(
+                            color = inkPrimary,
+                            start = Offset(pad, size.height / 2f),
+                            end = Offset(size.width - pad, size.height / 2f),
+                            strokeWidth = stroke,
+                            cap = StrokeCap.Round,
+                        )
+                    }
                 }
             }
 
             PreviewRow(
-                title = "My Dress Up Darling",
+                title = "Fedora Workstation 42",
                 meta = "1% · Paused",
                 pct = 1f,
                 fullRing = true,

@@ -8,6 +8,7 @@ use zip::ZipArchive;
 
 pub const MAX_SCAN_FILES: usize = 10_000;
 pub const MAX_ARCHIVE_ENTRIES: usize = 10_000;
+pub const MAX_ARCHIVE_DEPTH: usize = 2;
 pub const MAX_FINDINGS: usize = 200;
 pub const MAX_SCAN_READ_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_SCRIPT_READ_BYTES: usize = 256 * 1024;
@@ -68,6 +69,13 @@ fn read_u32_le(data: &[u8], off: usize) -> Option<u32> {
     Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
+fn read_u64_le(data: &[u8], off: usize) -> Option<u64> {
+    let b = data.get(off..off + 8)?;
+    Some(u64::from_le_bytes([
+        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+    ]))
+}
+
 const PACKER_SECTIONS: &[&str] = &[
     "upx0", "upx1", "upx2", ".themida", ".vmp0", ".vmp1", ".vmp2",
     ".aspack", ".adata", ".enigma1", ".enigma2", "mpress1", "mpress2",
@@ -95,7 +103,162 @@ const MED_RISK_PE_APIS: &[&[u8]] = &[
     b"RegSetValue",
 ];
 
+fn rva_to_file_offset(rva: u64, sections: &[(u64, u64, u64, u64)]) -> Option<u64> {
+    if rva == 0 {
+        return None;
+    }
+    for &(va, vsz, rptr, rsz) in sections {
+        let span = vsz.max(rsz);
+        if span > 0 && rva >= va && rva < va.saturating_add(span) {
+            let off = rptr.saturating_add(rva - va);
+            if rsz == 0 || off < rptr.saturating_add(rsz) {
+                return Some(off);
+            }
+        }
+    }
+    if rva < 0x1000 {
+        Some(rva)
+    } else {
+        None
+    }
+}
+
+fn read_pe_region(data: &[u8], fh: &mut Option<File>, fsize: u64, offset: u64, length: usize) -> Vec<u8> {
+    if length == 0 || offset >= fsize {
+        return Vec::new();
+    }
+    let want = length.min((fsize - offset).min(usize::MAX as u64) as usize);
+    if let Some(end) = (offset as usize).checked_add(want) {
+        if end <= data.len() && (offset as u64) == offset {
+            return data[offset as usize..end].to_vec();
+        }
+    }
+    if let Some(file) = fh.as_mut() {
+        if file.seek(SeekFrom::Start(offset)).is_ok() {
+            let mut out = vec![0u8; want];
+            let mut total = 0usize;
+            while total < want {
+                match file.read(&mut out[total..]) {
+                    Ok(0) => break,
+                    Ok(n) => total += n,
+                    Err(_) => break,
+                }
+            }
+            out.truncate(total);
+            return out;
+        }
+    }
+    let off_u = offset as usize;
+    if off_u < data.len() {
+        data[off_u..data.len().min(off_u.saturating_add(want))].to_vec()
+    } else {
+        Vec::new()
+    }
+}
+
+fn parse_pe_imports(
+    data: &[u8],
+    fh: &mut Option<File>,
+    fsize: u64,
+    sections: &[(u64, u64, u64, u64)],
+    imp_rva: u64,
+    is_pe64: bool,
+) -> Vec<String> {
+    let Some(imp_off) = rva_to_file_offset(imp_rva, sections) else {
+        return Vec::new();
+    };
+    let desc_buf = read_pe_region(data, fh, fsize, imp_off, 128 * 20);
+    if desc_buf.len() < 20 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut seen_low: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let thunk_size = if is_pe64 { 8usize } else { 4usize };
+    let ord_mask = if is_pe64 { 1u64 << 63 } else { 0x8000_0000u64 };
+    let mut total_thunks = 0usize;
+    for chunk in desc_buf.chunks_exact(20) {
+        let oft = read_u32_le(chunk, 0).unwrap_or(0) as u64;
+        let name_rva = read_u32_le(chunk, 12).unwrap_or(0) as u64;
+        let ft = read_u32_le(chunk, 16).unwrap_or(0) as u64;
+        if oft == 0 && ft == 0 && name_rva == 0 {
+            break;
+        }
+        let thunk_rva = if oft != 0 { oft } else { ft };
+        let Some(thunk_off) = rva_to_file_offset(thunk_rva, sections) else {
+            continue;
+        };
+        let thunk_buf = read_pe_region(data, fh, fsize, thunk_off, 512 * thunk_size);
+        for t in thunk_buf.chunks_exact(thunk_size) {
+            total_thunks += 1;
+            if total_thunks > 2048 {
+                return out;
+            }
+            let val = if is_pe64 {
+                read_u64_le(t, 0).unwrap_or(0)
+            } else {
+                read_u32_le(t, 0).unwrap_or(0) as u64
+            };
+            if val == 0 {
+                break;
+            }
+            if (val & ord_mask) != 0 {
+                continue;
+            }
+            let hint_rva = val & 0x7FFF_FFFF;
+            let Some(sym_off) = rva_to_file_offset(hint_rva, sections) else {
+                continue;
+            };
+            let raw_sym = read_pe_region(data, fh, fsize, sym_off.saturating_add(2), 128);
+            let sym_end = raw_sym.iter().position(|&b| b == 0).unwrap_or(raw_sym.len());
+            let sym = &raw_sym[..sym_end];
+            if sym.len() >= 2 && sym.len() <= 120 && sym.iter().all(|&b| (32..127).contains(&b)) {
+                let name = String::from_utf8_lossy(sym).to_string();
+                let low = name.to_ascii_lowercase();
+                if seen_low.insert(low) {
+                    out.push(name);
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn inspect_pe_file(path: &Path, fname: &str, level: &str, head_buf: &[u8]) -> Vec<DeepHit> {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return if !head_buf.is_empty() {
+            inspect_pe_bytes(head_buf, fname, level)
+        } else {
+            Vec::new()
+        };
+    };
+    let fsize = meta.len();
+    let Ok(mut fh) = File::open(path) else {
+        return inspect_pe_bytes(head_buf, fname, level);
+    };
+    let mut local_head;
+    let buf: &[u8] = if head_buf.len() >= 4096 {
+        head_buf
+    } else {
+        local_head = Vec::new();
+        let _ = (&mut fh).take(65_536).read_to_end(&mut local_head);
+        &local_head
+    };
+    let mut fh_opt = Some(fh);
+    inspect_pe_impl(buf, fname, level, &mut fh_opt, fsize)
+}
+
 pub fn inspect_pe_bytes(data: &[u8], fname: &str, level: &str) -> Vec<DeepHit> {
+    let mut none_fh = None;
+    inspect_pe_impl(data, fname, level, &mut none_fh, data.len() as u64)
+}
+
+fn inspect_pe_impl(
+    data: &[u8],
+    fname: &str,
+    level: &str,
+    fh: &mut Option<File>,
+    fsize: u64,
+) -> Vec<DeepHit> {
     let mut hits = Vec::new();
     if data.len() < 64 || &data[..2] != b"MZ" {
         return hits;
@@ -103,65 +266,120 @@ pub fn inspect_pe_bytes(data: &[u8], fname: &str, level: &str) -> Vec<DeepHit> {
     let Some(pe_off_u32) = read_u32_le(data, 0x3C) else {
         return hits;
     };
-    let pe_off = pe_off_u32 as usize;
-    if pe_off + 24 > data.len() || &data[pe_off..pe_off + 4] != b"PE\0\0" {
+    let pe_off = pe_off_u32 as u64;
+    let pe_hdr = read_pe_region(data, fh, fsize, pe_off, 264);
+    if pe_hdr.len() < 26 || &pe_hdr[..4] != b"PE\0\0" {
         return hits;
     }
-    let num_sections = read_u16_le(data, pe_off + 6).unwrap_or(0) as usize;
-    let opt_size = read_u16_le(data, pe_off + 20).unwrap_or(0) as usize;
-    let opt_off = pe_off + 24;
-    if opt_off + opt_size > data.len() || opt_size < 2 {
+    let num_sections = read_u16_le(&pe_hdr, 6).unwrap_or(0) as usize;
+    let opt_size = read_u16_le(&pe_hdr, 20).unwrap_or(0) as usize;
+    let opt_hdr = read_pe_region(data, fh, fsize, pe_off.saturating_add(24), opt_size);
+    if opt_hdr.len() < 2 || opt_size < 2 {
         return hits;
     }
-    let magic = read_u16_le(data, opt_off).unwrap_or(0);
-    let cert_size = if magic == 0x10B && opt_size >= 136 {
-        read_u32_le(data, opt_off + 96 + 4 * 8 + 4).unwrap_or(0)
-    } else if magic == 0x20B && opt_size >= 152 {
-        read_u32_le(data, opt_off + 112 + 4 * 8 + 4).unwrap_or(0)
+    let magic = read_u16_le(&opt_hdr, 0).unwrap_or(0);
+    let is_pe64 = magic == 0x20B;
+    let dd_base = if is_pe64 {
+        Some(112usize)
+    } else if magic == 0x10B {
+        Some(96usize)
     } else {
-        0
+        None
     };
 
-    if cert_size == 0 {
+    let mut imp_rva = 0u64;
+    let mut cert_off = 0u64;
+    let mut cert_size = 0u64;
+    if let Some(base) = dd_base {
+        if opt_hdr.len() >= base + 16 {
+            imp_rva = read_u32_le(&opt_hdr, base + 8).unwrap_or(0) as u64;
+        }
+        if opt_hdr.len() >= base + 40 {
+            cert_off = read_u32_le(&opt_hdr, base + 4 * 8).unwrap_or(0) as u64;
+            cert_size = read_u32_le(&opt_hdr, base + 4 * 8 + 4).unwrap_or(0) as u64;
+        }
+    }
+
+    let mut cert_corrupt = false;
+    if cert_off == 0 || cert_size == 0 {
         if level == "strict" {
             hits.push(DeepHit {
                 file: fname.to_string(),
-                severity: "medium",
+                severity: "low",
                 category: "pe",
                 reason: "Unsigned Windows executable (no Authenticode signature)".to_string(),
             });
         } else if level == "normal" {
             hits.push(DeepHit {
                 file: fname.to_string(),
-                severity: "low",
+                severity: "info",
                 category: "pe",
                 reason: "Unsigned Windows executable".to_string(),
             });
         }
+    } else {
+        if cert_size < 8 || cert_off < 0x80 || cert_off.saturating_add(cert_size) > fsize {
+            cert_corrupt = true;
+        } else {
+            let win_cert = read_pe_region(data, fh, fsize, cert_off, 16);
+            if win_cert.len() < 8 {
+                cert_corrupt = true;
+            } else {
+                let dw_len = read_u32_le(&win_cert, 0).unwrap_or(0) as u64;
+                let w_rev = read_u16_le(&win_cert, 4).unwrap_or(0);
+                let w_type = read_u16_le(&win_cert, 6).unwrap_or(0);
+                if dw_len < 8
+                    || dw_len > cert_size
+                    || cert_off.saturating_add(dw_len) > fsize
+                    || !matches!(w_rev, 0x0100 | 0x0200)
+                    || !matches!(w_type, 1..=4)
+                {
+                    cert_corrupt = true;
+                }
+            }
+        }
+        if cert_corrupt {
+            hits.push(DeepHit {
+                file: fname.to_string(),
+                severity: "high",
+                category: "pe",
+                reason: "Tampered or corrupt Authenticode signature table".to_string(),
+            });
+        }
     }
 
-    let sec_off = opt_off + opt_size;
+    let sec_off = pe_off.saturating_add(24).saturating_add(opt_size as u64);
+    let sec_count = num_sections.min(64);
+    let sec_tbl = read_pe_region(data, fh, fsize, sec_off, sec_count * 40);
     let mut packed_sec: Option<String> = None;
     let mut high_ent_sec: Option<(String, f64)> = None;
-    for i in 0..num_sections.min(32) {
-        let sh = sec_off + i * 40;
-        if sh + 40 > data.len() {
+    let mut sections: Vec<(u64, u64, u64, u64)> = Vec::with_capacity(sec_count);
+    for i in 0..sec_count {
+        let sh = i * 40;
+        if sh + 40 > sec_tbl.len() {
             break;
         }
-        let end = data[sh..sh + 8].iter().position(|&b| b == 0).unwrap_or(8);
-        let raw_name = String::from_utf8_lossy(&data[sh..sh + end]).to_ascii_lowercase();
-        let raw_size = read_u32_le(data, sh + 16).unwrap_or(0) as usize;
-        let raw_ptr = read_u32_le(data, sh + 20).unwrap_or(0) as usize;
-        let chars = read_u32_le(data, sh + 36).unwrap_or(0);
+        let end = sec_tbl[sh..sh + 8].iter().position(|&b| b == 0).unwrap_or(8);
+        let raw_name = String::from_utf8_lossy(&sec_tbl[sh..sh + end]).to_ascii_lowercase();
+        let vsize = read_u32_le(&sec_tbl, sh + 8).unwrap_or(0) as u64;
+        let va = read_u32_le(&sec_tbl, sh + 12).unwrap_or(0) as u64;
+        let raw_size = read_u32_le(&sec_tbl, sh + 16).unwrap_or(0) as u64;
+        let raw_ptr = read_u32_le(&sec_tbl, sh + 20).unwrap_or(0) as u64;
+        let chars = read_u32_le(&sec_tbl, sh + 36).unwrap_or(0);
+        sections.push((va, vsize, raw_ptr, raw_size));
         if PACKER_SECTIONS.contains(&raw_name.as_str()) {
             packed_sec = Some(raw_name.clone());
         }
-        if raw_size >= 4096 && raw_ptr < data.len() {
-            let take_end = (raw_ptr + raw_size.min(262_144)).min(data.len());
-            let ent = shannon_entropy(&data[raw_ptr..take_end]);
-            let is_exec = (chars & 0x2000_0000) != 0;
-            if ent >= 7.25 && (is_exec || raw_size >= 32_768) {
-                high_ent_sec = Some((if raw_name.is_empty() { format!("sec{i}") } else { raw_name }, ent));
+        if raw_size >= 4096 && raw_ptr < fsize {
+            let sample = read_pe_region(data, fh, fsize, raw_ptr, (raw_size.min(262_144)) as usize);
+            if sample.len() >= 4096 {
+                let ent = shannon_entropy(&sample);
+                let is_exec = (chars & 0x2000_0000) != 0;
+                if ent >= 7.25 && (is_exec || raw_size >= 32_768) {
+                    if high_ent_sec.as_ref().is_none_or(|(_, prev)| ent > *prev) {
+                        high_ent_sec = Some((if raw_name.is_empty() { format!("sec{i}") } else { raw_name }, ent));
+                    }
+                }
             }
         }
     }
@@ -169,29 +387,61 @@ pub fn inspect_pe_bytes(data: &[u8], fname: &str, level: &str) -> Vec<DeepHit> {
     if let Some(psec) = packed_sec {
         hits.push(DeepHit {
             file: fname.to_string(),
-            severity: if cert_size == 0 { "high" } else { "medium" },
+            severity: if cert_off == 0 || cert_size == 0 || cert_corrupt { "high" } else { "medium" },
             category: "pe",
             reason: format!("Executable appears packed with known packer section ({psec})"),
         });
     } else if let Some((sname, ent)) = high_ent_sec {
         hits.push(DeepHit {
             file: fname.to_string(),
-            severity: if cert_size == 0 && level == "strict" { "high" } else { "medium" },
+            severity: if (cert_off == 0 || cert_size == 0 || cert_corrupt) && level == "strict" { "high" } else { "medium" },
             category: "pe",
             reason: format!("Very high section entropy ({sname}: {ent:.2}/8.0), possibly packed or encrypted"),
         });
     }
 
-    let high_apis: Vec<&str> = HIGH_RISK_PE_APIS
+    let imported = if imp_rva != 0 {
+        parse_pe_imports(data, fh, fsize, &sections, imp_rva, is_pe64)
+    } else {
+        Vec::new()
+    };
+    let (high_apis, med_apis): (Vec<&str>, Vec<&str>) = if !imported.is_empty() {
+        let imp_low: Vec<String> = imported.iter().map(|s| s.to_ascii_lowercase()).collect();
+        let h = HIGH_RISK_PE_APIS
+            .iter()
+            .filter_map(|api| {
+                let s = std::str::from_utf8(api).ok()?;
+                let slow = s.to_ascii_lowercase();
+                if imp_low.iter().any(|l| l.starts_with(&slow)) { Some(s) } else { None }
+            })
+            .collect();
+        let m = MED_RISK_PE_APIS
+            .iter()
+            .filter_map(|api| {
+                let s = std::str::from_utf8(api).ok()?;
+                let slow = s.to_ascii_lowercase();
+                if imp_low.iter().any(|l| l.starts_with(&slow)) { Some(s) } else { None }
+            })
+            .collect();
+        (h, m)
+    } else {
+        let h = HIGH_RISK_PE_APIS
+            .iter()
+            .filter(|api| contains_bytes(data, api))
+            .filter_map(|api| std::str::from_utf8(api).ok())
+            .collect();
+        let m = MED_RISK_PE_APIS
+            .iter()
+            .filter(|api| contains_bytes(data, api))
+            .filter_map(|api| std::str::from_utf8(api).ok())
+            .collect();
+        (h, m)
+    };
+
+    let non_crt_med = med_apis
         .iter()
-        .filter(|api| contains_bytes(data, api))
-        .filter_map(|api| std::str::from_utf8(api).ok())
-        .collect();
-    let med_apis: Vec<&str> = MED_RISK_PE_APIS
-        .iter()
-        .filter(|api| contains_bytes(data, api))
-        .filter_map(|api| std::str::from_utf8(api).ok())
-        .collect();
+        .filter(|a| !matches!(**a, "ShellExecute" | "IsDebuggerPresent"))
+        .count();
     if high_apis.len() >= 2 {
         let joined = high_apis.iter().take(4).copied().collect::<Vec<_>>().join(", ");
         hits.push(DeepHit {
@@ -200,7 +450,7 @@ pub fn inspect_pe_bytes(data: &[u8], fname: &str, level: &str) -> Vec<DeepHit> {
             category: "pe",
             reason: format!("Contains multiple process-injection/keylogging APIs ({joined})"),
         });
-    } else if !high_apis.is_empty() || med_apis.len() >= 2 {
+    } else if !high_apis.is_empty() || med_apis.len() >= 3 || (med_apis.len() >= 2 && non_crt_med >= 1) {
         let joined = high_apis
             .iter()
             .chain(med_apis.iter())
@@ -247,14 +497,27 @@ fn decode_utf16le_lossy(raw: &[u8]) -> String {
 }
 
 pub fn inspect_zip_deep(path: &Path, fname: &str, ext: &str, level: &str) -> (bool, Vec<DeepHit>) {
-    let mut hits = Vec::new();
-    let mut encrypted = false;
     let Ok(file) = File::open(path) else {
-        return (false, hits);
+        return (false, Vec::new());
     };
     let Ok(mut archive) = ZipArchive::new(file) else {
-        return (false, hits);
+        return (false, Vec::new());
     };
+    let mut nested_budget = 16 * 1024 * 1024u64;
+    inspect_zip_archive_recursive(&mut archive, fname, ext, level, 1, &mut nested_budget)
+}
+
+fn inspect_zip_archive_recursive<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    fname: &str,
+    ext: &str,
+    level: &str,
+    depth: usize,
+    nested_budget: &mut u64,
+) -> (bool, Vec<DeepHit>) {
+    let mut hits = Vec::new();
+    let mut encrypted = false;
+    let strict = level == "strict";
     let len = archive.len().min(MAX_ARCHIVE_ENTRIES);
     let mut total_unc = 0u64;
     let mut total_comp = 0u64;
@@ -262,6 +525,8 @@ pub fn inspect_zip_deep(path: &Path, fname: &str, ext: &str, level: &str) -> (bo
     let mut has_dex = false;
     let macro_expected = matches!(ext, ".docm" | ".xlsm" | ".pptm");
     let mut macro_flagged = false;
+    let mut nested_indices: Vec<(usize, String, String)> = Vec::new();
+    let mut nested_inner_hits = 0usize;
 
     for i in 0..len {
         let Ok(entry) = archive.by_index(i) else {
@@ -270,18 +535,59 @@ pub fn inspect_zip_deep(path: &Path, fname: &str, ext: &str, level: &str) -> (bo
         if entry.encrypted() {
             encrypted = true;
         }
-        total_unc = total_unc.saturating_add(entry.size());
+        let unc_sz = entry.size();
+        total_unc = total_unc.saturating_add(unc_sz);
         total_comp = total_comp.saturating_add(entry.compressed_size().max(1));
         let Ok(raw_ename) = entry.name() else {
             continue;
         };
         let ename = raw_ename.replace('\\', "/");
         let elow = ename.to_ascii_lowercase();
+        let inner_name = Path::new(&ename)
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| ename.clone());
         if elow == "androidmanifest.xml" {
             has_manifest = true;
         }
         if elow == "classes.dex" {
             has_dex = true;
+        }
+        if depth > 1 && nested_inner_hits < 8 {
+            let is_abs = ename.starts_with('/')
+                || (ename.len() >= 2 && ename.as_bytes()[1] == b':' && ename.as_bytes()[0].is_ascii_alphabetic())
+                || ename.split('/').any(|s| s == "..");
+            if is_abs {
+                hits.push(DeepHit {
+                    file: format!("{fname}!/{inner_name}"),
+                    severity: "high",
+                    category: "archive",
+                    reason: format!("Nested archive contains unsafe path entry ({ename})"),
+                });
+                nested_inner_hits += 1;
+            } else if elow.ends_with("/classes.dex") || elow == "classes.dex" || elow.ends_with(".dex") || elow.ends_with(".odex") {
+                hits.push(DeepHit {
+                    file: format!("{fname}!/{inner_name}"),
+                    severity: "high",
+                    category: "archive",
+                    reason: format!("Nested archive contains Android Dalvik bytecode ({inner_name})"),
+                });
+                nested_inner_hits += 1;
+            } else if [".exe", ".scr", ".lnk", ".bat", ".cmd", ".ps1", ".vbs", ".hta", ".apk", ".msi", ".pif", ".dll"]
+                .iter()
+                .any(|x| elow.ends_with(x))
+            {
+                let high_inner = [".exe", ".scr", ".lnk", ".bat", ".cmd", ".ps1", ".vbs", ".hta", ".apk", ".pif"]
+                    .iter()
+                    .any(|x| elow.ends_with(x));
+                hits.push(DeepHit {
+                    file: format!("{fname}!/{inner_name}"),
+                    severity: if strict || high_inner { "high" } else { "medium" },
+                    category: "archive",
+                    reason: format!("Inside nested archive ({inner_name}): executable or script"),
+                });
+                nested_inner_hits += 1;
+            }
         }
         if !macro_flagged && (elow.ends_with("vbaproject.bin") || elow.contains("xl/macrosheets/")) {
             macro_flagged = true;
@@ -306,6 +612,15 @@ pub fn inspect_zip_deep(path: &Path, fname: &str, ext: &str, level: &str) -> (bo
                 category: "macro",
                 reason: "Office document contains an embedded executable object".to_string(),
             });
+        }
+        if depth < MAX_ARCHIVE_DEPTH && !entry.encrypted() && unc_sz > 0 && unc_sz <= 8 * 1024 * 1024 {
+            let nested_ext = [".zip", ".apk", ".apks", ".xapk", ".jar", ".cbz"]
+                .iter()
+                .find(|x| elow.ends_with(*x))
+                .copied();
+            if let Some(nx) = nested_ext {
+                nested_indices.push((i, inner_name, nx.to_string()));
+            }
         }
     }
 
@@ -398,6 +713,47 @@ pub fn inspect_zip_deep(path: &Path, fname: &str, ext: &str, level: &str) -> (bo
                     }
                 }
             }
+        }
+    }
+
+    for (idx, inner_name, inner_ext) in nested_indices {
+        if *nested_budget == 0 {
+            break;
+        }
+        let max_take = (*nested_budget).min(8 * 1024 * 1024);
+        let Ok(entry) = archive.by_index(idx) else {
+            continue;
+        };
+        let mut raw_nested = Vec::new();
+        if entry.take(max_take.saturating_add(1)).read_to_end(&mut raw_nested).is_err() {
+            continue;
+        }
+        if raw_nested.len() as u64 > max_take {
+            continue;
+        }
+        *nested_budget = nested_budget.saturating_sub(raw_nested.len() as u64);
+        if let Ok(mut nested_arc) = ZipArchive::new(std::io::Cursor::new(raw_nested)) {
+            let sub_label = format!("{fname}!/{inner_name}");
+            let (sub_enc, sub_hits) = inspect_zip_archive_recursive(
+                &mut nested_arc,
+                &sub_label,
+                &inner_ext,
+                level,
+                depth + 1,
+                nested_budget,
+            );
+            if sub_enc {
+                encrypted = true;
+                if strict {
+                    hits.push(DeepHit {
+                        file: sub_label,
+                        severity: "high",
+                        category: "archive",
+                        reason: "Password-protected nested ZIP archive detected (Strict mode)".to_string(),
+                    });
+                }
+            }
+            hits.extend(sub_hits);
         }
     }
 
@@ -542,17 +898,18 @@ pub fn inspect_script_bytes(data: &[u8], fname: &str) -> Vec<DeepHit> {
     Vec::new()
 }
 
-pub fn inspect_tar_headers(path: &Path, fname: &str) -> Vec<DeepHit> {
+const MAX_TAR_STREAM_BYTES: u64 = 32 * 1024 * 1024;
+
+fn inspect_tar_stream<R: Read>(mut reader: R, fname: &str) -> Vec<DeepHit> {
     let mut hits = Vec::new();
-    let Ok(mut fh) = File::open(path) else {
-        return hits;
-    };
     let mut hdr = [0u8; 512];
     let mut seen = 0usize;
-    while seen < MAX_ARCHIVE_ENTRIES && hits.len() < 10 {
-        if fh.read_exact(&mut hdr).is_err() {
+    let mut consumed = 0u64;
+    while seen < MAX_ARCHIVE_ENTRIES && hits.len() < 10 && consumed < MAX_TAR_STREAM_BYTES {
+        if reader.read_exact(&mut hdr).is_err() {
             break;
         }
+        consumed = consumed.saturating_add(512);
         if hdr.iter().all(|&b| b == 0) {
             break;
         }
@@ -574,23 +931,234 @@ pub fn inspect_tar_headers(path: &Path, fname: &str) -> Vec<DeepHit> {
             });
         } else {
             let low = norm.to_ascii_lowercase();
-            if [".exe", ".scr", ".lnk", ".bat", ".cmd", ".ps1", ".vbs", ".hta", ".apk"].iter().any(|x| low.ends_with(x)) {
+            if [".exe", ".scr", ".lnk", ".bat", ".cmd", ".ps1", ".vbs", ".hta", ".apk", ".msi", ".pif", ".dll"]
+                .iter()
+                .any(|x| low.ends_with(x))
+            {
                 let bn = Path::new(norm).file_name().unwrap_or_default().to_string_lossy().to_string();
+                let high_ext = [".exe", ".scr", ".lnk", ".bat", ".cmd", ".ps1", ".vbs", ".hta", ".apk", ".pif"]
+                    .iter()
+                    .any(|x| low.ends_with(x));
                 hits.push(DeepHit {
                     file: format!("{fname}!/{bn}"),
-                    severity: "medium",
+                    severity: if high_ext { "high" } else { "medium" },
                     category: "archive",
                     reason: format!("TAR archive contains executable or script ({bn})"),
                 });
             }
         }
-        let padded = ((size + 511) / 512) * 512;
-        if fh.seek(SeekFrom::Current(padded as i64)).is_err() {
-            break;
+        let padded = ((size.saturating_add(511)) / 512).saturating_mul(512);
+        if padded > 0 {
+            if consumed.saturating_add(padded) > MAX_TAR_STREAM_BYTES {
+                break;
+            }
+            if std::io::copy(&mut (&mut reader).take(padded), &mut std::io::sink()).unwrap_or(0) < padded {
+                break;
+            }
+            consumed = consumed.saturating_add(padded);
         }
         seen += 1;
     }
     hits
+}
+
+pub fn inspect_tar_headers(path: &Path, fname: &str) -> Vec<DeepHit> {
+    let Ok(mut fh) = File::open(path) else {
+        return Vec::new();
+    };
+    let mut magic = [0u8; 6];
+    let n = fh.read(&mut magic).unwrap_or(0);
+    if fh.seek(SeekFrom::Start(0)).is_err() {
+        return Vec::new();
+    }
+    let head = &magic[..n];
+    let low = fname.to_ascii_lowercase();
+    let bounded = fh.take(MAX_TAR_STREAM_BYTES);
+    if head.starts_with(&[0x1f, 0x8b]) || low.ends_with(".tgz") || low.ends_with(".tar.gz") || low.ends_with(".gz") {
+        inspect_tar_stream(flate2::read::GzDecoder::new(bounded), fname)
+    } else if head.starts_with(b"BZh") || low.ends_with(".tbz2") || low.ends_with(".tar.bz2") || low.ends_with(".bz2") {
+        inspect_tar_stream(bzip2_rs::DecoderReader::new(bounded), fname)
+    } else if head.starts_with(&[0xfd, b'7', b'z', b'X', b'Z', 0x00]) || low.ends_with(".txz") || low.ends_with(".tar.xz") || low.ends_with(".xz") {
+        inspect_tar_stream(lzma_rust2::XzReader::new_mem_limit(bounded, false, 64 * 1024), fname)
+    } else {
+        inspect_tar_stream(std::io::BufReader::new(bounded), fname)
+    }
+}
+
+fn read_vint(buf: &[u8], mut pos: usize) -> (u64, usize) {
+    let mut val = 0u64;
+    let mut shift = 0u32;
+    let limit = buf.len().min(pos.saturating_add(10));
+    while pos < limit {
+        let b = buf[pos];
+        pos += 1;
+        val |= ((b & 0x7F) as u64) << shift;
+        if (b & 0x80) == 0 {
+            return (val, pos);
+        }
+        shift += 7;
+    }
+    (val, pos)
+}
+
+pub fn inspect_raw_archive_peek(path: &Path, data: &[u8], fname: &str) -> (bool, Vec<DeepHit>) {
+    let mut hits = Vec::new();
+    let mut encrypted = false;
+    let mut extra_text = String::new();
+
+    if data.starts_with(b"Rar!\x1a\x07\x01\x00") {
+        // RAR5 format
+        let mut pos = 8usize;
+        for _ in 0..64 {
+            if pos + 6 > data.len() {
+                break;
+            }
+            pos += 4; // CRC32
+            let (hdr_sz, next_p) = read_vint(data, pos);
+            pos = next_p;
+            let Ok(hdr_sz_usize) = usize::try_from(hdr_sz) else {
+                break;
+            };
+            if hdr_sz_usize == 0 || pos.saturating_add(hdr_sz_usize) > data.len() {
+                break;
+            }
+            let hdr_end = pos + hdr_sz_usize;
+            let (hdr_type, cur1) = read_vint(data, pos);
+            let (hdr_flags, cur2) = read_vint(data, cur1);
+            let mut cur = cur2;
+            if hdr_type == 4 {
+                encrypted = true;
+                break;
+            }
+            let mut extra_sz = 0usize;
+            let mut data_sz = 0usize;
+            if (hdr_flags & 0x0001) != 0 {
+                let (es, c) = read_vint(data, cur);
+                extra_sz = usize::try_from(es).unwrap_or(0);
+                cur = c;
+            }
+            if (hdr_flags & 0x0002) != 0 {
+                let (ds, _) = read_vint(data, cur);
+                data_sz = usize::try_from(ds).unwrap_or(usize::MAX);
+            }
+            if hdr_type == 2 && extra_sz > 0 && extra_sz <= hdr_end.saturating_sub(cur) {
+                let mut ex_pos = hdr_end - extra_sz;
+                while ex_pos < hdr_end {
+                    let (rec_sz, nx) = read_vint(data, ex_pos);
+                    let Ok(rsz) = usize::try_from(rec_sz) else {
+                        break;
+                    };
+                    if rsz == 0 || nx.saturating_add(rsz) > hdr_end {
+                        break;
+                    }
+                    let (rec_type, _) = read_vint(data, nx);
+                    if rec_type == 0x01 {
+                        encrypted = true;
+                        break;
+                    }
+                    ex_pos = nx + rsz;
+                }
+            }
+            let Some(next_blk) = hdr_end.checked_add(data_sz) else {
+                break;
+            };
+            if next_blk <= pos || next_blk > data.len() {
+                break;
+            }
+            pos = next_blk;
+        }
+    } else if data.starts_with(b"Rar!\x1a\x07\x00") {
+        // RAR4 format
+        let mut pos = 7usize;
+        for _ in 0..64 {
+            if pos + 7 > data.len() {
+                break;
+            }
+            let head_type = data[pos + 2];
+            let head_flags = read_u16_le(data, pos + 3).unwrap_or(0);
+            let head_size = read_u16_le(data, pos + 5).unwrap_or(0) as usize;
+            if head_size < 7 || pos + head_size > data.len() {
+                break;
+            }
+            if head_type == 0x73 && (head_flags & 0x0080) != 0 {
+                encrypted = true;
+                break;
+            }
+            if head_type == 0x74 && (head_flags & 0x0004) != 0 {
+                encrypted = true;
+                break;
+            }
+            let add_sz = if ((head_flags & 0x8000) != 0 || head_type == 0x74) && pos + 11 <= data.len() {
+                read_u32_le(data, pos + 7).unwrap_or(0) as usize
+            } else {
+                0
+            };
+            let Some(nxt) = pos.checked_add(head_size).and_then(|v| v.checked_add(add_sz)) else {
+                break;
+            };
+            if nxt <= pos || nxt > data.len() {
+                break;
+            }
+            pos = nxt;
+        }
+    } else if data.starts_with(b"7z\xbc\xaf\x27\x1c") && data.len() >= 32 {
+        let rel_off = read_u64_le(data, 12).unwrap_or(0);
+        let next_sz = read_u64_le(data, 20).unwrap_or(0);
+        if next_sz > 0 && next_sz <= 1024 * 1024 {
+            if let Some(next_off) = 32u64.checked_add(rel_off) {
+                let mut hdr_buf = Vec::new();
+                if let Some(end_u) = next_off.checked_add(next_sz).and_then(|v| usize::try_from(v).ok()) {
+                    if end_u <= data.len() {
+                        hdr_buf.extend_from_slice(&data[next_off as usize..end_u]);
+                    }
+                }
+                if hdr_buf.is_empty() {
+                    if let Ok(meta) = std::fs::symlink_metadata(path) {
+                        if next_off.saturating_add(next_sz) <= meta.len() {
+                            if let Ok(mut fh) = File::open(path) {
+                                if fh.seek(SeekFrom::Start(next_off)).is_ok() {
+                                    let _ = fh.take(next_sz).read_to_end(&mut hdr_buf);
+                                }
+                            }
+                        }
+                    }
+                }
+                if !hdr_buf.is_empty() {
+                    if contains_bytes(&hdr_buf, b"\x06\xf1\x07\x01") {
+                        encrypted = true;
+                    }
+                    if hdr_buf[0] == 0x01 {
+                        extra_text = decode_utf16le_lossy(&hdr_buf);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut scan_str = String::from_utf8_lossy(&data[..data.len().min(512 * 1024)]).to_string();
+    if !extra_text.is_empty() {
+        scan_str.push('\n');
+        scan_str.push_str(&extra_text);
+    }
+    if let Ok(re) = regex::Regex::new(r"(?i)\b[A-Za-z0-9 _.\-]{1,64}\.(?:exe|scr|lnk|bat|cmd|ps1|vbs|hta|apk|dex)\b") {
+        let mut seen = std::collections::HashSet::new();
+        for m in re.find_iter(&scan_str) {
+            let hit = m.as_str().to_string();
+            if seen.insert(hit.to_ascii_lowercase()) {
+                hits.push(DeepHit {
+                    file: format!("{fname}!/{hit}"),
+                    severity: "medium",
+                    category: "archive",
+                    reason: format!("Archive header references executable file ({hit})"),
+                });
+                if hits.len() >= 5 {
+                    break;
+                }
+            }
+        }
+    }
+
+    (encrypted, hits)
 }
 
 pub fn check_readme_password_bait(targets: &[std::path::PathBuf], has_encrypted_archive: bool) -> Vec<DeepHit> {
@@ -688,4 +1256,172 @@ pub fn build_summary_text(risk: &str, level: &str, findings_count: usize, files_
         "low" => format!("Minor notes only across {files_scanned} file(s) under {lvl} protection{tail}."),
         _ => format!("No threats found across {files_scanned} file(s) with {lvl} offline protection{tail}."),
     }
+}
+
+pub fn quarantine_threat_files(
+    targets: &[std::path::PathBuf],
+    state_dir: &Path,
+    flagged_files: &[String],
+    reason: &str,
+) -> Option<String> {
+    if targets.is_empty() {
+        return None;
+    }
+    let q_root = state_dir.join("quarantine");
+    if std::fs::create_dir_all(&q_root).is_err() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&q_root, std::fs::Permissions::from_mode(0o700));
+    }
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let rand_hex: String = uuid::Uuid::new_v4().to_string().chars().take(8).collect();
+    let entry_dir = q_root.join(format!("{ts}_{rand_hex}"));
+    if std::fs::create_dir_all(&entry_dir).is_err() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&entry_dir, std::fs::Permissions::from_mode(0o700));
+    }
+
+    let flagged_basenames: std::collections::HashSet<String> = flagged_files
+        .iter()
+        .map(|f| {
+            let head = f.split("!/").next().unwrap_or(f.as_str());
+            Path::new(head)
+                .file_name()
+                .map(|s| s.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_default()
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let mut to_move: Vec<&std::path::PathBuf> = if !flagged_basenames.is_empty() {
+        targets
+            .iter()
+            .filter(|p| {
+                p.file_name()
+                    .map(|s| flagged_basenames.contains(&s.to_string_lossy().to_ascii_lowercase()))
+                    .unwrap_or(false)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if to_move.is_empty() {
+        to_move = targets.iter().take(100).collect();
+    }
+
+    let mut moved_entries = Vec::new();
+    for (idx, src) in to_move.into_iter().take(100).enumerate() {
+        let Ok(meta) = std::fs::symlink_metadata(src) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            continue;
+        }
+        let clean: String = src
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| format!("file_{idx}"))
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' })
+            .collect();
+        let dst = entry_dir.join(format!("{idx:02}_{clean}.quarantined"));
+        let moved_ok = if std::fs::rename(src, &dst).is_ok() {
+            true
+        } else if std::fs::copy(src, &dst).is_ok() {
+            let _ = std::fs::remove_file(src);
+            true
+        } else {
+            false
+        };
+        if moved_ok {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o600));
+            }
+            moved_entries.push(serde_json::json!({
+                "original": src.to_string_lossy(),
+                "quarantined": dst.to_string_lossy(),
+            }));
+        }
+    }
+
+    if moved_entries.is_empty() {
+        let _ = std::fs::remove_dir(&entry_dir);
+        return None;
+    }
+
+    let manifest = serde_json::json!({
+        "reason": reason.chars().take(300).collect::<String>(),
+        "timestamp": ts,
+        "files": moved_entries,
+    });
+    if let Ok(raw) = serde_json::to_vec_pretty(&manifest) {
+        let mpath = entry_dir.join("quarantine_manifest.json");
+        let _ = std::fs::write(&mpath, raw);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&mpath, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+    Some(entry_dir.to_string_lossy().to_string())
+}
+
+pub fn quarantine_path(
+    target: &Path,
+    state_dir: &Path,
+    flagged_files: &[String],
+    reason: &str,
+) -> Option<String> {
+    let Ok(meta) = std::fs::symlink_metadata(target) else {
+        return None;
+    };
+    if meta.file_type().is_symlink() {
+        return None;
+    }
+    if meta.is_file() {
+        return quarantine_threat_files(&[target.to_path_buf()], state_dir, flagged_files, reason);
+    }
+    if !meta.is_dir() {
+        return None;
+    }
+    let mut files = Vec::new();
+    let mut stack = vec![target.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if files.len() >= 1000 {
+            break;
+        }
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for ent in rd.flatten() {
+            let p = ent.path();
+            let Ok(m) = std::fs::symlink_metadata(&p) else {
+                continue;
+            };
+            if m.file_type().is_symlink() {
+                continue;
+            }
+            if m.is_dir() {
+                stack.push(p);
+            } else if m.is_file() {
+                files.push(p);
+                if files.len() >= 1000 {
+                    break;
+                }
+            }
+        }
+    }
+    quarantine_threat_files(&files, state_dir, flagged_files, reason)
 }

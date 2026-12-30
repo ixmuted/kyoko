@@ -224,7 +224,7 @@ Web/Desktop and Android also keep an unencrypted settings export option (**Copy 
 
 - **ISP or swarm IP visibility without a VPN/proxy.** BitTorrent peers and trackers must exchange IP addresses to transfer data. Anonymous mode reduces client fingerprinting, **not** your visible IP address.
 - **Weak passphrases on backup vaults.** A 12-character dictionary word is still easier to brute-force than a 4-word random passphrase. Use a unique, high-entropy passphrase.
-- **Malware inside files you explicitly choose to execute.** Malware Guard flags risky files and blocks direct launching of executables on Android, but cannot guarantee that every file or archive you extract and run on your OS is benign.
+- **Malware inside files you download or execute.** Malware Guard and automated security scans (offline heuristic/structural checks, local AV, and optional hash lookups) are best-effort checks only and are **not 100% accurate**. They can miss novel or obfuscated payloads or raise false positives, and cannot guarantee that any file or archive is benign.
 - **A compromised operating system or rooted device.** Malware running with root or your user account's privileges can inspect runtime memory and unlocked Keystore/DPAPI sessions.
 - **Third-party search indexers or RSS hosts.** Queries sent to public indexers or feeds you add are visible to those services (unless routed through your proxy/Tor).
 

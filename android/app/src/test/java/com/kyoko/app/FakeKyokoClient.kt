@@ -378,6 +378,8 @@ class FakeKyokoClient(
     override suspend fun clearDownloadedFiles() = ActionOutcome(ok = true, message = "Cleared stored files")
     override suspend fun deleteAllUserData() = ActionOutcome(ok = true, message = "Deleted all user data")
     override suspend fun panicWipe() = ActionOutcome(ok = true, message = "Wiped traces")
+    override suspend fun verifyThreatApiKey(provider: String, apiKey: String) =
+        ActionOutcome(ok = true, message = "Verified")
     override suspend fun generateQr(text: String) = QrMatrixUi(size = 0, modules = emptyList())
     override suspend fun shutdown() {}
 }

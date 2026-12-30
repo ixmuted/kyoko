@@ -30,7 +30,10 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
         val snap = if (app?.isClientInitialized == true) app.client.snapshot.value else null
         for (id in appWidgetIds) {
             val cfg = WidgetPrefs.load(context, id)
-            runCatching { appWidgetManager.updateAppWidget(id, buildViews(context, snap, cfg)) }
+            val minWidthDp = runCatching {
+                appWidgetManager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+            }.getOrDefault(0)
+            runCatching { appWidgetManager.updateAppWidget(id, buildViews(context, snap, cfg, minWidthDp)) }
         }
     }
 
@@ -57,8 +60,8 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
 
     companion object {
         private const val MAX_ROWS = 3
-        private const val MAX_TITLE_WORDS = 4
-        private const val MAX_TITLE_CHARS = 24
+        private const val MAX_TITLE_WORDS = 5
+        private const val MAX_TITLE_CHARS = 28
         private val RELEASE_TAG_RE = Regex("(?i)\\b(S\\d{1,2}E\\d{1,2}|\\d{3,4}p|WEB[-.]?DL|BluRay|HEVC|x264|x265|AAC|FLAC|HDR|10bit|REPACK|PROPER)\\b")
         private val signatureLock = Any()
         private val lastSignatures = mutableMapOf<Int, String>()
@@ -86,10 +89,13 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
             val app = context.applicationContext as? KyokoApplication
             val snap = if (app?.isClientInitialized == true) app.client.snapshot.value else null
             val cfg = WidgetPrefs.load(context, appWidgetId)
+            val minWidthDp = runCatching {
+                manager.getAppWidgetOptions(appWidgetId).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+            }.getOrDefault(0)
             val active = activeDownloads(snap)
-            val sig = buildSignature(context, snap, active, cfg)
+            val sig = buildSignature(context, snap, active, cfg, minWidthDp)
             synchronized(signatureLock) {
-                val ok = runCatching { manager.updateAppWidget(appWidgetId, buildViews(context, snap, cfg)) }.isSuccess
+                val ok = runCatching { manager.updateAppWidget(appWidgetId, buildViews(context, snap, cfg, minWidthDp)) }.isSuccess
                 if (ok) {
                     lastSignatures[appWidgetId] = sig
                 }
@@ -105,9 +111,12 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
             synchronized(signatureLock) {
                 for (id in ids) {
                     val cfg = WidgetPrefs.load(context, id)
-                    val sig = buildSignature(context, snapshot, active, cfg)
+                    val minWidthDp = runCatching {
+                        manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+                    }.getOrDefault(0)
+                    val sig = buildSignature(context, snapshot, active, cfg, minWidthDp)
                     if (!force && sig == lastSignatures[id]) continue
-                    val ok = runCatching { manager.updateAppWidget(id, buildViews(context, snapshot, cfg)) }.isSuccess
+                    val ok = runCatching { manager.updateAppWidget(id, buildViews(context, snapshot, cfg, minWidthDp)) }.isSuccess
                     if (ok) {
                         lastSignatures[id] = sig
                     }
@@ -120,6 +129,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
             snapshot: EngineSnapshotUi?,
             active: List<JobUi>,
             cfg: WidgetConfig,
+            minWidthDp: Int = 0,
         ): String {
             val isDark = cfg.resolveIsDark(context)
             val redact = snapshot?.settings?.ephemeralMode == true
@@ -130,6 +140,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                     .append(':').append(if (redact) "anon" else "show")
                     .append(':').append(active.size)
                     .append(':').append(isOffline(context))
+                    .append(':').append(minWidthDp)
                 active.take(MAX_ROWS).forEach { j ->
                     val label = if (redact) "Active download" else shortTitle(j.name.ifBlank { j.infoHash })
                     append('|').append(j.id).append(':').append(label).append(':')
@@ -168,6 +179,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
             context: Context,
             snapshot: EngineSnapshotUi?,
             cfg: WidgetConfig,
+            minWidthDp: Int = 0,
         ): RemoteViews {
             val rv = RemoteViews(context.packageName, R.layout.widget_kyoko_downloads)
             val isDark = cfg.resolveIsDark(context)
@@ -288,6 +300,32 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                     ),
                 )
 
+                val metaText = if (state == "downloading") {
+                    "$pctInt%"
+                } else {
+                    "$pctInt% · ${Formatters.stateBadgeLabel(state)}"
+                }
+                val metaBitmap = wt.draw(
+                    text = metaText,
+                    face = wt.muted,
+                    sizeSp = 13f,
+                    color = statusCoral,
+                    maxWidthPx = dp(context, 115f),
+                    truncate = TextUtils.TruncateAt.END,
+                    shadowColor = shadowColor,
+                )
+                rv.setImageViewBitmap(row.metaImg, metaBitmap)
+
+                val baseNameDp = if (state == "downloading") 242f else 220f
+                val effectiveMaxPx = when {
+                    minWidthDp in 1..220 -> (dp(context, minWidthDp.toFloat()) - dp(context, 86f) - metaBitmap.width)
+                        .coerceAtLeast(dp(context, 110f))
+                    minWidthDp >= 350 -> maxOf(
+                        dp(context, baseNameDp),
+                        dp(context, minWidthDp.toFloat()) - dp(context, 92f) - metaBitmap.width,
+                    ).coerceAtMost(dp(context, 320f))
+                    else -> dp(context, baseNameDp)
+                }
                 val label = if (redact) "Active download" else shortTitle(job.name.ifBlank { job.infoHash })
                 rv.setImageViewBitmap(
                     row.nameImg,
@@ -296,25 +334,7 @@ class KyokoDownloadsWidgetProvider : AppWidgetProvider() {
                         face = wt.body,
                         sizeSp = 16.5f,
                         color = inkPrimary,
-                        maxWidthPx = dp(context, 195f),
-                        truncate = TextUtils.TruncateAt.END,
-                        shadowColor = shadowColor,
-                    ),
-                )
-
-                val metaText = if (state == "downloading") {
-                    "$pctInt%"
-                } else {
-                    "$pctInt% · ${Formatters.stateBadgeLabel(state)}"
-                }
-                rv.setImageViewBitmap(
-                    row.metaImg,
-                    wt.draw(
-                        text = metaText,
-                        face = wt.muted,
-                        sizeSp = 13f,
-                        color = statusCoral,
-                        maxWidthPx = dp(context, 115f),
+                        maxWidthPx = effectiveMaxPx,
                         truncate = TextUtils.TruncateAt.END,
                         shadowColor = shadowColor,
                     ),

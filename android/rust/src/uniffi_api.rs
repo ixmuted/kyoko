@@ -12,8 +12,7 @@ use crate::search::query::execute_search;
 use crate::search::SearchResponse;
 use crate::security::{
     build_e2ee_bundle_json, create_safe_zip, decrypt_e2ee_vault, encrypt_e2ee_vault,
-    parse_decrypted_vault_payload, scan_path_security, DecryptedVaultPayload, SecurityScanResult,
-    ZipBundleResult,
+    parse_decrypted_vault_payload, DecryptedVaultPayload, SecurityScanResult, ZipBundleResult,
 };
 use crate::torrent::{build_torrent_from_path, TorrentBuildResult};
 use crate::uniffi_helpers::{check_search_rate_limit, is_path_within_roots, safe_download_roots};
@@ -312,69 +311,28 @@ impl KyokoCore {
                 signature_short: String::new(),
             };
         }
-        let mut res = crate::security::scan_path_security_level(
+        let (mut res, candidate_digests) = crate::security::scan_path_security_full(
             &target,
-            "",
+            &cfg.blocked_extensions,
             cfg.malware_magic_scan,
+            cfg.deep_content_scan,
             &cfg.security_protection_level,
             true,
         );
-        // Advanced opt-in hash-only lookup (off by default, disabled in anonymous/kill-switch mode).
+        // Advanced opt-in hash-only lookup across priority candidate files (off by default, disabled in anonymous/kill-switch mode).
         if res.ok
             && cfg.online_hash_reputation
             && !cfg.anonymous_mode
             && !cfg.privacy_kill_switch
-            && !res.sha256.is_empty()
+            && !candidate_digests.is_empty()
         {
-            let sha256 = res.sha256.clone();
             let vt_key = cfg.virustotal_api_key.trim().to_string();
             let mb_key = cfg.malwarebazaar_api_key.trim().to_string();
-            let proxy_url = if !cfg.proxy_url.trim().is_empty() {
-                cfg.proxy_url.trim().to_string()
-            } else {
-                cfg.tor_socks5_proxy.trim().to_string()
-            };
+            let proxy_url = cfg.effective_proxy_url();
             let (rep_engines, rep_hits) = self.engine.runtime.block_on(async move {
-                lookup_hash_reputation_async(&sha256, &vt_key, &mb_key, &proxy_url).await
+                lookup_hashes_reputation_async(&candidate_digests, &vt_key, &mb_key, &proxy_url).await
             });
-            res.engines_used.extend(rep_engines);
-            res.checks_run.push("Online hash lookup".to_string());
-            let mut risk_rank = match res.risk.as_str() {
-                "high" => 3,
-                "medium" => 2,
-                "low" => 1,
-                _ => 0,
-            };
-            for hit in rep_hits {
-                let r = match hit.severity.as_str() {
-                    "high" => 3,
-                    "medium" => 2,
-                    "low" => 1,
-                    _ => 0,
-                };
-                if r > risk_rank {
-                    risk_rank = r;
-                    res.risk = hit.severity.clone();
-                }
-                res.total_findings = res.total_findings.saturating_add(1);
-                if res.findings.len() < 200 {
-                    res.findings.push(hit);
-                }
-            }
-            res.safe = risk_rank == 0;
-            let pairs: Vec<(&str, &str)> = res
-                .findings
-                .iter()
-                .map(|f| (f.severity.as_str(), f.category.as_str()))
-                .collect();
-            res.risk_score = crate::security::deep_inspect::compute_risk_score(&pairs);
-            res.summary = crate::security::deep_inspect::build_summary_text(
-                &res.risk,
-                &res.protection_level,
-                res.total_findings as usize,
-                res.files_scanned as usize,
-                res.truncated,
-            );
+            merge_reputation_into_result(&mut res, rep_engines, rep_hits);
         }
         if res.ok && res.risk == "high" {
             let reason = res
@@ -382,6 +340,12 @@ impl KyokoCore {
                 .first()
                 .map(|f| f.reason.clone())
                 .unwrap_or_else(|| "High-risk threat detected by manual scan".to_string());
+            let flagged_files: Vec<String> = res
+                .findings
+                .iter()
+                .map(|f| f.file.clone())
+                .filter(|s| !s.is_empty())
+                .collect();
             let rq_opt = self
                 .engine
                 .jobs
@@ -394,17 +358,46 @@ impl KyokoCore {
                     let _ = self.engine.runtime.block_on(sess.pause(&h));
                 }
             }
+            let q_dir = if cfg.malware_guard {
+                crate::security::deep_inspect::quarantine_path(
+                    &target,
+                    &self.engine.state_dir,
+                    &flagged_files,
+                    &reason,
+                )
+            } else {
+                None
+            };
             if let Some(jm) = self.engine.jobs.write().iter_mut().find(|j| j.id == job_id) {
                 jm.malware_detected = true;
                 jm.malware_reason = reason.clone();
                 jm.user_paused = true;
-                jm.last_note = format!("Malware detected: {reason}");
+                jm.last_note = if q_dir.is_some() {
+                    format!("Malware quarantined: {reason}")
+                } else {
+                    format!("Malware detected: {reason}")
+                };
             }
             self.engine.persist_queue();
             self.engine
                 .log("err", &format!("Manual scan flagged transfer: {reason}"));
         }
         res
+    }
+
+    pub fn verify_threat_api_key(&self, provider: String, api_key: String) -> ActionResult {
+        let cfg = self.engine.settings.read().clone();
+        let proxy_url = cfg.effective_proxy_url();
+        let fail_closed = (cfg.privacy_kill_switch || cfg.anonymous_mode || cfg.privacy_mask_ip)
+            && proxy_url.trim().is_empty();
+        if fail_closed {
+            return ActionResult::fail(
+                "Proxy/Tor or Kill Switch requires a configured proxy before verifying external threat API keys.",
+            );
+        }
+        self.engine.runtime.block_on(async move {
+            verify_threat_api_key_async(&provider, &api_key, &proxy_url).await
+        })
     }
 
     pub fn zip_paths(&self, paths: Vec<String>, archive_name: String) -> ZipBundleResult {
@@ -1393,6 +1386,173 @@ fn prune_orphan_manifests(engine: &KyokoEngine, candidate_hashes: &[String]) {
                 let _ = std::fs::remove_file(&real);
             }
         }
+    }
+}
+
+pub(crate) fn merge_reputation_into_result(
+    res: &mut SecurityScanResult,
+    rep_engines: Vec<String>,
+    rep_hits: Vec<crate::security::SecurityFinding>,
+) {
+    let mut seen_eng: std::collections::HashSet<String> = res.engines_used.iter().cloned().collect();
+    let had_engines = !rep_engines.is_empty();
+    for eng in rep_engines {
+        if seen_eng.insert(eng.clone()) {
+            res.engines_used.push(eng);
+        }
+    }
+    if had_engines && !res.checks_run.iter().any(|c| c == "Online hash lookup") {
+        res.checks_run.push("Online hash lookup".to_string());
+    }
+    let mut risk_rank = match res.risk.as_str() {
+        "high" => 3,
+        "medium" => 2,
+        "low" => 1,
+        _ => 0,
+    };
+    for hit in rep_hits {
+        let r = match hit.severity.as_str() {
+            "high" => 3,
+            "medium" => 2,
+            "low" => 1,
+            _ => 0,
+        };
+        if r > risk_rank {
+            risk_rank = r;
+            res.risk = hit.severity.clone();
+        }
+        res.total_findings = res.total_findings.saturating_add(1);
+        if res.findings.len() < 200 {
+            res.findings.push(hit);
+        }
+    }
+    res.safe = risk_rank == 0;
+    let pairs: Vec<(&str, &str)> = res
+        .findings
+        .iter()
+        .map(|f| (f.severity.as_str(), f.category.as_str()))
+        .collect();
+    res.risk_score = crate::security::deep_inspect::compute_risk_score(&pairs);
+    res.summary = crate::security::deep_inspect::build_summary_text(
+        &res.risk,
+        &res.protection_level,
+        res.total_findings as usize,
+        res.files_scanned as usize,
+        res.truncated,
+    );
+}
+
+pub(crate) async fn lookup_hashes_reputation_async(
+    digests: &[(String, String)],
+    vt_key: &str,
+    mb_key: &str,
+    proxy_url: &str,
+) -> (Vec<String>, Vec<crate::security::SecurityFinding>) {
+    let mut all_engines = Vec::new();
+    let mut seen_engines = std::collections::HashSet::new();
+    let mut all_hits = Vec::new();
+    for (cand_name, dig) in digests.iter().take(16) {
+        let (engs, hits) = lookup_hash_reputation_async(dig, vt_key, mb_key, proxy_url).await;
+        for e in engs {
+            if seen_engines.insert(e.clone()) {
+                all_engines.push(e);
+            }
+        }
+        for mut h in hits {
+            if digests.len() > 1 && !cand_name.is_empty() && matches!(h.severity.as_str(), "high" | "medium") {
+                h.file = cand_name.clone();
+            }
+            all_hits.push(h);
+        }
+    }
+    (all_engines, all_hits)
+}
+
+async fn verify_threat_api_key_async(
+    provider: &str,
+    api_key: &str,
+    proxy_url: &str,
+) -> ActionResult {
+    const PROBE_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    let prov = provider.trim().to_ascii_lowercase();
+    let key = api_key.trim();
+    if key.is_empty() {
+        return ActionResult::success("Key cleared");
+    }
+    if key.len() > 256 || key.bytes().any(|b| !(33..=126).contains(&b)) {
+        return ActionResult::fail("Invalid API key format (no spaces or control characters).");
+    }
+    let mut builder = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .user_agent("KYOKO-Security/1.4");
+    if !proxy_url.trim().is_empty() {
+        let Ok(px) = reqwest::Proxy::all(proxy_url.trim()) else {
+            return ActionResult::fail("Invalid configured proxy URL — verification blocked.");
+        };
+        builder = builder.proxy(px);
+    }
+    let Ok(client) = builder.build() else {
+        return ActionResult::fail("Failed to initialize HTTP client for verification.");
+    };
+
+    if matches!(prov.as_str(), "virustotal" | "virustotal_api_key" | "vt") {
+        if key.len() < 32 {
+            return ActionResult::fail("VirusTotal API key format looks invalid (expected 64-char hex key).");
+        }
+        match client
+            .get(format!("https://www.virustotal.com/api/v3/files/{PROBE_SHA256}"))
+            .header("x-apikey", key)
+            .header("Accept", "application/json")
+            .send()
+            .await
+        {
+            Ok(resp) => match resp.status().as_u16() {
+                200 | 404 => ActionResult::success("VirusTotal API key verified"),
+                429 => ActionResult::success("VirusTotal API key verified (rate-limited)"),
+                401 | 403 => ActionResult::fail("Invalid VirusTotal API key — rejected by VirusTotal."),
+                code => ActionResult::fail(format!("VirusTotal verification failed (HTTP {code}).")),
+            },
+            Err(_) => ActionResult::fail("Could not reach VirusTotal to verify the key."),
+        }
+    } else if matches!(prov.as_str(), "malwarebazaar" | "malwarebazaar_api_key" | "mb") {
+        if key.len() < 16 {
+            return ActionResult::fail("MalwareBazaar Auth-Key format looks invalid.");
+        }
+        match client
+            .post("https://mb-api.abuse.ch/api/v1/")
+            .header("Auth-Key", key)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header("Accept", "application/json")
+            .body(format!("query=get_info&hash={PROBE_SHA256}"))
+            .send()
+            .await
+        {
+            Ok(resp) => {
+                let status_code = resp.status().as_u16();
+                if status_code == 401 || status_code == 403 {
+                    return ActionResult::fail("Invalid MalwareBazaar Auth-Key — rejected by abuse.ch.");
+                }
+                let qst = resp
+                    .json::<serde_json::Value>()
+                    .await
+                    .ok()
+                    .and_then(|v| v.get("query_status").and_then(|s| s.as_str()).map(|s| s.to_ascii_lowercase()))
+                    .unwrap_or_default();
+                match qst.as_str() {
+                    "ok" | "hash_not_found" | "no_results" => ActionResult::success("MalwareBazaar Auth-Key verified"),
+                    "unknown_auth_key" | "invalid_auth_key" | "no_auth_key" | "user_blacklisted" => {
+                        ActionResult::fail("Invalid MalwareBazaar Auth-Key — rejected by abuse.ch.")
+                    }
+                    _ if (200..=299).contains(&status_code) && !qst.is_empty() => {
+                        ActionResult::success("MalwareBazaar Auth-Key verified")
+                    }
+                    _ => ActionResult::fail(format!("MalwareBazaar verification failed (HTTP {status_code}).")),
+                }
+            }
+            Err(_) => ActionResult::fail("Could not reach MalwareBazaar to verify the Auth-Key."),
+        }
+    } else {
+        ActionResult::fail("Unknown threat API provider.")
     }
 }
 

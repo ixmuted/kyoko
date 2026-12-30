@@ -58,6 +58,10 @@ impl Default for AutoCatRule {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(default)]
 pub struct AppSettings {
@@ -146,6 +150,10 @@ pub struct AppSettings {
     pub security_protection_level: String,
     pub malware_guard: bool,
     pub malware_magic_scan: bool,
+    #[serde(default = "default_true")]
+    pub deep_content_scan: bool,
+    #[serde(default)]
+    pub blocked_extensions: String,
     #[serde(default)]
     pub online_hash_reputation: bool,
     #[serde(default)]
@@ -240,6 +248,8 @@ impl Default for AppSettings {
             security_protection_level: "normal".to_string(),
             malware_guard: true,
             malware_magic_scan: true,
+            deep_content_scan: true,
+            blocked_extensions: String::new(),
             online_hash_reputation: false,
             virustotal_api_key: String::new(),
             malwarebazaar_api_key: String::new(),
@@ -385,7 +395,15 @@ impl AppSettings {
         } else if self.security_protection_level == "strict" {
             self.malware_guard = true;
             self.malware_magic_scan = true;
+            self.deep_content_scan = true;
         }
+        self.blocked_extensions = self
+            .blocked_extensions
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(500)
+            .collect();
         self.min_battery_percent = self.min_battery_percent.min(20);
         self.alt_dl_limit = sanitize_speed(&self.alt_dl_limit, "2M");
         self.alt_ul_limit = sanitize_speed(&self.alt_ul_limit, "512K");

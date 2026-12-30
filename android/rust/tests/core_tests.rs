@@ -196,6 +196,116 @@ fn test_seeding_existing_files_and_adding_trackers() {
     assert!(!core.add_trackers(file.id.clone(), extra.to_string()).ok);
     assert!(!core.add_trackers(file.id.clone(), "not-a-url".to_string()).ok);
 
+    let mut ks_cfg = core.snapshot().settings;
+    ks_cfg.privacy_kill_switch = true;
+    ks_cfg.proxy_url = String::new();
+    let _ = core.update_settings(ks_cfg, false);
+    let k_res = core.verify_threat_api_key("virustotal".to_string(), "a".repeat(64));
+    assert!(!k_res.ok, "Kill Switch without proxy must block threat API verification");
+
     core.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_compressed_tar_rar_nested_zip_and_quarantine() {
+    use kyoko_core::security::deep_inspect::{
+        compute_risk_score, inspect_pe_bytes, inspect_pe_file, inspect_raw_archive_peek,
+        inspect_tar_headers, inspect_zip_deep, quarantine_path,
+    };
+    use std::io::Write;
+
+    let dir = std::env::temp_dir().join(format!("kyoko_sec_hardening_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let state_dir = dir.join("state");
+    let dl_dir = dir.join("downloads");
+    fs::create_dir_all(&state_dir).unwrap();
+    fs::create_dir_all(&dl_dir).unwrap();
+
+    // 1. Gzip-compressed TAR (.tar.gz) with unsafe path traversal
+    let mut tar_raw = vec![0u8; 1024];
+    let name = b"../evil.exe";
+    tar_raw[..name.len()].copy_from_slice(name);
+    let sz = b"00000000000\0";
+    tar_raw[124..124 + sz.len()].copy_from_slice(sz);
+    tar_raw[257..262].copy_from_slice(b"ustar");
+    let tgz_path = dl_dir.join("bundle.tar.gz");
+    {
+        let f = fs::File::create(&tgz_path).unwrap();
+        let mut gz = flate2::write::GzEncoder::new(f, flate2::Compression::fast());
+        gz.write_all(&tar_raw).unwrap();
+        gz.finish().unwrap();
+    }
+    let tar_hits = inspect_tar_headers(&tgz_path, "bundle.tar.gz");
+    assert!(!tar_hits.is_empty(), "gzip tar must be inspected");
+
+    // 2. RAR5 encrypted header check
+    let mut rar5 = b"Rar!\x1a\x07\x01\x00".to_vec();
+    rar5.extend_from_slice(&[0, 0, 0, 0, 2, 4, 0]);
+    let rar_path = dl_dir.join("locked.rar");
+    fs::write(&rar_path, &rar5).unwrap();
+    let (enc_r, _) = inspect_raw_archive_peek(&rar_path, &rar5, "locked.rar");
+    assert!(enc_r, "RAR5 encrypted header must be detected");
+
+    // 3. Nested ZIP depth=2 detection
+    let inner_zip = {
+        let mut cur = std::io::Cursor::new(Vec::new());
+        {
+            let mut zw = zip::ZipWriter::new(&mut cur);
+            zw.start_file("payload.vbs", zip::write::SimpleFileOptions::default()).unwrap();
+            zw.write_all(b"WScript.Echo 1").unwrap();
+            zw.finish().unwrap();
+        }
+        cur.into_inner()
+    };
+    let outer_zip_path = dl_dir.join("outer.zip");
+    {
+        let f = fs::File::create(&outer_zip_path).unwrap();
+        let mut zw = zip::ZipWriter::new(f);
+        zw.start_file("nested.zip", zip::write::SimpleFileOptions::default()).unwrap();
+        zw.write_all(&inner_zip).unwrap();
+        zw.finish().unwrap();
+    }
+    let (_, z_hits) = inspect_zip_deep(&outer_zip_path, "outer.zip", ".zip", "normal");
+    assert!(
+        z_hits.iter().any(|h| h.file.contains("nested.zip!/payload.vbs")),
+        "nested ZIP payload must be detected: {z_hits:?}"
+    );
+
+    // 4. PE false-positive check (ShellExecute + IsDebuggerPresent) & >2MB UPX1 section check
+    let mut benign_pe = vec![0u8; 0x600];
+    benign_pe[0..2].copy_from_slice(b"MZ");
+    benign_pe[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    benign_pe[0x80..0x84].copy_from_slice(b"PE\0\0");
+    benign_pe[0x86..0x88].copy_from_slice(&1u16.to_le_bytes());
+    benign_pe[0x94..0x96].copy_from_slice(&0xE0u16.to_le_bytes());
+    benign_pe[0x98..0x9A].copy_from_slice(&0x10Bu16.to_le_bytes());
+    let api_s = b"ShellExecute\0IsDebuggerPresent\0";
+    benign_pe[0x400..0x400 + api_s.len()].copy_from_slice(api_s);
+    let b_hits = inspect_pe_bytes(&benign_pe, "setup.exe", "normal");
+    let pairs: Vec<(&str, &str)> = b_hits.iter().map(|h| (h.severity, h.category)).collect();
+    assert_eq!(compute_risk_score(&pairs), 100);
+
+    let big_pe_path = dl_dir.join("big_packed.exe");
+    let mut big_pe = vec![0u8; 2_300_000];
+    big_pe[0..2].copy_from_slice(b"MZ");
+    big_pe[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    big_pe[0x80..0x84].copy_from_slice(b"PE\0\0");
+    big_pe[0x86..0x88].copy_from_slice(&1u16.to_le_bytes());
+    big_pe[0x94..0x96].copy_from_slice(&0xE0u16.to_le_bytes());
+    big_pe[0x98..0x9A].copy_from_slice(&0x10Bu16.to_le_bytes());
+    let sec_off = 0x98 + 0xE0;
+    big_pe[sec_off..sec_off + 4].copy_from_slice(b"UPX1");
+    big_pe[sec_off + 16..sec_off + 20].copy_from_slice(&4096u32.to_le_bytes());
+    big_pe[sec_off + 20..sec_off + 24].copy_from_slice(&2_250_000u32.to_le_bytes());
+    fs::write(&big_pe_path, &big_pe).unwrap();
+    let big_hits = inspect_pe_file(&big_pe_path, "big_packed.exe", "normal", &[]);
+    assert!(big_hits.iter().any(|h| h.reason.to_ascii_lowercase().contains("upx1")));
+
+    // 5. Quarantine
+    let q_res = quarantine_path(&big_pe_path, &state_dir, &["big_packed.exe".to_string()], "Test threat");
+    assert!(q_res.is_some());
+    assert!(!big_pe_path.exists());
+
     let _ = fs::remove_dir_all(&dir);
 }

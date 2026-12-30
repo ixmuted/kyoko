@@ -66,6 +66,7 @@ fun SettingsInfoPage() {
                 "Destructive file actions" to "Delete and Move operate on real files on your device and cannot be undone. Confirm target folders carefully before proceeding.",
                 "Data, storage & battery" to "Transfers can consume significant data, storage, and battery. Use speed caps, daily data limits, storage caps, power optimization, and low-battery auto-pause (up to 20%).",
                 "Incoming links & files" to "External .torrent files are validated and require your confirmation before downloading; file:// URIs from external apps are rejected.",
+                "Security scan disclaimer" to "Malware Guard and automated security scans are heuristic and hash-reputation checks only—they are not 100% accurate, may miss new or disguised threats or flag safe tools, and do not guarantee file safety.",
                 "No warranty & license" to "Provided \"as is\" under the MIT License without warranty of availability, speed, or fitness for a particular purpose. Source code is published on GitHub.",
             )
             1 -> listOf(
@@ -87,7 +88,7 @@ fun SettingsInfoPage() {
                 "Encrypted backups (E2EE)" to "Settings vaults use AES-256-GCM with PBKDF2-HMAC-SHA512 (210,000 iterations), 12+ character passphrases, strict format/parameter validation, random salt and nonce, and in-memory key clearing. Lost passphrases cannot be recovered.",
                 "Symlink & path containment" to "ZIP export, torrent creation, file browsing, and deletion reject path traversal, skip symlinks, guard against symlink loops, and keep operations strictly inside permitted directories.",
                 "Scoped FileProvider & intent safety" to "Android file sharing is limited to Kyoko download and created-torrent folders. External intents reject file:// URIs and require user confirmation before importing .torrent files.",
-                "Offline malware & integrity checks" to "Protection levels (Off, Normal, Strict) inspect up to 10,000 files offline for risky extensions, BiDi spoofing, executable headers, PE entropy/packers/imports, APK manifest permissions, Office/OLE2 macros, PDF active actions, obfuscated scripts, TAR traversal, encrypted archives, README-password bait, media bait, and zip bombs alongside SHA-256 and SHA-512 digests. Flagged transfers stay paused across restarts.",
+                "Offline malware & integrity checks" to "Protection levels (Off, Normal, Strict) inspect up to 10,000 files offline for risky extensions, BiDi spoofing, executable headers, PE entropy/packers/Import Tables, APK permissions, Office/OLE2 macros, PDF active actions, scripts, RAR/7z/compressed-TAR/nested archives, README-password bait, media bait, and zip bombs alongside SHA-256/SHA-512 digests, quarantining high-risk payloads automatically. Scans are automated checks only and not 100% accurate.",
                 "Atomic private storage" to "State files use unique temp files, fsync, and owner-only permissions (0600) where supported, with corrupt configuration backed up instead of silently downgraded.",
                 "Verified releases" to "Install updates only from the official GitHub Releases page or Google Play. Do not open or execute untrusted downloaded binaries.",
             )

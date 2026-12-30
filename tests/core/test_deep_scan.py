@@ -297,5 +297,156 @@ class DeepScanTests(unittest.TestCase):
             res_mb2 = ds.verify_threat_api_key("malwarebazaar", "d" * 32)
             self.assertTrue(res_mb2["ok"])
 
+    def test_encrypted_rar4_rar5_and_7z_bait_detection(self):
+        with tempfile.TemporaryDirectory() as td:
+            # RAR5 with Archive Encryption Header (type 4)
+            rar5 = bytearray(b"Rar!\x1a\x07\x01\x00")
+            rar5 += b"\x00\x00\x00\x00"  # CRC32
+            rar5 += b"\x02"              # hdr_size = 2
+            rar5 += b"\x04\x00"          # hdr_type = 4 (HEAD_CRYPT), hdr_flags = 0
+            enc5, _ = ds.inspect_raw_archive_peek(bytes(rar5), "locked.rar")
+            self.assertTrue(enc5)
+
+            # RAR4 MAIN_HEAD with MHD_PASSWORD (0x0080)
+            rar4 = bytearray(b"Rar!\x1a\x07\x00")
+            rar4 += struct.pack("<HBHH", 0, 0x73, 0x0080, 7)
+            enc4, _ = ds.inspect_raw_archive_peek(bytes(rar4), "old.rar")
+            self.assertTrue(enc4)
+
+            # 7z header with 7zAES codec ID in NextHeader past initial peek
+            next_hdr = b"\x17\x06\xf1\x07\x01" + b"\x00" * 16
+            rel_off = 512 - 32
+            sz7 = bytearray(b"7z\xbc\xaf\x27\x1c\x00\x04\x00\x00\x00\x00")
+            sz7 += struct.pack("<QQI", rel_off, len(next_hdr), 0)
+            sz7.extend(b"\x00" * (512 - len(sz7)))
+            sz7.extend(next_hdr)
+            p7 = Path(td) / "secret.7z"
+            p7.write_bytes(bytes(sz7))
+            enc7, _ = ds.inspect_raw_archive_peek(bytes(sz7[:128]), "secret.7z", fpath=p7)
+            self.assertTrue(enc7)
+
+            readme = Path(td) / "README.txt"
+            readme.write_text("Unlock password is kyoko", encoding="utf-8")
+            res = security.scan_path_security(td, level="normal", include_hash=False)
+            self.assertEqual(res["risk"], "high")
+            self.assertTrue(any(f["category"] == "bait" for f in res["findings"]))
+
+    def test_nested_zip_depth_and_multi_file_online_hash(self):
+        with tempfile.TemporaryDirectory() as td:
+            inner_buf = io.BytesIO()
+            with zipfile.ZipFile(inner_buf, "w") as izf:
+                izf.writestr("stage2.vbs", "MsgBox 1")
+            outer_p = Path(td) / "outer.zip"
+            with zipfile.ZipFile(outer_p, "w") as ozf:
+                ozf.writestr("inner.zip", inner_buf.getvalue())
+            res = security.scan_path_security(str(outer_p), level="normal", include_hash=False)
+            self.assertEqual(res["risk"], "high")
+            self.assertTrue(any("inner.zip!/stage2.vbs" in f["file"] for f in res["findings"]))
+
+            # Multi-file dir: large benign video + small payload both eligible for online hash check
+            d = Path(td) / "multi"
+            d.mkdir()
+            video = d / "movie.mkv"
+            video.write_bytes(b"\x1a\x45\xdf\xa3" + b"0" * 5000)
+            trojan = d / "helper.exe"
+            trojan.write_bytes(b"MZ" + b"\x00" * 100)
+            seen_hashes = []
+            def _fake_lookup(dig, cfg=None):
+                seen_hashes.append(dig)
+                return ["CIRCL Hashlookup"], []
+            with mock.patch.object(ds, "lookup_hash_reputation", side_effect=_fake_lookup):
+                mres = security.scan_path_security(
+                    str(d),
+                    include_hash=True,
+                    allow_online_hash=True,
+                    settings={"online_hash_reputation": True},
+                )
+                self.assertEqual(mres["files_scanned"], 2)
+                self.assertGreaterEqual(len(seen_hashes), 2)
+
+    def test_pe_past_2mb_and_benign_msvc_crt_no_false_positive(self):
+        with tempfile.TemporaryDirectory() as td:
+            # Benign unsigned MSVC tool linking ShellExecute + IsDebuggerPresent should stay clean/safe
+            pe_ok = bytearray(0x600)
+            pe_ok[0:2] = b"MZ"
+            struct.pack_into("<I", pe_ok, 0x3C, 0x80)
+            pe_ok[0x80:0x84] = b"PE\x00\x00"
+            struct.pack_into("<H", pe_ok, 0x84 + 2, 1)
+            struct.pack_into("<H", pe_ok, 0x84 + 16, 0xE0)
+            struct.pack_into("<H", pe_ok, 0x84 + 20, 0x10B)
+            sec_off = 0x84 + 20 + 0xE0
+            pe_ok[sec_off:sec_off + 5] = b".text"
+            struct.pack_into("<IIII", pe_ok, sec_off + 8, 0x400, 0x1000, 0x200, 0x400)
+            pe_ok[0x400:0x440] = b"ShellExecute\x00IsDebuggerPresent\x00"
+            ok_hits = ds.inspect_pe_bytes(bytes(pe_ok), "installer.exe", level="normal")
+            self.assertEqual(ds.compute_risk_score(ok_hits), 100)
+
+            # Large PE (>2.2 MB) with UPX1 section payload past 2 MB must still be detected by inspect_pe_file
+            big_p = Path(td) / "packed_big.exe"
+            pe_big = bytearray(2_300_000)
+            pe_big[0:2] = b"MZ"
+            struct.pack_into("<I", pe_big, 0x3C, 0x80)
+            pe_big[0x80:0x84] = b"PE\x00\x00"
+            struct.pack_into("<H", pe_big, 0x84 + 2, 1)
+            struct.pack_into("<H", pe_big, 0x84 + 16, 0xE0)
+            struct.pack_into("<H", pe_big, 0x84 + 20, 0x10B)
+            pe_big[sec_off:sec_off + 4] = b"UPX1"
+            struct.pack_into("<IIII", pe_big, sec_off + 8, 4096, 0x1000, 4096, 2_250_000)
+            pe_big[2_250_000:2_254_096] = os.urandom(4096)
+            big_p.write_bytes(bytes(pe_big))
+            big_hits = ds.inspect_pe_file(big_p, "packed_big.exe", level="normal")
+            self.assertTrue(any("upx1" in h["reason"].lower() for h in big_hits))
+
+    def test_completion_scan_blocks_auto_clear_and_quarantines(self):
+        from types import SimpleNamespace
+        from app.engine.manager_monitor import MonitorMixin
+        from app.core.config import CONFIG
+
+        with tempfile.TemporaryDirectory() as td:
+            dl_dir = Path(td) / "dl"
+            dl_dir.mkdir()
+            evil = dl_dir / "dropper.ps1"
+            evil.write_bytes(b"powershell -encodedcommand SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAKQA=")
+
+            class _Mgr(MonitorMixin):
+                pass
+
+            mgr = _Mgr()
+            mgr.lock = ds.os.threading.Lock() if hasattr(ds.os, "threading") else __import__("threading").Lock()
+            mgr.settings = dict(ds.os.environ)
+            from app.core.config import DEFAULT_SETTINGS
+            mgr.settings = dict(DEFAULT_SETTINGS, clear_workstation_on_complete=True, online_hash_reputation=False)
+            mgr.auto_drive = False
+            mgr.engine = SimpleNamespace(rpc=lambda *a, **k: None)
+            mgr._record_history = lambda *a, **k: None
+            mgr._persist_queue = lambda force=False: None
+            mgr._log = lambda *a, **k: None
+            removed = []
+            mgr.remove_job = lambda jid, delete_files=False: removed.append(jid)
+            mgr.jobs = {
+                "j_evil": {
+                    "id": "j_evil", "gid": "g_evil", "job_dir": str(dl_dir), "dedupe_key": "ih:evil",
+                    "status": "downloading", "name": "evil", "files": [],
+                }
+            }
+            old_state = CONFIG.get("STATE_DIR")
+            CONFIG["STATE_DIR"] = td
+            try:
+                mgr._on_job_download_complete("j_evil")
+            finally:
+                if old_state is not None:
+                    CONFIG["STATE_DIR"] = old_state
+
+            self.assertEqual(removed, [])
+            self.assertTrue(mgr.jobs["j_evil"].get("malware_detected"))
+            self.assertTrue(mgr.jobs["j_evil"].get("quarantined"))
+            self.assertFalse(evil.exists())
+
+    def test_tos_and_docs_malware_disclaimer(self):
+        info_html = docs_page.render_info_page()
+        self.assertIn("not 100% accurate", info_html.lower())
+        priv_md = (Path(__file__).resolve().parents[2] / "docs" / "PRIVACY.md").read_text(encoding="utf-8")
+        self.assertIn("not 100% accurate", priv_md.lower())
+
 if __name__ == "__main__":
     unittest.main()

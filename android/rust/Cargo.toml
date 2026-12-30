@@ -44,6 +44,9 @@ pbkdf2 = { version = "0.13", features = ["hmac"] }
 argon2 = "0.5"
 hmac = "0.13"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+bzip2-rs = "0.1"
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
 qrcodegen = "1.8"
 base64 = "0.23"
 data-encoding = "2.11"

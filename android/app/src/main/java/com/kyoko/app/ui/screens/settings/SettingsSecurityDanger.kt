@@ -98,6 +98,13 @@ fun SettingsSecurityPage(
     onClearDownloadedFiles: () -> Unit,
     onDeleteAllData: () -> Unit,
     onPanicWipe: () -> Unit,
+    onVerifyThreatApiKey: suspend (provider: String, apiKey: String) -> ActionOutcome = { provider, apiKey ->
+        val res = when (provider.lowercase()) {
+            "virustotal" -> ApiKeyValidator.verifyVirusTotal(apiKey, settings)
+            else -> ApiKeyValidator.verifyMalwareBazaar(apiKey, settings)
+        }
+        ActionOutcome(ok = res.ok, message = if (res.ok) res.message else null, error = if (!res.ok) res.message else null)
+    },
     onNotifyToast: (String, Boolean) -> Unit,
 ) {
     val palette = KyokoTheme.palette
@@ -124,6 +131,7 @@ fun SettingsSecurityPage(
     var virusTotalEnabled by remember { mutableStateOf(VirusTotalHelper.isEnabled(context)) }
     var vtKeyDraft by remember(settings.virustotalApiKey) { mutableStateOf(settings.virustotalApiKey) }
     var mbKeyDraft by remember(settings.malwarebazaarApiKey) { mutableStateOf(settings.malwarebazaarApiKey) }
+    var blockedExtsDraft by remember(settings.blockedExtensions) { mutableStateOf(settings.blockedExtensions) }
     var keysVerifying by remember { mutableStateOf(false) }
     var keysError by remember { mutableStateOf<String?>(null) }
 
@@ -212,9 +220,9 @@ fun SettingsSecurityPage(
                 onCheckedChange = { onUpdate(settings.copy(safeSearch = it), false) },
                 icon = KyokoIconName.Globe,
                 index = 0,
-                count = 5,
+                count = 6,
             )
-            M3ESegmentedItem(index = 1, count = 5) {
+            M3ESegmentedItem(index = 1, count = 6) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Security protection level", style = typo.cardTitle, color = palette.inkPrimary)
                     Text(
@@ -243,6 +251,7 @@ fun SettingsSecurityPage(
                                         securityProtectionLevel = "strict",
                                         malwareGuard = true,
                                         malwareMagicScan = true,
+                                        deepContentScan = true,
                                     ),
                                     false,
                                 )
@@ -259,8 +268,8 @@ fun SettingsSecurityPage(
                 }
             }
             M3EToggleRow(
-                title = "Deep offline file check",
-                subtitle = "Inspect headers, PE entropy, APK permissions, Office macros, PDFs, scripts, and zip bombs locally",
+                title = "Deep header (magic-byte) inspection",
+                subtitle = "Detect disguised executables hidden behind media or document extensions offline",
                 checked = settings.malwareMagicScan && !settings.securityProtectionLevel.equals("off", ignoreCase = true),
                 onCheckedChange = { enabled ->
                     when {
@@ -284,7 +293,35 @@ fun SettingsSecurityPage(
                 },
                 icon = KyokoIconName.Shield,
                 index = 2,
-                count = 5,
+                count = 6,
+            )
+            M3EToggleRow(
+                title = "Deep offline structure scan",
+                subtitle = "Inspect PE sections/imports, APK permissions, Office macros, PDFs, scripts, RAR/7z/TAR & nested archives",
+                checked = settings.deepContentScan && !settings.securityProtectionLevel.equals("off", ignoreCase = true),
+                onCheckedChange = { enabled ->
+                    when {
+                        enabled && settings.securityProtectionLevel.equals("off", ignoreCase = true) -> {
+                            onUpdate(
+                                settings.copy(
+                                    securityProtectionLevel = "normal",
+                                    malwareGuard = true,
+                                    deepContentScan = true,
+                                ),
+                                false,
+                            )
+                        }
+                        !enabled && settings.securityProtectionLevel.equals("strict", ignoreCase = true) -> {
+                            onUpdate(settings.copy(securityProtectionLevel = "normal", deepContentScan = false), false)
+                        }
+                        else -> {
+                            onUpdate(settings.copy(deepContentScan = enabled), false)
+                        }
+                    }
+                },
+                icon = KyokoIconName.ShieldCheck,
+                index = 3,
+                count = 6,
             )
             M3EToggleRow(
                 title = "Ephemeral mode",
@@ -292,8 +329,8 @@ fun SettingsSecurityPage(
                 checked = settings.ephemeralMode,
                 onCheckedChange = { onUpdate(settings.copy(ephemeralMode = it), false) },
                 icon = KyokoIconName.Lock,
-                index = 3,
-                count = 5,
+                index = 4,
+                count = 6,
             )
             M3EToggleRow(
                 title = "Skip duplicates",
@@ -301,8 +338,8 @@ fun SettingsSecurityPage(
                 checked = settings.dedupeDownloads,
                 onCheckedChange = { onUpdate(settings.copy(dedupeDownloads = it), false) },
                 icon = KyokoIconName.Filter,
-                index = 4,
-                count = 5,
+                index = 5,
+                count = 6,
             )
         }
 
@@ -319,7 +356,7 @@ fun SettingsSecurityPage(
                     },
                     icon = KyokoIconName.ShieldCheck,
                     index = 0,
-                    count = 3,
+                    count = 4,
                 )
                 M3EToggleRow(
                     title = "Online hash-only reputation lookup",
@@ -328,9 +365,9 @@ fun SettingsSecurityPage(
                     onCheckedChange = { onUpdate(settings.copy(onlineHashReputation = it), false) },
                     icon = KyokoIconName.Globe,
                     index = 1,
-                    count = 3,
+                    count = 4,
                 )
-                M3ESegmentedItem(index = 2, count = 3) {
+                M3ESegmentedItem(index = 2, count = 4) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         M3ETextField(
                             value = vtKeyDraft,
@@ -382,20 +419,22 @@ fun SettingsSecurityPage(
                                     val vtChanged = vt != settings.virustotalApiKey
                                     val mbChanged = mb != settings.malwarebazaarApiKey
                                     if (vtChanged && vt.isNotEmpty()) {
-                                        val vr = ApiKeyValidator.verifyVirusTotal(vt)
+                                        val vr = onVerifyThreatApiKey("virustotal", vt)
                                         if (!vr.ok) {
                                             keysVerifying = false
-                                            keysError = vr.message
-                                            onNotifyToast(vr.message, true)
+                                            val errMsg = vr.error ?: vr.message ?: "VirusTotal key verification failed."
+                                            keysError = errMsg
+                                            onNotifyToast(errMsg, true)
                                             return@launch
                                         }
                                     }
                                     if (mbChanged && mb.isNotEmpty()) {
-                                        val mr = ApiKeyValidator.verifyMalwareBazaar(mb)
+                                        val mr = onVerifyThreatApiKey("malwarebazaar", mb)
                                         if (!mr.ok) {
                                             keysVerifying = false
-                                            keysError = mr.message
-                                            onNotifyToast(mr.message, true)
+                                            val errMsg = mr.error ?: mr.message ?: "MalwareBazaar key verification failed."
+                                            keysError = errMsg
+                                            onNotifyToast(errMsg, true)
                                             return@launch
                                         }
                                     }
@@ -414,6 +453,31 @@ fun SettingsSecurityPage(
                                     }
                                     onNotifyToast(verifiedMsg, false)
                                 }
+                            },
+                        )
+                    }
+                }
+                M3ESegmentedItem(index = 3, count = 4) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        M3ETextField(
+                            value = blockedExtsDraft,
+                            onValueChange = { blockedExtsDraft = it },
+                            label = "Extra flagged extensions (optional)",
+                            placeholder = ".exe,.bat,.ps1,.lnk",
+                        )
+                        val extsDirty = blockedExtsDraft.trim() != settings.blockedExtensions
+                        M3EPillButton(
+                            text = "Save extensions",
+                            primary = false,
+                            compact = true,
+                            enabled = extsDirty,
+                            onClick = {
+                                val cleaned = blockedExtsDraft.trim()
+                                onUpdate(settings.copy(blockedExtensions = cleaned), false)
+                                onNotifyToast(
+                                    if (cleaned.isEmpty()) "Custom flagged extensions cleared" else "Flagged extensions updated",
+                                    false,
+                                )
                             },
                         )
                     }
@@ -777,6 +841,7 @@ fun SettingsSecurityPage(
                         securityProtectionLevel = "off",
                         malwareGuard = false,
                         malwareMagicScan = false,
+                        deepContentScan = false,
                     ),
                     false,
                 )
