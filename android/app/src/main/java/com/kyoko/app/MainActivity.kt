@@ -12,17 +12,48 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.kyoko.app.ui.KyokoAppRoot
+import com.kyoko.app.ui.icons.KyokoIcon
+import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.ui.navigation.KyokoTab
+import com.kyoko.app.util.ApkIntegrityVerifier
 import com.kyoko.app.util.MediaExportHelper
 import com.kyoko.app.util.PermissionHelper
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +63,7 @@ import java.io.File
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
+    private var integrityTampered by mutableStateOf(false)
     private var incomingText by mutableStateOf("")
     private var incomingTextNonce by mutableIntStateOf(0)
     private var pendingTorrentImport by mutableStateOf<Pair<String, ByteArray>?>(null)
@@ -168,6 +200,21 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
 
+        // Verify APK signing certificate before initializing the engine or handling intents.
+        if (ApkIntegrityVerifier.verify(this) is ApkIntegrityVerifier.Result.Tampered) {
+            integrityTampered = true
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(Color.rgb(11, 11, 11)),
+                navigationBarStyle = SystemBarStyle.dark(Color.rgb(11, 11, 11)),
+            )
+            setContent {
+                ApkTamperBlockedScreen(
+                    onClose = { finishAndRemoveTask() },
+                )
+            }
+            return
+        }
+
         val app = application as KyokoApplication
         refreshPermissionFlags()
         app.ensureTransferMonitoring()
@@ -257,6 +304,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (integrityTampered) return
         val prevAllFiles = hasAllFilesAccess
         refreshPermissionFlags()
         // If user just granted All Files Access, switch off hidden Android/data/ folder to public Download/Kyoko
@@ -279,6 +327,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (integrityTampered) return
         setIntent(intent)
         handleIncomingIntent(intent)
     }
@@ -345,6 +394,92 @@ class MainActivity : ComponentActivity() {
                 }
             }
             "file" -> Unit // Reject file:// URIs outright.
+        }
+    }
+}
+
+@Composable
+private fun ApkTamperBlockedScreen(onClose: () -> Unit) {
+    val bg = ComposeColor(0xFF0B0B0B)
+    val surface = ComposeColor(0xFF161615)
+    val border = ComposeColor(0xFF2B2A28)
+    val danger = ComposeColor(0xFFE05252)
+    val dangerBg = ComposeColor(0x22E05252)
+    val textPrimary = ComposeColor(0xFFF3F1EC)
+    val textSecondary = ComposeColor(0xFFA8A49B)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 400.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(surface)
+                .border(1.dp, border, RoundedCornerShape(24.dp))
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(dangerBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                KyokoIcon(
+                    icon = KyokoIconName.ShieldAlert,
+                    size = 28.dp,
+                    tint = danger,
+                )
+            }
+            Text(
+                text = "App Signature Invalid",
+                color = textPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = "This Kyoko package does not match the official release signing certificate and may have been modified or repacked. For your security, Kyoko will not run.",
+                color = textSecondary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = "Please reinstall Kyoko from the official GitHub Releases page.",
+                color = textSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Button(
+                onClick = onClose,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = danger,
+                    contentColor = ComposeColor.White,
+                ),
+            ) {
+                Text(
+                    text = "Close Kyoko",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
         }
     }
 }
