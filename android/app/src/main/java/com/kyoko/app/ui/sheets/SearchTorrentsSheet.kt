@@ -9,7 +9,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -34,6 +38,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,7 +74,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -841,36 +848,64 @@ fun SearchTorrentsSheet(
 
                             else -> {
                                 val resultsListState = rememberLazyListState()
+                                val hasMultiplePages = totalPages > 1 || moreAvailable
+                                var resultsScrollingUp by remember { mutableStateOf(false) }
+                                var pagerScrollVisible by remember { mutableStateOf(true) }
                                 LaunchedEffect(page, activeQuery, selectedSource, sortBy) {
+                                    pagerScrollVisible = true
+                                    resultsScrollingUp = false
                                     if (resultsListState.firstVisibleItemIndex > 0 || resultsListState.firstVisibleItemScrollOffset > 0) {
                                         resultsListState.scrollToItem(0)
                                     }
                                 }
-                                var resultsScrollingUp by remember { mutableStateOf(false) }
                                 LaunchedEffect(resultsListState) {
                                     var prevIdx = resultsListState.firstVisibleItemIndex
                                     var prevOff = resultsListState.firstVisibleItemScrollOffset
-                                    snapshotFlow { resultsListState.firstVisibleItemIndex to resultsListState.firstVisibleItemScrollOffset }
-                                        .collect { (idx, off) ->
-                                            if (idx == 0 && off == 0) {
-                                                resultsScrollingUp = false
-                                            } else if (idx < prevIdx || (idx == prevIdx && off < prevOff - 8)) {
-                                                resultsScrollingUp = true
-                                            } else if (idx > prevIdx || (idx == prevIdx && off > prevOff + 8)) {
-                                                resultsScrollingUp = false
-                                            }
-                                            prevIdx = idx
-                                            prevOff = off
+                                    snapshotFlow {
+                                        Triple(
+                                            resultsListState.firstVisibleItemIndex,
+                                            resultsListState.firstVisibleItemScrollOffset,
+                                            !resultsListState.canScrollForward,
+                                        )
+                                    }.collect { (idx, off, atBottom) ->
+                                        if (idx == 0 && off == 0) {
+                                            resultsScrollingUp = false
+                                            pagerScrollVisible = true
+                                        } else if (atBottom) {
+                                            pagerScrollVisible = true
+                                        } else if (idx < prevIdx || (idx == prevIdx && off < prevOff - 10)) {
+                                            resultsScrollingUp = true
+                                            pagerScrollVisible = true
+                                        } else if (idx > prevIdx || (idx == prevIdx && off > prevOff + 10)) {
+                                            resultsScrollingUp = false
+                                            pagerScrollVisible = false
                                         }
+                                        prevIdx = idx
+                                        prevOff = off
+                                    }
                                 }
                                 val showResultsTopBtn by remember {
-                                    derivedStateOf { resultsScrollingUp && resultsListState.firstVisibleItemIndex >= 10 }
+                                    derivedStateOf { resultsScrollingUp && resultsListState.firstVisibleItemIndex >= 6 }
                                 }
+                                val showPagerBar = hasMultiplePages && pagerScrollVisible
+                                val topBtnBottomPad by animateDpAsState(
+                                    targetValue = if (showPagerBar) 82.dp else 24.dp,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow,
+                                    ),
+                                    label = "topBtnPad",
+                                )
                                 Box(modifier = Modifier.fillMaxSize()) {
                                 LazyColumn(
                                     state = resultsListState,
                                     modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                                    contentPadding = PaddingValues(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 4.dp,
+                                        bottom = if (hasMultiplePages) 92.dp else 24.dp,
+                                    ),
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
                                 itemsIndexed(
@@ -1094,42 +1129,6 @@ fun SearchTorrentsSheet(
                                     }
                                 }
 
-                                if (totalPages > 1 || moreAvailable) {
-                                    item(key = "pager") {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 14.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Text(
-                                                text = "Page $page of $totalPages${if (moreAvailable) "+" else ""}",
-                                                style = typo.caption,
-                                                color = palette.inkMuted,
-                                            )
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            ) {
-                                                M3EPillButton(
-                                                    text = "Previous",
-                                                    enabled = page > 1 && !loading,
-                                                    compact = true,
-                                                    onClick = { runSearch(page - 1, useActiveQuery = true) },
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                M3EPillButton(
-                                                    text = "Next",
-                                                    enabled = (page < totalPages || moreAvailable) && !loading,
-                                                    compact = true,
-                                                    onClick = { runSearch(page + 1, useActiveQuery = true) },
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
                                 }
                                 ScrollToTopButton(
                                     visible = showResultsTopBtn,
@@ -1144,7 +1143,19 @@ fun SearchTorrentsSheet(
                                     },
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
-                                        .padding(end = 18.dp, bottom = 24.dp),
+                                        .padding(end = 18.dp, bottom = topBtnBottomPad),
+                                )
+                                SearchPaginationBar(
+                                    visible = showPagerBar,
+                                    page = page,
+                                    totalPages = totalPages,
+                                    moreAvailable = moreAvailable,
+                                    loading = loading,
+                                    onPrev = { runSearch(page - 1, useActiveQuery = true) },
+                                    onNext = { runSearch(page + 1, useActiveQuery = true) },
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(horizontal = 16.dp, vertical = 16.dp),
                                 )
                                 }
                             }
@@ -1325,6 +1336,186 @@ fun SearchTorrentsSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun SearchPaginationBar(
+    visible: Boolean,
+    page: Int,
+    totalPages: Int,
+    moreAvailable: Boolean,
+    loading: Boolean,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = KyokoTheme.palette
+    val typo = KyokoTheme.typo
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val view = LocalView.current
+    val hapticsEnabled = LocalKyokoHapticsEnabled.current
+    val canPrev = page > 1 && !loading
+    val canNext = (page < totalPages || moreAvailable) && !loading
+
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+            scaleIn(
+                initialScale = 0.92f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ) +
+            slideInVertically(
+                initialOffsetY = { it },
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            ),
+        exit = fadeOut(tween(140, easing = FastOutSlowInEasing)) +
+            scaleOut(targetScale = 0.94f, animationSpec = tween(140, easing = FastOutSlowInEasing)) +
+            slideOutVertically(
+                targetOffsetY = { it },
+                animationSpec = tween(160, easing = FastOutSlowInEasing),
+            ),
+    ) {
+        Row(
+            modifier = Modifier
+                .shadow(elevation = 10.dp, shape = KyokoShapes.Pill, clip = false)
+                .clip(KyokoShapes.Pill)
+                .background(palette.bgSurface2)
+                .border(1.dp, palette.borderMedium, KyokoShapes.Pill)
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            PaginationStepPill(
+                label = "Prev",
+                icon = KyokoIconName.ChevronLeft,
+                iconLeading = true,
+                enabled = canPrev,
+                primary = false,
+                onClick = {
+                    if (hapticsEnabled) HapticsHelper.performClick(context, view)
+                    onPrev()
+                },
+            )
+
+            Box(
+                modifier = Modifier
+                    .widthIn(min = 96.dp)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                AnimatedContent(
+                    targetState = page to "${totalPages}${if (moreAvailable) "+" else ""}",
+                    transitionSpec = {
+                        val forward = targetState.first >= initialState.first
+                        val slideIn = slideInHorizontally(tween(180)) { if (forward) it / 3 else -it / 3 }
+                        val slideOut = slideOutHorizontally(tween(140)) { if (forward) -it / 3 else it / 3 }
+                        (fadeIn(tween(160)) + slideIn) togetherWith (fadeOut(tween(120)) + slideOut)
+                    },
+                    label = "pageNumber",
+                ) { (pg, tot) ->
+                    Text(
+                        text = "Page $pg of $tot",
+                        style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
+                        color = palette.inkPrimary,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            PaginationStepPill(
+                label = "Next",
+                icon = KyokoIconName.ChevronRight,
+                iconLeading = false,
+                enabled = canNext,
+                primary = true,
+                onClick = {
+                    if (hapticsEnabled) HapticsHelper.performClick(context, view)
+                    onNext()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PaginationStepPill(
+    label: String,
+    icon: KyokoIconName,
+    iconLeading: Boolean,
+    enabled: Boolean,
+    primary: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = KyokoTheme.palette
+    val typo = KyokoTheme.typo
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.94f else 1f,
+        animationSpec = KyokoMotion.pressMorphSpring(),
+        label = "pagerStepScale",
+    )
+    val bg by animateColorAsState(
+        targetValue = when {
+            !enabled -> palette.bgSurface.copy(alpha = 0.55f)
+            primary -> palette.btnPrimaryBg
+            else -> palette.bgSurface
+        },
+        animationSpec = tween(160),
+        label = "pagerStepBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = when {
+            !enabled -> palette.inkMuted
+            primary -> palette.btnPrimaryInk
+            else -> palette.inkPrimary
+        },
+        animationSpec = tween(160),
+        label = "pagerStepFg",
+    )
+
+    Row(
+        modifier = Modifier
+            .scale(scale)
+            .alpha(if (enabled) 1f else 0.45f)
+            .clip(KyokoShapes.Pill)
+            .background(bg)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(
+                start = if (iconLeading) 10.dp else 14.dp,
+                end = if (iconLeading) 14.dp else 10.dp,
+                top = 8.dp,
+                bottom = 8.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (iconLeading) {
+            KyokoIcon(icon = icon, size = 14.dp, tint = fg)
+        }
+        Text(
+            text = label,
+            style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
+            color = fg,
+            maxLines = 1,
+        )
+        if (!iconLeading) {
+            KyokoIcon(icon = icon, size = 14.dp, tint = fg)
         }
     }
 }
