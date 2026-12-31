@@ -35,7 +35,7 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.SliderState
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -141,13 +141,11 @@ private fun WidgetConfigScreen(
 
     var bgEnabled by remember { mutableStateOf(initialConfig.bgEnabled) }
     var bgMode by remember { mutableStateOf(initialConfig.bgMode) }
-    val sliderState = remember {
-        SliderState(
-            value = initialConfig.snappedTransparency.toFloat(),
-            steps = 9,
-            valueRange = 0f..100f,
-        )
-    }
+    val sliderState = rememberSliderState(
+        value = initialConfig.snappedTransparency.toFloat(),
+        steps = 9,
+        trackRange = 0f..100f,
+    )
 
     val draftConfig = WidgetConfig(
         bgEnabled = bgEnabled,
@@ -265,6 +263,7 @@ private fun WidgetConfigScreen(
                             }
                             Slider(
                                 state = sliderState,
+                                onValueChange = { sliderState.value = it },
                                 enabled = bgEnabled,
                                 colors = SliderDefaults.colors(
                                     thumbColor = palette.accent,
