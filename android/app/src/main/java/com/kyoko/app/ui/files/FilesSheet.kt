@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -171,7 +172,9 @@ fun FilesSheet(
                                 onClick = { openSafely(file) },
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 44.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
@@ -181,9 +184,26 @@ fun FilesSheet(
                                     ) {
                                         KyokoIcon(iconFor(file.name), size = 18.dp, tint = palette.accent)
                                     }
-                                    Column(Modifier.weight(1f)) {
-                                        Text(file.name, style = typo.bodyMedium, color = palette.inkPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Text(Formatters.formatBytes(file.length()), style = typo.monoMetric, color = palette.inkMuted)
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = file.name,
+                                            style = typo.bodyMedium,
+                                            color = palette.inkPrimary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = Formatters.formatBytes(file.length()),
+                                            style = typo.monoMetric,
+                                            color = palette.inkMuted,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                     KebabButton(items = {
                                         buildList {

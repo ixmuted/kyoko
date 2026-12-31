@@ -843,28 +843,27 @@ impl KyokoCore {
                 }
             }
         }
-        match sort.as_str() {
-            "oldest" => matched.sort_by(|a, b| {
-                b.0.cmp(&a.0)
-                    .then_with(|| guard[a.1].finished_at.cmp(&guard[b.1].finished_at))
-            }),
-            "name" => matched.sort_by(|a, b| {
-                b.0.cmp(&a.0).then_with(|| {
-                    guard[a.1]
-                        .name
-                        .to_ascii_lowercase()
-                        .cmp(&guard[b.1].name.to_ascii_lowercase())
+        let cmp = |a: &(i32, usize), b: &(i32, usize)| -> std::cmp::Ordering {
+            b.0.cmp(&a.0)
+                .then_with(|| match sort.as_str() {
+                    "oldest" => guard[a.1]
+                        .finished_at
+                        .cmp(&guard[b.1].finished_at)
+                        .then_with(|| guard[a.1].added_at.cmp(&guard[b.1].added_at)),
+                    "name" => cmp_ascii_ignore_case(&guard[a.1].name, &guard[b.1].name)
+                        .then_with(|| guard[b.1].finished_at.cmp(&guard[a.1].finished_at)),
+                    "largest" => guard[b.1]
+                        .total_bytes
+                        .cmp(&guard[a.1].total_bytes)
+                        .then_with(|| guard[b.1].finished_at.cmp(&guard[a.1].finished_at)),
+                    _ => guard[b.1]
+                        .finished_at
+                        .cmp(&guard[a.1].finished_at)
+                        .then_with(|| guard[b.1].added_at.cmp(&guard[a.1].added_at)),
                 })
-            }),
-            "largest" => matched.sort_by(|a, b| {
-                b.0.cmp(&a.0)
-                    .then_with(|| guard[b.1].total_bytes.cmp(&guard[a.1].total_bytes))
-            }),
-            _ => matched.sort_by(|a, b| {
-                b.0.cmp(&a.0)
-                    .then_with(|| guard[b.1].finished_at.cmp(&guard[a.1].finished_at))
-            }),
-        }
+                .then_with(|| a.1.cmp(&b.1))
+        };
+        matched.sort_unstable_by(cmp);
         matched.into_iter().map(|(_, idx)| guard[idx].clone()).collect()
     }
 
@@ -900,31 +899,38 @@ impl KyokoCore {
                 }
             }
         }
-        match sort.as_str() {
-            "oldest" => matched.sort_by(|a, b| {
-                b.0.cmp(&a.0)
-                    .then_with(|| guard[a.1].finished_at.cmp(&guard[b.1].finished_at))
-            }),
-            "name" => matched.sort_by(|a, b| {
-                b.0.cmp(&a.0).then_with(|| {
-                    guard[a.1]
-                        .name
-                        .to_ascii_lowercase()
-                        .cmp(&guard[b.1].name.to_ascii_lowercase())
+        let cmp = |a: &(i32, usize), b: &(i32, usize)| -> std::cmp::Ordering {
+            b.0.cmp(&a.0)
+                .then_with(|| match sort.as_str() {
+                    "oldest" => guard[a.1]
+                        .finished_at
+                        .cmp(&guard[b.1].finished_at)
+                        .then_with(|| guard[a.1].added_at.cmp(&guard[b.1].added_at)),
+                    "name" => cmp_ascii_ignore_case(&guard[a.1].name, &guard[b.1].name)
+                        .then_with(|| guard[b.1].finished_at.cmp(&guard[a.1].finished_at)),
+                    "largest" => guard[b.1]
+                        .total_bytes
+                        .cmp(&guard[a.1].total_bytes)
+                        .then_with(|| guard[b.1].finished_at.cmp(&guard[a.1].finished_at)),
+                    _ => guard[b.1]
+                        .finished_at
+                        .cmp(&guard[a.1].finished_at)
+                        .then_with(|| guard[b.1].added_at.cmp(&guard[a.1].added_at)),
                 })
-            }),
-            "largest" => matched.sort_by(|a, b| {
-                b.0.cmp(&a.0)
-                    .then_with(|| guard[b.1].total_bytes.cmp(&guard[a.1].total_bytes))
-            }),
-            _ => matched.sort_by(|a, b| {
-                b.0.cmp(&a.0)
-                    .then_with(|| guard[b.1].finished_at.cmp(&guard[a.1].finished_at))
-            }),
-        }
+                .then_with(|| a.1.cmp(&b.1))
+        };
         let total = matched.len();
         let off = (offset as usize).min(total);
         let end = (off + lim).min(total);
+        if off < end {
+            if end < total {
+                matched.select_nth_unstable_by(end, &cmp);
+            }
+            if off > 0 {
+                matched[..end].select_nth_unstable_by(off, &cmp);
+            }
+            matched[off..end].sort_unstable_by(&cmp);
+        }
         let items: Vec<HistoryItem> = matched[off..end]
             .iter()
             .map(|&(_, idx)| guard[idx].clone())
@@ -1692,4 +1698,15 @@ async fn lookup_hash_reputation_async(
     }
 
     (engines, hits)
+}
+
+#[inline]
+fn cmp_ascii_ignore_case(a: &str, b: &str) -> std::cmp::Ordering {
+    for (ba, bb) in a.bytes().zip(b.bytes()) {
+        let ord = ba.to_ascii_lowercase().cmp(&bb.to_ascii_lowercase());
+        if ord != std::cmp::Ordering::Equal {
+            return ord;
+        }
+    }
+    a.len().cmp(&b.len())
 }
