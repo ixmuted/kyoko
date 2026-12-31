@@ -1,7 +1,7 @@
 package com.kyoko.app.util
 
 import android.content.Context
-import com.kyoko.app.ui.model.AppSettingsUi
+import com.kyoko.app.engine.AppSettingsUi
 import com.kyoko.app.BuildConfig
 import com.kyoko.app.service.NotificationHelper
 

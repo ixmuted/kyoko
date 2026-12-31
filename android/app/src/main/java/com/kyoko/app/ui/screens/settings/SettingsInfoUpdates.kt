@@ -40,7 +40,7 @@ import com.kyoko.app.ui.components.M3ESegmentedItem
 import com.kyoko.app.ui.components.SkeletonBlock
 import com.kyoko.app.ui.components.rememberSkeletonAlpha
 import com.kyoko.app.util.ReleaseInfo
-import com.kyoko.app.ui.model.AppSettingsUi
+import com.kyoko.app.engine.AppSettingsUi
 import com.kyoko.app.util.UpdateChecker
 
 @Composable

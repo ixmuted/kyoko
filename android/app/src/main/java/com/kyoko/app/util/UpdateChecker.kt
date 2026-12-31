@@ -1,7 +1,7 @@
 package com.kyoko.app.util
 
 import android.os.Build
-import com.kyoko.app.ui.model.AppSettingsUi
+import com.kyoko.app.engine.AppSettingsUi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
