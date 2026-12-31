@@ -86,26 +86,30 @@ fun mergeLibrary(items: List<HistoryItemUi>, liveJobs: List<JobUi>): List<Histor
         val st = it.status.lowercase()
         st == "seeding" || st == "complete" || st == "completed" || it.pct >= 99.9
     }
+    val historyByHash = items
+        .filter { !it.status.equals("bookmarked", ignoreCase = true) && it.infoHash.isNotBlank() }
+        .associateBy { it.infoHash.lowercase() }
     val seenHashes = mutableSetOf<String>()
     return buildList {
         doneOrSeedingLive.forEach { j ->
             val h = j.infoHash.lowercase()
             if (h.isNotEmpty()) seenHashes.add(h)
+            val hist = if (h.isNotEmpty()) historyByHash[h] else null
             add(
                 HistoryItemUi(
                     id = j.id,
                     name = j.name,
-                    category = j.category.ifBlank { "Uploads" },
+                    category = j.category.ifBlank { hist?.category?.ifBlank { "Uploads" } ?: "Uploads" },
                     status = if (j.status.lowercase() == "seeding") "seeding" else "complete",
-                    totalBytes = j.totalBytes,
-                    doneBytes = j.doneBytes,
+                    totalBytes = if (j.totalBytes > 0L) j.totalBytes else (hist?.totalBytes ?: 0L),
+                    doneBytes = if (j.doneBytes > 0L) j.doneBytes else (hist?.doneBytes ?: 0L),
                     infoHash = j.infoHash,
-                    magnet = j.magnet,
-                    jobDir = j.jobDir,
-                    addedAt = j.createdAt,
-                    finishedAt = j.createdAt,
+                    magnet = j.magnet.ifBlank { hist?.magnet.orEmpty() },
+                    jobDir = j.jobDir.ifBlank { hist?.jobDir.orEmpty() },
+                    addedAt = hist?.addedAt?.takeIf { it > 0L } ?: j.createdAt,
+                    finishedAt = hist?.finishedAt?.takeIf { it > 0L } ?: j.createdAt,
                     note = if (j.status.lowercase() == "seeding" && j.ulSpeed > 0) "↑ ${Formatters.formatSpeed(j.ulSpeed.toDouble())}" else "",
-                    diskName = j.diskName,
+                    diskName = j.diskName.ifBlank { hist?.diskName.orEmpty() },
                 ),
             )
         }
@@ -252,13 +256,20 @@ fun LibraryScreen(
         }
     }
 
-    // Live completed/seeding items prepend smoothly only at the very top of the unfiltered window
-    val displayed: List<HistoryItemUi> = remember(pagedMode, windowItems, windowStart, liveJobs, query, categoryFilter, statusFilter, localFiltered, localLimit) {
+    // Merge live completed/seeding status while preserving the active sort order
+    val displayed: List<HistoryItemUi> = remember(pagedMode, windowItems, windowStart, hasMoreDown, liveJobs, query, categoryFilter, statusFilter, sortMode, localFiltered, localLimit) {
         if (!pagedMode) {
             localFiltered.take(localLimit)
         } else if (windowStart == 0 && query.isBlank()) {
-            val merged = mergeLibrary(windowItems, liveJobs)
-            merged.filter { it ->
+            val windowHashes = windowItems
+                .filter { !it.status.equals("bookmarked", ignoreCase = true) && it.infoHash.isNotBlank() }
+                .mapTo(HashSet()) { it.infoHash.lowercase() }
+            val relevantLive = if (!hasMoreDown || sortMode == "newest") {
+                liveJobs
+            } else {
+                liveJobs.filter { it.infoHash.lowercase() in windowHashes }
+            }
+            val merged = mergeLibrary(windowItems, relevantLive).filter { it ->
                 val catOk = categoryFilter == "all" || it.category.equals(categoryFilter, ignoreCase = true)
                 val stOk = if (statusFilter == "all") {
                     !it.status.equals("bookmarked", ignoreCase = true)
@@ -266,6 +277,12 @@ fun LibraryScreen(
                     it.status.equals(statusFilter, ignoreCase = true)
                 }
                 catOk && stOk
+            }
+            when (sortMode) {
+                "oldest" -> merged.sortedWith(compareBy<HistoryItemUi> { it.finishedAt }.thenBy { it.addedAt })
+                "name" -> merged.sortedWith(compareBy<HistoryItemUi> { it.name.lowercase() }.thenByDescending { it.finishedAt })
+                "largest" -> merged.sortedWith(compareByDescending<HistoryItemUi> { it.totalBytes }.thenByDescending { it.finishedAt })
+                else -> merged.sortedWith(compareByDescending<HistoryItemUi> { it.finishedAt }.thenByDescending { it.addedAt })
             }
         } else {
             windowItems

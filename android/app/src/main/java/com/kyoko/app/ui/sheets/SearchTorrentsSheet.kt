@@ -45,6 +45,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -100,6 +102,7 @@ import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.ui.navigation.ClaudeSearchTopBar
 import com.kyoko.app.util.Formatters
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1170,7 +1173,10 @@ fun SearchTorrentsSheet(
             val rawMag = target.magnet.trim().lowercase()
             val itemKeys = remember(rawIh, rawMag) { extractNormalizedTorrentKeys(rawIh, rawMag) }
             val itemKey = itemKeys.firstOrNull() ?: rawMag
-            val isAdded = itemKeys.any { it in activeTransferKeys } || (itemKey in addedFallbackJobs)
+            var popupJustAddedKey by remember(target) { mutableStateOf<String?>(null) }
+            val isAdded = itemKeys.any { it in activeTransferKeys } ||
+                (itemKey in addedFallbackJobs) ||
+                (popupJustAddedKey == itemKey)
             val isAdding = itemKey in addingKeys
             val isBookmarked = itemKeys.any { it in localBookmarked } ||
                 (rawMag.isNotEmpty() && rawMag in localBookmarked)
@@ -1298,41 +1304,147 @@ fun SearchTorrentsSheet(
                             },
                             modifier = Modifier.weight(1f),
                         )
-                        M3EPillButton(
-                            text = when {
-                                isAdding -> "Adding…"
-                                isAdded -> "Added"
-                                else -> "Download"
+                        val popupDownloadState = when {
+                            isAdded -> "added"
+                            isAdding -> "adding"
+                            else -> "idle"
+                        }
+                        val dlInteraction = remember { MutableInteractionSource() }
+                        val dlPressed by dlInteraction.collectIsPressedAsState()
+                        val dlScale by animateFloatAsState(
+                            targetValue = if (dlPressed && !isAdding && !isAdded) 0.96f else 1f,
+                            animationSpec = KyokoMotion.pressMorphSpring(),
+                            label = "popupDlScale",
+                        )
+                        val dlBg by animateColorAsState(
+                            targetValue = when (popupDownloadState) {
+                                "added" -> palette.statusOkSoft
+                                "adding" -> palette.accentTint
+                                else -> palette.btnPrimaryBg
                             },
-                            icon = if (isAdded) KyokoIconName.Check else KyokoIconName.Download,
-                            primary = !isAdded,
-                            enabled = !isAdding && !isAdded,
-                            compact = true,
-                            onClick = {
-                                if (itemKey !in addingKeys) {
-                                    addingKeys = addingKeys + itemKey
-                                    val beforeIds = currentJobIds()
-                                    scope.launch {
-                                        val ok = try {
-                                            onAddResultMagnet(target)
-                                        } catch (_: Throwable) {
-                                            false
+                            animationSpec = tween(200, easing = FastOutSlowInEasing),
+                            label = "popupDlBg",
+                        )
+                        val dlFg by animateColorAsState(
+                            targetValue = when (popupDownloadState) {
+                                "added" -> palette.statusOk
+                                "adding" -> palette.accent
+                                else -> palette.btnPrimaryInk
+                            },
+                            animationSpec = tween(200, easing = FastOutSlowInEasing),
+                            label = "popupDlFg",
+                        )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .scale(dlScale)
+                                .defaultMinSize(minHeight = 36.dp)
+                                .clip(KyokoShapes.Pill)
+                                .background(dlBg)
+                                .clickable(
+                                    interactionSource = dlInteraction,
+                                    indication = null,
+                                    enabled = !isAdding && !isAdded,
+                                    onClick = {
+                                        if (hapticsEnabled) {
+                                            HapticsHelper.performClick(view.context, view)
                                         }
-                                        addingKeys = addingKeys - itemKey
-                                        if (ok) {
-                                            if (itemKeys.isEmpty()) {
-                                                val addedIds = currentJobIds() - beforeIds
-                                                if (addedIds.isNotEmpty()) {
-                                                    addedFallbackJobs = addedFallbackJobs + (itemKey to addedIds)
+                                        if (itemKey !in addingKeys) {
+                                            addingKeys = addingKeys + itemKey
+                                            val beforeIds = currentJobIds()
+                                            scope.launch {
+                                                val ok = try {
+                                                    onAddResultMagnet(target)
+                                                } catch (_: Throwable) {
+                                                    false
+                                                }
+                                                if (ok) {
+                                                    popupJustAddedKey = itemKey
+                                                    val addedIds = currentJobIds() - beforeIds
+                                                    if (itemKeys.isEmpty() && addedIds.isNotEmpty()) {
+                                                        addedFallbackJobs = addedFallbackJobs + (itemKey to addedIds)
+                                                    }
+                                                }
+                                                addingKeys = addingKeys - itemKey
+                                                if (ok) {
+                                                    delay(380L)
+                                                    if (longPressedItem == target) {
+                                                        longPressedItem = null
+                                                    }
                                                 }
                                             }
-                                            longPressedItem = null
+                                        }
+                                    },
+                                )
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            AnimatedContent(
+                                targetState = popupDownloadState,
+                                transitionSpec = {
+                                    (fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.86f)) togetherWith
+                                        (fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.86f))
+                                },
+                                label = "popupDlContent",
+                            ) { state ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    when (state) {
+                                        "adding" -> {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 2.dp,
+                                                color = dlFg,
+                                            )
+                                            Spacer(Modifier.width(7.dp))
+                                            Text(
+                                                text = "Adding…",
+                                                style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
+                                                color = dlFg,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        "added" -> {
+                                            KyokoIcon(
+                                                icon = KyokoIconName.Check,
+                                                size = 14.dp,
+                                                tint = dlFg,
+                                            )
+                                            Spacer(Modifier.width(7.dp))
+                                            Text(
+                                                text = "Added",
+                                                style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
+                                                color = dlFg,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        else -> {
+                                            KyokoIcon(
+                                                icon = KyokoIconName.Download,
+                                                size = 14.dp,
+                                                tint = dlFg,
+                                            )
+                                            Spacer(Modifier.width(7.dp))
+                                            Text(
+                                                text = "Download",
+                                                style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
+                                                color = dlFg,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                         }
                                     }
                                 }
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
+                            }
+                        }
                     }
                 }
             }
