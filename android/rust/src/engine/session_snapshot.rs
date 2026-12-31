@@ -34,7 +34,18 @@ impl KyokoEngine {
 
         let jobs_snap = self.jobs.read().clone();
         for jm in &jobs_snap {
-            let mut status = if jm.user_paused || jm.paused_by_battery { "paused" } else { "queued" }.to_string();
+            let mut status = if !jm.show_verify_status
+                && jm.completed_at > 0
+                && !jm.is_upload_owned
+                && !jm.manual_seed_override
+            {
+                "complete"
+            } else if jm.user_paused || jm.paused_by_battery {
+                "paused"
+            } else {
+                "queued"
+            }
+            .to_string();
             let mut name = jm.name.clone();
             let mut done_bytes = 0u64;
             let mut total_bytes = 0u64;
@@ -170,10 +181,12 @@ impl KyokoEngine {
                                     || jm.manual_seed_override
                                 {
                                     let is_seed_job = jm.is_upload_owned || jm.manual_seed_override;
-                                    status = if is_paused_state {
-                                        "paused"
-                                    } else if is_seed_job {
-                                        "seeding"
+                                    status = if is_seed_job {
+                                        if is_paused_state {
+                                            "paused"
+                                        } else {
+                                            "seeding"
+                                        }
                                     } else {
                                         "complete"
                                     }
