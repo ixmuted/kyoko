@@ -446,7 +446,7 @@ fun KyokoAppRoot(
         onInspectOffline = { offlineInspect = it },
         onDelete = { pendingHistoryDelete = listOf(it) },
         onHistoryRefreshed = {
-            if (selectedTab != KyokoTab.Library) {
+            if (it.isNotEmpty() && selectedTab != KyokoTab.Library) {
                 historyItems = it
             }
             libraryRefreshRev++
@@ -463,6 +463,7 @@ fun KyokoAppRoot(
         showToast = ::showToast,
     )
 
+    Formatters.use24HourTime = settings.timeFormat == "24h"
     val systemHaptics = LocalHapticFeedback.current
     val effectiveHaptics = if (settings.hapticsEnabled) systemHaptics else NoOpHapticFeedback
     KyokoTheme(themeMode = settings.theme, fontPresetKey = settings.uiFont) {
@@ -975,20 +976,25 @@ fun KyokoAppRoot(
                 pendingHistoryRename = pendingHistoryRename,
                 onDismissHistoryRename = { pendingHistoryRename = null },
                 onHistoryRefreshed = {
-                    if (selectedTab != KyokoTab.Library) {
+                    if (it.isNotEmpty() && selectedTab != KyokoTab.Library) {
                         historyItems = it
                     }
                     libraryRefreshRev++
                 },
                 onUploadsRefreshed = {
-                    uploads = it
+                    if (it.isNotEmpty()) {
+                        uploads = it
+                    }
                     uploadRefreshRev++
                 },
                 inspectUpload = inspectUpload,
                 onDismissInspectUpload = { inspectUpload = null },
                 onShareFileOrFolder = onShareFileOrFolder,
                 onOpenFiles = { filesTarget = it },
-                onRequestUploadDeleteById = { id -> pendingUploadDelete = uploads.filter { it.id == id } },
+                onRequestUploadDeleteById = { id ->
+                    val target = inspectUpload?.takeIf { it.id == id } ?: uploads.firstOrNull { it.id == id }
+                    if (target != null) pendingUploadDelete = listOf(target)
+                },
                 showAddDialog = showAddDialog,
                 addDialogText = addDialogText,
                 onDismissAddDialog = {
