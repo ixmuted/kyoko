@@ -8,6 +8,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -685,7 +686,7 @@ fun SettingsStorageEnginePage(
         val rssCardCount = settings.rssFeeds.size + if (hasFeeds) 3 else 1
         M3ECardGroup {
             M3ESegmentedItem(index = 0, count = rssCardCount) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         M3ETextField(
                             value = newFeedUrl,
@@ -757,15 +758,29 @@ fun SettingsStorageEnginePage(
                             },
                         )
                     }
-                    AnimatedVisibility(visible = rssError != null) {
+                    AnimatedVisibility(
+                        visible = rssError != null,
+                        enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) + expandVertically(tween(220, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(140, easing = FastOutSlowInEasing)) + shrinkVertically(tween(180, easing = FastOutSlowInEasing)),
+                    ) {
                         Text(
                             text = rssError.orEmpty(),
                             style = typo.caption,
                             color = palette.statusDanger,
+                            modifier = Modifier.padding(top = 8.dp),
                         )
                     }
+                    val catChoices = remember(settings.categories) {
+                        listOf("Default") + settings.categories.filter { it.isNotBlank() && !it.equals("Default", ignoreCase = true) }
+                    }
+                    val rssChevronRotation by animateFloatAsState(
+                        targetValue = if (showRssOptions) 180f else 0f,
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                        label = "rssChevronRotation",
+                    )
                     Row(
                         modifier = Modifier
+                            .padding(top = 10.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable { showRssOptions = !showRssOptions }
                             .padding(vertical = 2.dp),
@@ -773,9 +788,10 @@ fun SettingsStorageEnginePage(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         KyokoIcon(
-                            if (showRssOptions) KyokoIconName.ChevronUp else KyokoIconName.ChevronDown,
+                            KyokoIconName.ChevronDown,
                             size = 13.dp,
                             tint = palette.accent,
+                            modifier = Modifier.graphicsLayer { rotationZ = rssChevronRotation },
                         )
                         Text(
                             text = if (showRssOptions) "Hide filter & category" else "Filter & auto-category (optional)",
@@ -783,8 +799,15 @@ fun SettingsStorageEnginePage(
                             color = palette.accent,
                         )
                     }
-                    AnimatedVisibility(visible = showRssOptions) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AnimatedVisibility(
+                        visible = showRssOptions,
+                        enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) + expandVertically(tween(220, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(140, easing = FastOutSlowInEasing)) + shrinkVertically(tween(180, easing = FastOutSlowInEasing)),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(top = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                             M3ETextField(
                                 value = newFeedFilter,
                                 onValueChange = {
@@ -795,9 +818,6 @@ fun SettingsStorageEnginePage(
                                 placeholder = "e.g. 1080p|2160p",
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            val catChoices = remember(settings.categories) {
-                                listOf("Default") + settings.categories.filter { it.isNotBlank() && !it.equals("Default", ignoreCase = true) }
-                            }
                             if (catChoices.size > 1) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text("Auto-category", style = typo.caption, color = palette.inkMuted)
