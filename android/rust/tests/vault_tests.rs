@@ -13,7 +13,7 @@ fn test_kyoko_core_full_vault_backup_and_legacy_fallback() {
     fs::create_dir_all(&state_dir).unwrap();
     fs::create_dir_all(&downloads).unwrap();
 
-    let seeded_history: Vec<HistoryItem> = (0..505)
+    let seeded_history: Vec<HistoryItem> = (0..10_005)
         .map(|i| HistoryItem {
             id: format!("hist_{i}"),
             name: format!("Archive-{i}"),
@@ -59,7 +59,7 @@ fn test_kyoko_core_full_vault_backup_and_legacy_fallback() {
     assert_eq!(json["version"], VAULT_BUNDLE_VERSION);
     assert!(json["exported_at"].as_u64().unwrap() > 0);
     assert_eq!(json["settings"]["theme"], "light");
-    assert_eq!(json["history"].as_array().unwrap().len(), 500);
+    assert_eq!(json["history"].as_array().unwrap().len(), 10_000);
     assert_eq!(json["uploads"].as_array().unwrap().len(), 1);
 
     // Wrong passphrase must fail without mutating state.
@@ -85,7 +85,7 @@ fn test_kyoko_core_full_vault_backup_and_legacy_fallback() {
     assert_eq!(core.get_settings().theme, "light");
     assert!(!core.get_settings().safe_search);
     let hist_after = core.list_history(String::new(), "all".into(), "all".into(), "newest".into());
-    assert_eq!(hist_after.len(), 500);
+    assert_eq!(hist_after.len(), 10_000);
     let ups_after = core.list_uploads();
     assert_eq!(ups_after.len(), 1);
     assert_eq!(ups_after[0].id, "up_seed_1");
@@ -93,7 +93,7 @@ fn test_kyoko_core_full_vault_backup_and_legacy_fallback() {
     let disk_settings = load_settings_file(&state_dir, &downloads.to_string_lossy());
     assert_eq!(disk_settings.theme, "light");
     let disk_hist: Vec<HistoryItem> = load_json_vec(&state_dir, "history.json");
-    assert_eq!(disk_hist.len(), 500);
+    assert_eq!(disk_hist.len(), 10_000);
     let disk_ups: Vec<UploadRecord> = load_json_vec(&state_dir, "uploads.json");
     assert_eq!(disk_ups.len(), 1);
     assert_eq!(disk_ups[0].name, "MySharedRelease");
@@ -116,7 +116,7 @@ fn test_kyoko_core_full_vault_backup_and_legacy_fallback() {
     let legacy_res = core.import_e2ee_backup(legacy_vault, pass.to_string());
     assert!(legacy_res.ok, "{:?}", legacy_res.error);
     assert_eq!(core.get_settings().theme, "dark");
-    assert_eq!(core.list_history(String::new(), "all".into(), "all".into(), "newest".into()).len(), 500);
+    assert_eq!(core.list_history(String::new(), "all".into(), "all".into(), "newest".into()).len(), 10_000);
     assert_eq!(core.list_uploads().len(), 1);
 
     core.shutdown();

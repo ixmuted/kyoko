@@ -61,7 +61,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal const val MAX_VAULT_JSON_BYTES = 1_048_576
+internal const val MAX_VAULT_JSON_BYTES = 16 * 1024 * 1024
 internal const val DEFAULT_VAULT_FILENAME = "kyoko-backup.enc.json"
 
 internal fun readBoundedVaultJson(input: InputStream, maxBytes: Int = MAX_VAULT_JSON_BYTES): String {
@@ -73,7 +73,7 @@ internal fun readBoundedVaultJson(input: InputStream, maxBytes: Int = MAX_VAULT_
         if (n < 0) break
         if (n == 0) continue
         if (n > maxBytes - total) {
-            throw IllegalArgumentException("Backup file exceeds the 1 MB size limit.")
+            throw IllegalArgumentException("Backup file exceeds the 16 MB size limit.")
         }
         total += n
         out.write(buffer, 0, n)

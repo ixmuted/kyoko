@@ -5,6 +5,10 @@ use aes_gcm::{
 };
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use flate2::read::ZlibDecoder;
+use flate2::write::ZlibEncoder;
+use flate2::Compression;
+use std::io::{Read, Write};
 use pbkdf2::pbkdf2_hmac;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
@@ -36,9 +40,10 @@ const MAX_ARGON2_PAR: u32 = 8;
 
 const MIN_PBKDF2_ITERS: u32 = 100_000;
 const MAX_PBKDF2_ITERS: u32 = 500_000;
-pub const MAX_VAULT_JSON_BYTES: usize = 1_048_576;
-pub const MAX_VAULT_HISTORY_ENTRIES: usize = 500;
-pub const MAX_VAULT_UPLOAD_ENTRIES: usize = 500;
+pub const MAX_VAULT_JSON_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_VAULT_PLAINTEXT_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_VAULT_HISTORY_ENTRIES: usize = 10_000;
+pub const MAX_VAULT_UPLOAD_ENTRIES: usize = 10_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct E2eeBackupBundle {
@@ -84,6 +89,8 @@ pub struct E2eeVault {
     pub kyoko_seal: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vault_mac: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compression: Option<String>,
 }
 
 #[inline]
@@ -150,14 +157,26 @@ fn hmac_sha512(key: &[u8], parts: &[&[u8]]) -> [u8; 64] {
 /// from the settings object inside `json_payload` combined with the per-export random `salt`.
 /// Every unique combination of enabled Kyoko features + salt yields a unique feature code that
 /// is cryptographically bound into the derived encryption/MAC subkeys and AEAD AAD.
+#[derive(Deserialize)]
+struct FeatureSettingsEnvelope {
+    #[serde(default)]
+    settings: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
 fn compute_feature_code(json_payload: &str, salt: &[u8]) -> String {
     let mut canonical = String::from("kyoko.features.v2:");
-    if let Ok(val) = serde_json::from_str::<serde_json::Value>(json_payload) {
-        let settings_obj = val
-            .get("settings")
-            .and_then(|v| v.as_object())
-            .or_else(|| val.as_object());
-        if let Some(obj) = settings_obj {
+    // Fast path: deserialize only the `settings` object and skip large `history`/`uploads` arrays.
+    let settings_map = serde_json::from_str::<FeatureSettingsEnvelope>(json_payload)
+        .ok()
+        .and_then(|env| env.settings)
+        .or_else(|| {
+            if json_payload.len() <= 65_536 {
+                serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(json_payload).ok()
+            } else {
+                None
+            }
+        });
+    if let Some(obj) = settings_map.as_ref() {
             const FEATURE_KEYS: &[&str] = &[
                 "auto_update_check",
                 "deep_content_scan",
@@ -185,8 +204,7 @@ fn compute_feature_code(json_payload: &str, salt: &[u8]) -> String {
                     Some(serde_json::Value::Number(n)) => canonical.push_str(&n.to_string()),
                     _ => canonical.push('-'),
                 }
-                canonical.push(';');
-            }
+            canonical.push(';');
         }
     }
     let digest = hmac_sha512(FEATURE_PROFILE_KEY, &[canonical.as_bytes(), b"|", salt]);
@@ -267,8 +285,13 @@ fn compute_vault_mac(
     hex::encode(mac)
 }
 
-fn build_v2_aad(feature_code: &str, algorithm: &str) -> Vec<u8> {
-    format!("KYOKO-E2EE-V2|{feature_code}|{algorithm}").into_bytes()
+fn build_v2_aad(feature_code: &str, algorithm: &str, compression: Option<&str>) -> Vec<u8> {
+    match compression {
+        Some(c) if !c.is_empty() && c != "none" => {
+            format!("KYOKO-E2EE-V2|{feature_code}|{algorithm}|{c}").into_bytes()
+        }
+        _ => format!("KYOKO-E2EE-V2|{feature_code}|{algorithm}").into_bytes(),
+    }
 }
 
 fn derive_argon2id_key(
@@ -319,15 +342,41 @@ pub fn encrypt_e2ee_vault(json_payload: &str, passphrase: &str) -> Result<String
         wipe_bytes(&mut auth_key);
         e.to_string()
     })?;
-    let aad = build_v2_aad(&feature_code, ALG_ARGON2ID);
+    let mut compressed_buf: Option<Vec<u8>> = None;
+    let compression: Option<String> = if json_payload.len() >= 256 {
+        let mut encoder = ZlibEncoder::new(Vec::with_capacity(json_payload.len() / 4), Compression::fast());
+        if encoder.write_all(json_payload.as_bytes()).is_ok() {
+            if let Ok(comp) = encoder.finish() {
+                if comp.len() < json_payload.len() {
+                    compressed_buf = Some(comp);
+                    Some("zlib".to_string())
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let aad = build_v2_aad(&feature_code, ALG_ARGON2ID, compression.as_deref());
     let nonce = Nonce::from(nonce_bytes);
+    let plaintext_bytes: &[u8] = compressed_buf
+        .as_deref()
+        .unwrap_or_else(|| json_payload.as_bytes());
     let ct_res = cipher.encrypt(
         &nonce,
         Payload {
-            msg: json_payload.as_bytes(),
+            msg: plaintext_bytes,
             aad: &aad,
         },
     );
+    if let Some(mut buf) = compressed_buf {
+        wipe_bytes(&mut buf);
+    }
     wipe_bytes(&mut enc_key);
     let ct = match ct_res {
         Ok(c) => c,
@@ -360,12 +409,22 @@ pub fn encrypt_e2ee_vault(json_payload: &str, passphrase: &str) -> Result<String
         sha512: sha,
         kyoko_seal: Some(kyoko_seal),
         vault_mac: Some(vault_mac),
+        compression,
     };
     let out = serde_json::to_string_pretty(&vault).map_err(|e| e.to_string())?;
     if out.len() > MAX_VAULT_JSON_BYTES {
-        return Err("Encrypted backup exceeds the 1 MB vault size limit.".to_string());
+        return Err("Encrypted backup exceeds the 16 MB vault size limit.".to_string());
     }
     Ok(out)
+}
+
+#[derive(Serialize)]
+struct E2eeBackupBundleRef<'a> {
+    version: &'a str,
+    exported_at: u64,
+    settings: &'a AppSettings,
+    history: &'a [HistoryItem],
+    uploads: &'a [UploadRecord],
 }
 
 pub fn build_e2ee_bundle_json(
@@ -379,12 +438,12 @@ pub fn build_e2ee_bundle_json(
         .unwrap_or(0);
     let hist_end = history.len().min(MAX_VAULT_HISTORY_ENTRIES);
     let up_end = uploads.len().min(MAX_VAULT_UPLOAD_ENTRIES);
-    let bundle = E2eeBackupBundle {
-        version: VAULT_BUNDLE_VERSION.to_string(),
+    let bundle = E2eeBackupBundleRef {
+        version: VAULT_BUNDLE_VERSION,
         exported_at,
-        settings: settings.clone(),
-        history: history[..hist_end].to_vec(),
-        uploads: uploads[..up_end].to_vec(),
+        settings,
+        history: &history[..hist_end],
+        uploads: &uploads[..up_end],
     };
     serde_json::to_string(&bundle).map_err(|e| format!("Failed serializing backup bundle: {e}"))
 }
@@ -541,7 +600,7 @@ pub fn decrypt_e2ee_vault(vault_json: &str, passphrase: &str) -> Result<String, 
             wipe_bytes(&mut k);
             return Err("Decryption failed: wrong passphrase or tampered vault.".to_string());
         }
-        (enc_k, build_v2_aad(&fc, &vault.algorithm))
+        (enc_k, build_v2_aad(&fc, &vault.algorithm, vault.compression.as_deref()))
     } else {
         let k = base_key;
         wipe_bytes(&mut base_key);
@@ -558,14 +617,43 @@ pub fn decrypt_e2ee_vault(vault_json: &str, passphrase: &str) -> Result<String, 
 
     let mut pt = pt_res
         .map_err(|_| "Decryption failed: wrong passphrase or tampered vault.".to_string())?;
-    match std::str::from_utf8(&pt) {
+    let mut final_bytes = match vault.compression.as_deref() {
+        None | Some("") | Some("none") => {
+            if pt.len() > MAX_VAULT_PLAINTEXT_BYTES {
+                wipe_bytes(&mut pt);
+                return Err("Vault payload exceeds maximum allowed size.".to_string());
+            }
+            pt
+        }
+        Some("zlib") => {
+            let decoder = ZlibDecoder::new(pt.as_slice());
+            let mut bounded = decoder.take((MAX_VAULT_PLAINTEXT_BYTES + 1) as u64);
+            let mut decompressed = Vec::new();
+            let read_res = bounded.read_to_end(&mut decompressed);
+            wipe_bytes(&mut pt);
+            if read_res.is_err() {
+                wipe_bytes(&mut decompressed);
+                return Err("Corrupted compressed vault payload.".to_string());
+            }
+            if decompressed.len() > MAX_VAULT_PLAINTEXT_BYTES {
+                wipe_bytes(&mut decompressed);
+                return Err("Vault payload exceeds maximum allowed decompressed size.".to_string());
+            }
+            decompressed
+        }
+        Some(_) => {
+            wipe_bytes(&mut pt);
+            return Err("Unsupported vault compression format.".to_string());
+        }
+    };
+    match std::str::from_utf8(&final_bytes) {
         Ok(s) => {
             let owned = s.to_owned();
-            wipe_bytes(&mut pt);
+            wipe_bytes(&mut final_bytes);
             Ok(owned)
         }
         Err(_) => {
-            wipe_bytes(&mut pt);
+            wipe_bytes(&mut final_bytes);
             Err("Vault payload is not valid UTF-8 JSON.".to_string())
         }
     }
@@ -627,6 +715,7 @@ mod tests {
             sha512: hex::encode(h.finalize()),
             kyoko_seal: None,
             vault_mac: None,
+            compression: None,
         };
         let raw = serde_json::to_string(&legacy_vault).unwrap();
         let dec = decrypt_e2ee_vault(&raw, pass).unwrap();
@@ -638,7 +727,7 @@ mod tests {
         let mut settings = AppSettings::default();
         settings.theme = "light".to_string();
         settings.safe_search = false;
-        let history: Vec<HistoryItem> = (0..520)
+        let history: Vec<HistoryItem> = (0..10_020)
             .map(|i| HistoryItem {
                 id: format!("h_{i}"),
                 name: format!("item-{i}"),
@@ -656,7 +745,7 @@ mod tests {
         let parsed_raw: serde_json::Value = serde_json::from_str(&payload).unwrap();
         assert_eq!(parsed_raw["version"], VAULT_BUNDLE_VERSION);
         assert!(parsed_raw["exported_at"].as_u64().unwrap() > 0);
-        assert_eq!(parsed_raw["history"].as_array().unwrap().len(), 500);
+        assert_eq!(parsed_raw["history"].as_array().unwrap().len(), 10_000);
         assert_eq!(parsed_raw["uploads"].as_array().unwrap().len(), 1);
 
         let pass = "strong-vault-passphrase-123";
@@ -672,7 +761,7 @@ mod tests {
             } => {
                 assert_eq!(s.theme, "light");
                 assert!(!s.safe_search);
-                assert_eq!(h.len(), 500);
+                assert_eq!(h.len(), 10_000);
                 assert_eq!(h[0].id, "h_0");
                 assert_eq!(u.len(), 1);
                 assert_eq!(u[0].id, "up_1");
@@ -688,7 +777,7 @@ mod tests {
             "exported_at": 1735324000.5,
             "shortcuts": { "toggle": "Ctrl+K" },
             "settings": { "theme": "dark" },
-            "history": (0..505).map(|i| serde_json::json!({
+            "history": (0..10_005).map(|i| serde_json::json!({
                 "id": format!("w_{i}"),
                 "name": format!("web-{i}")
             })).collect::<Vec<_>>(),
@@ -701,7 +790,7 @@ mod tests {
                 uploads: Some(u),
             } => {
                 assert_eq!(settings.theme, "dark");
-                assert_eq!(h.len(), 500);
+                assert_eq!(h.len(), 10_000);
                 assert_eq!(u.len(), 1);
                 assert_eq!(u[0].id, "wu_1");
             }

@@ -1246,17 +1246,19 @@ impl KyokoCore {
     }
 
     pub fn export_e2ee_backup(&self, passphrase: String) -> TextResult {
-        let settings = self.engine.settings.read().clone();
-        let history = self.engine.history.read().clone();
-        let uploads = self.engine.uploads.read().clone();
-        let payload = match build_e2ee_bundle_json(&settings, &history, &uploads) {
-            Ok(p) => p,
-            Err(e) => {
-                return TextResult {
-                    ok: false,
-                    text: String::new(),
-                    error: Some(e),
-                };
+        let payload = {
+            let settings = self.engine.settings.read();
+            let history = self.engine.history.read();
+            let uploads = self.engine.uploads.read();
+            match build_e2ee_bundle_json(&settings, &history, &uploads) {
+                Ok(p) => p,
+                Err(e) => {
+                    return TextResult {
+                        ok: false,
+                        text: String::new(),
+                        error: Some(e),
+                    };
+                }
             }
         };
         match encrypt_e2ee_vault(&payload, &passphrase) {
