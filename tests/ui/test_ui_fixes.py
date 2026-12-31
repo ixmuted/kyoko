@@ -979,7 +979,8 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
 
         rs_sess = Path("android/rust/src/engine/session.rs").read_text(encoding="utf-8") + "\n" + Path("android/rust/src/engine/session_snapshot.rs").read_text(encoding="utf-8")
         rs_ops = Path("android/rust/src/engine/handle_ops.rs").read_text(encoding="utf-8")
-        self.assertIn("missing_reverify_ids.push(jm.id.clone())", rs_sess)
+        self.assertIn("missing_reverify_ids.push((jm.id.clone(), is_seed_job))", rs_sess)
+        self.assertIn("prune_deleted_completed_ids.push(", rs_sess)
         self.assertIn("self.reverify_job_from_disk(", rs_sess)
         self.assertIn("sess.delete(tid.into(), false)", rs_ops)
         self.assertIn("overwrite: true,", rs_ops)
@@ -1036,7 +1037,8 @@ class TestUiAndBootstrapFixes(unittest.TestCase):
 
         self.assertIn("pub auto_recheck_missing: bool,", rs_cfg)
         self.assertIn("auto_recheck_missing: true,", rs_cfg)
-        self.assertIn("if cfg.auto_recheck_missing && !is_initializing && done_bytes > 0", rs_sess)
+        rs_sess_flat = " ".join(rs_sess.split())
+        self.assertIn("if cfg.auto_recheck_missing && !is_initializing && done_bytes > 0", rs_sess_flat)
         self.assertIn("val autoRecheckMissing: Boolean = true,", models_kt)
         self.assertIn("autoRecheckMissing = autoRecheckMissing,", repo_kt)
         self.assertIn('title = "Auto-recheck missing files"', dl_kt)
