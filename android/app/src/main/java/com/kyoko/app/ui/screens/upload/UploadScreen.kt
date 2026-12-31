@@ -165,14 +165,14 @@ fun UploadScreen(
         }
         try {
             if (!queryChanged && windowStart > 0) {
-                val pg = onFetchPage!!.invoke(searchQuery, windowStart, windowItems.size.coerceAtLeast(UP_PAGE_SIZE))
+                val pg = onFetchPage.invoke(searchQuery, windowStart, windowItems.size.coerceAtLeast(UP_PAGE_SIZE))
                 if (mySeq != reqSeq) return@LaunchedEffect
                 windowItems = pg.items
                 totalCount = pg.total
                 if (searchQuery.isBlank()) unfilteredTotal = pg.total
                 hasMoreDown = pg.hasMore
             } else {
-                val pg = onFetchPage!!.invoke(searchQuery, 0, UP_PAGE_SIZE)
+                val pg = onFetchPage.invoke(searchQuery, 0, UP_PAGE_SIZE)
                 if (mySeq != reqSeq) return@LaunchedEffect
                 windowStart = 0
                 windowItems = pg.items
@@ -246,7 +246,7 @@ fun UploadScreen(
         loadingDown = true
         try {
             val fetchOff = windowStart + windowItems.size
-            val pg = onFetchPage!!.invoke(searchQuery, fetchOff, UP_PAGE_SIZE)
+            val pg = onFetchPage.invoke(searchQuery, fetchOff, UP_PAGE_SIZE)
             if (mySeq != reqSeq) return@LaunchedEffect
             val existingIds = windowItems.map { it.id }.toHashSet()
             val fresh = pg.items.filter { it.id !in existingIds }
@@ -281,7 +281,7 @@ fun UploadScreen(
         try {
             val fetchOff = (windowStart - UP_PAGE_SIZE).coerceAtLeast(0)
             val fetchLen = (windowStart - fetchOff).coerceAtLeast(1)
-            val pg = onFetchPage!!.invoke(searchQuery, fetchOff, fetchLen)
+            val pg = onFetchPage.invoke(searchQuery, fetchOff, fetchLen)
             if (mySeq != reqSeq) return@LaunchedEffect
             val hadTopSkel = windowStart > 0
             val existingIds = windowItems.map { it.id }.toHashSet()
@@ -594,7 +594,7 @@ fun UploadScreen(
                 scope.launch {
                     if (pagedMode && windowStart > 0) {
                         val mySeq = ++reqSeq
-                        val pg = onFetchPage!!.invoke(searchQuery, 0, UP_PAGE_SIZE)
+                        val pg = onFetchPage.invoke(searchQuery, 0, UP_PAGE_SIZE)
                         if (mySeq == reqSeq) {
                             windowStart = 0
                             windowItems = pg.items

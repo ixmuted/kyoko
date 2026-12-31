@@ -669,7 +669,7 @@ fun KyokoAppRoot(
                                                 val r2 = client.resumeJob(fid)
                                                 if (!r2.ok && r2.error != null) lastErr = r2.error
                                             }
-                                            if (lastErr != null) showToast(lastErr!!, true)
+                                            if (lastErr != null) showToast(lastErr, true)
                                         }
                                     }
                                 }

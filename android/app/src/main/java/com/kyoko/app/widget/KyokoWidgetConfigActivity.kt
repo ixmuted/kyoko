@@ -32,8 +32,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -126,6 +128,7 @@ class KyokoWidgetConfigActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WidgetConfigScreen(
     initialConfig: WidgetConfig,
@@ -138,12 +141,18 @@ private fun WidgetConfigScreen(
 
     var bgEnabled by remember { mutableStateOf(initialConfig.bgEnabled) }
     var bgMode by remember { mutableStateOf(initialConfig.bgMode) }
-    var transparency by remember { mutableStateOf(initialConfig.snappedTransparency.toFloat()) }
+    val sliderState = remember {
+        SliderState(
+            value = initialConfig.snappedTransparency.toFloat(),
+            steps = 9,
+            valueRange = 0f..100f,
+        )
+    }
 
     val draftConfig = WidgetConfig(
         bgEnabled = bgEnabled,
         bgMode = bgMode,
-        transparency = transparency.roundToInt(),
+        transparency = sliderState.value.roundToInt(),
     )
     val previewIsDark = when (bgMode) {
         WidgetConfig.MODE_DARK -> true
@@ -255,11 +264,8 @@ private fun WidgetConfigScreen(
                                 )
                             }
                             Slider(
-                                value = transparency,
-                                onValueChange = { transparency = it },
+                                state = sliderState,
                                 enabled = bgEnabled,
-                                valueRange = 0f..100f,
-                                steps = 9,
                                 colors = SliderDefaults.colors(
                                     thumbColor = palette.accent,
                                     activeTrackColor = palette.accent,

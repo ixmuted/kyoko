@@ -31,10 +31,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -55,7 +63,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -560,10 +567,26 @@ fun M3ETextField(
     leadingIcon: KyokoIconName? = null,
     trailingContent: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
+    isPassword: Boolean = false,
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
+    val textState = rememberTextFieldState(initialText = value)
+    val currentValue by rememberUpdatedState(value)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+
+    LaunchedEffect(value) {
+        if (textState.text.toString() != value) {
+            textState.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    LaunchedEffect(textState) {
+        snapshotFlow { textState.text.toString() }.collect { updated ->
+            if (updated != currentValue) {
+                currentOnValueChange(updated)
+            }
+        }
+    }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!label.isNullOrBlank()) {
             Text(label, style = typo.caption, color = palette.inkSecondary, modifier = Modifier.padding(start = 4.dp))
@@ -595,18 +618,32 @@ fun M3ETextField(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    textStyle = typo.body.copy(color = palette.inkPrimary),
-                    singleLine = singleLine,
-                    minLines = minLines,
-                    maxLines = maxLines,
-                    cursorBrush = SolidColor(palette.accent),
-                    keyboardOptions = keyboardOptions,
-                    visualTransformation = visualTransformation,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (isPassword) {
+                    BasicSecureTextField(
+                        state = textState,
+                        textStyle = typo.body.copy(color = palette.inkPrimary),
+                        cursorBrush = SolidColor(palette.accent),
+                        keyboardOptions = keyboardOptions,
+                        textObfuscationMode = TextObfuscationMode.Hidden,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    BasicTextField(
+                        state = textState,
+                        textStyle = typo.body.copy(color = palette.inkPrimary),
+                        lineLimits = if (singleLine) {
+                            TextFieldLineLimits.SingleLine
+                        } else {
+                            TextFieldLineLimits.MultiLine(
+                                minHeightInLines = minLines,
+                                maxHeightInLines = maxLines,
+                            )
+                        },
+                        cursorBrush = SolidColor(palette.accent),
+                        keyboardOptions = keyboardOptions,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
             trailingContent?.invoke()
         }

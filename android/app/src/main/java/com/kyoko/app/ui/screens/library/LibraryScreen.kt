@@ -220,7 +220,7 @@ fun LibraryScreen(
         try {
             val keepWindow = !filterChanged && windowStart > 0
             if (keepWindow) {
-                val reFetch = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, windowStart, windowItems.size.coerceAtLeast(LIB_PAGE_SIZE))
+                val reFetch = onFetchPage.invoke(query, categoryFilter, statusFilter, sortMode, windowStart, windowItems.size.coerceAtLeast(LIB_PAGE_SIZE))
                 if (mySeq != reqSeq) return@LaunchedEffect
                 windowItems = reFetch.items
                 totalCount = reFetch.total
@@ -228,7 +228,7 @@ fun LibraryScreen(
                 hasMoreDown = reFetch.hasMore
                 bookmarkedHashes = reFetch.bookmarkedHashes
             } else {
-                val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, 0, LIB_PAGE_SIZE)
+                val pg = onFetchPage.invoke(query, categoryFilter, statusFilter, sortMode, 0, LIB_PAGE_SIZE)
                 if (mySeq != reqSeq) return@LaunchedEffect
                 windowStart = 0
                 windowItems = pg.items
@@ -330,7 +330,7 @@ fun LibraryScreen(
         loadingDown = true
         try {
             val fetchOff = windowStart + windowItems.size
-            val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, fetchOff, LIB_PAGE_SIZE)
+            val pg = onFetchPage.invoke(query, categoryFilter, statusFilter, sortMode, fetchOff, LIB_PAGE_SIZE)
             if (mySeq != reqSeq) return@LaunchedEffect
             val existingIds = windowItems.map { it.id }.toHashSet()
             val fresh = pg.items.filter { it.id !in existingIds }
@@ -367,7 +367,7 @@ fun LibraryScreen(
         try {
             val fetchOff = (windowStart - LIB_PAGE_SIZE).coerceAtLeast(0)
             val fetchLen = (windowStart - fetchOff).coerceAtLeast(1)
-            val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, fetchOff, fetchLen)
+            val pg = onFetchPage.invoke(query, categoryFilter, statusFilter, sortMode, fetchOff, fetchLen)
             if (mySeq != reqSeq) return@LaunchedEffect
             val hadTopSkel = windowStart > 0
             val existingIds = windowItems.map { it.id }.toHashSet()
@@ -726,7 +726,7 @@ fun LibraryScreen(
                 scope.launch {
                     if (pagedMode && windowStart > 0) {
                         val mySeq = ++reqSeq
-                        val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, 0, LIB_PAGE_SIZE)
+                        val pg = onFetchPage.invoke(query, categoryFilter, statusFilter, sortMode, 0, LIB_PAGE_SIZE)
                         if (mySeq == reqSeq) {
                             windowStart = 0
                             windowItems = pg.items

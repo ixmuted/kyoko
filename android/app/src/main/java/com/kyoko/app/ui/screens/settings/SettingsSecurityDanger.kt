@@ -31,7 +31,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -394,7 +393,7 @@ fun SettingsSecurityPage(
                             },
                             label = "VirusTotal API key (optional)",
                             placeholder = "Paste virustotal.com API key",
-                            visualTransformation = PasswordVisualTransformation(),
+                            isPassword = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         )
                         M3ETextField(
@@ -405,7 +404,7 @@ fun SettingsSecurityPage(
                             },
                             label = "MalwareBazaar Auth-Key (optional)",
                             placeholder = "Paste abuse.ch Auth-Key",
-                            visualTransformation = PasswordVisualTransformation(),
+                            isPassword = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         )
                         keysError?.let { err ->
@@ -633,7 +632,7 @@ fun SettingsSecurityPage(
                     label = "Vault passphrase (12+ chars)",
                     placeholder = "Enter strong passphrase",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = PasswordVisualTransformation(),
+                    isPassword = true,
                 )
                 if (passphrase.isNotEmpty() && passphrase.length < 12) {
                     Text(
@@ -768,7 +767,7 @@ fun SettingsSecurityPage(
                     placeholder = "Enter vault passphrase",
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = PasswordVisualTransformation(),
+                    isPassword = true,
                 )
                 importError?.takeIf { it.isNotBlank() }?.let { errText ->
                     Text(
