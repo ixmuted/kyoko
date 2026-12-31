@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,7 +72,7 @@ import kotlinx.coroutines.launch
 
 private const val UP_PAGE_SIZE = 25
 private const val UP_MAX_WINDOW = 100
-private const val UP_TOP_BTN_THRESHOLD = 100
+private const val UP_TOP_BTN_THRESHOLD = 12
 
 @Composable
 fun UploadScreen(
@@ -118,6 +119,7 @@ fun UploadScreen(
     var unfilteredTotal by remember { mutableIntStateOf(0) }
     var hasMoreDown by remember { mutableStateOf(false) }
     var loadingInitial by remember { mutableStateOf(pagedMode) }
+    var searching by remember { mutableStateOf(false) }
     var loadingDown by remember { mutableStateOf(false) }
     var loadingUp by remember { mutableStateOf(false) }
     var reqSeq by remember { mutableIntStateOf(0) }
@@ -153,26 +155,41 @@ fun UploadScreen(
         if (isFirstLoad) {
             loadingInitial = true
         }
-        if (!queryChanged && windowStart > 0) {
-            val pg = onFetchPage!!.invoke(searchQuery, windowStart, windowItems.size.coerceAtLeast(UP_PAGE_SIZE))
-            if (mySeq != reqSeq) return@LaunchedEffect
-            windowItems = pg.items
-            totalCount = pg.total
-            if (searchQuery.isBlank()) unfilteredTotal = pg.total
-            hasMoreDown = pg.hasMore
+        val skelJob = if (queryChanged && !isFirstLoad) {
+            launch {
+                delay(90L)
+                if (mySeq == reqSeq) searching = true
+            }
         } else {
-            val pg = onFetchPage!!.invoke(searchQuery, 0, UP_PAGE_SIZE)
-            if (mySeq != reqSeq) return@LaunchedEffect
-            windowStart = 0
-            windowItems = pg.items
-            totalCount = pg.total
-            if (searchQuery.isBlank()) unfilteredTotal = pg.total
-            hasMoreDown = pg.hasMore
+            null
         }
-        lastQueryKey = searchQuery
-        loadingInitial = false
-        loadingDown = false
-        loadingUp = false
+        try {
+            if (!queryChanged && windowStart > 0) {
+                val pg = onFetchPage!!.invoke(searchQuery, windowStart, windowItems.size.coerceAtLeast(UP_PAGE_SIZE))
+                if (mySeq != reqSeq) return@LaunchedEffect
+                windowItems = pg.items
+                totalCount = pg.total
+                if (searchQuery.isBlank()) unfilteredTotal = pg.total
+                hasMoreDown = pg.hasMore
+            } else {
+                val pg = onFetchPage!!.invoke(searchQuery, 0, UP_PAGE_SIZE)
+                if (mySeq != reqSeq) return@LaunchedEffect
+                windowStart = 0
+                windowItems = pg.items
+                totalCount = pg.total
+                if (searchQuery.isBlank()) unfilteredTotal = pg.total
+                hasMoreDown = pg.hasMore
+            }
+            lastQueryKey = searchQuery
+        } finally {
+            skelJob?.cancel()
+            if (mySeq == reqSeq) {
+                loadingInitial = false
+                searching = false
+                loadingDown = false
+                loadingUp = false
+            }
+        }
     }
 
     val displayed = remember(pagedMode, windowItems, localFiltered, localLimit) {
@@ -227,64 +244,92 @@ fun UploadScreen(
         }
         val mySeq = reqSeq
         loadingDown = true
-        val fetchOff = windowStart + windowItems.size
-        val pg = onFetchPage!!.invoke(searchQuery, fetchOff, UP_PAGE_SIZE)
-        if (mySeq != reqSeq) return@LaunchedEffect
-        val existingIds = windowItems.map { it.id }.toHashSet()
-        val fresh = pg.items.filter { it.id !in existingIds }
-        var next = windowItems + fresh
-        var nextStart = windowStart
-        var dropCount = 0
-        if (next.size > UP_MAX_WINDOW) {
-            dropCount = next.size - UP_MAX_WINDOW
-            next = next.drop(dropCount)
-            nextStart += dropCount
+        try {
+            val fetchOff = windowStart + windowItems.size
+            val pg = onFetchPage!!.invoke(searchQuery, fetchOff, UP_PAGE_SIZE)
+            if (mySeq != reqSeq) return@LaunchedEffect
+            val existingIds = windowItems.map { it.id }.toHashSet()
+            val fresh = pg.items.filter { it.id !in existingIds }
+            var next = windowItems + fresh
+            val wasAtZero = windowStart == 0
+            var nextStart = windowStart
+            var dropCount = 0
+            if (next.size > UP_MAX_WINDOW) {
+                dropCount = next.size - UP_MAX_WINDOW
+                next = next.drop(dropCount)
+                nextStart += dropCount
+            }
+            val prevIdx = listState.firstVisibleItemIndex
+            val prevOff = listState.firstVisibleItemScrollOffset
+            windowStart = nextStart
+            windowItems = next
+            totalCount = pg.total
+            hasMoreDown = pg.hasMore
+            if (dropCount > 0) {
+                val topSkelDelta = if (wasAtZero && nextStart > 0) 1 else 0
+                listState.scrollToItem((prevIdx - dropCount + topSkelDelta).coerceAtLeast(headerCount), prevOff)
+            }
+        } finally {
+            if (mySeq == reqSeq) loadingDown = false
         }
-        val prevIdx = listState.firstVisibleItemIndex
-        val prevOff = listState.firstVisibleItemScrollOffset
-        windowStart = nextStart
-        windowItems = next
-        totalCount = pg.total
-        hasMoreDown = pg.hasMore
-        if (dropCount > 0) {
-            listState.scrollToItem((prevIdx - dropCount).coerceAtLeast(headerCount), prevOff)
-        }
-        loadingDown = false
     }
 
     LaunchedEffect(shouldLoadUp) {
         if (!shouldLoadUp || !pagedMode) return@LaunchedEffect
         val mySeq = reqSeq
         loadingUp = true
-        val fetchOff = (windowStart - UP_PAGE_SIZE).coerceAtLeast(0)
-        val fetchLen = (windowStart - fetchOff).coerceAtLeast(1)
-        val pg = onFetchPage!!.invoke(searchQuery, fetchOff, fetchLen)
-        if (mySeq != reqSeq) return@LaunchedEffect
-        val existingIds = windowItems.map { it.id }.toHashSet()
-        val fresh = pg.items.filter { it.id !in existingIds }
-        if (fresh.isNotEmpty()) {
-            var next = fresh + windowItems
-            var nextHasMore = hasMoreDown
-            if (next.size > UP_MAX_WINDOW) {
-                next = next.take(UP_MAX_WINDOW)
-                nextHasMore = true
+        try {
+            val fetchOff = (windowStart - UP_PAGE_SIZE).coerceAtLeast(0)
+            val fetchLen = (windowStart - fetchOff).coerceAtLeast(1)
+            val pg = onFetchPage!!.invoke(searchQuery, fetchOff, fetchLen)
+            if (mySeq != reqSeq) return@LaunchedEffect
+            val hadTopSkel = windowStart > 0
+            val existingIds = windowItems.map { it.id }.toHashSet()
+            val fresh = pg.items.filter { it.id !in existingIds }
+            if (fresh.isNotEmpty()) {
+                var next = fresh + windowItems
+                var nextHasMore = hasMoreDown
+                if (next.size > UP_MAX_WINDOW) {
+                    next = next.take(UP_MAX_WINDOW)
+                    nextHasMore = true
+                }
+                val prevIdx = listState.firstVisibleItemIndex
+                val prevOff = listState.firstVisibleItemScrollOffset
+                val topSkelDelta = if (hadTopSkel && fetchOff == 0) -1 else 0
+                windowStart = fetchOff
+                windowItems = next
+                totalCount = pg.total
+                hasMoreDown = nextHasMore
+                listState.scrollToItem((prevIdx + fresh.size + topSkelDelta).coerceAtLeast(headerCount), prevOff)
+            } else {
+                windowStart = fetchOff
             }
-            val prevIdx = listState.firstVisibleItemIndex
-            val prevOff = listState.firstVisibleItemScrollOffset
-            windowStart = fetchOff
-            windowItems = next
-            totalCount = pg.total
-            hasMoreDown = nextHasMore
-            listState.scrollToItem((prevIdx + fresh.size).coerceAtLeast(0), prevOff)
-        } else {
-            windowStart = fetchOff
+        } finally {
+            if (mySeq == reqSeq) loadingUp = false
         }
-        loadingUp = false
+    }
+
+    var scrollingUp by remember { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        var prevIdx = listState.firstVisibleItemIndex
+        var prevOff = listState.firstVisibleItemScrollOffset
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (idx, off) ->
+                if (idx == 0 && off == 0) {
+                    scrollingUp = false
+                } else if (idx < prevIdx || (idx == prevIdx && off < prevOff - 8)) {
+                    scrollingUp = true
+                } else if (idx > prevIdx || (idx == prevIdx && off > prevOff + 8)) {
+                    scrollingUp = false
+                }
+                prevIdx = idx
+                prevOff = off
+            }
     }
 
     val showTopButton by remember {
         derivedStateOf {
-            (latestWindowStart + listState.firstVisibleItemIndex) >= UP_TOP_BTN_THRESHOLD
+            scrollingUp && (latestWindowStart + listState.firstVisibleItemIndex) >= UP_TOP_BTN_THRESHOLD
         }
     }
 
@@ -358,13 +403,13 @@ fun UploadScreen(
                 }
             }
 
-            if (loadingUp) {
+            if ((pagedMode && windowStart > 0) || loadingUp) {
                 item(key = "lazy_skeleton_top") {
                     StatusSkeletonRows(count = 2)
                 }
             }
 
-            if (loadingInitial) {
+            if (loadingInitial || searching) {
                 item(key = "pub_skeleton") {
                     StatusSkeletonRows(count = 5)
                 }
@@ -545,6 +590,7 @@ fun UploadScreen(
         ScrollToTopButton(
             visible = showTopButton,
             onClick = {
+                scrollingUp = false
                 scope.launch {
                     if (pagedMode && windowStart > 0) {
                         val mySeq = ++reqSeq
@@ -554,16 +600,21 @@ fun UploadScreen(
                             windowItems = pg.items
                             totalCount = pg.total
                             hasMoreDown = pg.hasMore
-                            listState.scrollToItem(0)
+                            val glideFrom = pg.items.size.coerceAtMost(8)
+                            if (glideFrom > 0) listState.scrollToItem(glideFrom)
+                            listState.animateScrollToItem(0)
                         }
                     } else {
+                        if (listState.firstVisibleItemIndex > 12) {
+                            listState.scrollToItem(12)
+                        }
                         listState.animateScrollToItem(0)
                     }
                 }
             },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 92.dp),
+                .padding(end = 18.dp, bottom = 104.dp),
         )
     }
 }

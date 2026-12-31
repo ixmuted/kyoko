@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,7 +77,7 @@ import kotlinx.coroutines.launch
 
 private const val LIB_PAGE_SIZE = 25
 private const val LIB_MAX_WINDOW = 100
-private const val LIB_TOP_BTN_THRESHOLD = 100
+private const val LIB_TOP_BTN_THRESHOLD = 12
 
 /** Finished and seeding transfers first (they carry live state), then everything from history. */
 fun mergeLibrary(items: List<HistoryItemUi>, liveJobs: List<JobUi>): List<HistoryItemUi> {
@@ -154,6 +155,7 @@ fun LibraryScreen(
     var unfilteredTotal by remember { mutableIntStateOf(0) }
     var hasMoreDown by remember { mutableStateOf(false) }
     var loadingInitial by remember { mutableStateOf(pagedMode) }
+    var searching by remember { mutableStateOf(false) }
     var loadingDown by remember { mutableStateOf(false) }
     var loadingUp by remember { mutableStateOf(false) }
     var bookmarkedHashes by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -189,7 +191,7 @@ fun LibraryScreen(
         sorted.map { it.first }
     }
 
-    // Reset/search load via Rust backend with 220ms debounce & skeleton animation
+    // Reset/search load via Rust backend with debounce & anti-flicker delayed skeleton
     LaunchedEffect(pagedMode, query, categoryFilter, statusFilter, sortMode, refreshRev) {
         if (!pagedMode) {
             localLimit = LIB_PAGE_SIZE
@@ -205,32 +207,47 @@ fun LibraryScreen(
         if (isFirstLoad) {
             loadingInitial = true
         }
-        val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, 0, LIB_PAGE_SIZE)
-        if (mySeq != reqSeq) return@LaunchedEffect
-        val keepWindow = !filterChanged && windowStart > 0
-        if (keepWindow) {
-            val reFetch = onFetchPage.invoke(query, categoryFilter, statusFilter, sortMode, windowStart, windowItems.size.coerceAtLeast(LIB_PAGE_SIZE))
-            if (mySeq != reqSeq) return@LaunchedEffect
-            windowItems = reFetch.items
-            totalCount = reFetch.total
-            unfilteredTotal = reFetch.historyCount + reFetch.bookmarkCount
-            hasMoreDown = reFetch.hasMore
-            bookmarkedHashes = reFetch.bookmarkedHashes
+        val skelJob = if (filterChanged && !isFirstLoad) {
+            launch {
+                delay(90L)
+                if (mySeq == reqSeq) searching = true
+            }
         } else {
-            windowStart = 0
-            windowItems = pg.items
-            totalCount = pg.total
-            unfilteredTotal = pg.historyCount + pg.bookmarkCount
-            hasMoreDown = pg.hasMore
-            bookmarkedHashes = pg.bookmarkedHashes
-            if (filterChanged && !isFirstLoad && listState.firstVisibleItemIndex > 0) {
-                listState.scrollToItem(0)
+            null
+        }
+        try {
+            val keepWindow = !filterChanged && windowStart > 0
+            if (keepWindow) {
+                val reFetch = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, windowStart, windowItems.size.coerceAtLeast(LIB_PAGE_SIZE))
+                if (mySeq != reqSeq) return@LaunchedEffect
+                windowItems = reFetch.items
+                totalCount = reFetch.total
+                unfilteredTotal = reFetch.historyCount + reFetch.bookmarkCount
+                hasMoreDown = reFetch.hasMore
+                bookmarkedHashes = reFetch.bookmarkedHashes
+            } else {
+                val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, 0, LIB_PAGE_SIZE)
+                if (mySeq != reqSeq) return@LaunchedEffect
+                windowStart = 0
+                windowItems = pg.items
+                totalCount = pg.total
+                unfilteredTotal = pg.historyCount + pg.bookmarkCount
+                hasMoreDown = pg.hasMore
+                bookmarkedHashes = pg.bookmarkedHashes
+                if (filterChanged && !isFirstLoad && listState.firstVisibleItemIndex > 0) {
+                    listState.scrollToItem(0)
+                }
+            }
+            lastFilterKey = filterKey
+        } finally {
+            skelJob?.cancel()
+            if (mySeq == reqSeq) {
+                loadingInitial = false
+                searching = false
+                loadingDown = false
+                loadingUp = false
             }
         }
-        lastFilterKey = filterKey
-        loadingInitial = false
-        loadingDown = false
-        loadingUp = false
     }
 
     // Live completed/seeding items prepend smoothly only at the very top of the unfiltered window
@@ -309,69 +326,97 @@ fun LibraryScreen(
         }
         val mySeq = reqSeq
         loadingDown = true
-        val fetchOff = windowStart + windowItems.size
-        val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, fetchOff, LIB_PAGE_SIZE)
-        if (mySeq != reqSeq) return@LaunchedEffect
-        val existingIds = windowItems.map { it.id }.toHashSet()
-        val fresh = pg.items.filter { it.id !in existingIds }
-        var next = windowItems + fresh
-        var nextStart = windowStart
-        var dropCount = 0
-        if (next.size > LIB_MAX_WINDOW) {
-            dropCount = next.size - LIB_MAX_WINDOW
-            next = next.drop(dropCount)
-            nextStart += dropCount
+        try {
+            val fetchOff = windowStart + windowItems.size
+            val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, fetchOff, LIB_PAGE_SIZE)
+            if (mySeq != reqSeq) return@LaunchedEffect
+            val existingIds = windowItems.map { it.id }.toHashSet()
+            val fresh = pg.items.filter { it.id !in existingIds }
+            var next = windowItems + fresh
+            val wasAtZero = windowStart == 0
+            var nextStart = windowStart
+            var dropCount = 0
+            if (next.size > LIB_MAX_WINDOW) {
+                dropCount = next.size - LIB_MAX_WINDOW
+                next = next.drop(dropCount)
+                nextStart += dropCount
+            }
+            val prevIdx = listState.firstVisibleItemIndex
+            val prevOff = listState.firstVisibleItemScrollOffset
+            windowStart = nextStart
+            windowItems = next
+            totalCount = pg.total
+            hasMoreDown = pg.hasMore
+            val windowHashSet = next.map { it.infoHash.lowercase() }.filter { it.isNotEmpty() }.toHashSet()
+            bookmarkedHashes = (bookmarkedHashes + pg.bookmarkedHashes).filter { it in windowHashSet }.toSet()
+            if (dropCount > 0) {
+                val topSkelDelta = if (wasAtZero && nextStart > 0) 1 else 0
+                listState.scrollToItem((prevIdx - dropCount + topSkelDelta).coerceAtLeast(headerCount), prevOff)
+            }
+        } finally {
+            if (mySeq == reqSeq) loadingDown = false
         }
-        val prevIdx = listState.firstVisibleItemIndex
-        val prevOff = listState.firstVisibleItemScrollOffset
-        windowStart = nextStart
-        windowItems = next
-        totalCount = pg.total
-        hasMoreDown = pg.hasMore
-        val windowHashSet = next.map { it.infoHash.lowercase() }.filter { it.isNotEmpty() }.toHashSet()
-        bookmarkedHashes = (bookmarkedHashes + pg.bookmarkedHashes).filter { it in windowHashSet }.toSet()
-        if (dropCount > 0) {
-            listState.scrollToItem((prevIdx - dropCount).coerceAtLeast(headerCount), prevOff)
-        }
-        loadingDown = false
     }
 
     LaunchedEffect(shouldLoadUp) {
         if (!shouldLoadUp || !pagedMode) return@LaunchedEffect
         val mySeq = reqSeq
         loadingUp = true
-        val fetchOff = (windowStart - LIB_PAGE_SIZE).coerceAtLeast(0)
-        val fetchLen = (windowStart - fetchOff).coerceAtLeast(1)
-        val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, fetchOff, fetchLen)
-        if (mySeq != reqSeq) return@LaunchedEffect
-        val existingIds = windowItems.map { it.id }.toHashSet()
-        val fresh = pg.items.filter { it.id !in existingIds }
-        if (fresh.isNotEmpty()) {
-            var next = fresh + windowItems
-            var nextHasMore = hasMoreDown
-            if (next.size > LIB_MAX_WINDOW) {
-                next = next.take(LIB_MAX_WINDOW)
-                nextHasMore = true
+        try {
+            val fetchOff = (windowStart - LIB_PAGE_SIZE).coerceAtLeast(0)
+            val fetchLen = (windowStart - fetchOff).coerceAtLeast(1)
+            val pg = onFetchPage!!.invoke(query, categoryFilter, statusFilter, sortMode, fetchOff, fetchLen)
+            if (mySeq != reqSeq) return@LaunchedEffect
+            val hadTopSkel = windowStart > 0
+            val existingIds = windowItems.map { it.id }.toHashSet()
+            val fresh = pg.items.filter { it.id !in existingIds }
+            if (fresh.isNotEmpty()) {
+                var next = fresh + windowItems
+                var nextHasMore = hasMoreDown
+                if (next.size > LIB_MAX_WINDOW) {
+                    next = next.take(LIB_MAX_WINDOW)
+                    nextHasMore = true
+                }
+                val prevIdx = listState.firstVisibleItemIndex
+                val prevOff = listState.firstVisibleItemScrollOffset
+                val topSkelDelta = if (hadTopSkel && fetchOff == 0) -1 else 0
+                windowStart = fetchOff
+                windowItems = next
+                totalCount = pg.total
+                hasMoreDown = nextHasMore
+                val windowHashSet = next.map { it.infoHash.lowercase() }.filter { it.isNotEmpty() }.toHashSet()
+                bookmarkedHashes = (bookmarkedHashes + pg.bookmarkedHashes).filter { it in windowHashSet }.toSet()
+                listState.scrollToItem((prevIdx + fresh.size + topSkelDelta).coerceAtLeast(headerCount), prevOff)
+            } else {
+                windowStart = fetchOff
             }
-            val prevIdx = listState.firstVisibleItemIndex
-            val prevOff = listState.firstVisibleItemScrollOffset
-            windowStart = fetchOff
-            windowItems = next
-            totalCount = pg.total
-            hasMoreDown = nextHasMore
-            val windowHashSet = next.map { it.infoHash.lowercase() }.filter { it.isNotEmpty() }.toHashSet()
-            bookmarkedHashes = (bookmarkedHashes + pg.bookmarkedHashes).filter { it in windowHashSet }.toSet()
-            listState.scrollToItem((prevIdx + fresh.size).coerceAtLeast(0), prevOff)
-        } else {
-            windowStart = fetchOff
+        } finally {
+            if (mySeq == reqSeq) loadingUp = false
         }
-        loadingUp = false
     }
 
-    // Back-to-top button appears smoothly when scrolled 100+ items deep across the full list
+    // Track scroll direction so the back-to-top button appears smoothly when scrolling up from deep in the list
+    var scrollingUp by remember { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        var prevIdx = listState.firstVisibleItemIndex
+        var prevOff = listState.firstVisibleItemScrollOffset
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (idx, off) ->
+                if (idx == 0 && off == 0) {
+                    scrollingUp = false
+                } else if (idx < prevIdx || (idx == prevIdx && off < prevOff - 8)) {
+                    scrollingUp = true
+                } else if (idx > prevIdx || (idx == prevIdx && off > prevOff + 8)) {
+                    scrollingUp = false
+                }
+                prevIdx = idx
+                prevOff = off
+            }
+    }
+
     val showTopButton by remember {
         derivedStateOf {
-            (latestWindowStart + listState.firstVisibleItemIndex) >= LIB_TOP_BTN_THRESHOLD
+            scrollingUp && (latestWindowStart + listState.firstVisibleItemIndex) >= LIB_TOP_BTN_THRESHOLD
         }
     }
 
@@ -459,13 +504,13 @@ fun LibraryScreen(
                 }
             }
 
-            if (loadingUp) {
+            if ((pagedMode && windowStart > 0) || loadingUp) {
                 item(key = "lazy_skeleton_top") {
                     StatusSkeletonRows(count = 2)
                 }
             }
 
-            if (loadingInitial) {
+            if (loadingInitial || searching) {
                 item(key = "search_skeleton") {
                     StatusSkeletonRows(count = 5)
                 }
@@ -629,6 +674,7 @@ fun LibraryScreen(
         ScrollToTopButton(
             visible = showTopButton,
             onClick = {
+                scrollingUp = false
                 scope.launch {
                     if (pagedMode && windowStart > 0) {
                         val mySeq = ++reqSeq
@@ -639,16 +685,21 @@ fun LibraryScreen(
                             totalCount = pg.total
                             hasMoreDown = pg.hasMore
                             bookmarkedHashes = pg.bookmarkedHashes
-                            listState.scrollToItem(0)
+                            val glideFrom = pg.items.size.coerceAtMost(8)
+                            if (glideFrom > 0) listState.scrollToItem(glideFrom)
+                            listState.animateScrollToItem(0)
                         }
                     } else {
+                        if (listState.firstVisibleItemIndex > 12) {
+                            listState.scrollToItem(12)
+                        }
                         listState.animateScrollToItem(0)
                     }
                 }
             },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 92.dp),
+                .padding(end = 18.dp, bottom = 104.dp),
         )
     }
 }
