@@ -54,6 +54,16 @@ fn re_bare_hex() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"(?i)^[a-f0-9]{40}$").unwrap())
 }
 
+fn re_bare_base32() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?i)^[a-z2-7]{32}$").unwrap())
+}
+
+fn re_bare_sha256() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?i)^[a-f0-9]{64}$").unwrap())
+}
+
 pub fn extract_info_hash(raw: &str) -> Option<String> {
     let s = raw.trim();
     if s.is_empty() {
@@ -74,8 +84,14 @@ pub fn extract_info_hash(raw: &str) -> Option<String> {
     if let Some(cap) = re_btmh().captures(s) {
         return Some(cap[1].to_lowercase());
     }
-    if re_bare_hex().is_match(s) {
+    if re_bare_hex().is_match(s) || re_bare_sha256().is_match(s) {
         return Some(s.to_lowercase());
+    }
+    if re_bare_base32().is_match(s) {
+        let up = s.to_ascii_uppercase();
+        if let Ok(bytes) = BASE32_NOPAD.decode(up.as_bytes()) {
+            return Some(hex::encode(bytes));
+        }
     }
     None
 }
@@ -139,20 +155,48 @@ pub fn build_canonical_magnet(hash: &str, name: &str, extra_trackers: &[String])
     format!("magnet:?{}", parts.join("&"))
 }
 
+fn looks_like_transfer_start(raw: &str) -> bool {
+    let t = raw.trim();
+    if t.is_empty() {
+        return false;
+    }
+    if is_magnet_uri(t)
+        || t.as_bytes().get(..7).is_some_and(|b| b.eq_ignore_ascii_case(b"http://"))
+        || t.as_bytes().get(..8).is_some_and(|b| b.eq_ignore_ascii_case(b"https://"))
+        || t.as_bytes().get(..9).is_some_and(|b| b.eq_ignore_ascii_case(b"urn:btih:"))
+        || t.as_bytes().get(..9).is_some_and(|b| b.eq_ignore_ascii_case(b"urn:btmh:"))
+    {
+        return true;
+    }
+    re_bare_hex().is_match(t) || re_bare_base32().is_match(t) || re_bare_sha256().is_match(t)
+}
+
 pub fn parse_batch_inputs(raw_text: &str) -> Vec<String> {
-    raw_text
-        .split(|c| c == '\n' || c == '\r')
-        .flat_map(|line| {
-            let trimmed = line.trim();
-            if is_magnet_uri(trimmed) {
-                vec![trimmed]
+    let mut out = Vec::new();
+    for line in raw_text.split(|c| c == '\n' || c == '\r') {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut current = String::new();
+        for seg in trimmed.split(',') {
+            let seg_trimmed = seg.trim();
+            if current.is_empty() {
+                current.push_str(seg_trimmed);
+            } else if looks_like_transfer_start(seg_trimmed) {
+                out.push(current);
+                current = seg_trimmed.to_string();
             } else {
-                trimmed.split(',').map(str::trim).collect::<Vec<_>>()
+                current.push(',');
+                current.push_str(seg);
             }
-        })
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .collect()
+        }
+        let final_item = current.trim();
+        if !final_item.is_empty() {
+            out.push(final_item.to_string());
+        }
+    }
+    out
 }
 
 pub fn parse_speed_bytes(raw: &str) -> Option<u64> {

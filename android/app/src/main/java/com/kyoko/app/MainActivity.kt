@@ -104,6 +104,9 @@ class MainActivity : ComponentActivity() {
             val app = application as KyokoApplication
             // Process one .torrent at a time so we never hold N × 32 MB arrays in memory simultaneously.
             var rejected = 0
+            var added = 0
+            var lastOkMsg: String? = null
+            var lastError: String? = null
             for (uri in uris) {
                 val bytes = withContext(Dispatchers.IO) {
                     val displayName = MediaExportHelper.displayName(this@MainActivity, uri)
@@ -117,14 +120,24 @@ class MainActivity : ComponentActivity() {
                     rejected++
                     continue
                 }
-                app.client.addBatch(rawText = "", torrentBytesList = listOf(bytes))
+                val res = app.client.addBatch(rawText = "", torrentBytesList = listOf(bytes))
+                if (res.ok) {
+                    added += res.count
+                    if (!res.message.isNullOrBlank()) lastOkMsg = res.message
+                } else {
+                    lastError = res.error ?: "Unable to add .torrent file"
+                }
             }
-            if (rejected > 0) {
-                Toast.makeText(
-                    this@MainActivity,
-                    "Only valid .torrent files are supported",
-                    Toast.LENGTH_SHORT,
-                ).show()
+            val feedback = when {
+                rejected > 0 && added == 0 && lastOkMsg == null -> "Only valid .torrent files are supported"
+                lastError != null && added == 0 && lastOkMsg == null -> lastError
+                added > 0 && rejected > 0 -> "Added $added transfer(s) ($rejected invalid skipped)"
+                added > 0 -> "Added $added transfer(s)"
+                lastOkMsg != null -> lastOkMsg
+                else -> null
+            }
+            if (feedback != null) {
+                Toast.makeText(this@MainActivity, feedback, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -281,8 +294,14 @@ class MainActivity : ComponentActivity() {
                 onConfirmPendingTorrent = { bytes ->
                     pendingTorrentImport = null
                     lifecycleScope.launch {
-                        app.client.addBatch(rawText = "", torrentBytesList = listOf(bytes))
+                        val res = app.client.addBatch(rawText = "", torrentBytesList = listOf(bytes))
                         initialTab = KyokoTab.Workstation
+                        val msg = if (res.ok) {
+                            res.message ?: "Added transfer"
+                        } else {
+                            res.error ?: "Unable to add .torrent file"
+                        }
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                     }
                 },
                 onDismissPendingTorrent = { pendingTorrentImport = null },
@@ -292,7 +311,9 @@ class MainActivity : ComponentActivity() {
                 hasAllFilesAccess = hasAllFilesAccess,
                 notificationsGranted = notificationsGranted,
                 onPickTorrentFiles = {
-                    pickTorrentLauncher.launch(arrayOf("application/x-bittorrent"))
+                    pickTorrentLauncher.launch(
+                        arrayOf("application/x-bittorrent", "application/octet-stream"),
+                    )
                 },
                 onPickUploadFolder = { pickUploadFolderLauncher.launch(null) },
                 onPickUploadFile = { pickUploadFileLauncher.launch(arrayOf("*/*")) },
@@ -378,6 +399,28 @@ class MainActivity : ComponentActivity() {
                 return
             }
         }
+        if (intent.action == Intent.ACTION_SEND) {
+            intent.action = null
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+            intent.removeExtra(Intent.EXTRA_TEXT)
+            if (sharedText.isNotBlank()) {
+                incomingText = sharedText
+                incomingTextNonce++
+                initialTab = KyokoTab.Workstation
+                return
+            }
+            val sharedStream: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            intent.removeExtra(Intent.EXTRA_STREAM)
+            if (sharedStream != null && sharedStream.scheme?.lowercase() == "content") {
+                importContentTorrentUri(sharedStream)
+            }
+            return
+        }
         val data = intent.data ?: return
         val scheme = data.scheme?.lowercase()
         // Consume intent data immediately so rotation or lifecycle replay cannot re-trigger import.
@@ -388,29 +431,40 @@ class MainActivity : ComponentActivity() {
                 incomingTextNonce++
                 initialTab = KyokoTab.Workstation
             }
-            "content" -> {
-                lifecycleScope.launch {
-                    val pending = withContext(Dispatchers.IO) {
-                        val mime = runCatching { contentResolver.getType(data) }.getOrNull()?.lowercase()
-                        val bytes = MediaExportHelper.readTorrentBytes(this@MainActivity, data) ?: return@withContext null
-                        if (!MediaExportHelper.isLikelyTorrentBytes(bytes)) return@withContext null
-                        val mimeOk = mime == null ||
-                            mime == "application/x-bittorrent" ||
-                            mime == "application/octet-stream" ||
-                            mime == "application/force-download"
-                        if (!mimeOk) return@withContext null
-                        val label = sanitizeUploadFileName(
-                            MediaExportHelper.displayName(this@MainActivity, data) ?: "transfer.torrent",
-                        )
-                        label to bytes
-                    }
-                    if (pending != null) {
-                        pendingTorrentImport = pending
-                        initialTab = KyokoTab.Workstation
-                    }
-                }
-            }
+            "content" -> importContentTorrentUri(data)
             "file" -> Unit // Reject file:// URIs outright.
+        }
+    }
+
+    private fun importContentTorrentUri(data: Uri) {
+        lifecycleScope.launch {
+            val pending = withContext(Dispatchers.IO) {
+                val mime = runCatching { contentResolver.getType(data) }.getOrNull()?.lowercase()
+                val bytes = MediaExportHelper.readTorrentBytes(this@MainActivity, data) ?: return@withContext null
+                if (!MediaExportHelper.isLikelyTorrentBytes(bytes)) return@withContext null
+                val mimeOk = mime == null ||
+                    mime == "application/x-bittorrent" ||
+                    mime == "application/x-torrent" ||
+                    mime == "application/bittorrent" ||
+                    mime == "application/octet-stream" ||
+                    mime == "application/force-download" ||
+                    mime == "application/download"
+                if (!mimeOk) return@withContext null
+                val label = sanitizeUploadFileName(
+                    MediaExportHelper.displayName(this@MainActivity, data) ?: "transfer.torrent",
+                )
+                label to bytes
+            }
+            if (pending != null) {
+                pendingTorrentImport = pending
+                initialTab = KyokoTab.Workstation
+            } else {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Only valid .torrent files are supported",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
         }
     }
 }

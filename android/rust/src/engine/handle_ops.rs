@@ -118,10 +118,22 @@ impl KyokoEngine {
             ..Default::default()
         };
 
-        const MAGNET_METADATA_TIMEOUT: Duration = Duration::from_secs(20);
+        const MAGNET_METADATA_TIMEOUT: Duration = Duration::from_secs(45);
         for raw in inputs {
-            let uri = if raw.len() == 40 && raw.bytes().all(|b| b.is_ascii_hexdigit()) {
-                build_canonical_magnet(&raw, "", &filtered_default_trackers(proxied_or_anon))
+            let is_raw_http = raw
+                .as_bytes()
+                .get(..7)
+                .is_some_and(|b| b.eq_ignore_ascii_case(b"http://"))
+                || raw
+                    .as_bytes()
+                    .get(..8)
+                    .is_some_and(|b| b.eq_ignore_ascii_case(b"https://"));
+            let uri = if !is_raw_http && !is_magnet_uri(&raw) {
+                if let Some(ih) = extract_info_hash(&raw) {
+                    build_canonical_magnet(&ih, "", &filtered_default_trackers(proxied_or_anon))
+                } else {
+                    raw
+                }
             } else {
                 raw
             };

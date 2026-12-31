@@ -137,6 +137,11 @@ fun KyokoAppRoot(
     var showAddDialog by remember(initialShowAddDialog, initialAddText, initialAddNonce) {
         mutableStateOf(initialShowAddDialog || initialAddText.isNotBlank())
     }
+    LaunchedEffect(pendingTorrentImport) {
+        if (pendingTorrentImport != null) {
+            selectedTab = KyokoTab.Workstation
+        }
+    }
     var showUpdatesDialog by remember(initialShowUpdatesDialog) { mutableStateOf(initialShowUpdatesDialog) }
 
     LaunchedEffect(shortcutNonce) {
