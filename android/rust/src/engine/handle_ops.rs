@@ -35,6 +35,191 @@ fn strip_udp_trackers_from_magnet(uri: &str) -> String {
     format!("{prefix}?{}", kept.join("&"))
 }
 
+fn bencode_parse_bytes(buf: &[u8], pos: usize) -> Option<(&[u8], usize)> {
+    let colon = buf.get(pos..)?.iter().position(|&b| b == b':')?;
+    let len_str = std::str::from_utf8(buf.get(pos..pos + colon)?).ok()?;
+    if len_str.is_empty() || (len_str.len() > 1 && len_str.starts_with('0')) {
+        return None;
+    }
+    let len: usize = len_str.parse().ok()?;
+    let start = pos + colon + 1;
+    let end = start.checked_add(len)?;
+    let slice = buf.get(start..end)?;
+    Some((slice, end))
+}
+
+fn bencode_skip_value(buf: &[u8], pos: usize, depth: usize) -> Option<usize> {
+    if depth > 64 {
+        return None;
+    }
+    let b = *buf.get(pos)?;
+    match b {
+        b'i' => {
+            let rel_end = buf.get(pos + 1..)?.iter().position(|&c| c == b'e')?;
+            Some(pos + 1 + rel_end + 1)
+        }
+        b'l' => {
+            let mut cur = pos + 1;
+            while *buf.get(cur)? != b'e' {
+                cur = bencode_skip_value(buf, cur, depth + 1)?;
+            }
+            Some(cur + 1)
+        }
+        b'd' => {
+            let mut cur = pos + 1;
+            while *buf.get(cur)? != b'e' {
+                let (_, next) = bencode_parse_bytes(buf, cur)?;
+                cur = bencode_skip_value(buf, next, depth + 1)?;
+            }
+            Some(cur + 1)
+        }
+        b'0'..=b'9' => {
+            let (_, next) = bencode_parse_bytes(buf, pos)?;
+            Some(next)
+        }
+        _ => None,
+    }
+}
+
+fn bencode_is_udp_tracker(raw_url: &[u8]) -> bool {
+    std::str::from_utf8(raw_url)
+        .map(|s| s.trim().to_ascii_lowercase().starts_with("udp://"))
+        .unwrap_or(false)
+}
+
+fn bencode_write_bytes(out: &mut Vec<u8>, data: &[u8]) {
+    out.extend_from_slice(data.len().to_string().as_bytes());
+    out.push(b':');
+    out.extend_from_slice(data);
+}
+
+/// Strip `udp://` trackers from top-level `announce` and `announce-list` entries in raw `.torrent`
+/// bytes while copying every other top-level value (including the `info` dictionary) byte-for-byte
+/// verbatim so the torrent's SHA-1/SHA-256 infohash is guaranteed unchanged.
+fn strip_udp_trackers_from_torrent_bytes(raw: &[u8]) -> Vec<u8> {
+    if raw.first().copied() != Some(b'd') {
+        return raw.to_vec();
+    }
+    let mut entries: Vec<(&[u8], &[u8])> = Vec::new();
+    let mut cur = 1usize;
+    while let Some(&b) = raw.get(cur) {
+        if b == b'e' {
+            cur += 1;
+            break;
+        }
+        let Some((key, val_start)) = bencode_parse_bytes(raw, cur) else {
+            return raw.to_vec();
+        };
+        let Some(val_end) = bencode_skip_value(raw, val_start, 0) else {
+            return raw.to_vec();
+        };
+        entries.push((key, &raw[val_start..val_end]));
+        cur = val_end;
+    }
+    if cur == 1 || entries.is_empty() {
+        return raw.to_vec();
+    }
+
+    let mut had_udp = false;
+    let mut filtered_tiers: Option<Vec<Vec<&[u8]>>> = None;
+    let mut first_non_udp: Option<&[u8]> = None;
+
+    for &(k, v) in &entries {
+        if k == b"announce-list" && v.first().copied() == Some(b'l') {
+            let mut tiers: Vec<Vec<&[u8]>> = Vec::new();
+            let mut p = 1usize;
+            let mut ok = true;
+            while p < v.len() && v[p] != b'e' {
+                if v[p] != b'l' {
+                    ok = false;
+                    break;
+                }
+                p += 1;
+                let mut tier: Vec<&[u8]> = Vec::new();
+                while p < v.len() && v[p] != b'e' {
+                    if let Some((u, nxt)) = bencode_parse_bytes(v, p) {
+                        if bencode_is_udp_tracker(u) {
+                            had_udp = true;
+                        } else {
+                            if first_non_udp.is_none() {
+                                first_non_udp = Some(u);
+                            }
+                            tier.push(u);
+                        }
+                        p = nxt;
+                    } else {
+                        ok = false;
+                        break;
+                    }
+                }
+                if !ok || p >= v.len() || v[p] != b'e' {
+                    ok = false;
+                    break;
+                }
+                p += 1;
+                if !tier.is_empty() {
+                    tiers.push(tier);
+                }
+            }
+            if ok {
+                filtered_tiers = Some(tiers);
+            }
+        } else if k == b"announce" {
+            if let Some((u, _)) = bencode_parse_bytes(v, 0) {
+                if bencode_is_udp_tracker(u) {
+                    had_udp = true;
+                }
+            }
+        }
+    }
+
+    if !had_udp {
+        return raw.to_vec();
+    }
+
+    let mut out = Vec::with_capacity(raw.len());
+    out.push(b'd');
+    for &(k, v) in &entries {
+        if k == b"announce" {
+            if let Some((u, _)) = bencode_parse_bytes(v, 0) {
+                if bencode_is_udp_tracker(u) {
+                    if let Some(replacement) = first_non_udp {
+                        bencode_write_bytes(&mut out, k);
+                        bencode_write_bytes(&mut out, replacement);
+                    }
+                    continue;
+                }
+            }
+            bencode_write_bytes(&mut out, k);
+            out.extend_from_slice(v);
+        } else if k == b"announce-list" {
+            if let Some(ref tiers) = filtered_tiers {
+                if !tiers.is_empty() {
+                    bencode_write_bytes(&mut out, k);
+                    out.push(b'l');
+                    for tier in tiers {
+                        out.push(b'l');
+                        for u in tier {
+                            bencode_write_bytes(&mut out, u);
+                        }
+                        out.push(b'e');
+                    }
+                    out.push(b'e');
+                }
+                continue;
+            }
+            bencode_write_bytes(&mut out, k);
+            out.extend_from_slice(v);
+        } else {
+            // Byte-for-byte copy of every other key/value (including `info`).
+            bencode_write_bytes(&mut out, k);
+            out.extend_from_slice(v);
+        }
+    }
+    out.push(b'e');
+    out
+}
+
 const MAX_TORRENT_FILE_BYTES: usize = 20 * 1024 * 1024;
 use crate::config::{count_history_and_bookmarks, MAX_HISTORY_ENTRIES};
 
@@ -199,7 +384,8 @@ impl KyokoEngine {
                 .await
                 {
                     Ok(bytes) if bytes.len() > 2 => {
-                        sess.add_torrent(AddTorrent::from_bytes(bytes), Some(make_opts()))
+                        let safe_bytes = if proxied_or_anon { strip_udp_trackers_from_torrent_bytes(&bytes) } else { bytes };
+                        sess.add_torrent(AddTorrent::from_bytes(safe_bytes), Some(make_opts()))
                             .await
                     }
                     Ok(_) => {
@@ -264,7 +450,8 @@ impl KyokoEngine {
                     let mut opts = make_opts();
                     opts.overwrite = true;
                     opts.output_folder = out_dir;
-                    sess.add_torrent(AddTorrent::from_bytes(bytes), Some(opts))
+                    let safe_bytes = if proxied_or_anon { strip_udp_trackers_from_torrent_bytes(&bytes) } else { bytes };
+                    sess.add_torrent(AddTorrent::from_bytes(safe_bytes), Some(opts))
                         .await
                 } else {
                     match tokio::time::timeout(
@@ -395,8 +582,9 @@ impl KyokoEngine {
                 last_err = Some("Invalid .torrent file size.".to_string());
                 continue;
             }
+            let safe_bytes = if proxied_or_anon { strip_udp_trackers_from_torrent_bytes(&bytes) } else { bytes };
             let res = sess
-                .add_torrent(AddTorrent::from_bytes(bytes), Some(make_opts()))
+                .add_torrent(AddTorrent::from_bytes(safe_bytes), Some(make_opts()))
                 .await;
             match res {
                 Ok(resp) => {
@@ -879,7 +1067,7 @@ impl KyokoEngine {
         };
         match self
             .runtime
-            .block_on(sess.add_torrent(AddTorrent::from_bytes(raw_bytes), Some(add_opts)))
+            .block_on(sess.add_torrent(AddTorrent::from_bytes(if proxied_or_anon { strip_udp_trackers_from_torrent_bytes(&raw_bytes) } else { raw_bytes }), Some(add_opts)))
         {
             Ok(resp) => {
                 if let Some(new_h) = resp.into_handle() {
@@ -1083,5 +1271,43 @@ mod delete_prune_tests {
         assert!(base.join("Download").exists());
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+#[cfg(test)]
+mod udp_strip_tests {
+    use super::*;
+
+    #[test]
+    fn strips_udp_trackers_while_preserving_info_dict_verbatim() {
+        let info_bytes = b"d6:lengthi1234e4:name8:test.bin12:piece lengthi16384e6:pieces20:01234567890123456789e";
+        let mut torrent = Vec::new();
+        torrent.extend_from_slice(b"d");
+        bencode_write_bytes(&mut torrent, b"announce");
+        bencode_write_bytes(&mut torrent, b"udp://tracker.opentrackr.org:1337/announce");
+        bencode_write_bytes(&mut torrent, b"announce-list");
+        torrent.extend_from_slice(b"ll");
+        bencode_write_bytes(&mut torrent, b"udp://tracker.opentrackr.org:1337/announce");
+        torrent.extend_from_slice(b"el");
+        bencode_write_bytes(&mut torrent, b"https://tracker.example.com/announce");
+        torrent.extend_from_slice(b"ee");
+        torrent.extend_from_slice(b"4:info");
+        torrent.extend_from_slice(info_bytes);
+        torrent.extend_from_slice(b"e");
+
+        let stripped = strip_udp_trackers_from_torrent_bytes(&torrent);
+        let s = String::from_utf8_lossy(&stripped);
+        assert!(!s.contains("udp://"), "udp tracker must be stripped: {s}");
+        assert!(s.contains("https://tracker.example.com/announce"), "https tracker must remain: {s}");
+        assert!(
+            stripped.windows(info_bytes.len()).any(|w| w == info_bytes),
+            "info dictionary bytes must remain verbatim"
+        );
+    }
+
+    #[test]
+    fn malformed_bytes_pass_through_safely() {
+        let raw = b"not-a-bencode-file";
+        assert_eq!(strip_udp_trackers_from_torrent_bytes(raw), raw);
     }
 }

@@ -1,6 +1,7 @@
 package com.kyoko.app.util
 
 import android.os.Build
+import com.kyoko.app.ui.model.AppSettingsUi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -70,28 +71,42 @@ object UpdateChecker {
         } ?: releaseApks.firstOrNull()
     }
 
-    suspend fun fetchReleases(currentVersion: String): Result<Pair<List<ReleaseInfo>, Boolean>> =
-        fetchReleasesPage(currentVersion, page = 1, perPage = DEFAULT_PER_PAGE).map { it.items to it.hasUpdate }
+    suspend fun fetchReleases(
+        currentVersion: String,
+        settings: AppSettingsUi? = null,
+    ): Result<Pair<List<ReleaseInfo>, Boolean>> =
+        fetchReleasesPage(currentVersion, page = 1, perPage = DEFAULT_PER_PAGE, settings = settings)
+            .map { it.items to it.hasUpdate }
 
     suspend fun fetchReleasesPage(
         currentVersion: String,
         page: Int = 1,
         perPage: Int = DEFAULT_PER_PAGE,
+        settings: AppSettingsUi? = null,
     ): Result<ReleasesPage> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val resolution = ApiKeyValidator.resolveProxy(
+                    settings,
+                    blockedReason = "Update check blocked by Privacy Kill-Switch / Anonymous Mode (no proxy configured).",
+                )
+                if (resolution is ApiKeyValidator.ProxyResolution.Blocked) {
+                    error(resolution.reason)
+                }
                 val safePage = page.coerceAtLeast(1)
                 val safePerPage = perPage.coerceIn(1, 20)
                 val reqUrl = "$RELEASES_API_BASE?per_page=$safePerPage&page=$safePage"
-                val conn = (URL(reqUrl).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "Kyoko-Android/$currentVersion")
-                }
                 var linkHeader: String? = null
-                val body = try {
+                val body = ApiKeyValidator.withProxyAuth(resolution) {
+                    val conn = ApiKeyValidator.openConnection(URL(reqUrl), resolution).apply {
+                        instanceFollowRedirects = false
+                        requestMethod = "GET"
+                        connectTimeout = 8000
+                        readTimeout = 8000
+                        setRequestProperty("Accept", "application/vnd.github+json")
+                        setRequestProperty("User-Agent", "Kyoko-Android/$currentVersion")
+                    }
+                    try {
                     val code = conn.responseCode
                     if (code !in 200..299) {
                         val msg = when (code) {
@@ -115,8 +130,9 @@ object UpdateChecker {
                         }
                         out.toString(Charsets.UTF_8.name())
                     }
-                } finally {
-                    conn.disconnect()
+                    } finally {
+                        conn.disconnect()
+                    }
                 }
                 val arr = JSONArray(body)
                 val list = buildList {

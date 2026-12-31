@@ -133,6 +133,7 @@ class KyokoApplication : Application() {
                                 useBadge = cfg?.notifyBadge ?: true,
                                 playSound = cfg?.notifySound ?: false,
                                 enabled = cfg?.autoUpdateCheck ?: true,
+                                settings = cfg,
                             )
                         }
                     }

@@ -158,7 +158,8 @@ function startWebTorrent(hash, magnetUri) {
   }
 }
 
-async function announceHash(hash, magnet) {
+async function announceHash(hash, magnet, privacyBlocked = false) {
+  if (privacyBlocked) return;
   const cleanHash = String(hash || "").trim().toLowerCase();
   if (!/^[0-9a-f]{40}$/.test(cleanHash)) return;
   // Prefer full WebTorrent P2P WebRTC client; fall back to direct WSS tracker announce if unavailable.
@@ -211,7 +212,7 @@ async function saveTorrentFiles(hash) {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!_sender || _sender.id !== chrome.runtime.id) return;
   if (!msg || typeof msg.type !== "string") return;
-  if (msg.type === "OFFSCREEN_ANNOUNCE" && msg.hash) announceHash(msg.hash, msg.magnet);
+  if (msg.type === "OFFSCREEN_ANNOUNCE" && msg.hash) announceHash(msg.hash, msg.magnet, Boolean(msg.privacyBlocked));
   if (msg.type === "OFFSCREEN_STOP") stopSockets(msg.hash);
   if (msg.type === "OFFSCREEN_SAVE" && msg.hash) {
     saveTorrentFiles(msg.hash).then((res) => sendResponse(res)).catch((err) => sendResponse({ ok: false, error: String((err && err.message) || err) }));

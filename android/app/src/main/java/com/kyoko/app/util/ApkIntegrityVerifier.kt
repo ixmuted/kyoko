@@ -27,7 +27,7 @@ object ApkIntegrityVerifier {
         if (expectedRaw.isEmpty()) return Result.Verified
 
         val expectedSet = parseFingerprints(expectedRaw)
-        if (expectedSet.isEmpty()) return Result.Verified
+        if (expectedSet.isEmpty()) return Result.Tampered(emptyList())
 
         val installed = getInstalledSignerSha256List(context)
         if (installed.isEmpty()) {

@@ -104,9 +104,11 @@ def _parse_proxy_settings(proxy_url, lt_mod=None, anon=False):
     sch = (p.scheme or "").lower()
     if sch == "https":
         raise ValueError("https:// proxy URLs are not supported by libtorrent (use http:// or socks5://).")
+    if sch == "socks4a":
+        raise ValueError("socks4a:// is not supported by libtorrent without local DNS leaks (use socks5h:// instead).")
     if not p.hostname:
         raise ValueError("Invalid proxy URL: missing hostname.")
-    if sch not in ("socks5", "socks5h", "socks4", "socks4a", "http"):
+    if sch not in ("socks5", "socks5h", "socks4", "http"):
         raise ValueError(f"Unsupported proxy scheme: {sch}")
 
     patch["proxy_hostname"] = p.hostname

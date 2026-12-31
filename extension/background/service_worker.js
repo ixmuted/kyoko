@@ -250,7 +250,7 @@ function normalizeRpcBaseUrl(raw, fallbackPort) {
 
 async function getConfig() {
   const data = await chrome.storage.local.get([
-    "port", "rpcBaseUrl", "token", "manualToken", "autoIntercept", "engineMode", "theme", "webrtcQueue", "customSearchUrls",
+    "port", "rpcBaseUrl", "token", "manualToken", "autoIntercept", "engineMode", "theme", "webrtcQueue", "customSearchUrls", "privacyNoWebRtc",
   ]);
   const port = normalizePort(data.port);
   const token = String(data.token || "").trim();
@@ -264,10 +264,13 @@ async function getConfig() {
     theme: String(data.theme || "system"),
     webrtcQueue: Array.isArray(data.webrtcQueue) ? data.webrtcQueue : [],
     customSearchUrls: sanitizeCustomSearchUrls(data.customSearchUrls),
+    privacyNoWebRtc: Boolean(data.privacyNoWebRtc),
   };
 }
 
 async function ensureOffscreen() {
+  const cfg = await getConfig().catch(() => ({ privacyNoWebRtc: false }));
+  if (cfg.privacyNoWebRtc) return false;
   if (!chrome.offscreen || !chrome.offscreen.createDocument) return false;
   try {
     const has = chrome.offscreen.hasDocument ? await chrome.offscreen.hasDocument() : false;
@@ -445,6 +448,11 @@ async function queueWebRtc(uriText) {
   }
   const cleanUri = uriText.trim();
   const cfg = await getConfig();
+  if (cfg.privacyNoWebRtc) {
+    const msg = "WebRTC fallback blocked while KYOKO proxy/privacy mode is active.";
+    notify("WebRTC Blocked (Privacy)", msg);
+    return { ok: false, error: msg };
+  }
   const h = extractInfoHash(cleanUri);
   const m = cleanUri.match(/dn=([^&]+)/i);
   const name = m ? safeDecode(m[1].replace(/\+/g, " ")) : (h ? `Torrent ${h.slice(0, 12)}` : cleanUri.slice(0, 56));
@@ -477,6 +485,7 @@ async function queueWebRtc(uriText) {
 
 async function reannounceWebRtcQueue() {
   const cfg = await getConfig();
+  if (cfg.privacyNoWebRtc) return;
   const active = cfg.webrtcQueue.filter((x) => x && /^[0-9a-f]{40}$/.test(String(x.info_hash || "")) && x.status !== "paused" && x.status !== "complete");
   if (!active.length) return;
   if (!(await ensureOffscreen())) return;
@@ -573,6 +582,12 @@ async function refreshBadge() {
       if (st.settings.torrent_engine_mode) {
         const em = String(st.settings.torrent_engine_mode).toLowerCase();
         patch.engineMode = (em === "normal" || em === "webtorrent") ? em : "auto";
+      }
+      if (typeof st.settings.privacy_no_webrtc === "boolean") {
+        patch.privacyNoWebRtc = st.settings.privacy_no_webrtc;
+        if (st.settings.privacy_no_webrtc && chrome.offscreen && chrome.offscreen.closeDocument) {
+          chrome.offscreen.hasDocument?.().then((has) => { if (has) chrome.offscreen.closeDocument().catch(() => {}); }).catch(() => {});
+        }
       }
       if (Object.keys(patch).length) await chrome.storage.local.set(patch);
     }

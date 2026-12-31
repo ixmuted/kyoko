@@ -145,9 +145,9 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         except Exception:
             return ""
 
-    def _is_authorized(self, qs):
+    def _is_authorized(self, qs, allow_query=True):
         tok = (
-            (qs.get("token") or [""])[0]
+            ((qs.get("token") or [""])[0] if allow_query else "")
             or self.headers.get("X-Kyoko-Token", "")
             or self._cookie_token()
         )

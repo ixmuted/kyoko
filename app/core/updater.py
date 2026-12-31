@@ -214,6 +214,37 @@ def _is_safe_rel_path(rel_path):
         return False
     return True
 
+
+def _updater_fetch_json(url, headers, timeout=10):
+    """Fetch GitHub update metadata respecting KYOKO proxy/Tor and Privacy Kill-Switch."""
+    st = {}
+    try:
+        from app.core.settings import load_settings
+        st = load_settings() or {}
+    except Exception:
+        st = {}
+    anon = bool(st.get("anonymous_mode") or st.get("privacy_mask_ip"))
+    ks = bool(st.get("privacy_kill_switch"))
+    eff_proxy = str(st.get("proxy_url") or "").strip()
+    if not eff_proxy and anon:
+        eff_proxy = str(st.get("tor_socks5_proxy") or "").strip()
+    if (ks or anon) and not eff_proxy:
+        raise RuntimeError("Update check blocked by Privacy Kill-Switch / Anonymous Mode (no proxy configured).")
+    if eff_proxy:
+        from app.core.security_net import open_safe_external_url
+        raw = open_safe_external_url(
+            url,
+            headers=headers,
+            timeout=timeout,
+            max_bytes=2 * 1024 * 1024,
+            proxy_url=eff_proxy,
+            force_remote_dns=anon,
+        )
+        return json.loads(raw.decode("utf-8"))
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
 def _fetch_compare_diff(base_sha, head_ref):
     base = str(base_sha or "").strip().lower()
     head = str(head_ref or "").strip()
@@ -224,10 +255,8 @@ def _fetch_compare_diff(base_sha, head_ref):
         head=urllib.parse.quote(head, safe=""),
     )
     hdrs = {"Accept": "application/vnd.github+json", "User-Agent": f"KYOKO/{APP_VERSION}"}
-    req = urllib.request.Request(url, headers=hdrs)
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        data = _updater_fetch_json(url, hdrs, timeout=15)
     except Exception:
         return None
     if not isinstance(data, dict):
@@ -504,10 +533,8 @@ def check_update(force=False):
     info = _base_info(plat)
     hdrs = {"Accept": "application/vnd.github+json", "User-Agent": f"KYOKO/{APP_VERSION}"}
     if (plat == "web" and not info["frozen"]) or plat == "colab":
-        req = urllib.request.Request(COMMITS_API, headers=hdrs)
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                cm = json.loads(resp.read().decode("utf-8"))
+            cm = _updater_fetch_json(COMMITS_API, hdrs, timeout=10)
         except Exception as exc:
             info.update({"ok": False, "error": _friendly_net_error(exc), "latest": APP_VERSION, "has_update": False, "checked_at": int(now)})
             return info
@@ -555,10 +582,8 @@ def check_update(force=False):
             "checked_at": int(now),
         })
     else:
-        req = urllib.request.Request(RELEASES_API, headers=hdrs)
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                rel = json.loads(resp.read().decode("utf-8"))
+            rel = _updater_fetch_json(RELEASES_API, hdrs, timeout=10)
         except Exception as exc:
             info.update({
                 "ok": False,
@@ -608,9 +633,7 @@ def check_update(force=False):
             local_sha = _local_commit()
             if _SHA_RE.match(local_sha):
                 try:
-                    cm_req = urllib.request.Request(COMMITS_API, headers=hdrs)
-                    with urllib.request.urlopen(cm_req, timeout=8) as cm_resp:
-                        cm = json.loads(cm_resp.read().decode("utf-8"))
+                    cm = _updater_fetch_json(COMMITS_API, hdrs, timeout=8)
                     remote_sha = str(cm.get("sha") or "").strip().lower()
                     same = bool(remote_sha and (remote_sha.startswith(local_sha) or local_sha.startswith(remote_sha)))
                     if remote_sha and not same:

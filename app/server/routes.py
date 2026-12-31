@@ -55,19 +55,28 @@ def _sanitize_ext_poll(res):
         return res
     out = dict(res)
     if isinstance(res.get("settings"), dict):
-        out["settings"] = {k: v for k, v in res["settings"].items() if k in _EXT_SAFE_POLL_SETTINGS}
+        s_raw = res["settings"]
+        safe_s = {k: v for k, v in s_raw.items() if k in _EXT_SAFE_POLL_SETTINGS}
+        safe_s["privacy_no_webrtc"] = bool(
+            s_raw.get("privacy_kill_switch")
+            or s_raw.get("anonymous_mode")
+            or s_raw.get("privacy_mask_ip")
+            or str(s_raw.get("proxy_url") or "").strip()
+            or str(s_raw.get("tor_socks5_proxy") or "").strip()
+        )
+        out["settings"] = safe_s
     return out
 
 def build_handler_class(server_ref_obj):
     class Handler(KyokoHandlerBase):
         server_ref = server_ref_obj
 
-        def _require_auth_with_lockout(self, qs):
+        def _require_auth_with_lockout(self, qs, allow_query=True):
             cip = self._client_ip()
             ok_lock, lock_s = self.server_ref._check_auth_lockout(cip)
             if not ok_lock:
                 return ("locked", lock_s)
-            if self._is_authorized(qs):
+            if self._is_authorized(qs, allow_query=allow_query):
                 self.server_ref._clear_auth_failures(cip)
                 return ("master", 0)
             if self._is_ext_authorized():
@@ -253,7 +262,7 @@ def build_handler_class(server_ref_obj):
                 self._send_json({"ok": False, "error": "Forbidden origin."}, code=403)
                 return
 
-            auth_st, lock_s = self._require_auth_with_lockout(qs)
+            auth_st, lock_s = self._require_auth_with_lockout(qs, allow_query=False)
             if auth_st == "locked":
                 self._send_json({"ok": False, "error": f"Too many failed attempts. Wait {lock_s}s.", "retry_after": lock_s}, code=429)
                 return
@@ -464,7 +473,7 @@ def build_handler_class(server_ref_obj):
                         "alg": "ECDH-P256+HKDF-SHA256+AES-256-GCM",
                         **ch,
                     }, code=200)
-                elif is_loop and sec_site != "cross-site" and self._is_authorized(qs_pair):
+                elif is_loop and sec_site != "cross-site" and self._is_authorized(qs_pair, allow_query=False):
                     ext_id = (urllib.parse.urlparse(origin).hostname or "authorized").strip().lower() if origin else "authorized"
                     ext_tok = self.server_ref.issue_ext_token(origin=origin, ext_id=ext_id)
                     self._send_json({

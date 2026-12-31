@@ -8,6 +8,10 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
+import java.net.URLDecoder
+import java.net.PasswordAuthentication
+import java.net.Authenticator
+import android.util.Base64
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URI
@@ -29,51 +33,115 @@ object ApiKeyValidator {
     private const val TIMEOUT_MS = 10_000
     private const val USER_AGENT = "Kyoko-Android/1.4"
 
-    private sealed class ProxyResolution {
+    internal sealed class ProxyResolution {
         data object Direct : ProxyResolution()
-        data class UseProxy(val proxy: Proxy) : ProxyResolution()
+        data class UseProxy(
+            val proxy: Proxy,
+            val username: String? = null,
+            val password: String? = null,
+        ) : ProxyResolution()
         data class Blocked(val reason: String) : ProxyResolution()
     }
 
-    private fun resolveProxy(settings: AppSettingsUi?): ProxyResolution {
+    @PublishedApi
+    internal val threadProxyAuth = ThreadLocal<PasswordAuthentication?>()
+    @Volatile
+    private var proxyAuthInstalled = false
+
+    @PublishedApi
+    internal fun ensureProxyAuthenticatorInstalled() {
+        if (proxyAuthInstalled) return
+        synchronized(this) {
+            if (proxyAuthInstalled) return
+            Authenticator.setDefault(object : Authenticator() {
+                override fun getPasswordAuthentication(): PasswordAuthentication? {
+                    if (requestorType == RequestorType.PROXY) {
+                        return threadProxyAuth.get()
+                    }
+                    return null
+                }
+            })
+            proxyAuthInstalled = true
+        }
+    }
+
+    internal inline fun <T> withProxyAuth(resolution: ProxyResolution, block: () -> T): T {
+        val creds = (resolution as? ProxyResolution.UseProxy)?.let { up ->
+            if (!up.username.isNullOrEmpty()) {
+                PasswordAuthentication(up.username, (up.password ?: "").toCharArray())
+            } else {
+                null
+            }
+        }
+        if (creds == null) return block()
+        ensureProxyAuthenticatorInstalled()
+        threadProxyAuth.set(creds)
+        return try {
+            block()
+        } finally {
+            threadProxyAuth.remove()
+        }
+    }
+
+    internal fun resolveProxy(
+        settings: AppSettingsUi?,
+        blockedReason: String = "Proxy/Tor or Kill Switch requires a configured proxy before verifying API keys.",
+    ): ProxyResolution {
         if (settings == null) return ProxyResolution.Direct
         val px = settings.proxyUrl.trim().ifEmpty {
             if (settings.privacyMaskIp || settings.anonymousMode) settings.torSocks5Proxy.trim() else ""
         }
         val mustProxy = settings.privacyKillSwitch || settings.anonymousMode || settings.privacyMaskIp
         if (px.isEmpty()) {
-            return if (mustProxy) {
-                ProxyResolution.Blocked(
-                    "Proxy/Tor or Kill Switch requires a configured proxy before verifying API keys.",
-                )
-            } else {
-                ProxyResolution.Direct
-            }
+            return if (mustProxy) ProxyResolution.Blocked(blockedReason) else ProxyResolution.Direct
         }
         val uri = runCatching { URI(px) }.getOrNull()
-            ?: return ProxyResolution.Blocked("Invalid configured proxy URL — verification blocked.")
+            ?: return ProxyResolution.Blocked("Invalid configured proxy URL — request blocked.")
         val scheme = uri.scheme?.lowercase().orEmpty()
         val host = uri.host?.takeIf { it.isNotBlank() }
-            ?: return ProxyResolution.Blocked("Invalid configured proxy host — verification blocked.")
+            ?: return ProxyResolution.Blocked("Invalid configured proxy host — request blocked.")
         val port = uri.port.takeIf { it in 1..65535 }
             ?: when (scheme) {
                 "http", "https" -> 8080
                 "socks4", "socks4a", "socks5", "socks5h" -> 1080
-                else -> return ProxyResolution.Blocked("Unsupported proxy scheme ($scheme) — verification blocked.")
+                else -> return ProxyResolution.Blocked("Unsupported proxy scheme ($scheme) — request blocked.")
             }
+        var user: String? = null
+        var pass: String? = null
+        val rawUserInfo = uri.rawUserInfo
+        if (!rawUserInfo.isNullOrEmpty()) {
+            val idx = rawUserInfo.indexOf(':')
+            if (idx >= 0) {
+                user = runCatching { URLDecoder.decode(rawUserInfo.substring(0, idx), "UTF-8") }.getOrDefault(rawUserInfo.substring(0, idx))
+                pass = runCatching { URLDecoder.decode(rawUserInfo.substring(idx + 1), "UTF-8") }.getOrDefault(rawUserInfo.substring(idx + 1))
+            } else {
+                user = runCatching { URLDecoder.decode(rawUserInfo, "UTF-8") }.getOrDefault(rawUserInfo)
+                pass = ""
+            }
+        }
         val addr = InetSocketAddress.createUnresolved(host, port)
         val javaProxy = when (scheme) {
             "http", "https" -> Proxy(Proxy.Type.HTTP, addr)
             "socks4", "socks4a", "socks5", "socks5h" -> Proxy(Proxy.Type.SOCKS, addr)
-            else -> return ProxyResolution.Blocked("Unsupported proxy scheme ($scheme) — verification blocked.")
+            else -> return ProxyResolution.Blocked("Unsupported proxy scheme ($scheme) — request blocked.")
         }
-        return ProxyResolution.UseProxy(javaProxy)
+        return ProxyResolution.UseProxy(javaProxy, user, pass)
     }
 
-    private fun openConnection(url: URL, resolution: ProxyResolution): HttpURLConnection =
+    internal fun openConnection(url: URL, resolution: ProxyResolution): HttpURLConnection =
         when (resolution) {
             ProxyResolution.Direct -> url.openConnection() as HttpURLConnection
-            is ProxyResolution.UseProxy -> url.openConnection(resolution.proxy) as HttpURLConnection
+            is ProxyResolution.UseProxy -> {
+                val conn = url.openConnection(resolution.proxy) as HttpURLConnection
+                if (resolution.proxy.type() == Proxy.Type.HTTP && !resolution.username.isNullOrEmpty() && url.protocol.equals("http", ignoreCase = true)) {
+                    val token = Base64.encodeToString(
+                        "${resolution.username}:${resolution.password ?: ""}".toByteArray(Charsets.UTF_8),
+                        Base64.NO_WRAP,
+                    )
+                    conn.setRequestProperty("Proxy-Authorization", "Basic $token")
+                }
+                conn
+            }
             is ProxyResolution.Blocked -> error(resolution.reason)
         }
 
@@ -90,6 +158,7 @@ object ApiKeyValidator {
         if (resolution is ProxyResolution.Blocked) {
             return@withContext ApiKeyCheckResult(false, resolution.reason)
         }
+        withProxyAuth(resolution) {
         var conn: HttpURLConnection? = null
         try {
             val url = URL("https://www.virustotal.com/api/v3/files/$PROBE_SHA256")
@@ -123,6 +192,7 @@ object ApiKeyValidator {
         } finally {
             runCatching { conn?.disconnect() }
         }
+        }
     }
 
     suspend fun verifyMalwareBazaar(authKey: String, settings: AppSettingsUi? = null): ApiKeyCheckResult = withContext(Dispatchers.IO) {
@@ -138,6 +208,7 @@ object ApiKeyValidator {
         if (resolution is ProxyResolution.Blocked) {
             return@withContext ApiKeyCheckResult(false, resolution.reason)
         }
+        withProxyAuth(resolution) {
         var conn: HttpURLConnection? = null
         try {
             val url = URL("https://mb-api.abuse.ch/api/v1/")
@@ -195,6 +266,7 @@ object ApiKeyValidator {
             )
         } finally {
             runCatching { conn?.disconnect() }
+        }
         }
     }
 }

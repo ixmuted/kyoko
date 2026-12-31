@@ -1,6 +1,7 @@
 package com.kyoko.app.util
 
 import android.content.Context
+import com.kyoko.app.ui.model.AppSettingsUi
 import com.kyoko.app.BuildConfig
 import com.kyoko.app.service.NotificationHelper
 
@@ -54,6 +55,7 @@ object UpdateNotifier {
         playSound: Boolean,
         enabled: Boolean = true,
         nowMs: Long = System.currentTimeMillis(),
+        settings: AppSettingsUi? = null,
     ) {
         if (BuildConfig.PLAY_BUILD) return
         if (!enabled || !isAutoUpdateEnabled(context)) return
@@ -64,7 +66,7 @@ object UpdateNotifier {
         if (lastCheck > 0L && (nowMs - lastCheck) < CHECK_THROTTLE_MS) return
 
         val currentVersion = BuildConfig.VERSION_NAME
-        val page = UpdateChecker.fetchReleasesPage(currentVersion, page = 1, perPage = 1).getOrNull() ?: return
+        val page = UpdateChecker.fetchReleasesPage(currentVersion, page = 1, perPage = 1, settings = settings).getOrNull() ?: return
         prefs.edit().putLong(KEY_LAST_CHECK_AT, nowMs).apply()
 
         val latest = page.items.firstOrNull() ?: return

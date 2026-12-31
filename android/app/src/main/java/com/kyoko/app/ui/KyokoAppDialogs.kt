@@ -838,6 +838,7 @@ internal fun KyokoSecondarySheetsOverlay(
         visible = showUpdatesDialog,
         currentVersion = appVersion,
         onDismiss = onDismissUpdates,
+        settings = client.snapshot.value.settings,
     )
 }
 

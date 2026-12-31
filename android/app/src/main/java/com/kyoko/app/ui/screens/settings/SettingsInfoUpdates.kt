@@ -40,6 +40,7 @@ import com.kyoko.app.ui.components.M3ESegmentedItem
 import com.kyoko.app.ui.components.SkeletonBlock
 import com.kyoko.app.ui.components.rememberSkeletonAlpha
 import com.kyoko.app.util.ReleaseInfo
+import com.kyoko.app.ui.model.AppSettingsUi
 import com.kyoko.app.util.UpdateChecker
 
 @Composable
@@ -110,6 +111,7 @@ fun UpdatesDialog(
     visible: Boolean,
     currentVersion: String,
     onDismiss: () -> Unit,
+    settings: AppSettingsUi? = null,
 ) {
     if (!visible) return
     val palette = KyokoTheme.palette
@@ -132,7 +134,7 @@ fun UpdatesDialog(
             page = 1
             hasMore = false
             errorMsg = null
-            UpdateChecker.fetchReleasesPage(currentVersion, page = 1, perPage = 6)
+            UpdateChecker.fetchReleasesPage(currentVersion, page = 1, perPage = 6, settings = settings)
                 .onSuccess { res ->
                     releases = res.items
                     hasUpdate = res.hasUpdate
@@ -154,7 +156,7 @@ fun UpdatesDialog(
             loadingMore = true
             try {
                 val nextPage = page + 1
-                UpdateChecker.fetchReleasesPage(currentVersion, page = nextPage, perPage = 6)
+                UpdateChecker.fetchReleasesPage(currentVersion, page = nextPage, perPage = 6, settings = settings)
                     .onSuccess { res ->
                         val existingTags = releases.mapTo(HashSet()) { it.tag }
                         val fresh = res.items.filter { it.tag !in existingTags }

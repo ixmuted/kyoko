@@ -593,6 +593,26 @@ pub async fn fetch_url_bytes_hardened(
     .await
 }
 
+pub async fn fetch_url_text_hardened(
+    raw_url: &str,
+    active_proxy: &str,
+    force_remote_dns: bool,
+    timeout: Duration,
+    user_agent: &str,
+    max_bytes: usize,
+) -> Result<String, String> {
+    fetch_url_text_hardened_with_policy(
+        raw_url,
+        active_proxy,
+        force_remote_dns,
+        timeout,
+        user_agent,
+        max_bytes,
+        SsrfPolicy::default(),
+    )
+    .await
+}
+
 pub async fn fetch_url_bytes_hardened_with_policy(
     raw_url: &str,
     active_proxy: &str,
@@ -602,9 +622,6 @@ pub async fn fetch_url_bytes_hardened_with_policy(
     max_bytes: usize,
     policy: SsrfPolicy,
 ) -> Result<Vec<u8>, String> {
-    if !policy.allow_lan && !policy.allow_loopback {
-        return fetch_url_bytes_hardened(raw_url, active_proxy, force_remote_dns, timeout, user_agent, max_bytes).await;
-    }
     const MAX_HOPS: usize = 5;
     let eff_proxy = coerce_proxy_for_privacy(active_proxy, force_remote_dns);
     let mut current_url = raw_url.trim().to_string();
