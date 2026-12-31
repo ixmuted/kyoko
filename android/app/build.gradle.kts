@@ -115,7 +115,17 @@ android {
             useLegacyPackaging = false
         }
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/*.version",
+                "/META-INF/CHANGES",
+                "/META-INF/README*",
+                "/META-INF/LICENSE*",
+                "/META-INF/NOTICE*",
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
+                "**/*.kotlin_builtins",
+            )
         }
     }
 

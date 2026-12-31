@@ -113,15 +113,30 @@ impl KyokoCore {
             || prev.enable_lpd != next.enable_lpd
             || prev.enable_upnp != next.enable_upnp
             || prev.enable_utp != next.enable_utp
+            || prev.max_peers != next.max_peers
+            || prev.connect_timeout != next.connect_timeout
             || prev.disable_dht_anon != next.disable_dht_anon
             || prev.disable_lpd_pex_anon != next.disable_lpd_pex_anon
             || prev.download_dir != next.download_dir;
+
+        let search_net_changed = prev.anonymous_mode != next.anonymous_mode
+            || prev.privacy_mask_ip != next.privacy_mask_ip
+            || prev.proxy_url != next.proxy_url
+            || prev.tor_socks5_proxy != next.tor_socks5_proxy
+            || prev.doh_enabled != next.doh_enabled
+            || prev.allow_lan_indexers != next.allow_lan_indexers
+            || prev.allow_loopback_indexers != next.allow_loopback_indexers
+            || prev.safe_search != next.safe_search;
 
         let anon = next.anonymous_mode || next.privacy_mask_ip;
         let eff_proxy = crate::security::coerce_proxy_for_privacy(&next.effective_proxy_url(), anon);
         crate::search::indexers::set_search_proxy(&eff_proxy);
         crate::search::indexers::set_search_remote_dns(anon);
         crate::search::indexers::set_search_doh(next.doh_enabled);
+        if search_net_changed {
+            crate::search::indexers::clear_host_health();
+            crate::search::invalidate_search_cache();
+        }
         *self.engine.settings.write() = next;
         self.engine.apply_runtime_limits();
         self.engine.reconcile_battery_pause();
@@ -150,6 +165,8 @@ impl KyokoCore {
         crate::search::indexers::set_search_proxy(&eff_proxy);
         crate::search::indexers::set_search_remote_dns(anon);
         crate::search::indexers::set_search_doh(def.doh_enabled);
+        crate::search::indexers::clear_host_health();
+        crate::search::invalidate_search_cache();
         *self.engine.settings.write() = def.clone();
         self.engine.apply_runtime_limits();
         self.engine.reconcile_battery_pause();

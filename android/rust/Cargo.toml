@@ -65,4 +65,5 @@ jni = "0.22"
 opt-level = "z"
 lto = "thin"
 codegen-units = 1
-strip = "symbols"
+debug = false
+strip = true
