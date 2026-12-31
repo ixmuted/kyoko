@@ -822,28 +822,50 @@ impl KyokoCore {
         status: String,
         sort: String,
     ) -> Vec<HistoryItem> {
-        let q = query.trim().to_ascii_lowercase();
-        let mut out: Vec<HistoryItem> = self
-            .engine
-            .history
-            .read()
-            .iter()
-            .filter(|h| {
-                (q.is_empty() || h.name.to_ascii_lowercase().contains(&q) || h.info_hash.contains(&q))
-                    && (category == "all" || category.is_empty() || h.category == category)
-                    && (status == "*"
-                        || ((status == "all" || status.is_empty()) && h.status != "bookmarked")
-                        || h.status == status)
-            })
-            .cloned()
-            .collect();
-        match sort.as_str() {
-            "oldest" => out.sort_by_key(|h| h.finished_at),
-            "name" => out.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())),
-            "largest" => out.sort_by(|a, b| b.total_bytes.cmp(&a.total_bytes)),
-            _ => out.sort_by(|a, b| b.finished_at.cmp(&a.finished_at)),
+        let pq = crate::search::fuzzy::PreparedQuery::new(&query);
+        let has_q = !pq.is_empty();
+        let guard = self.engine.history.read();
+        let mut matched: Vec<(i32, usize)> = Vec::new();
+        for (idx, h) in guard.iter().enumerate() {
+            let cat_ok = category == "all" || category.is_empty() || h.category.eq_ignore_ascii_case(&category);
+            let st_ok = status == "*"
+                || ((status == "all" || status.is_empty()) && h.status != "bookmarked")
+                || h.status == status;
+            if !cat_ok || !st_ok {
+                continue;
+            }
+            if !has_q {
+                matched.push((0, idx));
+            } else {
+                let sc = pq.score(&[&h.name, &h.info_hash, &h.category]);
+                if sc > 0 {
+                    matched.push((sc, idx));
+                }
+            }
         }
-        out
+        match sort.as_str() {
+            "oldest" => matched.sort_by(|a, b| {
+                b.0.cmp(&a.0)
+                    .then_with(|| guard[a.1].finished_at.cmp(&guard[b.1].finished_at))
+            }),
+            "name" => matched.sort_by(|a, b| {
+                b.0.cmp(&a.0).then_with(|| {
+                    guard[a.1]
+                        .name
+                        .to_ascii_lowercase()
+                        .cmp(&guard[b.1].name.to_ascii_lowercase())
+                })
+            }),
+            "largest" => matched.sort_by(|a, b| {
+                b.0.cmp(&a.0)
+                    .then_with(|| guard[b.1].total_bytes.cmp(&guard[a.1].total_bytes))
+            }),
+            _ => matched.sort_by(|a, b| {
+                b.0.cmp(&a.0)
+                    .then_with(|| guard[b.1].finished_at.cmp(&guard[a.1].finished_at))
+            }),
+        }
+        matched.into_iter().map(|(_, idx)| guard[idx].clone()).collect()
     }
 
     pub fn list_history_page(
