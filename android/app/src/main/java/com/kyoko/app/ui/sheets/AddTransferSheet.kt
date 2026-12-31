@@ -29,7 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalClipboard
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.kyoko.app.theme.KyokoMotion
@@ -52,7 +54,8 @@ fun AddTransferDialog(
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     val visibleCategories = remember(categories) {
         categories.filter { it.isNotBlank() && it != "Default" }
     }
@@ -127,9 +130,17 @@ fun AddTransferDialog(
                         icon = KyokoIconName.Copy,
                         compact = true,
                         onClick = {
-                            val clip = clipboard.getText()?.text?.trim() ?: ""
-                            if (clip.isNotEmpty()) {
-                                rawText = if (rawText.isBlank()) clip else "$rawText\n$clip"
+                            scope.launch {
+                                val clip = clipboard.getClipEntry()?.clipData
+                                    ?.takeIf { it.itemCount > 0 }
+                                    ?.getItemAt(0)
+                                    ?.text
+                                    ?.toString()
+                                    ?.trim()
+                                    .orEmpty()
+                                if (clip.isNotEmpty()) {
+                                    rawText = if (rawText.isBlank()) clip else "$rawText\n$clip"
+                                }
                             }
                         },
                         modifier = Modifier.weight(1f),

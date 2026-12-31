@@ -67,7 +67,7 @@ object RssFeedVerifier {
                 break
             }
 
-            val c = conn ?: return@withContext RssVerifyResult(ok = false, error = "Unable to open connection")
+            val c = conn
             val contentType = (c.contentType ?: "").lowercase()
             val bodyBytes = c.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
