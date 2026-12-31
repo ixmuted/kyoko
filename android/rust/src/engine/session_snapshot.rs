@@ -1,23 +1,9 @@
-use crate::config::{
-    load_json_vec, load_logs, load_settings_file, AppSettings, HistoryItem, PersistedQueueEntry,
-    SearchHistoryEntry, UploadRecord,
-};
+use crate::config::AppSettings;
 use crate::engine::{EngineSnapshot, JobSummary};
-use crate::security::{coerce_proxy_for_privacy, fetch_url_bytes_hardened};
-use crate::util::{is_magnet_uri, parse_speed_bytes, DEFAULT_TRACKERS};
-use librqbit::limits::LimitsConfig;
-use librqbit::{
-    AddTorrent, AddTorrentOptions, ConnectionOptions, DhtSessionConfig, ListenerMode,
-    ListenerOptions, PeerConnectionOptions, Session, SessionOptions, SessionPersistenceConfig,
-};
-use parking_lot::RwLock;
-use std::collections::{HashSet, VecDeque};
-use std::net::SocketAddr;
-use std::num::NonZeroU32;
-use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::path::Path;
+use std::sync::atomic::Ordering;
+use std::sync::OnceLock;
+use std::time::Duration;
 
 use super::session::*;
 
@@ -400,7 +386,6 @@ impl KyokoEngine {
     pub fn reconcile_battery_pause(&self) {
         let cfg = self.settings.read().clone();
         let clamped = self.battery_level.load(Ordering::Relaxed);
-        let threshold = cfg.min_battery_percent;
         let should_pause = self.is_low_battery(&cfg);
         let was_paused = self.paused_by_battery.load(Ordering::Relaxed);
 

@@ -1,21 +1,13 @@
-use crate::config::HistoryItem;
 use crate::engine::{
     filtered_default_trackers, is_kill_switch_blocking_unproxied, safe_job_file_path, ActionResult,
     FileEntry, JobDetails, JobMeta, KyokoEngine, PeerEntry,
 };
-use crate::security::{
-    coerce_proxy_for_privacy, fetch_url_bytes_hardened, is_safe_endpoint_url,
-};
-use crate::util::{
-    build_canonical_magnet, extract_info_hash, extract_magnet_name, is_magnet_uri,
-    parse_batch_inputs,
-};
+use crate::security::is_safe_endpoint_url;
+use crate::util::{build_canonical_magnet, is_magnet_uri};
 use librqbit::{AddTorrent, AddTorrentOptions};
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
-const MAX_TORRENT_FILE_BYTES: usize = 20 * 1024 * 1024;
 
 impl KyokoEngine {
     pub fn add_seed_torrent(
