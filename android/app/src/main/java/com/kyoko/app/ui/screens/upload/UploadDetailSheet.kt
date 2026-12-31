@@ -42,6 +42,7 @@ fun UploadDetailSheet(
     record: UploadRecordUi?,
     hasFiles: Boolean = true,
     isSeeding: Boolean = false,
+    isSeedingBusy: Boolean = false,
     onToggleSeeding: (infoHash: String, enable: Boolean) -> Unit = { _, _ -> },
     onOpenFiles: (UploadRecordUi) -> Unit = {},
     onCopyInfoHash: (String) -> Unit = {},
@@ -59,7 +60,7 @@ fun UploadDetailSheet(
     val navBarPx = WindowInsets.navigationBars.getBottom(density).toFloat()
     // Drag handle (22dp) + extra breathing room (22dp) + system bar insets already inside KyokoSnapBottomSheet
     val chromePx = statusBarPx + navBarPx + with(density) { 44.dp.toPx() }
-    var contentHeightPx by remember(record?.id, hasFiles, isSeeding) { mutableIntStateOf(0) }
+    var contentHeightPx by remember(record?.id, hasFiles) { mutableIntStateOf(0) }
     val targetHeightPx = if (contentHeightPx > 0) contentHeightPx + chromePx else null
 
     KyokoSnapBottomSheet(
@@ -150,9 +151,14 @@ fun UploadDetailSheet(
                     }
 
                     M3EPillButton(
-                        text = if (isSeeding) "Stop seeding" else "Start seeding",
+                        text = when {
+                            isSeedingBusy && isSeeding -> "Stopping…"
+                            isSeedingBusy -> "Starting…"
+                            isSeeding -> "Stop seeding"
+                            else -> "Start seeding"
+                        },
                         icon = if (isSeeding) KyokoIconName.Pause else KyokoIconName.Sprout,
-                        enabled = isSeeding || hasFiles,
+                        enabled = !isSeedingBusy && (isSeeding || hasFiles),
                         compact = true,
                         onClick = { onToggleSeeding(rec.infoHash, !isSeeding) },
                         modifier = Modifier.fillMaxWidth(),

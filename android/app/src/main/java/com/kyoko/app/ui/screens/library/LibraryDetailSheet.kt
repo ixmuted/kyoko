@@ -136,6 +136,7 @@ fun LibraryDetailSheet(
     isBookmarkedInLibrary: Boolean = false,
     canPlay: Boolean = true,
     isBusy: Boolean = false,
+    isSeedingBusy: Boolean = false,
 ) {
     val density = LocalDensity.current
     val chromePx = with(density) { 88.dp.toPx() }
@@ -191,10 +192,15 @@ fun LibraryDetailSheet(
                 ButtonRow {
                     if (!isBookmarked && (hasFiles || isSeeding)) {
                         M3EPillButton(
-                            seedLabel(isLive, isSeeding),
+                            when {
+                                isSeedingBusy && isSeeding -> "Stopping…"
+                                isSeedingBusy -> "Starting…"
+                                else -> seedLabel(isLive, isSeeding)
+                            },
                             { handlers.seed(entry) },
                             Modifier.weight(1f),
                             if (isSeeding) KyokoIconName.Pause else KyokoIconName.Sprout,
+                            enabled = !isSeedingBusy,
                             compact = true,
                         )
                     } else if (entry.magnet.isNotBlank() || entry.infoHash.isNotBlank()) {

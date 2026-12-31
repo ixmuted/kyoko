@@ -407,9 +407,16 @@ impl KyokoEngine {
             return ActionResult::fail("Engine session unavailable.");
         };
         if let Some(handle) = sess.get(id.into()) {
-            let _ = self.runtime.block_on(sess.unpause(&handle));
+            if let Err(e) = self.runtime.block_on(sess.unpause(&handle)) {
+                if matches!(handle.stats().state, librqbit::TorrentStatsState::Paused) {
+                    return ActionResult::fail(format!("Start seeding failed: {e}"));
+                }
+            }
+            let low_bat = self.is_low_battery(&self.settings.read().clone());
             if let Some(jm) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
                 jm.user_paused = false;
+                jm.paused_by_battery = false;
+                jm.battery_override = low_bat;
                 jm.manual_seed_override = true;
                 jm.completed_at = now;
                 jm.last_note = "Seeding".to_string();

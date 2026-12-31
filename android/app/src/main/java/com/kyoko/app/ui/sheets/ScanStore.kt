@@ -21,6 +21,7 @@ sealed interface JobScanState {
  * results even when the user closes the Inspector sheet or changes tabs.
  */
 object ScanStore {
+    private const val MAX_CACHED_SCANS = 40
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _states = MutableStateFlow<Map<String, JobScanState>>(emptyMap())
     val states: StateFlow<Map<String, JobScanState>> = _states.asStateFlow()
@@ -36,7 +37,16 @@ object ScanStore {
                     error = err.message ?: "Security check failed",
                 )
             }
-            _states.update { it + (jobId to JobScanState.Done(result)) }
+            _states.update { cur ->
+                val next = LinkedHashMap<String, JobScanState>(cur.size + 1)
+                next.putAll(cur)
+                next[jobId] = JobScanState.Done(result)
+                while (next.size > MAX_CACHED_SCANS) {
+                    val evictKey = next.entries.firstOrNull { it.value is JobScanState.Done }?.key ?: break
+                    next.remove(evictKey)
+                }
+                next
+            }
         }
     }
 
