@@ -155,14 +155,19 @@ pub fn build_canonical_magnet(hash: &str, name: &str, extra_trackers: &[String])
     format!("magnet:?{}", parts.join("&"))
 }
 
+fn can_contain_comma(raw: &str) -> bool {
+    let t = raw.trim();
+    is_magnet_uri(t)
+        || t.as_bytes().get(..7).is_some_and(|b| b.eq_ignore_ascii_case(b"http://"))
+        || t.as_bytes().get(..8).is_some_and(|b| b.eq_ignore_ascii_case(b"https://"))
+}
+
 fn looks_like_transfer_start(raw: &str) -> bool {
     let t = raw.trim();
     if t.is_empty() {
         return false;
     }
-    if is_magnet_uri(t)
-        || t.as_bytes().get(..7).is_some_and(|b| b.eq_ignore_ascii_case(b"http://"))
-        || t.as_bytes().get(..8).is_some_and(|b| b.eq_ignore_ascii_case(b"https://"))
+    if can_contain_comma(t)
         || t.as_bytes().get(..9).is_some_and(|b| b.eq_ignore_ascii_case(b"urn:btih:"))
         || t.as_bytes().get(..9).is_some_and(|b| b.eq_ignore_ascii_case(b"urn:btmh:"))
     {
@@ -183,8 +188,11 @@ pub fn parse_batch_inputs(raw_text: &str) -> Vec<String> {
             let seg_trimmed = seg.trim();
             if current.is_empty() {
                 current.push_str(seg_trimmed);
-            } else if looks_like_transfer_start(seg_trimmed) {
-                out.push(current);
+            } else if !can_contain_comma(&current) || looks_like_transfer_start(seg_trimmed) {
+                let done = current.trim();
+                if !done.is_empty() {
+                    out.push(done.to_string());
+                }
                 current = seg_trimmed.to_string();
             } else {
                 current.push(',');
