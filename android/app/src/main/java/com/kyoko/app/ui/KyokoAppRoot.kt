@@ -137,11 +137,6 @@ fun KyokoAppRoot(
     var showAddDialog by remember(initialShowAddDialog, initialAddText, initialAddNonce) {
         mutableStateOf(initialShowAddDialog || initialAddText.isNotBlank())
     }
-    LaunchedEffect(pendingTorrentImport) {
-        if (pendingTorrentImport != null) {
-            selectedTab = KyokoTab.Workstation
-        }
-    }
     var showUpdatesDialog by remember(initialShowUpdatesDialog) { mutableStateOf(initialShowUpdatesDialog) }
 
     LaunchedEffect(shortcutNonce) {
@@ -243,8 +238,8 @@ fun KyokoAppRoot(
     var pendingBatteryConfirm by remember { mutableStateOf<Pair<Int, () -> Unit>?>(null) }
     var pendingMalwareConfirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
 
-    fun runWithMalwareConfirm(jobs: List<JobUi>, action: () -> Unit) {
-        val flagged = jobs.filter { it.malwareDetected }
+    fun runWithMalwareConfirm(jobsToResume: List<JobUi>, action: () -> Unit) {
+        val flagged = jobsToResume.filter { it.malwareDetected }
         if (flagged.isEmpty()) {
             action()
             return

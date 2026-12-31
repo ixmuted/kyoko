@@ -295,7 +295,6 @@ class MainActivity : ComponentActivity() {
                     pendingTorrentImport = null
                     lifecycleScope.launch {
                         val res = app.client.addBatch(rawText = "", torrentBytesList = listOf(bytes))
-                        initialTab = KyokoTab.Workstation
                         val msg = if (res.ok) {
                             res.message ?: "Added transfer"
                         } else {
@@ -457,7 +456,6 @@ class MainActivity : ComponentActivity() {
             }
             if (pending != null) {
                 pendingTorrentImport = pending
-                initialTab = KyokoTab.Workstation
             } else {
                 Toast.makeText(
                     this@MainActivity,
