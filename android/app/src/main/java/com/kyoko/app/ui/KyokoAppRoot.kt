@@ -456,6 +456,7 @@ fun KyokoAppRoot(
             bookmarkBusyKeys = if (busy) bookmarkBusyKeys + keys else bookmarkBusyKeys - keys
         },
         onBookmarkToggled = ::handleBookmarkToggled,
+        runWithBatteryConfirm = ::runWithBatteryConfirm,
         onSwitchToWorkstation = {
             libraryDetail = null
             selectedTab = KyokoTab.Workstation
@@ -809,7 +810,14 @@ fun KyokoAppRoot(
                                         uploadRefreshRev++
                                         libraryRefreshRev++
                                         onClearUploadPath()
-                                        showToast("Created & seeding ${res.name}")
+                                        val threshold = settings.minBatteryPercent
+                                        val (pct, charging) = (context.applicationContext as? com.kyoko.app.KyokoApplication)
+                                            ?.currentBatteryState() ?: (100 to true)
+                                        val lowBat = threshold > 0 && !charging && pct <= threshold
+                                        showToast(
+                                            if (lowBat) "Published ${res.name} (paused: low battery)"
+                                            else "Created & seeding ${res.name}",
+                                        )
                                     } else {
                                         showToast(res.error ?: "Torrent creation failed", true)
                                     }
@@ -1020,6 +1028,7 @@ fun KyokoAppRoot(
                 onDismissUpdates = { showUpdatesDialog = false },
                 contentOf = ::contentOf,
                 liveJobFor = ::liveJobFor,
+                runWithBatteryConfirm = ::runWithBatteryConfirm,
                 onShowQr = ::openQr,
                 showToast = ::showToast,
             )

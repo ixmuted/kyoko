@@ -10,12 +10,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -145,25 +143,30 @@ fun UpdatesDialog(
         }
     }
 
-    LaunchedEffect(listState, releases.size, hasMore, loading, loadingMore) {
-        if (loading || loadingMore || !hasMore || releases.isEmpty()) return@LaunchedEffect
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-            .collect { lastVisible ->
-                if (lastVisible >= releases.lastIndex - 1 && hasMore && !loadingMore) {
-                    loadingMore = true
-                    val nextPage = page + 1
-                    UpdateChecker.fetchReleasesPage(currentVersion, page = nextPage, perPage = 6)
-                        .onSuccess { res ->
-                            val existingTags = releases.mapTo(HashSet()) { it.tag }
-                            val fresh = res.items.filter { it.tag !in existingTags }
-                            releases = releases + fresh
-                            page = nextPage
-                            hasMore = res.hasMore && fresh.isNotEmpty()
-                        }
-                        .onFailure { hasMore = false }
-                    loadingMore = false
-                }
+    LaunchedEffect(listState, visible) {
+        if (!visible) return@LaunchedEffect
+        snapshotFlow {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val canLoadMore = !loading && !loadingMore && hasMore && releases.isNotEmpty()
+            canLoadMore && lastVisible >= releases.lastIndex - 1
+        }.collect { shouldLoad ->
+            if (!shouldLoad || loading || loadingMore || !hasMore) return@collect
+            loadingMore = true
+            try {
+                val nextPage = page + 1
+                UpdateChecker.fetchReleasesPage(currentVersion, page = nextPage, perPage = 6)
+                    .onSuccess { res ->
+                        val existingTags = releases.mapTo(HashSet()) { it.tag }
+                        val fresh = res.items.filter { it.tag !in existingTags }
+                        releases = releases + fresh
+                        page = nextPage
+                        hasMore = res.hasMore && fresh.isNotEmpty()
+                    }
+                    .onFailure { hasMore = false }
+            } finally {
+                loadingMore = false
             }
+        }
     }
 
     Dialog(onDismissRequest = onDismiss) {

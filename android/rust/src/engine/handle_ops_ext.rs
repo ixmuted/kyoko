@@ -16,6 +16,16 @@ impl KyokoEngine {
         target_path: &Path,
         category: String,
     ) -> ActionResult {
+        self.add_seed_torrent_inner(torrent_bytes, target_path, category, false)
+    }
+
+    fn add_seed_torrent_inner(
+        &self,
+        torrent_bytes: Vec<u8>,
+        target_path: &Path,
+        category: String,
+        bypass_battery: bool,
+    ) -> ActionResult {
         let cfg = self.settings.read().clone();
         if is_kill_switch_blocking_unproxied(&cfg)
             || self
@@ -39,10 +49,13 @@ impl KyokoEngine {
         let output_dir = base
             .map(|p| p.to_string_lossy().to_string())
             .filter(|s| !s.is_empty());
+        let low_bat = self.is_low_battery(&cfg);
+        let bat_paused = low_bat && !bypass_battery;
+        let bat_level = self.battery_level.load(std::sync::atomic::Ordering::Relaxed);
         let res = self.runtime.block_on(sess.add_torrent(
             AddTorrent::from_bytes(torrent_bytes),
             Some(AddTorrentOptions {
-                paused: false,
+                paused: bat_paused,
                 // The files already exist; this opens and verifies them, it does not truncate.
                 overwrite: true,
                 output_folder: output_dir,
@@ -90,8 +103,8 @@ impl KyokoEngine {
                             dl_limit: "0".to_string(),
                             ul_limit: "0".to_string(),
                             user_paused: false,
-                            paused_by_battery: false,
-                            battery_override: false,
+                            paused_by_battery: bat_paused,
+                            battery_override: low_bat && bypass_battery,
                             created_at: now,
                             completed_at: now,
                             manual_seed_override: false,
@@ -103,14 +116,22 @@ impl KyokoEngine {
                             malware_reason: String::new(),
                             mw_names_scanned: false,
                             last_mw_scan: 0,
-                            last_note: "Seeding".to_string(),
+                            last_note: if bat_paused {
+                                format!("Paused: low battery ({bat_level}%)")
+                            } else {
+                                "Seeding".to_string()
+                            },
                             disk_name,
                             show_verify_status: false,
                         });
                         self.log("info", &format!("Seeding created torrent: {display_nm}"));
                     }
                     self.persist_queue();
-                    ActionResult::success("Seeding started")
+                    if bat_paused {
+                        ActionResult::success(format!("Published (paused: low battery {bat_level}%)"))
+                    } else {
+                        ActionResult::success("Seeding started")
+                    }
                 } else {
                     ActionResult::fail("Unable to start seeding.")
                 }
@@ -157,7 +178,7 @@ impl KyokoEngine {
                 let target = Path::new(&up.target_path);
                 if tpath.is_file() && target.exists() {
                     if let Ok(bytes) = std::fs::read(tpath) {
-                        let res = self.add_seed_torrent(bytes, target, "Uploads".to_string());
+                        let res = self.add_seed_torrent_inner(bytes, target, "Uploads".to_string(), true);
                         if res.ok {
                             let now = SystemTime::now()
                                 .duration_since(UNIX_EPOCH)
@@ -227,7 +248,7 @@ impl KyokoEngine {
                             };
                             let is_up = hist.status.eq_ignore_ascii_case("uploaded")
                                 || cat.eq_ignore_ascii_case("Uploads");
-                            let res = self.add_seed_torrent(bytes, jdir, cat);
+                            let res = self.add_seed_torrent_inner(bytes, jdir, cat, true);
                             if res.ok {
                                 let now = SystemTime::now()
                                     .duration_since(UNIX_EPOCH)
@@ -350,7 +371,7 @@ impl KyokoEngine {
                                             ul_limit: "0".to_string(),
                                             user_paused: false,
                                             paused_by_battery: false,
-                                            battery_override: false,
+                                            battery_override: self.is_low_battery(&self.settings.read().clone()),
                                             created_at: now,
                                             completed_at: now,
                                             manual_seed_override: true,

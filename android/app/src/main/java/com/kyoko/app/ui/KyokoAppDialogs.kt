@@ -590,6 +590,7 @@ internal fun KyokoSecondarySheetsOverlay(
     onDismissUpdates: () -> Unit,
     contentOf: (String, String, String) -> File?,
     liveJobFor: (String) -> JobUi?,
+    runWithBatteryConfirm: (() -> Unit) -> Unit = { it() },
     onShowQr: (String, String) -> Unit,
     showToast: (String, Boolean) -> Unit,
 ) {
@@ -743,14 +744,19 @@ internal fun KyokoSecondarySheetsOverlay(
         onToggleSeeding = { hash, enable ->
             val key = "seed:${hash.lowercase()}"
             if (key !in actions.busy) {
-                actions.runBusy(listOf(key)) {
-                    val res = client.setSeedingForHash(hash, enable)
-                    val finalRes = if (!res.ok && !enable) {
-                        val live = liveJobFor(hash)
-                        if (live != null) client.pauseJob(live.id) else res
-                    } else res
-                    showToast(finalRes.message ?: finalRes.error ?: "Updated seeding", !finalRes.ok)
+                val performToggle = {
+                    if (key !in actions.busy) {
+                        actions.runBusy(listOf(key)) {
+                            val res = client.setSeedingForHash(hash, enable)
+                            val finalRes = if (!res.ok && !enable) {
+                                val live = liveJobFor(hash)
+                                if (live != null) client.pauseJob(live.id) else res
+                            } else res
+                            showToast(finalRes.message ?: finalRes.error ?: "Updated seeding", !finalRes.ok)
+                        }
+                    }
                 }
+                if (enable) runWithBatteryConfirm(performToggle) else performToggle()
             }
         },
         onOpenFiles = { rec ->
@@ -853,6 +859,7 @@ internal fun buildLibraryHandlers(
     bookmarkBusyKeys: () -> Set<String> = { emptySet() },
     onBookmarkBusyChanged: (Set<String>, Boolean) -> Unit = { _, _ -> },
     onBookmarkToggled: (infoHash: String, magnet: String, saved: Boolean) -> Unit = { _, _, _ -> },
+    runWithBatteryConfirm: (() -> Unit) -> Unit = { it() },
     onSwitchToWorkstation: () -> Unit,
     showToast: (String, Boolean) -> Unit,
 ): LibraryHandlers = LibraryHandlers(
@@ -898,13 +905,19 @@ internal fun buildLibraryHandlers(
     seed = { item ->
         val seedKey = "seed:${item.infoHash.lowercase().ifBlank { item.id }}"
         if (seedKey !in actions.busy) {
-            actions.runBusy(listOf(seedKey)) {
-                val live = liveJobFor(item.infoHash)
-                val enable = !(live?.status?.equals("seeding", ignoreCase = true) == true)
-                val r = client.setSeedingForHash(item.infoHash, enable)
-                val res = if (!r.ok && !enable && live != null) client.pauseJob(live.id) else r
-                showToast(res.message ?: res.error ?: "Updated", !res.ok)
+            val liveAtTap = liveJobFor(item.infoHash)
+            val enable = !(liveAtTap?.status?.equals("seeding", ignoreCase = true) == true)
+            val performToggle = {
+                if (seedKey !in actions.busy) {
+                    actions.runBusy(listOf(seedKey)) {
+                        val live = liveJobFor(item.infoHash)
+                        val r = client.setSeedingForHash(item.infoHash, enable)
+                        val res = if (!r.ok && !enable && live != null) client.pauseJob(live.id) else r
+                        showToast(res.message ?: res.error ?: "Updated", !res.ok)
+                    }
+                }
             }
+            if (enable) runWithBatteryConfirm(performToggle) else performToggle()
         }
     },
     redownload = { item ->
