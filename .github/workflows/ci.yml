@@ -380,10 +380,42 @@ jobs:
       - name: Decode Android signing keystore (if configured)
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          EXTRA_CERT_SHA256: ${{ secrets.KYOKO_RELEASE_CERT_SHA256 }}
         run: |
+          CERT_SHA256=""
           if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
             printf '%s' "$SIGNING_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "${RUNNER_TEMP}/release.keystore"
             echo "SIGNING_KEYSTORE_PATH=${RUNNER_TEMP}/release.keystore" >> "$GITHUB_ENV"
+
+            if [ -n "$SIGNING_STORE_PASSWORD" ]; then
+              KEYTOOL_ARGS=(-list -v -keystore "${RUNNER_TEMP}/release.keystore" -storepass:env SIGNING_STORE_PASSWORD)
+              if [ -n "$SIGNING_KEY_ALIAS" ]; then
+                KEYTOOL_ARGS+=(-alias "$SIGNING_KEY_ALIAS")
+              fi
+              KEYTOOL_OUT="$(keytool "${KEYTOOL_ARGS[@]}")"
+              CERT_SHA256="$(printf '%s\n' "$KEYTOOL_OUT" | awk '/SHA256:/ { if (!found) { sub(/.*SHA256:[[:space:]]*/, ""); gsub(/[:[:space:]]/, ""); print toupper($0); found=1 } }')"
+              if [[ "$CERT_SHA256" =~ ^[0-9A-F]{64}$ ]]; then
+                echo "Auto-derived release signing certificate SHA-256 for APK tamper check."
+              else
+                echo "::error::Failed to extract a valid SHA-256 certificate fingerprint from release keystore."
+                exit 1
+              fi
+            fi
+          fi
+
+          CLEAN_EXTRA="$(printf '%s' "${EXTRA_CERT_SHA256:-}" | tr '\r\n' ',,' | tr -s ',' | sed 's/^,//; s/,$//')"
+          MERGED_CERTS=""
+          if [ -n "$CERT_SHA256" ] && [ -n "$CLEAN_EXTRA" ]; then
+            MERGED_CERTS="${CERT_SHA256},${CLEAN_EXTRA}"
+          elif [ -n "$CERT_SHA256" ]; then
+            MERGED_CERTS="${CERT_SHA256}"
+          elif [ -n "$CLEAN_EXTRA" ]; then
+            MERGED_CERTS="${CLEAN_EXTRA}"
+          fi
+          if [ -n "$MERGED_CERTS" ]; then
+            echo "KYOKO_RELEASE_CERT_SHA256=${MERGED_CERTS}" >> "$GITHUB_ENV"
           fi
 
       - name: Run Android tests & build APKs and Play bundle
@@ -392,7 +424,6 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-          KYOKO_RELEASE_CERT_SHA256: ${{ secrets.KYOKO_RELEASE_CERT_SHA256 }}
           HAS_PLAY_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
         run: |
           chmod +x gradlew
