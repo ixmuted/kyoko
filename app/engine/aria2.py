@@ -195,6 +195,17 @@ class Aria2Engine:
         self._stop_internal()
         ensure_aria2_installed(log_fn=log_fn)
         cfg = dict(settings or load_settings())
+        from app.engine.helpers import effective_proxy_url
+        _eff_proxy = (effective_proxy_url(cfg) or "").strip().lower()
+        if (
+            cfg.get("anonymous_mode")
+            or cfg.get("privacy_mask_ip")
+            or cfg.get("privacy_kill_switch")
+            or _eff_proxy.startswith("socks")
+        ):
+            raise RuntimeError(
+                "aria2c does not safely proxy BitTorrent peer/DHT traffic over SOCKS or Anonymous Mode. Switch engine to libtorrent."
+            )
         if max_parallel is not None:
             cfg["max_parallel"] = int(max_parallel)
         if speed_limit is not None:

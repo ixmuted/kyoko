@@ -35,20 +35,27 @@ function handleMagnetClick(event) {
 function syncLocalSession() {
   if (location.hostname !== "127.0.0.1" && location.hostname !== "localhost") return;
   if (!location.origin || location.origin === "null") return;
-  window.addEventListener("message", (event) => {
-    if (event.source !== window || event.origin !== location.origin) return;
-    if (!event.data || event.data.type !== "KYOKO_EXT_TOKEN") return;
-    const tok = String(event.data.token || "").trim();
-    if (!tok) return;
-    chrome.runtime.sendMessage({
-      type: "PAIR_TOKEN",
-      token: tok,
-      port: Number(event.data.port) || Number(location.port || 6888),
-      engineMode: event.data.engineMode || "auto",
-      customSearchUrls: Array.isArray(event.data.customSearchUrls) ? event.data.customSearchUrls.slice(0, 50) : [],
-    }).catch(() => {});
+  chrome.storage.local.get(["port"], (cfg) => {
+    const expectedPort = Number((cfg && cfg.port) || 6888);
+    const pagePort = Number(location.port || (location.protocol === "https:" ? 443 : 80));
+    if (!Number.isFinite(expectedPort) || pagePort !== expectedPort) return;
+    window.addEventListener("message", (event) => {
+      if (event.source !== window || event.origin !== location.origin) return;
+      if (!event.data || event.data.type !== "KYOKO_EXT_TOKEN") return;
+      const tok = String(event.data.token || "").trim();
+      if (!tok) return;
+      const claimedPort = Number(event.data.port || pagePort);
+      if (claimedPort !== expectedPort) return;
+      chrome.runtime.sendMessage({
+        type: "PAIR_TOKEN",
+        token: tok,
+        port: expectedPort,
+        engineMode: event.data.engineMode || "auto",
+        customSearchUrls: Array.isArray(event.data.customSearchUrls) ? event.data.customSearchUrls.slice(0, 50) : [],
+      }).catch(() => {});
+    });
+    window.postMessage({ type: "KYOKO_EXT_HELLO" }, location.origin);
   });
-  window.postMessage({ type: "KYOKO_EXT_HELLO" }, location.origin);
 }
 
 refreshInterceptFlag();

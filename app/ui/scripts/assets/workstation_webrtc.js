@@ -21,7 +21,7 @@
 
   function _privacyMasksIp() {
     var cfg = (window.KYOKO && window.KYOKO.settings) || {};
-    return !!(cfg.anonymous_mode || cfg.privacy_mask_ip || (cfg.proxy_url && String(cfg.proxy_url).trim()));
+    return !!(cfg.anonymous_mode || cfg.privacy_mask_ip || cfg.privacy_kill_switch || (cfg.proxy_url && String(cfg.proxy_url).trim()) || (cfg.tor_socks5_proxy && String(cfg.tor_socks5_proxy).trim()));
   }
 
   async function makeSdpOffer() {

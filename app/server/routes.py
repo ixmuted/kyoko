@@ -412,7 +412,14 @@ def build_handler_class(server_ref_obj):
                 d = CONFIG.get(cfg_key)
                 if d:
                     allowed_roots.append(d)
-            if not _in_allowed_roots(real_target, allowed_roots):
+            from app.core.security import _STATE_SECRET_NAMES
+            _state_real = os.path.realpath(CONFIG["STATE_DIR"])
+            if (
+                real_target == _state_real
+                or real_target.startswith(_state_real + os.sep)
+                or os.path.basename(real_target) in _STATE_SECRET_NAMES
+                or not _in_allowed_roots(real_target, allowed_roots)
+            ):
                 self.server_ref.audit("PATH_TRAVERSAL_BLOCKED", f"{self._client_ip()} tried {raw_path}")
                 return ("forbidden", None)
             if not os.path.isfile(real_target):
@@ -614,7 +621,15 @@ def build_handler_class(server_ref_obj):
                     d = CONFIG.get(cfg_key)
                     if d:
                         allowed_roots.append(d)
-                if not _in_allowed_roots(cand, allowed_roots) or not os.path.isfile(cand):
+                from app.core.security import _STATE_SECRET_NAMES
+                _state_real = os.path.realpath(CONFIG["STATE_DIR"])
+                if (
+                    cand == _state_real
+                    or cand.startswith(_state_real + os.sep)
+                    or os.path.basename(cand) in _STATE_SECRET_NAMES
+                    or not _in_allowed_roots(cand, allowed_roots)
+                    or not os.path.isfile(cand)
+                ):
                     self._send_json({"ok": False, "error": "File not found or outside allowed workspace."}, code=404)
                     return
                 import mimetypes as _mt

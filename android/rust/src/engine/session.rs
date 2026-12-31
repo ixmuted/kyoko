@@ -450,8 +450,8 @@ impl KyokoEngine {
             other => other.parse::<usize>().ok().map(|n| n.clamp(10, 500)),
         };
 
-        let eff_dht = cfg.enable_dht && !(anon && cfg.disable_dht_anon);
-        let eff_lpd = cfg.enable_lpd && !(anon && cfg.disable_lpd_pex_anon);
+        let eff_dht = cfg.enable_dht && !proxied_or_anon && !(anon && cfg.disable_dht_anon);
+        let eff_lpd = cfg.enable_lpd && !proxied_or_anon && !(anon && cfg.disable_lpd_pex_anon);
         // Never allow uTP (UDP) when proxy, Tor, anonymous mode, or kill-switch is active.
         let eff_utp = cfg.enable_utp && !proxied_or_anon && !cfg.privacy_kill_switch;
 

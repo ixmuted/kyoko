@@ -653,9 +653,23 @@ def scan_path_security(
                 and 0 < int(info.file_size or 0) <= min(8 * 1024 * 1024, nested_budget[0])
             ):
                 try:
-                    raw_nested = zf_obj.read(info.filename)
-                    nested_budget[0] -= len(raw_nested)
-                    if len(raw_nested) <= 8 * 1024 * 1024:
+                    max_nested = min(8 * 1024 * 1024, max(0, nested_budget[0]))
+                    chunks = []
+                    total_read = 0
+                    exceeded = False
+                    with zf_obj.open(info, "r") as zstream:
+                        while True:
+                            chunk = zstream.read(65536)
+                            if not chunk:
+                                break
+                            total_read += len(chunk)
+                            if total_read > max_nested:
+                                exceeded = True
+                                break
+                            chunks.append(chunk)
+                    nested_budget[0] = max(0, nested_budget[0] - total_read)
+                    if not exceeded and total_read > 0:
+                        raw_nested = b"".join(chunks)
                         with zipfile.ZipFile(io.BytesIO(raw_nested), "r") as nested_zf:
                             _inspect_zip_recursive(nested_zf, f"{arc_label}!/{inner_name}", inner_ext, depth + 1)
                 except (zipfile.BadZipFile, OSError, ValueError, RuntimeError):
@@ -1281,8 +1295,20 @@ def decrypt_e2ee_vault(vault_obj, passphrase):
             actual_mac = str(vault_obj.get("vault_mac") or "").lower()
             if not hmac.compare_digest(expected_mac, actual_mac):
                 return {"ok": False, "error": "Decryption failed: wrong passphrase or tampered vault."}
-            aad = f"KYOKO-E2EE-V2|{feature_code}|{algo or 'AES-256-GCM+ARGON2ID'}".encode("ascii")
-            pt = AESGCM(enc_key).decrypt(nonce, ct, aad)
+            compression = str(vault_obj.get("compression") or "").strip().lower()
+            if compression == "zlib":
+                import zlib
+                aad = f"KYOKO-E2EE-V2|{feature_code}|{algo or 'AES-256-GCM+ARGON2ID'}|zlib".encode("ascii")
+                pt_comp = AESGCM(enc_key).decrypt(nonce, ct, aad)
+                dobj = zlib.decompressobj()
+                pt = dobj.decompress(pt_comp, 16 * 1024 * 1024)
+                if dobj.unconsumed_tail:
+                    return {"ok": False, "error": "Decryption failed: vault payload exceeds maximum allowed size."}
+            elif compression in ("", "none"):
+                aad = f"KYOKO-E2EE-V2|{feature_code}|{algo or 'AES-256-GCM+ARGON2ID'}".encode("ascii")
+                pt = AESGCM(enc_key).decrypt(nonce, ct, aad)
+            else:
+                return {"ok": False, "error": "Unsupported E2EE vault compression format."}
         else:
             pt = AESGCM(base_key).decrypt(nonce, ct, b"KYOKO-E2EE-V1")
         return {"ok": True, "data": json.loads(pt.decode("utf-8"))}

@@ -288,12 +288,12 @@ class DeepScanTests(unittest.TestCase):
             def open(self, req, timeout=8):
                 return _FakeResp(self._body)
 
-        with mock.patch("app.core.security.validate_safe_external_url", return_value=(True, "https://mb-api.abuse.ch/api/v1/", "")),              mock.patch("urllib.request.build_opener", return_value=_FakeOpener(b'{"query_status":"invalid_auth_key"}')):
+        with mock.patch("app.core.security.open_safe_external_url", return_value=_FakeResp(b'{"query_status":"invalid_auth_key"}')):
             res_mb = ds.verify_threat_api_key("malwarebazaar", "c" * 32)
             self.assertFalse(res_mb["ok"])
             self.assertIn("invalid", res_mb["error"].lower())
 
-        with mock.patch("app.core.security.validate_safe_external_url", return_value=(True, "https://mb-api.abuse.ch/api/v1/", "")),              mock.patch("urllib.request.build_opener", return_value=_FakeOpener(b'{"query_status":"hash_not_found"}')):
+        with mock.patch("app.core.security.open_safe_external_url", return_value=_FakeResp(b'{"query_status":"hash_not_found"}')):
             res_mb2 = ds.verify_threat_api_key("malwarebazaar", "d" * 32)
             self.assertTrue(res_mb2["ok"])
 

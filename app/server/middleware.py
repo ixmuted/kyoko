@@ -127,6 +127,9 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
                 return int(origin_port) == int(srv_port)
             return True
         if st.get("lan_enabled", False):
+            srv_port = getattr(self.server_ref, "port", None)
+            if srv_port and int(srv_port) > 0 and int(origin_port) != int(srv_port):
+                return False
             return self.server_ref._is_ip_allowed(host)
         return False
 

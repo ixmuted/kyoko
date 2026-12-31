@@ -93,7 +93,13 @@ class RssSecurityMixin:
     def poll_rss_feeds(self):
         """Fetch enabled RSS feeds and auto-queue matching magnet/.torrent items."""
         with self.lock:
-            feeds = list(self.settings.get("rss_feeds") or [])
+            st = dict(self.settings)
+            feeds = list(st.get("rss_feeds") or [])
+        _eff_proxy = effective_proxy_url(st)
+        if getattr(self, "_kill_switch_tripped", False) or (
+            st.get("privacy_kill_switch") and not _eff_proxy
+        ):
+            return 0
         total_added = 0
         for feed in feeds:
             if not feed.get("enabled", True):

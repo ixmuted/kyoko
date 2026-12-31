@@ -146,11 +146,15 @@ pub fn is_explicit_private_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             let oct = v4.octets();
+            let cgnat = oct[0] == 100 && (64..=127).contains(&oct[1]);
+            let benchmark = oct[0] == 198 && (18..=19).contains(&oct[1]);
             v4.is_loopback()
                 || v4.is_private()
                 || v4.is_link_local()
                 || v4.is_unspecified()
                 || oct[0] == 0
+                || cgnat
+                || benchmark
                 || v4.is_multicast()
                 || v4.is_broadcast()
         }
@@ -577,100 +581,17 @@ pub async fn fetch_url_bytes_hardened(
     user_agent: &str,
     max_bytes: usize,
 ) -> Result<Vec<u8>, String> {
-    const MAX_HOPS: usize = 5;
-    let eff_proxy = coerce_proxy_for_privacy(active_proxy, force_remote_dns);
-    let mut current_url = raw_url.trim().to_string();
-
-    for hop in 0..=MAX_HOPS {
-        if current_url
-            .as_bytes()
-            .get(..8)
-            .is_some_and(|b| b.eq_ignore_ascii_case(b"magnet:?"))
-        {
-            return Err("Only http:// and https:// URLs can be fetched.".to_string());
-        }
-        let parsed_for_join = validate_external_url_no_dns(&current_url)?;
-        let send_url = parsed_for_join.as_str().to_string();
-
-        let mut builder = reqwest::Client::builder()
-            .connect_timeout(timeout.min(Duration::from_secs(10)))
-            .timeout(timeout)
-            .user_agent(user_agent)
-            .redirect(reqwest::redirect::Policy::none());
-
-        if !eff_proxy.is_empty() {
-            let px = reqwest::Proxy::all(&eff_proxy)
-                .map_err(|e| format!("Invalid proxy configuration (fail-closed): {e}"))?;
-            builder = builder.proxy(px);
-        }
-
-        let client = builder
-            .build()
-            .map_err(|e| format!("Network client error: {}", format_reqwest_error(&e)))?;
-        let mut resp = client
-            .get(&send_url)
-            .send()
-            .await
-            .map_err(|e| format!("Fetch failed: {}", format_reqwest_error(&e)))?;
-
-        if eff_proxy.is_empty() {
-            if let Some(addr) = resp.remote_addr() {
-                if is_explicit_private_ip(addr.ip()) {
-                    return Err(format!(
-                        "Blocked non-public IP ({}) by SSRF guard.",
-                        addr.ip()
-                    ));
-                }
-            }
-        }
-
-        if resp.status().is_redirection() {
-            if hop >= MAX_HOPS {
-                return Err("Too many redirects (SSRF guard).".to_string());
-            }
-            let loc = resp
-                .headers()
-                .get(reqwest::header::LOCATION)
-                .and_then(|v| v.to_str().ok())
-                .ok_or_else(|| "Redirect missing Location header.".to_string())?;
-            let next = parsed_for_join
-                .join(loc.trim())
-                .map_err(|e| format!("Invalid redirect URL: {e}"))?;
-            current_url = next.as_str().to_string();
-            continue;
-        }
-
-        if !resp.status().is_success() {
-            return Err(format!("Source returned HTTP {}", resp.status().as_u16()));
-        }
-
-        return read_body_limited(&mut resp, max_bytes).await;
-    }
-
-    Err("Too many redirects (SSRF guard).".to_string())
-}
-
-pub async fn fetch_url_text_hardened(
-    raw_url: &str,
-    active_proxy: &str,
-    force_remote_dns: bool,
-    timeout: Duration,
-    user_agent: &str,
-    max_bytes: usize,
-) -> Result<String, String> {
-    let bytes = fetch_url_bytes_hardened(
+    fetch_url_bytes_hardened_with_policy(
         raw_url,
         active_proxy,
         force_remote_dns,
         timeout,
         user_agent,
         max_bytes,
+        SsrfPolicy::default(),
     )
-    .await?;
-    Ok(String::from_utf8(bytes)
-        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+    .await
 }
-
 
 pub async fn fetch_url_bytes_hardened_with_policy(
     raw_url: &str,
@@ -700,7 +621,12 @@ pub async fn fetch_url_bytes_hardened_with_policy(
         let parsed_for_join: Url;
         let send_url: String;
 
-        if !eff_proxy.is_empty() && !started_local && hop > 0 {
+        let use_remote_proxy_dns = !eff_proxy.is_empty()
+            && (force_remote_dns
+                || eff_proxy.to_ascii_lowercase().starts_with("socks5h://")
+                || eff_proxy.to_ascii_lowercase().starts_with("socks4a://")
+                || (!hop_policy.allow_lan && !hop_policy.allow_loopback));
+        if !eff_proxy.is_empty() && !started_local && (hop > 0 || use_remote_proxy_dns) {
             let parsed = validate_external_url_with_policy(&current_url, hop_policy)?;
             let px = reqwest::Proxy::all(&eff_proxy)
                 .map_err(|e| format!("Invalid proxy configuration (fail-closed): {e}"))?;

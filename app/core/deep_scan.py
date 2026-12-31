@@ -973,23 +973,17 @@ def lookup_hash_reputation(sha256_hex: str, settings: dict | None = None) -> tup
     mb_key = str(cfg.get("malwarebazaar_api_key") or "").strip()
     if mb_key:
         try:
-            import urllib.request
-            from app.core.security import validate_safe_external_url
-            url = "https://mb-api.abuse.ch/api/v1/"
-            ok_u, clean_u, _ = validate_safe_external_url(url)
-            if ok_u:
-                payload = urllib.parse.urlencode({"query": "get_info", "hash": digest}).encode("utf-8")
-                req = urllib.request.Request(
-                    clean_u,
-                    data=payload,
-                    headers={"Auth-Key": mb_key, "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "KYOKO-Security/1.4"},
-                    method="POST",
-                )
-                opener = urllib.request.build_opener(
-                    urllib.request.ProxyHandler({"http": proxy, "https": proxy})
-                ) if proxy else urllib.request.build_opener()
-                with opener.open(req, timeout=8) as resp:
-                    mb = json.loads(resp.read(131072).decode("utf-8", errors="ignore"))
+            payload = urllib.parse.urlencode({"query": "get_info", "hash": digest}).encode("utf-8")
+            with open_safe_external_url(
+                "https://mb-api.abuse.ch/api/v1/",
+                headers={"Auth-Key": mb_key, "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "KYOKO-Security/1.4"},
+                timeout=8,
+                max_redirects=0,
+                proxy=proxy,
+                method="POST",
+                data=payload,
+            ) as resp:
+                mb = json.loads(resp.read(131072).decode("utf-8", errors="ignore"))
                 qst = str(mb.get("query_status") or "").lower()
                 if qst not in ("unknown_auth_key", "invalid_auth_key", "no_auth_key"):
                     engines.append("MalwareBazaar")
@@ -1025,6 +1019,8 @@ def verify_threat_api_key(provider: str, api_key: str, settings: dict | None = N
 
     cfg = settings or {}
     proxy = str(cfg.get("tor_socks5_proxy") or cfg.get("proxy_url") or "").strip() or None
+    if (cfg.get("anonymous_mode") or cfg.get("privacy_kill_switch")) and not proxy:
+        return {"ok": False, "provider": prov, "error": "Blocked by Anonymous Mode / Proxy Kill-Switch: configure a proxy first."}
 
     if prov in ("virustotal", "virustotal_api_key", "vt"):
         try:
@@ -1049,26 +1045,21 @@ def verify_threat_api_key(provider: str, api_key: str, settings: dict | None = N
             return {"ok": False, "provider": "virustotal", "network_error": True, "error": "Could not reach VirusTotal to verify the key. Check your internet connection."}
 
     if prov in ("malwarebazaar", "malwarebazaar_api_key", "mb"):
-        url = "https://mb-api.abuse.ch/api/v1/"
-        ok_u, clean_u, _ = validate_safe_external_url(url)
-        if not ok_u:
-            return {"ok": False, "provider": "malwarebazaar", "error": "Blocked MalwareBazaar endpoint."}
         try:
             payload = urllib.parse.urlencode({"query": "get_info", "hash": _PROBE_SHA256}).encode("utf-8")
-            req = urllib.request.Request(
-                clean_u,
-                data=payload,
+            with open_safe_external_url(
+                "https://mb-api.abuse.ch/api/v1/",
                 headers={
                     "Auth-Key": key,
                     "Content-Type": "application/x-www-form-urlencoded",
                     "User-Agent": "KYOKO-Security/1.4",
                 },
+                timeout=8,
+                max_redirects=0,
+                proxy=proxy,
                 method="POST",
-            )
-            opener = urllib.request.build_opener(
-                urllib.request.ProxyHandler({"http": proxy, "https": proxy})
-            ) if proxy else urllib.request.build_opener()
-            with opener.open(req, timeout=8) as resp:
+                data=payload,
+            ) as resp:
                 mb = json.loads(resp.read(65536).decode("utf-8", errors="ignore"))
             qst = str((mb or {}).get("query_status") or "").lower()
             if qst in ("ok", "hash_not_found", "no_results"):

@@ -123,16 +123,26 @@ fn doh_http_client() -> Option<reqwest::Client> {
 }
 
 async fn doh_query_type(client: &reqwest::Client, clean: &str, qtype: &str, want_type: u64) -> Vec<IpAddr> {
-    let url = format!(
-        "https://1.1.1.1/dns-query?name={}&type={qtype}",
-        urlencoding::encode(clean)
-    );
-    let Ok(mut resp) = client
-        .get(&url)
-        .header("Accept", "application/dns-json")
-        .send()
-        .await
-    else {
+    let enc = urlencoding::encode(clean);
+    let endpoints = [
+        format!("https://1.1.1.1/dns-query?name={enc}&type={qtype}"),
+        format!("https://[2606:4700:4700::1111]/dns-query?name={enc}&type={qtype}"),
+    ];
+    let mut resp_opt = None;
+    for url in &endpoints {
+        if let Ok(r) = client
+            .get(url)
+            .header("Accept", "application/dns-json")
+            .send()
+            .await
+        {
+            if r.status().is_success() {
+                resp_opt = Some(r);
+                break;
+            }
+        }
+    }
+    let Some(mut resp) = resp_opt else {
         return Vec::new();
     };
     if !resp.status().is_success() {
@@ -230,7 +240,14 @@ impl reqwest::dns::Resolve for DohDnsResolver {
             let fallback: Vec<SocketAddr> = tokio::net::lookup_host((clean, 0))
                 .await
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?
+                .filter(|sa| !is_explicit_private_ip(sa.ip()))
                 .collect();
+            if fallback.is_empty() {
+                return Err(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "Blocked non-public IP resolved for search host",
+                )) as Box<dyn std::error::Error + Send + Sync>);
+            }
             let iter: reqwest::dns::Addrs = Box::new(fallback.into_iter());
             Ok(iter)
         })

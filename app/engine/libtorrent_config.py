@@ -446,8 +446,8 @@ def build_speed_settings_pack(cfg):
     if proxy:
         proxy_patch, _ = _parse_proxy_settings(proxy, lt_mod=_lt, anon=anon)
         pack.update(proxy_patch)
-        if net_iface == "" and not enable_dht6:
-            pack["listen_interfaces"] = f"0.0.0.0:{bt_port}"
+        if net_iface == "":
+            pack["listen_interfaces"] = f"127.0.0.1:{bt_port}"
         pack["dht_bootstrap_nodes"] = ""
     return pack
 

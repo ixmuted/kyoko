@@ -12,6 +12,29 @@ use librqbit::{AddTorrent, AddTorrentOptions};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+fn strip_udp_trackers_from_magnet(uri: &str) -> String {
+    if !is_magnet_uri(uri) {
+        return uri.to_string();
+    }
+    let Some((prefix, query)) = uri.split_once('?') else {
+        return uri.to_string();
+    };
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|part| {
+            let Some((k, v)) = part.split_once('=') else {
+                return true;
+            };
+            if !k.eq_ignore_ascii_case("tr") {
+                return true;
+            }
+            let dec = urlencoding::decode(v).unwrap_or_else(|_| std::borrow::Cow::Borrowed(v));
+            !dec.trim().to_ascii_lowercase().starts_with("udp://")
+        })
+        .collect();
+    format!("{prefix}?{}", kept.join("&"))
+}
+
 const MAX_TORRENT_FILE_BYTES: usize = 20 * 1024 * 1024;
 use crate::config::{count_history_and_bookmarks, MAX_HISTORY_ENTRIES};
 
@@ -134,6 +157,8 @@ impl KyokoEngine {
                 } else {
                     raw
                 }
+            } else if proxied_or_anon && is_magnet_uri(&raw) {
+                strip_udp_trackers_from_magnet(&raw)
             } else {
                 raw
             };

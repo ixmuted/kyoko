@@ -94,6 +94,7 @@ object ApiKeyValidator {
         try {
             val url = URL("https://www.virustotal.com/api/v3/files/$PROBE_SHA256")
             conn = openConnection(url, resolution).apply {
+                instanceFollowRedirects = false
                 requestMethod = "GET"
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
@@ -141,6 +142,7 @@ object ApiKeyValidator {
         try {
             val url = URL("https://mb-api.abuse.ch/api/v1/")
             conn = openConnection(url, resolution).apply {
+                instanceFollowRedirects = false
                 requestMethod = "POST"
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS

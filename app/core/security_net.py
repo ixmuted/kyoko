@@ -128,7 +128,7 @@ def _resolve_pinned_public_ip(host, port, allow_lan=False, allow_loopback=False)
             raise ValueError(f"Blocked non-public IP address ({ip}) by SSRF guard.")
     return infos[0][4][0], infos[0][0]
 
-def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5, proxy=None, allow_lan=False, allow_loopback=False, blocked_ports=None):
+def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5, proxy=None, allow_lan=False, allow_loopback=False, blocked_ports=None, method="GET", data=None):
     """Fetch an external HTTP(S) URL with DNS-rebinding IP pinning, per-hop redirect checks, and per-request SOCKS/HTTP proxy support."""
     import http.client
     import ssl
@@ -188,7 +188,11 @@ def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5, proxy
             raise urllib.error.URLError("Blocked cross-host redirect from local/LAN custom indexer (SSRF protection).")
         target = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
 
-        hdrs = dict(req_headers)
+        _SENSITIVE_HDRS = {"authorization", "proxy-authorization", "cookie", "x-apikey", "auth-key"}
+        if hop > 0 and (host, port) != initial_origin:
+            hdrs = {k: v for k, v in req_headers.items() if k.lower() not in _SENSITIVE_HDRS}
+        else:
+            hdrs = dict(req_headers)
         if not any(k.lower() == "host" for k in hdrs):
             default_port = 443 if scheme == "https" else 80
             hdrs["Host"] = f"[{host}]" if ":" in host else host
@@ -204,18 +208,22 @@ def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5, proxy
                     conn = http.client.HTTPSConnection(phost, pport, timeout=timeout, context=ssl.create_default_context())
                 else:
                     conn = http.client.HTTPConnection(phost, pport, timeout=timeout)
-                if scheme == "https":
-                    conn.set_tunnel(host, port)
-                else:
-                    target = clean
+                proxy_auth_hdr = None
                 if proxy_parsed.username is not None:
                     creds = f"{urllib.parse.unquote(proxy_parsed.username)}:{urllib.parse.unquote(proxy_parsed.password or '')}".encode("utf-8")
-                    hdrs["Proxy-Authorization"] = "Basic " + base64.b64encode(creds).decode("ascii")
+                    proxy_auth_hdr = "Basic " + base64.b64encode(creds).decode("ascii")
+                if scheme == "https":
+                    tunnel_hdrs = {"Proxy-Authorization": proxy_auth_hdr} if proxy_auth_hdr else None
+                    conn.set_tunnel(host, port, headers=tunnel_hdrs)
+                else:
+                    target = clean
+                    if proxy_auth_hdr:
+                        hdrs["Proxy-Authorization"] = proxy_auth_hdr
             elif proxy_parsed is not None and (proxy_parsed.scheme or "").lower().startswith("socks"):
                 import socks as _socks
                 pscheme = proxy_parsed.scheme.lower()
                 stype = _socks.SOCKS4 if pscheme in ("socks4", "socks4a") else _socks.SOCKS5
-                rdns = pscheme in ("socks5h", "socks4a", "socks5")
+                rdns = pscheme in ("socks5h", "socks4a")
                 phost = proxy_parsed.hostname or ""
                 pport = proxy_parsed.port or 1080
                 puser = urllib.parse.unquote(proxy_parsed.username) if proxy_parsed.username else None
@@ -271,12 +279,19 @@ def open_safe_external_url(url, headers=None, timeout=10, max_redirects=5, proxy
 
                     conn = _PinnedHTTPConnection(host, port, timeout=timeout)
 
-            conn.request("GET", target, headers=hdrs)
+            req_method = str(method or "GET").upper()
+            req_body = data if (hop == 0 and req_method in ("POST", "PUT", "PATCH")) else None
+            if hop > 0 and req_method == "POST":
+                req_method = "GET"
+            conn.request(req_method, target, body=req_body, headers=hdrs)
             resp = conn.getresponse()
 
             if resp.status in (301, 302, 303, 307, 308):
                 loc = resp.getheader("Location")
-                resp.read()
+                try:
+                    resp.read(4096)
+                except Exception:
+                    pass
                 resp.close()
                 conn.close()
                 if not loc:
@@ -547,8 +562,11 @@ def _macos_keychain_store(account: str, raw: bytes) -> bool:
     if sys.platform != "darwin" or not shutil.which("security"):
         return False
     try:
+        safe_acct = str(account or "").replace('"', "").replace("\n", "").replace("\r", "")
+        cmd_line = f'add-generic-password -U -s "com.kyoko.at_rest" -a "{safe_acct}" -w "{raw.hex()}"\n'
         res = subprocess.run(
-            ["security", "add-generic-password", "-U", "-s", "com.kyoko.at_rest", "-a", account, "-w", raw.hex()],
+            ["security", "-i"],
+            input=cmd_line,
             capture_output=True, text=True, timeout=5, check=False,
         )
         return res.returncode == 0

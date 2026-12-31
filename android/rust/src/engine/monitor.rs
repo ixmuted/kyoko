@@ -491,15 +491,17 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
             }
             let ks_armed = (cfg.privacy_mask_ip || cfg.anonymous_mode) && cfg.privacy_kill_switch;
             let mut ks_tripped_now = false;
-            if guard_pause_reason.is_none() && ks_armed && guard_elapsed % 5 == 0 {
+            if ks_armed && guard_elapsed % 5 == 0 {
                 let eff_px = cfg.effective_proxy_url();
                 let reachable = check_proxy_reachable(&eff_px).await;
                 if !reachable {
                     ks_tripped_now = true;
                     core.kill_switch_tripped.store(true, Ordering::Relaxed);
-                    guard_pause_reason = Some(
-                        "Proxy Kill-Switch: proxy unreachable. Transfers paused.".to_string(),
-                    );
+                    if guard_pause_reason.is_none() {
+                        guard_pause_reason = Some(
+                            "Proxy Kill-Switch: proxy unreachable. Transfers paused.".to_string(),
+                        );
+                    }
                 } else {
                     core.kill_switch_tripped.store(false, Ordering::Relaxed);
                 }
@@ -709,6 +711,14 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
 }
 
 pub async fn poll_rss_list(core: &KyokoEngine, feeds: Vec<crate::config::RssFeed>) -> u32 {
+    {
+        let cfg = core.settings.read().clone();
+        if core.kill_switch_tripped.load(Ordering::Relaxed)
+            || crate::engine::is_kill_switch_blocking_unproxied(&cfg)
+        {
+            return 0;
+        }
+    }
     let mut queued = 0u32;
     for feed in feeds {
         if !feed.enabled || feed.url.trim().is_empty() {
