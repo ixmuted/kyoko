@@ -506,8 +506,8 @@ impl KyokoEngine {
                 jm.paused_by_battery = false;
                 jm.battery_override = low_bat;
                 if jm.last_note.starts_with("Paused: low battery")
-                    || jm.last_note.starts_with("Paused: low battery")
                     || jm.last_note.starts_with("Queued (paused): low battery")
+                    || jm.last_note.starts_with("Files missing on disk")
                 {
                     jm.last_note.clear();
                 }
@@ -754,8 +754,8 @@ impl KyokoEngine {
             jm.paused_by_battery = false;
             jm.battery_override = low_bat;
             if jm.last_note.starts_with("Paused: low battery")
-                || jm.last_note.starts_with("Paused: low battery")
                 || jm.last_note.starts_with("Queued (paused): low battery")
+                || jm.last_note.starts_with("Files missing on disk")
             {
                 jm.last_note.clear();
             }
@@ -773,7 +773,12 @@ impl KyokoEngine {
         self.resume_job(job_id)
     }
 
-    pub fn reverify_job_from_disk(&self, job_id: &str, missing_reason: Option<&str>) -> ActionResult {
+    pub fn reverify_job_from_disk(
+        &self,
+        job_id: &str,
+        missing_reason: Option<&str>,
+        force_pause: bool,
+    ) -> ActionResult {
         let jm = self.jobs.read().iter().find(|j| j.id == job_id).cloned();
         let Some(meta) = jm else {
             return ActionResult::fail("Transfer not found.");
@@ -790,14 +795,25 @@ impl KyokoEngine {
         let torrent_bytes = mgr.with_metadata(|m| m.torrent_bytes.clone()).ok();
         let only_files = mgr.only_files();
         let out_dir = mgr.output_folder().to_path_buf();
-        let is_paused = meta.user_paused || meta.paused_by_battery || meta.malware_detected;
+        let is_paused = force_pause || meta.user_paused || meta.paused_by_battery || meta.malware_detected;
 
         let Some(raw_bytes) = torrent_bytes.filter(|b| !b.is_empty()) else {
             // Metadata not available yet; fall back to pause/unpause cycle.
             let _ = self.runtime.block_on(sess.pause(&mgr));
-            std::thread::sleep(Duration::from_millis(120));
-            if !is_paused {
-                let _ = self.runtime.block_on(sess.unpause(&mgr));
+            if force_pause {
+                if let Some(j) = self.jobs.write().iter_mut().find(|j| j.id == job_id) {
+                    j.user_paused = true;
+                    j.paused_by_battery = false;
+                    if let Some(reason) = missing_reason {
+                        j.last_note = reason.to_string();
+                    }
+                }
+                self.persist_queue();
+            } else {
+                std::thread::sleep(Duration::from_millis(120));
+                if !is_paused {
+                    let _ = self.runtime.block_on(sess.unpause(&mgr));
+                }
             }
             return ActionResult::success("Piece recheck triggered");
         };
@@ -835,8 +851,14 @@ impl KyokoEngine {
                         j.notified_complete = false;
                         let is_manual = missing_reason.is_none();
                         j.show_verify_status = is_manual;
+                        if force_pause {
+                            j.user_paused = true;
+                            j.paused_by_battery = false;
+                        }
                         if is_manual {
                             j.last_note = "Verifying existing files on disk...".to_string();
+                        } else if let Some(reason) = missing_reason {
+                            j.last_note = reason.to_string();
                         }
                     }
                     self.persist_queue();
@@ -857,7 +879,7 @@ impl KyokoEngine {
     }
 
     pub fn recheck_job(&self, job_id: &str) -> ActionResult {
-        self.reverify_job_from_disk(job_id, None)
+        self.reverify_job_from_disk(job_id, None, false)
     }
 
     pub fn force_reannounce(&self, job_id: &str) -> ActionResult {

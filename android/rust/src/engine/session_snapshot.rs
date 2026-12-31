@@ -23,7 +23,8 @@ impl KyokoEngine {
         let mut session_bytes = 0u64;
         let mut summaries = Vec::new();
 
-        let mut missing_reverify_ids: Vec<String> = Vec::new();
+        let mut missing_reverify_ids: Vec<(String, bool)> = Vec::new();
+        let mut prune_deleted_completed_ids: Vec<(String, usize, String)> = Vec::new();
         let mut finished_verify_ids: Vec<String> = Vec::new();
         let mut enforce_pause_tids: Vec<usize> = Vec::new();
         static LAST_MISSING_SCAN: OnceLock<
@@ -88,7 +89,12 @@ impl KyokoEngine {
                         .unwrap_or(0);
                     let is_initializing = matches!(st.state, librqbit::TorrentStatsState::Initializing { .. });
 
-                    if cfg.auto_recheck_missing && !is_initializing && done_bytes > 0 && st.error.is_none() {
+                    if cfg.auto_recheck_missing
+                        && !is_initializing
+                        && done_bytes > 0
+                        && st.error.is_none()
+                        && !jm.last_note.starts_with("Files missing on disk")
+                    {
                         let should_scan = scan_map
                             .lock()
                             .map(|mut m| {
@@ -105,34 +111,55 @@ impl KyokoEngine {
                         if should_scan {
                             let selected = mgr.only_files();
                             let out_dir = mgr.output_folder().to_path_buf();
-                            let missing = mgr
+                            let (checked_count, missing_count) = mgr
                                 .with_metadata(|m| {
-                                    m.file_infos.iter().enumerate().any(|(idx, fi)| {
+                                    let mut checked = 0usize;
+                                    let mut missing = 0usize;
+                                    for (idx, fi) in m.file_infos.iter().enumerate() {
                                         let is_sel = selected
                                             .as_ref()
                                             .map(|v| v.contains(&idx))
                                             .unwrap_or(true);
                                         if !is_sel {
-                                            return false;
+                                            continue;
                                         }
                                         let prog = st.file_progress.get(idx).copied().unwrap_or(0);
                                         if prog == 0 {
-                                            return false;
+                                            continue;
                                         }
                                         let Some(full_path) =
                                             safe_job_file_path(&out_dir, &fi.relative_filename)
                                         else {
-                                            return false;
+                                            continue;
                                         };
-                                        match std::fs::metadata(&full_path) {
+                                        checked += 1;
+                                        let is_missing = match std::fs::metadata(&full_path) {
                                             Ok(md) => fi.len > 0 && md.len() == 0,
                                             Err(_) => true,
+                                        };
+                                        if is_missing {
+                                            missing += 1;
                                         }
-                                    })
+                                    }
+                                    (checked, missing)
                                 })
-                                .unwrap_or(false);
-                            if missing {
-                                missing_reverify_ids.push(jm.id.clone());
+                                .unwrap_or((0, 0));
+                            if missing_count > 0 {
+                                let is_seed_job = jm.is_upload_owned || jm.manual_seed_override;
+                                let is_completed_download =
+                                    (st.finished || jm.completed_at > 0) && !is_seed_job;
+                                if is_completed_download {
+                                    if checked_count > 0 && missing_count == checked_count {
+                                        prune_deleted_completed_ids.push((
+                                            jm.id.clone(),
+                                            tid,
+                                            name.clone(),
+                                        ));
+                                        continue;
+                                    }
+                                } else {
+                                    missing_reverify_ids.push((jm.id.clone(), is_seed_job));
+                                }
                             }
                         }
                     }
@@ -382,11 +409,36 @@ impl KyokoEngine {
                 self.persist_queue();
             }
         }
-        for id in missing_reverify_ids {
-            let _ = self.reverify_job_from_disk(
-                &id,
-                Some("Missing files detected. Verifying and restoring."),
-            );
+        if !prune_deleted_completed_ids.is_empty() {
+            let sess_clone = self.session.read().clone();
+            let mut pruned_any = false;
+            for (id, tid, jname) in prune_deleted_completed_ids {
+                if let Some(ref sess) = sess_clone {
+                    let _ = self.runtime.block_on(sess.delete(tid.into(), false));
+                }
+                let mut jobs = self.jobs.write();
+                let before = jobs.len();
+                jobs.retain(|j| j.id != id);
+                if jobs.len() < before {
+                    pruned_any = true;
+                    drop(jobs);
+                    self.log(
+                        "info",
+                        &format!("Removed completed transfer from queue (files deleted externally): {jname}"),
+                    );
+                }
+            }
+            if pruned_any {
+                self.persist_queue();
+            }
+        }
+        for (id, is_seed_job) in missing_reverify_ids {
+            let note = if is_seed_job {
+                "Files missing on disk"
+            } else {
+                "Files missing on disk — tap Resume to re-download missing files"
+            };
+            let _ = self.reverify_job_from_disk(&id, Some(note), true);
         }
         snap
     }
@@ -451,7 +503,6 @@ impl KyokoEngine {
                 if j.paused_by_battery && !j.user_paused && !j.malware_detected {
                     j.paused_by_battery = false;
                     if j.last_note.starts_with("Paused: low battery")
-                        || j.last_note.starts_with("Paused: low battery")
                         || j.last_note.starts_with("Queued (paused): low battery")
                     {
                         j.last_note.clear();
