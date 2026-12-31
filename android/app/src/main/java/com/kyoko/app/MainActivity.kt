@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -102,12 +103,28 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val app = application as KyokoApplication
             // Process one .torrent at a time so we never hold N × 32 MB arrays in memory simultaneously.
+            var rejected = 0
             for (uri in uris) {
                 val bytes = withContext(Dispatchers.IO) {
+                    val displayName = MediaExportHelper.displayName(this@MainActivity, uri)
+                    if (!displayName.isNullOrBlank() && !displayName.endsWith(".torrent", ignoreCase = true)) {
+                        return@withContext null
+                    }
                     MediaExportHelper.readTorrentBytes(this@MainActivity, uri)
                         ?.takeIf { MediaExportHelper.isLikelyTorrentBytes(it) }
-                } ?: continue
+                }
+                if (bytes == null) {
+                    rejected++
+                    continue
+                }
                 app.client.addBatch(rawText = "", torrentBytesList = listOf(bytes))
+            }
+            if (rejected > 0) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Only valid .torrent files are supported",
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
         }
     }
@@ -275,7 +292,7 @@ class MainActivity : ComponentActivity() {
                 hasAllFilesAccess = hasAllFilesAccess,
                 notificationsGranted = notificationsGranted,
                 onPickTorrentFiles = {
-                    pickTorrentLauncher.launch(arrayOf("application/x-bittorrent", "*/*"))
+                    pickTorrentLauncher.launch(arrayOf("application/x-bittorrent"))
                 },
                 onPickUploadFolder = { pickUploadFolderLauncher.launch(null) },
                 onPickUploadFile = { pickUploadFileLauncher.launch(arrayOf("*/*")) },

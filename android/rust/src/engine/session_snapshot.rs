@@ -44,9 +44,11 @@ impl KyokoEngine {
             let mut seeders = 0u32;
             let mut eta_seconds = None;
             let mut note = jm.last_note.clone();
+            let lower_note = note.to_ascii_lowercase();
             if !jm.show_verify_status
-                && (note.starts_with("Verifying existing files")
-                    || note.starts_with("Missing files detected"))
+                && (lower_note.starts_with("verifying existing files")
+                    || lower_note.starts_with("missing files detected")
+                    || lower_note.starts_with("rechecking"))
             {
                 note.clear();
             }
@@ -179,7 +181,7 @@ impl KyokoEngine {
                                 } else {
                                     status = if is_paused_state {
                                         "paused"
-                                    } else if done_bytes > 0 {
+                                    } else if !jm.disk_name.is_empty() || done_bytes > 0 || !jm.torrent_path.is_empty() {
                                         "downloading"
                                     } else {
                                         "resolving"
