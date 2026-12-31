@@ -1,17 +1,14 @@
 use crate::config::HistoryItem;
 use crate::engine::{
-    filtered_default_trackers, is_kill_switch_blocking_unproxied, safe_job_file_path, ActionResult,
-    FileEntry, JobDetails, JobMeta, KyokoEngine, PeerEntry,
+    filtered_default_trackers, is_kill_switch_blocking_unproxied, ActionResult, JobMeta,
+    KyokoEngine,
 };
-use crate::security::{
-    coerce_proxy_for_privacy, fetch_url_bytes_hardened, is_safe_endpoint_url,
-};
+use crate::security::{coerce_proxy_for_privacy, fetch_url_bytes_hardened};
 use crate::util::{
     build_canonical_magnet, extract_info_hash, extract_magnet_name, is_magnet_uri,
     parse_batch_inputs,
 };
 use librqbit::{AddTorrent, AddTorrentOptions};
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
