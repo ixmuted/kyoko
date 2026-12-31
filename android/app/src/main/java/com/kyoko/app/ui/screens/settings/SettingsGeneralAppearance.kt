@@ -185,7 +185,7 @@ fun SettingsAppearancePage(
                 checked = settings.hapticsEnabled,
                 onCheckedChange = { enabled ->
                     if (enabled) {
-                        HapticsHelper.performClick(context, view)
+                        HapticsHelper.performToggleOn(context, view)
                     }
                     onUpdate(settings.copy(hapticsEnabled = enabled), false)
                 },

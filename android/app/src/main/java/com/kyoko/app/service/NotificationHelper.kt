@@ -8,7 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.Ringtone
 import android.media.RingtoneManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.kyoko.app.MainActivity
 import com.kyoko.app.R
@@ -348,12 +350,29 @@ object NotificationHelper {
         nm.notify(UPDATE_NOTIFICATION_ID, notif)
     }
 
+    @Volatile
+    private var activePreviewRingtone: Ringtone? = null
+
     fun playPreviewSound(context: Context) {
         runCatching {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            if (am != null && am.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+            if (am != null) {
+                if (am.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+                val curVol = am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)
+                if (curVol <= 0) return
+            }
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return
-            RingtoneManager.getRingtone(context.applicationContext, uri)?.play()
+            runCatching { activePreviewRingtone?.stop() }
+            val ringtone = RingtoneManager.getRingtone(context.applicationContext, uri) ?: return
+            ringtone.audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                ringtone.isLooping = false
+            }
+            activePreviewRingtone = ringtone
+            ringtone.play()
         }
     }
 }
