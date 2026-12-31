@@ -891,7 +891,7 @@ internal fun buildLibraryHandlers(
             val live = liveJobFor(item.infoHash)
             val enable = !(live?.status?.equals("seeding", ignoreCase = true) == true)
             val r = client.setSeedingForHash(item.infoHash, enable)
-            val res = if (!r.ok && !enable && live != null) client.pauseJob(live.id) else r
+            val res = if (!r.ok && !enable) client.pauseJob(live.id) else r
             showToast(res.message ?: res.error ?: "Updated", !res.ok)
         }
     },
