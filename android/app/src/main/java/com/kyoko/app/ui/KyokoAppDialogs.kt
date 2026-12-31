@@ -690,6 +690,8 @@ internal fun KyokoSecondarySheetsOverlay(
         historyItems = historyItems,
     )
     val detailBusy = detailEntry != null && detailEntry.id in actions.busy
+    val detailSeedKey = detailEntry?.let { "seed:${it.infoHash.lowercase().ifBlank { it.id }}" }
+    val detailSeedingBusy = detailSeedKey != null && detailSeedKey in actions.busy
     LibraryDetailSheet(
         item = detailEntry,
         hasFiles = detailHasFiles,
@@ -700,6 +702,7 @@ internal fun KyokoSecondarySheetsOverlay(
         isBookmarkedInLibrary = detailBookmarked,
         canPlay = detailCanPlay,
         isBusy = detailBusy,
+        isSeedingBusy = detailSeedingBusy,
     )
 
     pendingHistoryRename?.let { target ->
@@ -730,18 +733,24 @@ internal fun KyokoSecondarySheetsOverlay(
     } ?: false
     val uploadTargetFile = inspectUpload?.targetPath?.takeIf { it.isNotBlank() }?.let(::File)
     val uploadHasFiles = uploadTargetFile != null && ContentFiles.hasAnyFile(uploadTargetFile)
+    val uploadSeedBusyKey = inspectUpload?.infoHash?.takeIf { it.isNotBlank() }?.let { "seed:${it.lowercase()}" }
+    val uploadSeedingBusy = uploadSeedBusyKey != null && uploadSeedBusyKey in actions.busy
     UploadDetailSheet(
         record = inspectUpload,
         hasFiles = uploadHasFiles,
         isSeeding = uploadSeedingActive,
+        isSeedingBusy = uploadSeedingBusy,
         onToggleSeeding = { hash, enable ->
-            scope.launch {
-                val res = client.setSeedingForHash(hash, enable)
-                val finalRes = if (!res.ok && !enable) {
-                    val live = liveJobFor(hash)
-                    if (live != null) client.pauseJob(live.id) else res
-                } else res
-                showToast(finalRes.message ?: finalRes.error ?: "Updated seeding", !finalRes.ok)
+            val key = "seed:${hash.lowercase()}"
+            if (key !in actions.busy) {
+                actions.runBusy(listOf(key)) {
+                    val res = client.setSeedingForHash(hash, enable)
+                    val finalRes = if (!res.ok && !enable) {
+                        val live = liveJobFor(hash)
+                        if (live != null) client.pauseJob(live.id) else res
+                    } else res
+                    showToast(finalRes.message ?: finalRes.error ?: "Updated seeding", !finalRes.ok)
+                }
             }
         },
         onOpenFiles = { rec ->
@@ -887,12 +896,15 @@ internal fun buildLibraryHandlers(
         }
     },
     seed = { item ->
-        scope.launch {
-            val live = liveJobFor(item.infoHash)
-            val enable = !(live?.status?.equals("seeding", ignoreCase = true) == true)
-            val r = client.setSeedingForHash(item.infoHash, enable)
-            val res = if (!r.ok && !enable) client.pauseJob(live.id) else r
-            showToast(res.message ?: res.error ?: "Updated", !res.ok)
+        val seedKey = "seed:${item.infoHash.lowercase().ifBlank { item.id }}"
+        if (seedKey !in actions.busy) {
+            actions.runBusy(listOf(seedKey)) {
+                val live = liveJobFor(item.infoHash)
+                val enable = !(live?.status?.equals("seeding", ignoreCase = true) == true)
+                val r = client.setSeedingForHash(item.infoHash, enable)
+                val res = if (!r.ok && !enable && live != null) client.pauseJob(live.id) else r
+                showToast(res.message ?: res.error ?: "Updated", !res.ok)
+            }
         }
     },
     redownload = { item ->
