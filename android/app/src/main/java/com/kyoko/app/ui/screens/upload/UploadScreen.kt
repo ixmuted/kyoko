@@ -95,6 +95,7 @@ fun UploadScreen(
         comment: String,
         pieceLength: Long,
         privateTorrent: Boolean,
+        webSeeds: List<String>,
     ) -> Unit,
     onInspectUpload: (UploadRecordUi) -> Unit,
     seedingHashes: Set<String> = emptySet(),

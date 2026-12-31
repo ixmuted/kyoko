@@ -634,6 +634,10 @@ class LibtorrentEngine(LibtorrentFeaturesMixin):
                 patch["enable_upnp"] = bool(opts["enable-upnp"])
             if "enable-natpmp" in opts:
                 patch["enable_natpmp"] = bool(opts["enable-natpmp"])
+            if "enable-utp" in opts:
+                uv = bool(opts["enable-utp"])
+                patch["enable_incoming_utp"] = uv
+                patch["enable_outgoing_utp"] = uv
             if "announce-to-all-trackers" in opts:
                 av = bool(opts["announce-to-all-trackers"])
                 patch["announce_to_all_trackers"] = av

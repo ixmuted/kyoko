@@ -491,9 +491,16 @@ pub fn validate_safe_external_url(raw_url: &str) -> Result<String, String> {
 
 /// Validates a tracker or web-seed URL without issuing DNS queries.
 pub fn is_safe_endpoint_url(raw_url: &str, allowed_schemes: &[&str]) -> bool {
-    let Ok(parsed) = Url::parse(raw_url.trim()) else {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() || trimmed.len() > 1024 {
+        return false;
+    }
+    let Ok(parsed) = Url::parse(trimmed) else {
         return false;
     };
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
     let scheme = parsed.scheme().to_ascii_lowercase();
     if !allowed_schemes.iter().any(|s| *s == scheme) {
         return false;

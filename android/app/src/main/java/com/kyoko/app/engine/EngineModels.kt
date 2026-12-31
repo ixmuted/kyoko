@@ -71,6 +71,7 @@ data class AppSettingsUi(
     val enableLpd: Boolean = true,
     val enableUpnp: Boolean = true,
     val enableNatpmp: Boolean = true,
+    val enableUtp: Boolean = true,
     val announceToAllTrackers: Boolean = true,
     val requireCrypto: Boolean = false,
     val proxyUrl: String = "",

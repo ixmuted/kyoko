@@ -800,11 +800,11 @@ fun KyokoAppRoot(
                             onPickFolder = onPickUploadFolder,
                             onPickFile = onPickUploadFile,
                             onClearPath = onClearUploadPath,
-                            onCreateAndSeed = { path, name, trackers, comment, pieceLen, priv ->
+                            onCreateAndSeed = { path, name, trackers, comment, pieceLen, priv, webSeeds ->
                                 creatingTorrent = true
                                 hashProgress = 0f
                                 scope.launch {
-                                    val res = client.createAndSeedTorrent(path, name, trackers, comment, pieceLen, priv)
+                                    val res = client.createAndSeedTorrent(path, name, trackers, comment, pieceLen, priv, webSeeds)
                                     creatingTorrent = false
                                     if (res.ok) {
                                         uploadRefreshRev++

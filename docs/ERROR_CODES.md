@@ -1,1011 +1,326 @@
-# Error code reference (`KY-xxxx`)
+# Kyoko Error Code Reference
 
-Every error toast, dialog, or status banner across Kyoko Web, Windows Desktop, Linux Desktop, the browser extension, and Android includes a `KY-xxxx` code. Each code points directly to the subsystem that raised the error and tells you what to check first.
-
----
-
-## Contents
-
-1. [How to read error codes](#how-to-read-error-codes)
-2. [Collecting safe diagnostic logs](#collecting-safe-diagnostic-logs)
-3. [Quick lookup table](#quick-lookup-table)
-4. [1xxx — Network, DNS, SSRF, and proxy](#1xxx--network-dns-ssrf-and-proxy)
-5. [2xxx — Authentication, pairing, and limits](#2xxx--authentication-pairing-and-limits)
-6. [3xxx — Validation, storage, paths, and security shield](#3xxx--validation-storage-paths-and-security-shield)
-7. [4xxx — Engine, search, RSS, WebRTC, and ZIP](#4xxx--engine-search-rss-webrtc-and-zip)
-8. [5xxx — Updater, integrity, and power](#5xxx--updater-integrity-and-power)
-9. [9xxx — General fallback](#9xxx--general-fallback)
-10. [Escalation checklist](#escalation-checklist)
-
----
-
-## How to read error codes
-
-| Range | Subsystem | Typical scope |
-| --- | --- | --- |
-| `KY-1xxx` | Network, DNS, SSRF validation, proxy/Tor, remote HTTP status | Search, RSS, trackers, `.torrent` URL fetch, kill switch |
-| `KY-2xxx` | Local API auth, extension pairing, rate limits, queue/batch caps | Web/Desktop HTTP server, browser extension, search rate limits |
-| `KY-3xxx` | Input validation, disk space, paths, Malware Guard, backup vaults | Adding torrents, file operations, security scanner, E2EE restore |
-| `KY-4xxx` | BitTorrent engine, torrent creation, trackers, ZIP, WebRTC, file intents | Transfers, Upload tab, Transfer Inspector, Android open-with |
-| `KY-5xxx` | Updater checksums/manifests, platform update restrictions, battery pause | Software Updates, Android power management |
-| `KY-9xxx` | Unclassified / general error | Catch-all wrapper when no narrower code matched |
-
----
-
-## Collecting safe diagnostic logs
-
-Before reporting a bug or digging into a recurring code:
-
-1. **Web / Desktop:** Open **Settings → View logs** (or inspect `STATE_DIR/security/logs/security.log` and `STATE_DIR/logs/aria2.log`).
-2. **Android:** Open **Settings → Security & Backups → View logs** (shows the most recent 100 entries).
-3. Kyoko runs log redaction automatically (`proxy_url`, `tor_socks5_proxy`, credentials in URLs, bearer/extension tokens, passphrases, and search query parameters are replaced with `[REDACTED]` / `[REDACTED_PROXY]`).
-4. Even with automatic redaction, skim any snippet before sharing publicly to make sure it does not contain local filenames or personal paths you prefer to keep private.
-
----
-
-## Quick lookup table
-
-| Code | Short label | Category |
-| --- | --- | --- |
-| `KY-1001` | No internet connection / offline | Network |
-| `KY-1002` | Connection or request timed out | Network |
-| `KY-1003` | Host unreachable / DNS failed | Network |
-| `KY-1004` | Local Kyoko daemon unreachable | Network |
-| `KY-1010` | SSRF blocked: private LAN IP | SSRF |
-| `KY-1011` | SSRF blocked: loopback / localhost | SSRF |
-| `KY-1012` | SSRF blocked: own listen port | SSRF |
-| `KY-1013` | SSRF blocked: cloud metadata / `.internal` | SSRF |
-| `KY-1014` | SSRF blocked: cross-host redirect from local indexer | SSRF |
-| `KY-1015` | SSRF blocked: redirect limit or invalid redirect | SSRF |
-| `KY-1016` | Disallowed URL scheme | SSRF |
-| `KY-1020` | Proxy kill switch active | Proxy |
-| `KY-1021` | Invalid or unsupported proxy configuration | Proxy |
-| `KY-1022` | SOCKS5 / Tor proxy connection error | Proxy |
-| `KY-1030` | Remote source returned HTTP `4xx`/`5xx` | HTTP |
-| `KY-2001` | Unauthorized: missing or invalid token | Auth |
-| `KY-2002` | Auth temporarily locked out | Auth |
-| `KY-2003` | Origin / CSRF / Host validation failed | Auth |
-| `KY-2004` | Extension ECDH / PoP pairing failed | Auth |
-| `KY-2005` | Extension token scope restricted | Auth |
-| `KY-2010` | Per-minute search rate limit reached | Limits |
-| `KY-2011` | Daily search safety limit reached | Limits |
-| `KY-2012` | API rate limit reached (HTTP 429) | Limits |
-| `KY-2013` | Active queue limit reached (max 500) | Limits |
-| `KY-2014` | Batch item limit exceeded (max 200) | Limits |
-| `KY-2015` | Payload, URI, or `.torrent` size exceeded | Limits |
-| `KY-3001` | Empty or missing input | Validation |
-| `KY-3002` | Invalid magnet URI or info hash | Validation |
-| `KY-3003` | Invalid or corrupted `.torrent` file | Validation |
-| `KY-3004` | Invalid setting, theme, or format | Validation |
-| `KY-3010` | Low disk space | Storage |
-| `KY-3011` | Maximum storage limit reached | Storage |
-| `KY-3012` | Daily data quota reached | Storage |
-| `KY-3013` | File or folder not found | Storage |
-| `KY-3014` | Path outside allowed workspace | Storage |
-| `KY-3015` | Rename or filesystem write error | Storage |
-| `KY-3020` | Malware guard: disguised executable | Shield |
-| `KY-3021` | Strict shield: executable or installer blocked | Shield |
-| `KY-3022` | Blocked opening unsafe executable | Shield |
-| `KY-3023` | Archive / ZIP-bomb or symlink traversal blocked | Shield |
-| `KY-3024` | Vault decryption failed | Security |
-| `KY-4001` | Engine initializing or not ready | Engine |
-| `KY-4002` | Transfer handle / job ID not found | Engine |
-| `KY-4003` | Transfer control action failed | Engine |
-| `KY-4004` | Torrent creation or publishing failed | Engine |
-| `KY-4005` | Tracker update or reannounce failed | Engine |
-| `KY-4006` | ZIP bundle creation failed | Files |
-| `KY-4007` | Too many files selected for ZIP (max 10,000) | Files |
-| `KY-4008` | WebRTC / WebTorrent bridge error | Engine |
-| `KY-4009` | Custom search source or RSS feed error | Search/RSS |
-| `KY-4010` | No app can open this file (Android) | Android |
-| `KY-5001` | Update refused: untrusted URL | Updater |
-| `KY-5002` | Update refused: missing SHA-256 checksum | Updater |
-| `KY-5003` | Update refused: SHA-256 mismatch | Updater |
-| `KY-5004` | Overlay manifest integrity failed | Updater |
-| `KY-5005` | In-app updates disabled on platform | Updater |
-| `KY-5006` | Battery pause threshold active | Power |
-| `KY-9000` | General / unclassified error | General |
-
----
-
-## 1xxx — Network, DNS, SSRF, and proxy
-
-### `KY-1001` — No internet connection / device offline
-- **Platforms:** Web, Desktop, Extension, Android.
-- **Meaning:** The OS reported no active network route or the outbound socket failed immediately because the device is offline.
-- **Common causes:** Airplane mode, disconnected Wi-Fi, captive portal, disabled cellular data, or VPN stuck reconnecting.
-- **How to fix:**
-  1. Confirm other websites load in a browser.
-  2. Disable Airplane mode or reconnect Wi-Fi/Ethernet.
-  3. On Android, check whether data saver or firewall apps are blocking Kyoko.
-  4. Retry the search, RSS poll, or resume the transfer.
-- **Related settings:** `metered_throttle`, `privacy_kill_switch`.
-
-### `KY-1002` — Connection or request timed out
-- **Platforms:** All.
-- **Meaning:** A remote indexer, RSS feed, tracker, or `.torrent` URL did not answer within the configured timeout.
-- **Common causes:** Slow or overloaded public indexer, firewall silently dropping packets, congested Tor exit node, or short timeout settings.
-- **How to fix:**
-  1. Retry after a few seconds; Android automatically cools down failing search hosts via a circuit breaker.
-  2. Switch the search source filter from one indexer to `all`.
-  3. Increase `connect_timeout` or `tracker_timeout` (defaults: `15` seconds) under **Settings → Engine** (Advanced mode).
-  4. If using Tor/SOCKS5, try a different circuit or verify proxy responsiveness.
-- **Related settings:** `connect_timeout`, `tracker_timeout`, `bt_metadata_timeout`.
-
-### `KY-1003` — Host unreachable / DNS resolution failed
-- **Platforms:** All.
-- **Meaning:** The hostname could not be resolved to an IP address or the host rejected routing.
-- **Common causes:** ISP DNS blocking, typos in a custom search/RSS URL, offline DNS-over-HTTPS resolver, or dead domain mirror.
-- **How to fix:**
-  1. Verify the domain spelling in custom search sources or RSS feeds.
-  2. Enable `doh_enabled` (DNS-over-HTTPS) if your ISP filters DNS responses.
-  3. If using a SOCKS5 proxy, use `socks5h://` so the proxy resolves DNS remotely.
-  4. Try an alternate built-in indexer mirror.
-- **Related settings:** `doh_enabled`, `proxy_url`, `tor_socks5_proxy`.
-
-### `KY-1004` — Local Kyoko daemon unreachable / offline
-- **Platforms:** Web UI, Browser Extension.
-- **Meaning:** The browser page or extension could not connect to `http://127.0.0.1:<port>/`.
-- **Common causes:** Kyoko process exited, started on a different port, or extension port setting does not match.
-- **How to fix:**
-  1. Check the terminal running `main.py` or relaunch Kyoko (`python3 main.py --web` or `--daemon --port 6888`).
-  2. Verify the port printed at startup matches the URL in your browser and extension popup settings.
-  3. Check `curl -s http://127.0.0.1:6888/health` to confirm the server responds.
-- **Related flags:** `--port`, `--daemon`, `lan_port`.
-
-### `KY-1010` — SSRF blocked: non-public / private LAN IP
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** A custom search URL, RSS feed, or redirect resolved to a private LAN address (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`) while LAN indexers are disallowed.
-- **Common causes:** Connecting to a self-hosted indexer (Jackett, Prowlarr) on a home IP without opting in, or a malicious external redirect pointing into your home network.
-- **How to fix:**
-  1. If the host is your own trusted LAN service, enable `allow_lan_indexers` under **Settings → Privacy & Security** (Advanced mode).
-  2. If it came from an untrusted third-party URL, remove that source immediately.
-- **Related settings:** `allow_lan_indexers`.
-
-### `KY-1011` — SSRF blocked: localhost / loopback hostname or IP
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** A custom URL resolved to `127.0.0.0/8`, `::1`, or `localhost` while loopback indexers are blocked.
-- **Common causes:** Local Jackett/Prowlarr running on the same computer or phone without enabling the loopback opt-in.
-- **How to fix:**
-  1. Enable `allow_loopback_indexers` only if you intentionally run a trusted local indexer on the same machine.
-  2. Never point a custom search source at Kyoko's own port (blocked unconditionally by `KY-1012`).
-- **Related settings:** `allow_loopback_indexers`.
-
-### `KY-1012` — SSRF blocked: loopback request targeting Kyoko's own port
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** A custom URL or redirect tried to reach Kyoko's own HTTP server port.
-- **Common causes:** Misconfigured custom indexer URL set to `http://127.0.0.1:6888/...` or a malicious redirect loop.
-- **How to fix:** Change the URL to point at the external indexer or its dedicated port (for example, Prowlarr on `9696`). This guard cannot be disabled.
-
-### `KY-1013` — SSRF blocked: cloud metadata or `.internal` hostname
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** A target URL resolved to a link-local address (`169.254.169.254`, `fe80::/10`) or an `.internal` cloud metadata hostname.
-- **Common causes:** Untrusted external URL or redirect attempting to probe cloud VM instance metadata.
-- **How to fix:** Remove the URL immediately. This protection cannot be bypassed.
-
-### `KY-1014` — SSRF blocked: cross-host redirect from LAN/local custom indexer
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** A custom indexer running on a LAN or loopback address returned an HTTP redirect to a different hostname.
-- **Common causes:** Misconfigured reverse proxy or compromised local feed redirecting elsewhere.
-- **How to fix:** Enter the final direct endpoint URL in your custom search source or RSS feed settings, or fix the proxy's redirect headers.
-
-### `KY-1015` — SSRF blocked: too many redirects or invalid redirect
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** A remote server exceeded the safe redirect hop cap or returned a malformed `Location` header.
-- **Common causes:** Broken web server redirect loop or auth/login wall redirecting endlessly.
-- **How to fix:** Open the URL in a browser to check where it actually lands, then use the final working RSS/API URL.
-
-### `KY-1016` — Disallowed URL scheme
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** A fetch request used a scheme other than `http://` or `https://` (such as `file://`, `ftp://`, `gopher://`, or `javascript:`).
-- **Common causes:** Pasting a local file path into the URL field or a malformed RSS feed link.
-- **How to fix:** Use `http://` or `https://` URLs for remote indexers, feeds, and `.torrent` URLs; use the local file picker for `.torrent` files on disk.
-
-### `KY-1020` — Proxy kill switch active
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** Transfers are intentionally paused or blocked because `privacy_kill_switch` is on alongside privacy mode, and no valid proxy or VPN interface is available.
-- **Common causes:** Enabled kill switch without setting `proxy_url` / `tor_socks5_proxy`, or VPN tunnel (`net_interface`) disconnected.
-- **How to fix:**
-  1. Start your VPN or Tor/SOCKS5 proxy and confirm the address in `proxy_url` / `tor_socks5_proxy`.
-  2. Check that `net_interface` (if set) is up and matches the active OS interface name (`wg0`, `tun0`, etc.).
-  3. Only disable `privacy_kill_switch` if you are willing to transfer over your regular connection.
-- **Related settings:** `privacy_kill_switch`, `proxy_url`, `tor_socks5_proxy`, `net_interface`, `anonymous_mode`.
-
-### `KY-1021` — Invalid or unsupported proxy configuration
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** The URL stored in `proxy_url` or `tor_socks5_proxy` failed validation (bad scheme, missing host, invalid port, or malformed syntax).
-- **Common causes:** Missing scheme (`127.0.0.1:9050` instead of `socks5h://127.0.0.1:9050`), stray spaces, or unsupported scheme.
-- **How to fix:** Enter a complete proxy URL such as `socks5h://127.0.0.1:9050` or `http://proxy.example:8080`, save, and restart the engine.
-- **Related settings:** `proxy_url`, `tor_socks5_proxy`.
-
-### `KY-1022` — SOCKS5 / Tor proxy dependency or connection error
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** Kyoko could not connect through the configured SOCKS5/Tor proxy, or `PySocks` is missing on Python.
-- **Common causes:** Tor daemon is not running on port `9050` (or Tor Browser on `9150`), wrong proxy credentials, or missing `PySocks` package.
-- **How to fix:**
-  1. Confirm Tor or your SOCKS5 service is running and listening on the configured port.
-  2. On Python, install dependencies (`pip install -r requirements.txt`) to ensure `PySocks>=1.7.1` is present.
-  3. Verify proxy username/password without committing them to shared logs.
-- **Related settings:** `proxy_url`, `tor_socks5_proxy`.
-
-### `KY-1030` — Remote source returned an HTTP error (`4xx`/`5xx`)
-- **Platforms:** All.
-- **Meaning:** An indexer, RSS feed, or `.torrent` host answered with an HTTP failure status (for example, `403`, `404`, `429`, `500`, `502`, `503`).
-- **Common causes:** Site rate limiting, bot protection, expired `.torrent` URL, removed feed, or temporary server outage.
-- **How to fix:** Wait and retry for `429`/`5xx` responses; check the URL in a browser for `403`/`404`; switch to another search source if a single indexer is down.
-
----
-
-## 2xxx — Authentication, pairing, and limits
-
-### `KY-2001` — Unauthorized: missing or invalid RPC auth token
-- **Platforms:** Web, Desktop, Browser Extension.
-- **Meaning:** An HTTP request reached Kyoko's API without a valid `X-Kyoko-Token` header or `kyoko_session` cookie.
-- **Common causes:** Server restarted with a new random session token, stale browser tab, or wrong token pasted into the browser extension.
-- **How to fix:**
-  1. Reload the web page from the fresh URL printed in the terminal (or run with `--show-token` to view the token).
-  2. Re-pair the browser extension in its popup settings.
-  3. Pass `--token <value>` if you want a stable token for headless scripting.
-
-### `KY-2002` — Auth temporarily locked out
-- **Platforms:** Web, Desktop, Browser Extension.
-- **Meaning:** Repeated failed authentication attempts triggered a 60-second cooldown for the client IP (`AUTH_LOCKOUT`).
-- **Common causes:** Misconfigured extension/script sending an old token repeatedly.
-- **How to fix:** Stop the misconfigured client, wait 60 seconds, update the token, and retry.
-
-### `KY-2003` — Origin / CSRF / Host header validation failed
-- **Platforms:** Web, Desktop, Browser Extension.
-- **Meaning:** The request's `Origin`, `Host`, or CSRF check did not match localhost, an allowed LAN host, or a valid extension origin.
-- **Common causes:** Accessing the UI via a custom reverse proxy hostname, mismatched extension ID when `KYOKO_ALLOWED_EXTENSIONS` is set, or a third-party website attempting a cross-site request.
-- **How to fix:**
-  1. Access Web UI via `http://127.0.0.1:<port>/` directly.
-  2. Check `KYOKO_ALLOWED_EXTENSIONS` if using a custom unpacked extension build.
-  3. Keep `strict_origin_guard` enabled in normal use.
-
-### `KY-2004` — Extension ECDH / PoP pairing failed
-- **Platforms:** Browser Extension, Web/Desktop server.
-- **Meaning:** The `/api/ext_pair` challenge-response handshake failed or expired.
-- **Common causes:** Clock skew, expired challenge (more than `64` concurrent challenges), server restart mid-pairing, or hitting the pairing rate limit (`60` per window).
-- **How to fix:** Retry pairing from the extension popup after verifying your local Kyoko server is reachable (`/health`).
-
-### `KY-2005` — Extension token scope restricted
-- **Platforms:** Browser Extension.
-- **Meaning:** A scoped `kye_` extension token attempted an action reserved for the master session token.
-- **Common causes:** Calling administrative settings, backup, or wipe endpoints from an extension context.
-- **How to fix:** Perform destructive, backup, or global configuration actions inside the main Kyoko Web/Desktop UI rather than through the extension token.
-
-### `KY-2010` — Per-minute search rate limit reached
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** Too many searches ran within the last 60 seconds (cap `1,000`/min on Android and configurable via `search_rate_limit` on Web/Desktop).
-- **Common causes:** Rapid automated queries or stuck auto-search script.
-- **How to fix:** Pause for up to one minute before searching again. Turn off `auto_search_as_you_type` if you type very fast on a flaky connection.
-
-### `KY-2011` — Daily search safety limit reached
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** Total search calls crossed the daily safety threshold (`50,000`/day on Android) to prevent runaway loops from hammering indexers.
-- **Common causes:** Scripted loop or infinite retry bug.
-- **How to fix:** Wait for the UTC day rollover or stop the script triggering repeated queries.
-
-### `KY-2012` — API rate limit reached (HTTP 429)
-- **Platforms:** Web, Desktop, Extension.
-- **Meaning:** Client exceeded `api_rate_limit` (default `5,000` requests per window).
-- **Common causes:** Multiple tabs or external script polling `/api` aggressively.
-- **How to fix:** Reduce polling frequency in external scripts and close duplicate tabs.
-
-### `KY-2013` — Active transfer queue limit reached (max 500)
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** Queue reached the safety ceiling of `500` active/queued transfers.
-- **Common causes:** Adding large batches without clearing completed entries.
-- **How to fix:** Use **Clear finished** or remove old completed/failed entries from the Workstation (records remain in Library if already saved).
-
-### `KY-2014` — Batch item count limit exceeded (max 200)
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** A single batch add request contained more than `200` magnets, URLs, or `.torrent` files.
-- **Common causes:** Pasting a very large text list in one submission.
-- **How to fix:** Split the list into chunks of `200` items or fewer.
-
-### `KY-2015` — Payload, URI, or `.torrent` file size safety limit exceeded
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** A JSON request, magnet URI, `.torrent` file, or encrypted backup file exceeded the allowed byte cap (for example, `1 MB` for encrypted backup vaults on Android, `32 MB` for Android `.torrent` reads).
-- **Common causes:** Picking a non-backup or media file in the backup picker, or uploading a malformed giant `.torrent` file.
-- **How to fix:** Confirm you selected the right file (`kyoko-backup.enc.json` or a real `.torrent` file) and check its size.
-
----
-
-## 3xxx — Validation, storage, paths, and security shield
-
-### `KY-3001` — Empty or missing magnet, URL, or torrent input
-- **Platforms:** All.
-- **Meaning:** Submission occurred with blank text and no attached `.torrent` file.
-- **How to fix:** Paste at least one magnet URI, 40-char info hash, `.torrent` URL, or choose a `.torrent` file before submitting.
-
-### `KY-3002` — Invalid magnet URI or missing info hash
-- **Platforms:** All.
-- **Meaning:** The pasted string is not a valid `magnet:?xt=urn:btih:...` (or v2 `btmh:1220...`) URI or 40-character hexadecimal hash.
-- **Common causes:** Truncated copy/paste, HTML link text instead of the `href`, or typo in base32/hex hash.
-- **How to fix:** Copy the full magnet link again and check that no extra text broke the `xt=` parameter.
-
-### `KY-3003` — Invalid or corrupted `.torrent` file
-- **Platforms:** All.
-- **Meaning:** The file failed bencode parsing or does not start with `d` and end with `e`.
-- **Common causes:** Downloaded an HTML error page saved with a `.torrent` extension, partial download, or wrong file type.
-- **How to fix:** Re-download the `.torrent` file from the source (check that its size looks reasonable, not a 2 KB error page), or use the magnet link instead.
-
-### `KY-3004` — Invalid setting value, theme, or time/speed format
-- **Platforms:** All.
-- **Meaning:** A setting failed validation (for example, speed limit syntax other than `0`/`K`/`M`, port out of `1`–`65535`, malformed `HH:MM` schedule time, or unsupported theme/font name).
-- **How to fix:** Use integer KB/MB rates (`512K`, `5M`, `0`), 24-hour times (`09:00`, `23:00`), and supported enum values from [docs/GUIDE.md](GUIDE.md).
-
-### `KY-3010` — Low disk space / insufficient free storage
-- **Platforms:** All.
-- **Meaning:** Free space in `download_dir` is too low for the requested transfer or export copy.
-- **How to fix:** Free disk space, skip unneeded files inside multi-file torrents via the **Files** tab, or point `download_dir` to a larger drive.
-
-### `KY-3011` — Maximum storage limit reached
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** Stored downloads reached the user-configured `max_storage_limit` ceiling.
-- **How to fix:** Remove old downloads or raise/clear `max_storage_limit` (`0` = unlimited) in **Settings → Downloads**.
-
-### `KY-3012` — Daily data transfer quota reached
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** Transfer volume for the current day reached `daily_data_limit`.
-- **How to fix:** Wait until the next day's reset or adjust `daily_data_limit` (`0` = unlimited).
-
-### `KY-3013` — File or folder not found / moved / deleted
-- **Platforms:** All.
-- **Meaning:** A downloaded file, upload source, or folder path no longer exists at the recorded location.
-- **Common causes:** Moved, renamed, or deleted outside Kyoko; unmounted SD card or external USB drive.
-- **How to fix:** Reconnect external storage, move files back, run **Recheck**, or remove the stale record from Library.
-
-### `KY-3014` — Path outside allowed downloads/uploads workspace
-- **Platforms:** All.
-- **Meaning:** A scan, zip, rename, move, or open action targeted a path outside `download_dir` / allowed roots (or crossed a symlink).
-- **Common causes:** Symlink pointing outside downloads, manual path traversal attempt, or changed `download_dir`.
-- **How to fix:** Keep target files inside your configured download folder and avoid symlinks pointing outside it.
-
-### `KY-3015` — Rename or filesystem write/permission error
-- **Platforms:** All.
-- **Meaning:** OS denied write permission, the name contained disallowed characters (`/` or `\`), exceeded 120 characters (Android), or storage is read-only.
-- **How to fix:** Remove slashes/control characters from names, check folder ownership/permissions, and on Android verify folder access via SAF or All Files Access.
-
-### `KY-3020` — Malware guard: disguised executable / double extension blocked
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** A file uses a deceptive double extension (like `movie.mp4.exe`), Unicode bidi spoofing characters, or binary executable magic bytes that do not match its extension.
-- **How to fix:** Treat the torrent as suspicious. Inspect the **Files** tab, delete the transfer and files if unexpected, and avoid running the payload.
-
-### `KY-3021` — Strict shield: executable or installer blocked
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** With `security_protection_level` set to `strict`, Kyoko paused/flagged an installer, executable, script, disk image, macro Office doc, or encrypted/risky ZIP archive.
-- **How to fix:** If you completely trust the publisher and verified checksums, lower protection to `normal` (or explicitly confirm resume after inspecting the file list). Otherwise delete the transfer.
-
-### `KY-3022` — Security shield: blocked opening unsafe executable file
-- **Platforms:** Android.
-- **Meaning:** Android refused to launch `ACTION_VIEW` for an executable, script, APK, installer, SVG/HTML, or disguised binary file.
-- **How to fix:** This safeguard prevents accidental execution inside Kyoko. Use a file manager only if you have independently verified the file's hash and origin.
-
-### `KY-3023` — Archive / ZIP-bomb or symlink traversal blocked
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** A scanned archive or zip target showed unsafe compression ratios, deep nesting (`>32`), or symlink/path-traversal entries.
-- **How to fix:** Do not extract the archive indiscriminately. Delete untrusted files or inspect inside an isolated sandbox.
-
-### `KY-3024` — Vault decryption failed
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** Decrypting `kyoko-backup.enc.json` failed because the passphrase is wrong, the SHA-512 ciphertext checksum mismatched, the file is truncated/tampered, or KDF parameters are out of allowed bounds.
-- **How to fix:**
-  1. Re-enter the exact passphrase (check caps lock, spaces, keyboard layout).
-  2. Confirm the file is valid JSON and under `1 MB` on Android.
-  3. Confirm it was exported by Kyoko (`format: "KYOKO-E2EE-VAULT-1"`).
-  4. If corrupted during transfer, re-copy the file from the source device.
-
----
-
-## 4xxx — Engine, search, RSS, WebRTC, and ZIP
-
-### `KY-4001` — BitTorrent engine initializing or not ready
-- **Platforms:** All.
-- **Meaning:** An action arrived before `libtorrent`, `aria2c`, or `librqbit` finished starting or restarting after a settings change.
-- **How to fix:** Wait a few seconds and retry. Check logs if the engine stays unready (commonly caused by a port conflict or bad `download_dir`).
-
-### `KY-4002` — Transfer handle / job ID not found
-- **Platforms:** All.
-- **Meaning:** The UI referenced a transfer ID that was already removed or completed/cleared.
-- **How to fix:** Refresh the page or pull to update the queue list.
-
-### `KY-4003` — Pause, resume, force-start, or recheck action failed
-- **Platforms:** All.
-- **Meaning:** The underlying engine rejected the state transition (for example, missing files during recheck or kill switch blocking resume).
-- **How to fix:** Inspect the transfer's **General** note and logs; confirm files exist on disk and privacy kill switch conditions are met.
-
-### `KY-4004` — Torrent creation or publishing failed
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** Building a `.torrent` manifest or starting initial seeding failed (empty target folder, unreadable file, disk full, or invalid tracker URL).
-- **How to fix:** Confirm the selected file/folder is non-empty and readable, tracker URLs use valid `http://`, `https://`, or `udp://` syntax, and free disk space exists for the manifest.
-
-### `KY-4005` — Tracker update or reannounce failed
-- **Platforms:** All.
-- **Meaning:** Added tracker URLs were invalid, duplicates, or failed to announce.
-- **How to fix:** Ensure each tracker line starts with `http://`, `https://`, or `udp://` and is not already attached to the transfer.
-
-### `KY-4006` — ZIP bundle creation failed
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** Creating a temporary ZIP archive failed due to disk space, missing files, or write permissions.
-- **How to fix:** Free space in your state/temp directory, confirm the target files exist, and try selecting fewer files or `zip_compression_level: "store"`.
-
-### `KY-4007` — Too many files selected for ZIP (max 10,000)
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** Selected paths expand to more than `10,000` files, exceeding the safety cap.
-- **How to fix:** Select individual subfolders and export them in smaller bundles, or open/copy the folder directly on disk.
-
-### `KY-4008` — WebRTC / WebTorrent browser engine error
-- **Platforms:** Web, Browser Extension.
-- **Meaning:** Optional WebTorrent bridge encountered a browser/WebRTC error.
-- **How to fix:** Confirm WebRTC is not blocked by browser privacy extensions, or leave `webtorrent_enabled: false` and use the primary `libtorrent` / `aria2c` backend.
-
-### `KY-4009` — Custom search source or RSS feed error
-- **Platforms:** All.
-- **Meaning:** A custom search URL or RSS feed returned unreadable XML/JSON/HTML or an invalid regex filter.
-- **How to fix:** Verify the URL returns RSS/Atom XML, JSON API results, or HTML magnet links, and test any regex filter syntax.
-
-### `KY-4010` — No installed app can open this file (Android)
-- **Platforms:** Android.
-- **Meaning:** No installed app registered an `ACTION_VIEW` handler for that file's MIME type.
-- **How to fix:** Install a compatible viewer/player (for example, VLC for `.mkv` videos) or use **Share** / save the file to Downloads.
-
----
-
-## 5xxx — Updater, integrity, and power
-
-### `KY-5001` — Update refused: untrusted update URL
-- **Platforms:** Web, Desktop, Android.
-- **Meaning:** Update metadata contained a download URL outside the trusted GitHub release origins.
-- **How to fix:** Do not download from untrusted mirrors. Fetch releases directly from `https://github.com/ixmuted/kyoko/releases/latest`.
-
-### `KY-5002` — Update refused: missing SHA-256 checksum
-- **Platforms:** Web, Desktop.
-- **Meaning:** The update manifest lacked the required SHA-256 digest needed to verify the archive before applying it.
-- **How to fix:** Retry after a few minutes or update manually from GitHub Releases or `git pull --ff-only`.
-
-### `KY-5003` — Update refused: SHA-256 checksum verification failed
-- **Platforms:** Web, Desktop.
-- **Meaning:** Downloaded update bytes did not match the expected SHA-256 checksum (corruption, partial download, or tampering).
-- **How to fix:** Abort, check network stability, and retry once. If it repeats, inspect the release assets on GitHub and do not bypass verification.
-
-### `KY-5004` — Overlay integrity verification failed (`overlay_manifest.json`)
-- **Platforms:** Web, Desktop.
-- **Meaning:** One or more files inside the downloaded update overlay failed manifest verification.
-- **How to fix:** Re-run the update or reinstall from `Kyoko-Web-Terminal.zip` / `git pull --ff-only`.
-
-### `KY-5005` — In-app updates disabled on current platform
-- **Platforms:** Google Colab (and managed installs).
-- **Meaning:** Self-updating is disabled because the runtime manages files ephemerally (such as a Colab notebook VM).
-- **How to fix:** Re-run the `!git clone` / install cell in a fresh notebook session to get the latest version.
-
-### `KY-5006` — Battery pause threshold active
-- **Platforms:** Android (and battery-aware setups).
-- **Meaning:** Device is unplugged and battery percentage is at or below `min_battery_percent`, so Kyoko paused active transfers automatically.
-- **How to fix:** Plug in a charger, wait until battery rises above the threshold, or lower/disable `min_battery_percent` (`0` = disabled) in **Settings → Network & Power**.
-
----
-
-## 9xxx — General fallback
-
-### `KY-9000` — General / unclassified error
-- **Platforms:** All.
-- **Meaning:** An unexpected error occurred that did not map to a more specific `KY-xxxx` code.
-- **How to fix:**
-  1. Check the accompanying sanitized message and **View logs**.
-  2. Restart Kyoko and try reproducing the step once.
-  3. If it persists, open a GitHub issue with the version (`v1.4.0`), platform, steps to reproduce, and redacted log excerpt.
-
----
-
-## Escalation checklist
-
-When opening a bug report at `https://github.com/ixmuted/kyoko/issues`, include:
-
-1. **Kyoko version** (`v1.4.0`) and **platform** (Web, Windows, Linux, Android version, or Extension browser/version).
-2. **Exact `KY-xxxx` code** and sanitized message shown in the UI.
-3. **Engine backend** (`libtorrent`, `aria2c`, or Android `librqbit`).
-4. **Minimal reproduction steps** (for example: "Export backup on Android, import on Web with `bookmarks`").
-5. **Relevant redacted logs** — never paste unredacted proxy credentials, passphrases, API tokens, or personal paths.
-
----
-
-## Symptom-to-code diagnostic matrix
-
-Use this table when you know what went wrong on screen and want to jump straight to the matching error codes:
-
-| What you see | Likely codes | First check |
-| --- | --- | --- |
-| Search returns an error immediately | `KY-1001`, `KY-1002`, `KY-1003`, `KY-1030`, `KY-2010`, `KY-2011` | Check connectivity, retry after 60s if rate-limited, or switch search source to `all` |
-| Custom indexer rejected on add/search | `KY-1010`, `KY-1011`, `KY-1012`, `KY-1013`, `KY-1014`, `KY-1015`, `KY-1016`, `KY-4009` | Confirm `http://`/`https://` URL, check SSRF LAN/loopback opt-ins, never point to Kyoko's own port |
-| Transfers refuse to start or stay paused | `KY-1020`, `KY-3010`, `KY-3011`, `KY-3012`, `KY-3020`, `KY-3021`, `KY-4001`, `KY-5006` | Inspect the transfer card note for kill switch, battery pause, disk space, or Malware Guard |
-| Browser extension cannot reach Kyoko | `KY-1004`, `KY-2001`, `KY-2002`, `KY-2003`, `KY-2004`, `KY-2005` | Verify local daemon is running on the configured port, wait 60s if locked out, and re-pair |
-| Backup vault will not restore | `KY-2015`, `KY-3024` | Verify passphrase, check file size (`<= 1 MB` on Android), and confirm valid `KYOKO-E2EE-VAULT-1` JSON |
-| Magnet or `.torrent` will not add | `KY-2013`, `KY-2014`, `KY-2015`, `KY-3001`, `KY-3002`, `KY-3003` | Check URI format, batch count (`<= 200`), queue cap (`<= 500`), and `.torrent` file integrity |
-| Cannot open, rename, or ZIP files | `KY-3013`, `KY-3014`, `KY-3015`, `KY-3022`, `KY-3023`, `KY-4006`, `KY-4007`, `KY-4010` | Confirm files are inside `download_dir`, not symlinks, not blocked executables, and `<= 10,000` files |
-| Update check or install blocked | `KY-5001`, `KY-5002`, `KY-5003`, `KY-5004`, `KY-5005` | Download directly from GitHub Releases or update via `git pull --ff-only` |
-| Torrent creation fails on Upload tab | `KY-3010`, `KY-3013`, `KY-3014`, `KY-3015`, `KY-4004` | Verify source folder is readable and non-empty, disk has space, and tracker URLs are valid |
-
----
-
-## Multi-step recovery playbooks
-
-### Playbook A: Recovering from `KY-1020` (proxy kill switch)
-
-1. Confirm whether you intended to use a proxy or Tor:
-   - **If yes:**
-     1. Start your proxy/Tor client (for Tor daemon: verify port `9050` is listening; for Tor Browser: port `9150`).
-     2. Open **Settings → Privacy & Security** (Advanced mode).
-     3. Set `tor_socks5_proxy` to `socks5h://127.0.0.1:9050` (or set `proxy_url` to your provider's SOCKS5/HTTP endpoint).
-     4. Wait for engine restart, then resume paused transfers.
-   - **If you use a system-wide VPN instead of a proxy URL:**
-     1. Check your active interface name (`ip addr` on Linux, `ifconfig` on macOS, `Get-NetAdapter` on Windows PowerShell).
-     2. Set `net_interface` only if you want strict interface binding.
-     3. Leave `privacy_kill_switch` off if you rely on your VPN client's own kill switch instead.
-
-### Playbook B: Fixing `KY-2001` / `KY-2002` / `KY-2004` (extension pairing)
-
-1. Check if the local server responds:
-   ```bash
-   curl -s http://127.0.0.1:6888/health
-   ```
-2. If you triggered a 60-second lockout (`KY-2002`), pause the extension and wait a full minute before retrying.
-3. Confirm the port in the extension popup matches the port printed by `main.py`.
-4. If you restarted `main.py` without `--token`, re-pair the extension so it receives a fresh `kye_` token.
-5. Check `KYOKO_ALLOWED_EXTENSIONS` if you previously set an allowlist environment variable; confirm your extension ID matches exactly (`chrome://extensions` or `about:debugging`).
-
-### Playbook C: Fixing `KY-3024` (encrypted backup restore failure)
-
-1. Confirm the file is actually a Kyoko encrypted vault (not a plain `kyoko-settings.json` export):
-   ```bash
-   jq '{format, algorithm, kdf, kdf_iterations, kdf_memory_kib, kdf_parallelism}' kyoko-backup.enc.json
-   ```
-   Expected `format`: `"KYOKO-E2EE-VAULT-1"`.
-2. Check file size:
-   ```bash
-   wc -c kyoko-backup.enc.json
-   ```
-   Android enforces a strict `1,048,576`-byte (1 MB) limit.
-3. Verify the file was not corrupted when copied (compare `sha256sum` on source and destination devices).
-4. Re-enter the passphrase carefully (watch for Android auto-capitalization or trailing spaces added by paste).
-5. On Android, note that you do not need to re-pick the file after a wrong passphrase — fix the passphrase and tap **Restore** again.
-
-### Playbook D: Fixing `KY-1010` / `KY-1011` / `KY-1014` (self-hosted indexer)
-
-1. Confirm the self-hosted service (for example, Jackett or Prowlarr) is running on its own port (not Kyoko's `6888` port).
-2. Enable `allow_lan_indexers` (for `192.168.x.x`, `10.x.x.x`, `172.16.x.x`) or `allow_loopback_indexers` (for `127.0.0.1` / `localhost`).
-3. If the service redirects HTTP → HTTPS or adds a trailing slash redirecting to a different hostname, enter the final canonical URL directly to avoid `KY-1014`.
-4. Test the URL with `curl -I "<url>"` to confirm it returns HTTP `200` with XML/JSON/HTML rather than a login redirect.
-
-### Playbook E: Fixing `KY-3020` / `KY-3021` / `KY-3022` (Malware Guard alerts)
-
-1. Open the transfer's **Files** tab before resuming or opening anything.
-2. Look for:
-   - Double extensions (`Document.pdf.exe`, `Movie.mp4.scr`).
-   - Unexpected script/executable files (`.bat`, `.ps1`, `.vbs`, `.hta`, `.lnk`, `.apk`, `.sh`).
-   - Mismatched file headers (`MZ`, `ELF`, `dex\n`, or ZIP headers disguised as media).
-   - Bidirectional Unicode control characters reversing filenames.
-3. If unexpected, remove the transfer and select **Delete files**.
-4. If the file is a legitimate software installer you intended to download, compare its SHA-512 hash against the publisher's official checksum page (or use Android's optional VirusTotal hash check).
-
-### Playbook F: Fixing `KY-3013` / `KY-3015` (missing files or write permission errors)
-
-- **Linux / macOS:** Verify ownership and free space:
-  ```bash
-  df -h ~/Downloads/KYOKO
-  ls -ld ~/Downloads/KYOKO
-  ```
-- **Windows:** Check if Windows Defender Controlled Folder Access blocked writing to `Downloads`, or if an external drive changed drive letters.
-- **Android:**
-  1. Re-select your download folder inside **Settings → Downloads & Queue**.
-  2. Confirm the SD card / USB storage is still mounted.
-  3. On Android 11+, grant **All files access** if you selected a shared folder directly rather than app-private storage.
-  4. Remember that SAF encrypted backups never need **All files access** or storage permissions.
-
-### Playbook G: Fixing `KY-4001` / `KY-4003` (engine startup or port conflict)
-
-1. Check if another process already holds BitTorrent port `6881` or HTTP port `6888`:
-   - Linux: `ss -tulnp | grep -E '6881|6888'`
-   - macOS: `lsof -i :6881 -i :6888`
-   - Windows PowerShell: `Get-NetTCPConnection -LocalPort 6881,6888 -ErrorAction SilentlyContinue`
-2. Stop duplicate Kyoko instances (`pkill -f "main.py"` on Linux/macOS) or pick another port (`--port 6890` / change `bt_port`).
-3. Confirm `download_dir` exists and is writable.
-4. Check recent log entries in **View logs** for the exact underlying engine message.
-
-### Playbook H: Fixing `KY-5001` / `KY-5002` / `KY-5003` / `KY-5004` (update verification)
-
-1. Do not disable checksum validation or download binaries from unofficial mirrors.
-2. Verify the release directly at `https://github.com/ixmuted/kyoko/releases/latest`.
-3. For Git checkouts, update cleanly with `git pull --ff-only`.
-4. For Android, install the verified `Kyoko.apk` from GitHub Releases (note that sideload builds and debug builds use different signatures — do not install `Kyoko.Debug.apk` over `Kyoko.apk`).
-
----
-
-## HTTP status code mapping (Web/Desktop API)
-
-When interacting with the local HTTP API directly, HTTP statuses map alongside `KY-xxxx` codes:
-
-| HTTP status | Typical meaning | Common `KY-xxxx` codes |
-| --- | --- | --- |
-| `200 OK` | Request processed (check JSON `"ok": true/false` for action-level outcomes) | — |
-| `400 Bad Request` | Malformed JSON, missing input, invalid path, or batch count exceeded | `KY-2014`, `KY-2015`, `KY-3001`–`KY-3004`, `KY-3014` |
-| `401 Unauthorized` | Missing or invalid bearer token / cookie | `KY-2001` |
-| `403 Forbidden` | Origin/CSRF mismatch, restricted extension token scope, or SSRF block | `KY-1010`–`KY-1016`, `KY-2003`, `KY-2005` |
-| `404 Not Found` | Unknown route, missing job ID, or missing file | `KY-3013`, `KY-4002` |
-| `413 Payload Too Large` | Request body or `.torrent` upload exceeded size ceiling | `KY-2015` |
-| `429 Too Many Requests` | Auth lockout or API/search rate limit hit | `KY-2002`, `KY-2010`, `KY-2011`, `KY-2012` |
-| `500 Internal Server Error` | Unhandled server error or filesystem/engine failure | `KY-3015`, `KY-4001`, `KY-4003`, `KY-9000` |
-
----
-
-## Android-specific error behavior
-
-- **Foreground service stopped by OEM battery killer:** May surface as delayed restarts or missed completion alerts rather than a `KY-xxxx` code. Disable aggressive battery optimization for Kyoko in Android Settings.
-- **No file manager / SAF handler:** When `CreateDocument` or `OpenDocument` cannot launch on a stripped-down ROM, Kyoko catches the activity exception, clears any temporary vault data from memory, and displays a sanitized error toast.
-- **Corrupted `settings.json` on startup:** Android preserves the unreadable file as `settings.json.corrupt.<timestamp>` inside internal state before loading safe defaults.
-- **Blocked executable open (`KY-3022`):** Triggered before Android even opens the chooser dialog for dangerous extensions, bidi-spoofed names, or disguised binary magic bytes.
-- **No viewer app (`KY-4010`):** Triggered when `ACTION_VIEW` has no matching app; install a player such as VLC or mpv or export/share the file.
-
----
-
-## Where error handling lives in source code
-
-| Layer | Files |
-| --- | --- |
-| Error code formatting (Android) | `android/app/src/main/java/com/kyoko/app/util/Formatters.kt` (`friendlyError`), tested by `FriendlyErrorTest.kt` |
-| SSRF validation | `app/core/security_net.py`, `android/rust/src/security/ssrf.rs` |
-| Vault encryption & parsing | `app/core/security.py`, `android/rust/src/security/vault.rs`, `android/rust/src/security/vault_compat.rs` |
-| Malware & archive scanning | `app/core/security.py`, `android/rust/src/security/scanner.rs`, `android/rust/src/security/zip_bundle.rs` |
-| Local API auth, CORS, rate limits | `app/server/http.py`, `app/server/middleware.py`, `app/server/routes.py` |
-| Transfer queue & limits | `app/engine/dispatch.py`, `app/engine/manager_common.py`, `android/rust/src/uniffi_api.rs` |
-| Updater verification | `app/core/updater.py`, `app/core/updater_apply.py`, `android/app/src/main/java/com/kyoko/app/util/UpdateChecker.kt` |
-| Log hygiene & redaction | `app/core/security.py`, `android/rust/src/security/log_hygiene.rs`, `android/app/src/main/java/com/kyoko/app/util/LogHygiene.kt` |
-
----
-
-## Safe issue reporting template
-
-Copy and fill this out when opening an issue on GitHub (remove any personal names, local paths, or secrets):
+Kyoko uses a standardized **6-digit numeric error code** format across Android, Web/Desktop, and the Browser Extension:
 
 ```text
-Version: Kyoko v1.4.0
-Platform: (Web / Windows / Linux / ChromeOS Flex / Colab / Android <version> / Extension <browser>)
-Backend: (libtorrent / aria2c / librqbit)
-Error code: KY-xxxx
-Action performed: (e.g., Restoring cross-platform vault from Android to Web)
-Expected behavior:
-Actual behavior:
-Redacted log snippet:
+ERROR: NNNNNN
 ```
 
----
-
-## Frequently asked error questions
-
-**Why do I see `KY-1020` right after turning on Anonymous mode?**
-Because `privacy_kill_switch` is also enabled and no proxy URL (`proxy_url` or `tor_socks5_proxy`) is configured yet. Add a `socks5h://` proxy or disable `privacy_kill_switch` if using a system VPN instead.
-
-**Why did my search trigger `KY-1030` on one source while other sources work?**
-Public torrent indexers occasionally rate-limit shared IPs, sit behind bot checks, or go down temporarily. Keep the search source filter set to `all` so Kyoko merges results from remaining healthy indexers.
-
-**Why does `KY-3024` say wrong passphrase or tampered vault when I am sure my file is fine?**
-AES-256-GCM cannot distinguish between a wrong passphrase and a single flipped bit in the ciphertext — both fail authenticated decryption intentionally so corrupted data is never silently imported. Double-check the passphrase and confirm the file was not altered or truncated.
-
-**Why did `KY-2001` happen after my PC rebooted?**
-Without `--token`, Kyoko generates a fresh session token on launch (or reloads `auth_token` if persisted). Refresh the browser tab from the terminal URL or re-pair the extension.
-
-**Why does `KY-3014` trigger on a symlink I put inside my Downloads folder?**
-Kyoko rejects symlinks during scanning, zipping, and file actions so a torrent or archive cannot escape your download directory and read sensitive files such as `~/.kyoko` or `/etc/`.
-
-**Why did `KY-5005` appear on Google Colab?**
-Colab notebooks run in ephemeral cloud VMs where in-app binary/ZIP self-updates do not persist cleanly. Re-run the install cell to update to the latest commit.
-
-**Can I force Kyoko to skip `KY-3020` / `KY-3021` malware flags?**
-You can switch `security_protection_level` to `off` (after confirming the warning dialog) or explicitly confirm resuming a flagged transfer, though you should verify file hashes independently before running any executable downloaded from public swarms.
-
----
-
-## Backend-specific error differences (`libtorrent` vs `aria2c` vs `librqbit`)
-
-Because Kyoko supports three underlying BitTorrent engines, the same user problem can surface slightly differently depending on which backend is active:
-
-| Problem | `libtorrent` (Web/Desktop primary) | `aria2c` (Web/Desktop fallback) | `librqbit` (Android) |
-| --- | --- | --- | --- |
-| Metadata stuck on magnet link | Waits up to `bt_metadata_timeout` (`90s`); check DHT/trackers | Logs timeout in `aria2.log`; relies on trackers/DHT flags | Resolves via trackers + DHT; check kill switch & `KY-1020` |
-| Missing files on disk | Reports error / rechecks when triggered | May restart downloading or error in `aria2.log` | `auto_recheck_missing` scans every ~6s and triggers recheck |
-| Port `6881` already in use | Fails bind or picks fallback interface port | `aria2c` exits or logs bind conflict | Engine restart fails and surfaces error toast (`KY-4001`) |
-| Proxy misconfiguration | Rejects or stalls announces (`KY-1021`/`KY-1022`) | Limited SOCKS support compared with `libtorrent` | Coerced to `socks5h://` in privacy mode; pauses under kill switch |
-| Single-file torrent rename | Updates display name in Kyoko metadata | Updates display name in queue/history | Preserves filename on disk for seeding; updates display name |
-| Malware detection | Extension + magic-byte scan via Python | Extension + magic-byte scan via Python | Rust `scanner.rs` + Android `isBlockedExecutable` hard open block |
-
----
-
-## Quick diagnostic command checklist
-
-Run these one-liners when triaging errors from a terminal (Linux/macOS/ChromeOS Flex):
-
-```bash
-# 1. Check whether Kyoko's HTTP API is responding
-curl -sS -w '\nHTTP %{http_code}\n' http://127.0.0.1:6888/health
-
-# 2. Confirm listening ports (6888 = Web UI/API, 6881 = BitTorrent)
-ss -tulnp | grep -E '6881|6888'
-
-# 3. Check available disk space in downloads and state directories
-df -h ~/Downloads/KYOKO ~/.kyoko
-
-# 4. Inspect encrypted vault header without decrypting (no passphrase needed)
-jq 'del(.ciphertext_b64)' kyoko-backup.enc.json
-
-# 5. Check encrypted vault byte size against Android's 1 MB limit
-wc -c kyoko-backup.enc.json
-
-# 6. Verify state JSON files are valid encrypted envelopes
-for f in ~/.kyoko/settings.json ~/.kyoko/data/history.json ~/.kyoko/data/uploads.json; do
-  echo "=== $f ==="
-  head -n 6 "$f" 2>/dev/null || echo "(not created yet)"
-done
-
-# 7. Check Python & libtorrent versions
-python3 --version
-python3 -c "import libtorrent; print('libtorrent', libtorrent.__version__)"
-
-# 8. Check fallback aria2c binary
-command -v aria2c && aria2c --version | head -n 1
-
-# 9. View recent redacted security audit events
-tail -n 30 ~/.kyoko/security/logs/security.log 2>/dev/null || echo "(no security log yet)"
-
-# 10. Test whether Tor SOCKS5 daemon is listening locally
-ss -tln | grep -E ':9050|:9150' || echo "(no local Tor SOCKS5 port listening)"
-```
-
-On Windows PowerShell:
-
-```powershell
-# Health check
-Invoke-RestMethod http://127.0.0.1:6888/health
-
-# Check listening ports
-Get-NetTCPConnection -LocalPort 6881,6888 -ErrorAction SilentlyContinue
-
-# Check vault header & size
-(Get-Item .\kyoko-backup.enc.json).Length
-Get-Content .\kyoko-backup.enc.json | ConvertFrom-Json | Select-Object format,algorithm,kdf,kdf_iterations,kdf_memory_kib,kdf_parallelism
-
-# Check disk space
-Get-PSDrive -PSProvider FileSystem
-```
-
----
-
-## Error codes by subsystem summary
-
-| Subsystem | Range / Codes | Documentation cross-link |
-| --- | --- | --- |
-| Offline / DNS / Timeout / Remote HTTP | `KY-1001`–`KY-1004`, `KY-1030` | [SETUP.md §9 Troubleshooting](SETUP.md#9-troubleshooting) |
-| SSRF / Local indexer access | `KY-1010`–`KY-1016` | [PRIVACY.md — SSRF protection rules](PRIVACY.md#ssrf-protection-rules) |
-| Proxy / Tor / Kill switch | `KY-1020`–`KY-1022` | [PRIVACY.md — Network privacy controls](PRIVACY.md#network-privacy-controls) |
-| API auth / Pairing / Rate & queue caps | `KY-2001`–`KY-2015` | [PRIVACY.md — Local HTTP API](PRIVACY.md#local-http-api-authentication-and-hardening) |
-| Input / Storage / Permissions | `KY-3001`–`KY-3015` | [GUIDE.md — Downloads and queue](GUIDE.md#downloads-and-queue) |
-| Malware Guard / Archive safety | `KY-3020`–`KY-3023` | [PRIVACY.md — Malware guard](PRIVACY.md#malware-guard-magic-byte-scanning-and-file-safety) |
-| Vault decryption | `KY-3024` | [PRIVACY.md — E2EE backup vaults](PRIVACY.md#end-to-end-encrypted-backup-vaults) |
-| Engine / Tracker / ZIP / RSS / Intents | `KY-4001`–`KY-4010` | [GUIDE.md — Transfer inspector](GUIDE.md#transfer-inspector) |
-| Updater / Checksums / Colab / Battery | `KY-5001`–`KY-5006` | [GUIDE.md — Software updates](GUIDE.md#software-updates) |
-| Fallback | `KY-9000` | Escalation checklist above |
-
----
-
-## Interpreting common UI error wordings
-
-Sometimes the UI appends a human-readable detail after the `KY-xxxx` code. Here is how to read the most common phrases:
-
-- **"Backup file exceeds the 1 MB size limit" (`KY-2015`):** On Android, the SAF reader stopped reading at `1,048,576` bytes to prevent out-of-memory errors. Check you picked `kyoko-backup.enc.json` and not an exported plain folder or `.torrent`.
-- **"Selected backup file is empty" (`KY-3001`/`KY-3024`):** The file contained only whitespace or 0 bytes (often caused by an interrupted cloud download or zero-byte save).
-- **"Decryption failed: vault checksum mismatch" (`KY-3024`):** The SHA-512 digest recorded in the vault header does not match `ciphertext_b64`. The file was edited, truncated, or corrupted in transit.
-- **"Decryption failed: wrong passphrase or tampered vault" (`KY-3024`):** AES-256-GCM tag verification failed. Check the passphrase first; if certain it is right, test with a fresh copy of the vault file.
-- **"Invalid E2EE vault Argon2id parameters" / "Invalid E2EE vault KDF iteration count" (`KY-3024`):** The vault header specifies KDF parameters outside Kyoko's DoS-protection bounds (`16 MiB–256 MiB`, `t=2–10`, `p=1–8` for Argon2id; `100k–500k` for PBKDF2).
-- **"Transfer path is outside the allowed download directory" (`KY-3014`):** Security scan or ZIP export rejected a path outside `download_dir` or pointing through a symlink.
-- **"Too many paths selected for zip (max 10,000)" (`KY-4007`):** Split the selection into smaller folders before zipping.
-- **"Search rate limit reached. Wait a moment and try again." (`KY-2010`):** Wait up to 60 seconds before running more searches.
-- **"Battery at X% (<= Y%) — pausing active transfers." (`KY-5006`):** Plug in a charger or adjust **Low battery pause threshold** (`min_battery_percent`).
-
----
-
-## Exact JSON error causes by source module
-
-Every validation check inside Kyoko produces a direct message. This table maps exact rejection messages to the component that raised them:
-
-| Exact error message | Source file | What triggered it | Fix |
-| --- | --- | --- | --- |
-| `Passphrase must be at least 12 characters.` | `vault.rs`, `security.py` | Attempted to export an encrypted vault with a short passphrase | Choose a passphrase with 12 or more characters |
-| `Vault file exceeds maximum allowed size.` | `vault.rs` | Input vault JSON exceeded `1,048,576` bytes (1 MB) | Use a normal Kyoko backup file (`kyoko-backup.enc.json`) |
-| `Invalid E2EE vault file.` | `vault.rs` | File could not be parsed as the `E2eeVault` JSON structure | Verify the file is complete JSON exported by Kyoko |
-| `Unsupported E2EE vault format.` | `vault.rs`, `security.py` | `format` field is not `"KYOKO-E2EE-VAULT-1"` | Export a fresh vault from Kyoko |
-| `Invalid E2EE vault object.` | `vault.rs`, `security.py` | `ciphertext_b64` missing or empty | Re-export or re-copy the backup file |
-| `Corrupted vault salt.` / `Invalid vault salt length.` | `vault.rs`, `security.py` | `salt_b64` is not valid base64 or does not decode to 16 bytes | File is corrupted; restore from an intact copy |
-| `Corrupted vault nonce.` / `Invalid nonce length.` | `vault.rs`, `security.py` | `nonce_b64` is not valid base64 or does not decode to 12 bytes | File is corrupted; restore from an intact copy |
-| `Corrupted ciphertext.` | `vault.rs`, `security.py` | `ciphertext_b64` is not valid base64 | File is corrupted or truncated |
-| `Decryption failed: vault checksum mismatch.` | `vault.rs` | Computed SHA-512 of ciphertext differs from header `sha512` | File was altered or truncated in transit |
-| `Invalid E2EE vault Argon2id parameters.` | `vault.rs`, `security.py` | Memory/time/parallelism outside allowed DoS bounds | Reject untrusted file; re-export from Kyoko |
-| `Invalid E2EE vault KDF iteration count.` | `vault.rs`, `security.py` | PBKDF2 iterations outside `100,000`–`500,000` | Reject untrusted file; re-export from Kyoko |
-| `Unsupported E2EE vault algorithm.` | `vault.rs`, `security.py` | `algorithm` is not Argon2id or PBKDF2-SHA512 | Upgrade Kyoko or verify the vault came from Kyoko |
-| `Decryption failed: wrong passphrase or tampered vault.` | `vault.rs`, `security.py` | AES-256-GCM authentication tag verification failed | Check passphrase spelling first; verify file integrity |
-| `Vault payload is not valid UTF-8 JSON.` | `vault.rs` | Decrypted bytes are not valid UTF-8 | File was corrupted or created by an incompatible tool |
-| `Invalid history in backup bundle: expected array.` | `vault.rs` | Top-level `history` key exists but is neither `null` nor an array | Re-export backup cleanly |
-| `Invalid uploads in backup bundle: expected array.` | `vault.rs` | Top-level `uploads` key exists but is neither `null` nor an array | Re-export backup cleanly |
-| `Invalid history entry in backup bundle: expected object.` | `vault_compat.rs` | An element inside `history` is not a JSON object | Clean or re-export the vault from Kyoko |
-| `Invalid upload record in backup bundle: expected object.` | `vault_compat.rs` | An element inside `uploads` is not a JSON object | Clean or re-export the vault from Kyoko |
-| `Backup file exceeds the 1 MB size limit.` | `SettingsSecurityDanger.kt` | Android SAF reader hit `1,048,576` bytes before EOF | Pick the genuine `kyoko-backup.enc.json` file |
-| `Selected backup file is empty.` | `SettingsSecurityDanger.kt` | Picked file had 0 bytes or whitespace only | Re-download or re-copy the backup file |
-| `Could not open destination file.` | `SettingsSecurityDanger.kt` | Android `openOutputStream(uri, "wt")` returned `null` | Pick another writable folder in the system file picker |
-| `Could not open selected backup file.` | `SettingsSecurityDanger.kt` | Android `openInputStream(uri)` returned `null` | Copy the file locally and retry picking it |
-| `Search rate limit reached. Wait a moment and try again.` | `uniffi_helpers.rs` | Exceeded 1,000 searches in the rolling 60-second window | Wait up to one minute before searching again |
-| `Daily search safety limit reached.` | `uniffi_helpers.rs` | Exceeded 50,000 searches in the current UTC day | Stop automated loops and wait for UTC rollover |
-| `Name cannot be empty.` / `Name must be 120 characters or fewer.` / `Name cannot contain slashes.` | `uniffi_api.rs` | Invalid rename string submitted on Android | Enter a short plain display name without `/` or `\` |
-| `Missing magnet link or infohash.` | `uniffi_api.rs` | Bookmark request lacked both `magnet` and `info_hash` | Bookmark from a valid search result |
-
----
-
-## Safe retry vs. stop-and-check guide
-
-| Category | Safe to retry immediately? | Notes |
-| --- | --- | --- |
-| `KY-1001`, `KY-1002`, `KY-1003` | Yes, after checking network | Often transient connectivity, DNS, or indexer slowness |
-| `KY-1030` (`429`, `502`, `503`) | Yes, after short pause | Back off before retrying rate-limited public indexers |
-| `KY-2002` | Wait 60 seconds first | Retrying early extends frustration until lockout clears |
-| `KY-2010`, `KY-2012` | Wait 60 seconds first | Reduce polling or search frequency |
-| `KY-1010`–`KY-1016` | **No** (fix URL first) | Inspect whether the URL is trusted before toggling LAN/loopback opt-ins |
-| `KY-1020` | **No** (fix proxy/VPN first) | Keep kill switch active until your proxy or VPN is confirmed up |
-| `KY-3020`–`KY-3023` | **No** (inspect files first) | Malware Guard flagged an executable, spoofing, or unsafe archive |
-| `KY-3024` | Only to re-type passphrase | Do not overwrite valid backups or bypass integrity verification |
-| `KY-5001`–`KY-5004` | **No** (check official release) | Never bypass checksum or origin checks for software updates |
-
----
-
-## Example API error JSON responses
-
-When calling the Web/Desktop HTTP API directly (`POST /api`), failures return `"ok": false` alongside a human-readable message:
-
-```json
-{
-  "ok": false,
-  "error": "Unauthorized: missing or invalid RPC auth token"
-}
-```
-
-When decrypting a vault fails on Web/Desktop:
-
-```json
-{
-  "ok": false,
-  "error": "Decryption failed: wrong passphrase or tampered vault."
-}
-```
-
-When importing an oversized or malformed batch upload:
-
-```json
-{
-  "ok": false,
-  "error": "Batch exceeds 200 files limit."
-}
-```
-
-When Android returns a `TextResult` from `export_e2ee_backup` with a short passphrase:
-
-```json
-{
-  "ok": false,
-  "text": "",
-  "error": "Passphrase must be at least 12 characters."
-}
-```
-
----
-
-## Built-in search indexer error patterns
-
-| HTTP / error pattern | Typical cause on public indexers | Recommended action |
-| --- | --- | --- |
-| `403 Forbidden` | Bot challenge, region block, or blocked user-agent | Switch source to `all` or try another mirror |
-| `429 Too Many Requests` | Too many queries from your IP or VPN exit node | Wait a minute, narrow query, or switch VPN server |
-| `500` / `502` / `503` / `504` | Temporary indexer backend outage | Retry later; Kyoko's circuit breaker skips slow hosts on Android |
-| Timeout (`KY-1002`) | Tor exit latency or filtered ISP route | Use `doh_enabled` or increase `connect_timeout` |
-| Empty `0` results (no error) | Overly specific query or niche release | Shorten keywords or click **Look for it** to search the web |
-
----
-
-## Quick code lookup by platform
-
-| Platform | Where error codes appear | Primary log location |
-| --- | --- | --- |
-| **Web workstation** | Red toast banner + modal dialog text | `STATE_DIR/security/logs/security.log`, `STATE_DIR/logs/aria2.log`, **Settings → View logs** |
-| **Windows desktop** | Same Web UI inside WebView2 window | `%LOCALAPPDATA%\KYOKO\security\logs\security.log` |
-| **Linux desktop** | Same Web UI inside WebKitGTK window | `~/.kyoko/security/logs/security.log` |
-| **Browser extension** | Popup status banner | Extension service worker console (`chrome://extensions` → Inspect views) |
-| **Android** | Toast banner + inline dialog text (red `statusDanger` text) | **Settings → Security & Backups → View logs** (plus redacted `logcat` tag `KyokoRust`) |
-| **Terminal TUI / CLI** | Printed stderr/log line in Rich console | `STATE_DIR/logs/aria2.log` |
-
----
-
-## Verifying error recovery after a fix
-
-1. **After fixing `KY-1020` / `KY-1021` / `KY-1022`:** Resume one paused transfer and verify peers connect in the **Peers** tab.
-2. **After fixing `KY-2001` / `KY-2004`:** Send a test `magnet:` link from the extension and confirm it appears in the Workstation queue.
-3. **After fixing `KY-3013` / `KY-3015`:** Run **Recheck** on the affected transfer and confirm piece progress verifies cleanly.
-4. **After fixing `KY-3024`:** Confirm settings, **Library → Bookmarks**, history, and uploads all populated as expected.
-5. **After fixing `KY-5001`–`KY-5004`:** Confirm the installed version under **Settings → About** shows the target release tag (`v1.4.0`).
-
----
-
-## Notes on custom error messages from third-party feeds
-
-- Invalid XML returned by an RSS feed (for example, an HTML login page instead of RSS XML) triggers `KY-4009`. Check the feed URL directly in a browser first.
-- A custom indexer that returns `200 OK` with zero matching magnet links does not raise an error; it simply contributes `0` results to the merged search list.
-- When `privacy_mask_ip` is enabled, peer/tracker IP addresses inside error details are masked before display.
-
----
-
-## Summary of hard limits referenced by error codes
-
-| Limit | Value | Related code |
-| --- | --- | --- |
-| Active/queued transfers | `500` | `KY-2013` |
-| Batch add items | `200` | `KY-2014` |
-| Encrypted vault file size (Android) | `1,048,576` bytes (1 MB) | `KY-2015` |
-| Android `.torrent` file read size | `33,554,432` bytes (32 MB) | `KY-2015` |
-| ZIP bundle file count | `10,000` files | `KY-4007` |
-| Search rate limit (Android) | `1,000` / min, `50,000` / day | `KY-2010`, `KY-2011` |
-| Auth failure lockout | `60` seconds | `KY-2002` |
-| Extension pairing challenges / tokens | `64` challenges, `32` `kye_` tokens, `60` req / window | `KY-2004` |
-| Backup history cap | `500` entries (incl. bookmarks) | — |
-| Web upload backup import cap | `300` entries | — |
-| Android upload backup cap | `500` entries | — |
-| Android rename length | `120` chars, no `/` or `\` | `KY-3015` |
-| Max archive scan depth | `32` | `KY-3023` |
-
----
-
-## Pre-report quick verification
-
-Before filing a bug report for any `KY-xxxx` code, walk through these five checks:
-
-1. **Reproduce on the latest release (`v1.4.0`):** Confirm you are not running a cached older binary or stale browser tab.
-2. **Check `kyoko` status:** Confirm `/health` returns OK (Web/Desktop) or Android notifications are active.
-3. **Rule out temporary outages:** For `KY-1002`/`KY-1003`/`KY-1030`, verify the remote host is reachable in a normal browser.
-4. **Check disk and permissions:** For `KY-3010`–`KY-3015`, confirm free space and folder ownership.
-5. **Test with defaults if unsure:** For custom proxies, LAN access, or custom indexers, temporarily confirm whether the issue disappears with the standard configuration — and never disable checksum/vault/SSRF protections permanently.
-
----
-
-## Error code ranges reserved for future use
-
-| Range | Purpose |
-| --- | --- |
-| `KY-1040`–`KY-1999` | Future network, transport, and proxy diagnostics |
-| `KY-2020`–`KY-2999` | Future authentication, scoping, and rate-limiting diagnostics |
-| `KY-3030`–`KY-3999` | Future validation, storage, scanner, and vault diagnostics |
-| `KY-4020`–`KY-4999` | Future engine, search, RSS, and export diagnostics |
-| `KY-5010`–`KY-5999` | Future updater, integrity, and power-management diagnostics |
-
----
-
-## Inspecting Android Rust logs via `adb`
-
-When debugging an Android-only error (`KY-3015`, `KY-4001`, `KY-3024`, etc.) over USB debugging, filter strictly to Kyoko's redacted Rust logger tag:
-
-```bash
-adb logcat -s KyokoRust:* KyokoKeystore:*
-```
-
-Messages emitted through `KyokoRust` pass through `log_hygiene.rs` (including the sanitized panic hook), redacting proxy credentials, proxy URLs, bearer tokens, passphrases, and query strings.
-
----
-
-## Related documentation
-
-- [SETUP.md](SETUP.md) — installation, dependencies, builds, and environment variables.
-- [GUIDE.md](GUIDE.md) — feature walkthroughs, settings defaults, and UI reference.
-- [PRIVACY.md](PRIVACY.md) — encryption details, SSRF policy, Malware Guard, and log hygiene rules.
+This reference documents all **262** standardized error codes organized by domain range.
+
+## Domain Ranges
+
+| Range | Domain | Count |
+| :--- | :--- | ---: |
+| `ERROR: 100000` – `ERROR: 100099` | Network, DNS, TLS, SSRF, Proxy, uTP (BEP 29), WebSeed (BEP 19) & Trackers | 50 |
+| `ERROR: 200000` – `ERROR: 200099` | Authentication, Pairing, Sessions, CORS/CSRF, LAN Access & Rate Limits | 42 |
+| `ERROR: 300000` – `ERROR: 300099` | Input Validation, Bencode, Storage, Path Sandbox, Security Shield & E2EE Vault | 52 |
+| `ERROR: 400000` – `ERROR: 400099` | Engine, Transfers, Magnets/Metadata, Trackers, ZIP, Cloud, WebRTC, Search & RSS | 52 |
+| `ERROR: 500000` – `ERROR: 500099` | Updater, Checksum/Signature Integrity, Platform Permissions & Power Management | 34 |
+| `ERROR: 600000` – `ERROR: 600099` | Publish, Torrent Creation, Seeding, Streamed Uploads & Media | 31 |
+| `ERROR: 900000` – `ERROR: 900099` | General & Unclassified Fallback | 1 |
+
+## 100000–100099: Network, DNS, TLS, SSRF, Proxy, uTP & WebSeed
+
+| Code | Category | Title | Cause | Recommended Action |
+| :--- | :--- | :--- | :--- | :--- |
+| `ERROR: 100001` | Network & Transport | **No Internet Connection** | Device or host has no active internet connectivity. | Check Wi-Fi, Ethernet, or mobile data and retry. |
+| `ERROR: 100002` | Network & Transport | **Network Request Timed Out** | A remote tracker, indexer, or server did not respond within the timeout window. | Check your connection or proxy latency, increase connect/tracker timeout in Settings, and retry. |
+| `ERROR: 100003` | Network & Transport | **DNS Resolution or Network Unreachable** | Hostname resolution failed or the remote endpoint is unreachable. | Verify DNS/DoH settings, proxy availability, or ISP blocking. |
+| `ERROR: 100004` | Network & Transport | **Engine Daemon Unreachable** | The local torrent engine backend is not responding on its control socket. | Restart Kyoko or check Settings -> Engine to verify the local daemon is running. |
+| `ERROR: 100010` | SSRF & URL Security | **SSRF Blocked Private or LAN Address** | SSRF protection blocked a request to an RFC 1918 / ULA private IP or .local hostname. | Only enable allow_lan_indexers for trusted self-hosted indexers; never expose private networks. |
+| `ERROR: 100011` | SSRF & URL Security | **SSRF Blocked Loopback Address** | SSRF protection blocked a request targeting localhost/loopback. | Enable allow_loopback_indexers only if connecting to a trusted local indexer service. |
+| `ERROR: 100012` | SSRF & URL Security | **SSRF Blocked Own Listening Port** | Request targeted Kyoko's own local HTTP/RPC listening port (always blocked). | Use a different port for external services; this guard cannot be disabled. |
+| `ERROR: 100013` | SSRF & URL Security | **SSRF Blocked Cloud Metadata or Internal Host** | SSRF protection blocked a link-local, cloud metadata, or .internal endpoint. | Remove cloud metadata or internal infrastructure URLs; this guard cannot be bypassed. |
+| `ERROR: 100014` | SSRF & URL Security | **SSRF Blocked Cross-Host Redirect** | A LAN or local custom indexer attempted to redirect to a different host. | Point the custom indexer directly to its canonical host URL. |
+| `ERROR: 100015` | SSRF & URL Security | **SSRF Blocked Redirect Loop or Invalid Redirect** | The remote server returned an invalid redirect or exceeded the maximum redirect hop limit. | Verify the target URL does not loop and points directly to the final resource. |
+| `ERROR: 100016` | SSRF & URL Security | **Unsupported or Unsafe URL Scheme** | URL used a disallowed scheme (such as file://, ftp://, gopher://, or javascript:). | Use only standard https:// (or http:// where permitted) URLs. |
+| `ERROR: 100020` | Proxy & Privacy | **Proxy Kill-Switch Active** | Proxy kill-switch is enabled, but no working proxy URL is configured or active. | Configure a valid proxy_url or tor_socks5_proxy, or disable the kill-switch. |
+| `ERROR: 100021` | Proxy & Privacy | **Proxy Connection or Configuration Error** | The configured HTTP/HTTPS proxy rejected the connection or has an invalid URL. | Verify proxy host, port, scheme, and credentials in Settings -> Privacy & Proxy. |
+| `ERROR: 100022` | Proxy & Privacy | **SOCKS or Tor Proxy Error** | SOCKS4/SOCKS5 or Tor daemon connection failed or PySocks is missing. | Confirm Tor/Orbot or your SOCKS5 daemon is running on the configured port. |
+| `ERROR: 100030` | HTTP & Upstream | **Upstream HTTP Error Response** | An upstream server, indexer, or tracker returned a non-2xx HTTP status code. | Retry later or verify the remote service status. |
+| `ERROR: 100031` | TLS & Certificates | **TLS Certificate Verification Failed** | The remote server presented an untrusted, expired, or mismatched TLS certificate. | Check system clock accuracy and avoid untrusted or MITM-intercepted endpoints. |
+| `ERROR: 100032` | TLS & Certificates | **TLS Handshake Failed** | Could not negotiate a secure TLS session with the remote server. | Check network middleboxes, firewall rules, or server TLS support. |
+| `ERROR: 100033` | HTTP & Upstream | **HTTP 404 Resource Not Found** | The requested remote torrent, feed, or release asset no longer exists. | Verify the URL or refresh your search results. |
+| `ERROR: 100034` | HTTP & Upstream | **HTTP 408 Request Timeout** | The remote HTTP server closed the connection before receiving the full request. | Retry on a steadier connection. |
+| `ERROR: 100035` | HTTP & Upstream | **HTTP 500 Internal Server Error** | The remote server encountered an internal error. | Retry later or try an alternative indexer/tracker. |
+| `ERROR: 100036` | HTTP & Upstream | **HTTP 502 Bad Gateway** | An upstream gateway or reverse proxy returned an invalid response. | Retry in a few moments. |
+| `ERROR: 100037` | HTTP & Upstream | **HTTP 503 Service Unavailable** | The remote server is temporarily overloaded or under maintenance. | Wait a short period and retry. |
+| `ERROR: 100038` | HTTP & Upstream | **HTTP 504 Gateway Timeout** | An upstream gateway timed out waiting for the origin server. | Retry later or switch to another mirror/indexer. |
+| `ERROR: 100039` | Network & Transport | **Connection Refused** | The target host actively refused the TCP connection. | Verify the service is running and the port is open. |
+| `ERROR: 100040` | Network & Transport | **Connection Reset by Peer** | The remote peer or a firewall abruptly reset the connection. | Retry the transfer or enable peer encryption. |
+| `ERROR: 100041` | Network & Transport | **Broken Pipe on Socket** | The network socket closed unexpectedly while writing data. | Retry the operation. |
+| `ERROR: 100042` | Network & Transport | **IPv6 Stack Unavailable** | IPv6 binding failed because the device or network lacks IPv6 routing. | Kyoko falls back to IPv4 automatically, or disable DHT over IPv6 in Settings. |
+| `ERROR: 100043` | Network & Transport | **Dual-Stack Socket Bind Failed** | Neither IPv6 dual-stack nor IPv4 listener socket could bind on the configured port. | Choose another BitTorrent port in Settings -> Network. |
+| `ERROR: 100044` | uTP Transport (BEP 29) | **uTP Socket Bind Failed** | Could not bind the UDP socket required for uTP (BEP 29) transport. | Change the BitTorrent port or disable uTP in Settings -> Network. |
+| `ERROR: 100045` | uTP Transport (BEP 29) | **uTP Blocked by Proxy or Anonymous Guard** | uTP (UDP) is automatically forced off while proxy, Tor, anonymous mode, or kill-switch is active. | This is an intentional leak guard; transfers continue over proxied TCP. |
+| `ERROR: 100046` | uTP Transport (BEP 29) | **uTP Handshake Timeout** | UDP-based uTP peer handshake timed out (often due to symmetric NAT or UDP blocking). | Kyoko will fall back to TCP peers automatically. |
+| `ERROR: 100047` | WebSeed (BEP 19) | **WebSeed Non-HTTPS URL Rejected** | WebSeed URLs must use https:// only; plaintext http:// WebSeeds are rejected. | Provide an https:// WebSeed URL. |
+| `ERROR: 100048` | WebSeed (BEP 19) | **WebSeed SSRF or Private IP Rejected** | WebSeed URL targeted a private, loopback, link-local, or internal host. | Use only public internet HTTPS URLs for WebSeeds. |
+| `ERROR: 100049` | WebSeed (BEP 19) | **WebSeed Embedded Credentials Rejected** | WebSeed URL contained embedded username/password credentials, which are stripped/blocked. | Remove user:pass@ from the WebSeed URL. |
+| `ERROR: 100050` | WebSeed (BEP 19) | **WebSeed Count or Length Limit Exceeded** | More than 8 WebSeed URLs or a URL longer than 1024 characters was supplied. | Keep at most 8 HTTPS WebSeed URLs under 1024 characters each. |
+| `ERROR: 100051` | WebSeed (BEP 19) | **WebSeed Server Unreachable** | The HTTPS WebSeed server could not be reached or returned an error. | Verify the WebSeed URL is publicly accessible and supports HTTP Range requests. |
+| `ERROR: 100052` | WebSeed (BEP 19) | **WebSeed Piece Hash Mismatch** | Data returned by a WebSeed failed SHA-1/SHA-256 piece verification and was discarded. | Verify the hosted file matches the exact torrent content. |
+| `ERROR: 100053` | NAT & Discovery | **UPnP Gateway Discovery Failed** | No UPnP Internet Gateway Device responded on the local network. | Enable UPnP on your router or manually forward your BitTorrent port. |
+| `ERROR: 100054` | NAT & Discovery | **UPnP Port Mapping Rejected** | The router refused the UPnP port forwarding lease request. | Try a different port (1024-65535) or configure manual port forwarding. |
+| `ERROR: 100055` | NAT & Discovery | **NAT-PMP Gateway Mapping Error** | NAT-PMP/PCP port mapping failed on the local router. | Disable NAT-PMP if unsupported by your router or use UPnP/manual forwarding. |
+| `ERROR: 100056` | NAT & Discovery | **DHT Bootstrap Failed** | Could not contact DHT bootstrap routers to populate the routing table. | Check UDP egress firewall rules or add trackers to your torrents. |
+| `ERROR: 100057` | NAT & Discovery | **DHT Disabled by Anonymous Mode** | DHT is disabled because Anonymous Mode with disable_dht_anon is active. | Expected in anonymous mode; rely on proxied trackers. |
+| `ERROR: 100058` | NAT & Discovery | **LPD Disabled by Anonymous Mode** | Local Peer Discovery is disabled while Anonymous Mode is active. | Expected in anonymous mode to prevent LAN broadcasts. |
+| `ERROR: 100059` | NAT & Discovery | **PEX Disabled on Private Torrent** | Peer Exchange (PEX) is disabled for torrents with the private flag set. | Expected per BEP 27; peers are discovered solely via the private tracker. |
+| `ERROR: 100060` | DNS & Privacy | **DNS-over-HTTPS (DoH) Resolver Failed** | The configured DNS-over-HTTPS resolver did not return a valid answer. | Check internet connectivity or temporarily toggle DoH in Settings. |
+| `ERROR: 100061` | SSRF & URL Security | **DNS Rebinding Attack Blocked** | A public hostname resolved to a private or loopback IP during connection verification. | Blocked automatically to protect local services. |
+| `ERROR: 100062` | Network & Transport | **Network Interface Bind Failed** | Could not bind transfers to the configured network interface (e.g., wg0/tun0). | Verify the VPN/network interface is up or clear net_interface for automatic selection. |
+| `ERROR: 100063` | Proxy & Privacy | **Proxy Authentication Required (HTTP 407)** | The configured proxy server requires authentication credentials. | Supply valid proxy credentials in Settings -> Privacy & Proxy. |
+| `ERROR: 100064` | Proxy & Privacy | **Proxy Remote-DNS Leak Guard Triggered** | Blocked a local DNS lookup while anonymous/proxy mode requires remote DNS (socks5h). | Use socks5h:// or socks4a:// so DNS resolves through the proxy. |
+| `ERROR: 100065` | Network & Transport | **Listening Port Already in Use** | Another process is already bound to the configured BitTorrent or Web UI port. | Stop the conflicting process or pick a different port in Settings. |
+
+## 200000–200099: Authentication, Pairing, LAN Access & Rate Limits
+
+| Code | Category | Title | Cause | Recommended Action |
+| :--- | :--- | :--- | :--- | :--- |
+| `ERROR: 200001` | Authentication & Access | **Unauthorized or Invalid Token** | The request lacked a valid session, master, or extension token. | Reload the Web UI or re-pair the browser extension. |
+| `ERROR: 200002` | Authentication & Access | **Brute-Force Lockout Active** | Repeated failed authentication attempts triggered a temporary lockout. | Wait for the cooldown timer to expire before retrying. |
+| `ERROR: 200003` | Authentication & Access | **Origin, CSRF, or Host Header Rejected** | Request Origin, Host, or CSRF header did not match Kyoko's allowed local/extension origins. | Access Kyoko via its official URL or add your extension ID to KYOKO_ALLOWED_EXTENSIONS. |
+| `ERROR: 200004` | Authentication & Access | **Extension Pairing or Handshake Failed** | The browser extension could not complete the cryptographic pairing handshake. | Confirm Kyoko is running locally and click Re-pair in the extension popup. |
+| `ERROR: 200005` | Authentication & Access | **Token Scope Violation (Master Required)** | A scoped extension token (kye_) attempted a master-only action (backup, reset, or wipe). | Perform administrative actions directly from the main Kyoko UI. |
+| `ERROR: 200010` | Rate Limits & Quotas | **Search Rate Limit Exceeded** | Too many search queries were issued within the per-minute rate window. | Wait briefly or adjust search_rate_limit in Settings. |
+| `ERROR: 200011` | Rate Limits & Quotas | **Daily Search Quota Exceeded** | The configured daily search request limit was reached. | Wait until midnight reset or raise the daily search quota in Settings. |
+| `ERROR: 200012` | Rate Limits & Quotas | **API Rate Limit Exceeded (HTTP 429)** | Too many API requests were sent within the active rate window. | Slow down automated polling or wait for the rate window to reset. |
+| `ERROR: 200013` | Rate Limits & Quotas | **Active Queue Limit Reached** | The maximum number of active/queued transfers (500) has been reached. | Remove completed or unneeded transfers before adding new ones. |
+| `ERROR: 200014` | Rate Limits & Quotas | **Batch Item Count Limit Exceeded** | A single batch exceeded the maximum of 200 items/files. | Split the batch into smaller groups of 200 or fewer. |
+| `ERROR: 200015` | Rate Limits & Quotas | **Payload or File Size Safety Limit Exceeded** | Input text, .torrent file (>64 MB), or upload batch (>2 GB) exceeded safety caps. | Use a local path for large files or reduce the payload size. |
+| `ERROR: 200016` | Authentication & Access | **Session Token Expired** | The current Web UI session token expired after server restart or rotation. | Refresh the page to obtain a fresh session token. |
+| `ERROR: 200017` | Authentication & Access | **Extension Token Revoked** | This browser extension token was revoked from Settings. | Re-pair the extension with the running Kyoko instance. |
+| `ERROR: 200018` | Authentication & Access | **Maximum Extension Tokens Reached** | The cap of 32 simultaneous paired extension tokens has been reached. | Revoke unused extension tokens in Settings before pairing a new browser. |
+| `ERROR: 200019` | Authentication & Access | **Missing X-Kyoko-Token Header** | An API request omitted the required authentication header. | Reload the page or ensure your client sends the X-Kyoko-Token header. |
+| `ERROR: 200020` | Authentication & Access | **Invalid Host Header Rejected** | HTTP Host header failed DNS-rebinding protection checks. | Connect using localhost, 127.0.0.1, or an explicitly configured LAN host. |
+| `ERROR: 200021` | LAN & Remote Access | **LAN Access Mode Disabled** | A non-loopback client attempted to connect while LAN access is disabled. | Enable LAN access in Settings -> Network if remote LAN control is desired. |
+| `ERROR: 200022` | LAN & Remote Access | **LAN Client IP Not in Allowlist** | The connecting LAN IP address is not permitted by lan_allowed_ips. | Add the client IP or CIDR range to lan_allowed_ips in Settings. |
+| `ERROR: 200023` | LAN & Remote Access | **LAN TLS Certificate Invalid or Missing** | LAN HTTPS mode could not load or validate its TLS certificate. | Regenerate the LAN TLS certificate or check file permissions. |
+| `ERROR: 200024` | LAN & Remote Access | **LAN TLS Private Key Unreadable** | The LAN HTTPS private key file could not be read or does not match the certificate. | Verify private key permissions (0600) and certificate pairing. |
+| `ERROR: 200025` | Authentication & Access | **Pairing Nonce Expired** | The one-time pairing challenge expired before confirmation. | Start a new pairing handshake. |
+| `ERROR: 200026` | Authentication & Access | **Pairing Signature Mismatch** | The pairing response did not match the expected challenge signature. | Retry pairing and ensure no third-party proxy modified headers. |
+| `ERROR: 200027` | Rate Limits & Quotas | **Daily API Request Quota Exceeded** | Total API requests for the current day reached the configured daily ceiling. | Wait for midnight reset or increase api_rate_limit. |
+| `ERROR: 200028` | Rate Limits & Quotas | **Burst Rate Limit Exceeded** | Short-interval burst traffic exceeded server protection thresholds. | Pause briefly and retry. |
+| `ERROR: 200029` | Rate Limits & Quotas | **Concurrent Upload Limit Exceeded** | Too many simultaneous file upload streams are active. | Wait for current uploads to finish before starting more. |
+| `ERROR: 200030` | Rate Limits & Quotas | **Concurrent Search Limit Exceeded** | Too many overlapping search queries are in flight. | Wait for the active search to complete. |
+| `ERROR: 200031` | Rate Limits & Quotas | **Daily Data Transfer Cap Reached** | Transfers paused automatically because daily_data_limit was reached. | Wait until midnight reset or raise/disable daily_data_limit in Settings. |
+| `ERROR: 200032` | Rate Limits & Quotas | **Maximum Storage Quota Reached** | Downloads paused because the configured max_storage_limit was reached. | Delete finished downloads or increase max_storage_limit in Settings. |
+| `ERROR: 200033` | Rate Limits & Quotas | **Invalid Bandwidth Limit Syntax** | A speed cap value could not be parsed (expected e.g. 0, 512K, 2M, 10MB/s). | Enter a valid speed limit or 0 for unlimited. |
+| `ERROR: 200034` | Rate Limits & Quotas | **Invalid Alt-Speed Schedule Window** | The alternative speed schedule start or end time is invalid. | Use valid 24-hour HH:MM times (e.g. 09:00 to 23:00). |
+| `ERROR: 200035` | External API Keys | **Invalid External API Key Format** | A configured third-party API key contained invalid characters or length. | Re-copy the API key without extra spaces or newlines. |
+| `ERROR: 200036` | External API Keys | **VirusTotal API Quota Exceeded** | The configured VirusTotal API key hit its lookup rate or daily quota. | Wait for quota reset or disable online hash reputation lookups. |
+| `ERROR: 200037` | External API Keys | **MalwareBazaar Authentication Failed** | MalwareBazaar rejected the configured API key. | Verify your MalwareBazaar Auth-Key in Settings -> Security. |
+| `ERROR: 200038` | Authentication & Access | **Colab Proxy Authentication Error** | Google Colab's proxy bridge rejected or dropped the authenticated session. | Re-open the Kyoko URL from your active Colab cell. |
+| `ERROR: 200039` | Authentication & Access | **Webhook Authentication Failed** | An outbound notification webhook rejected the configured secret/token. | Verify the webhook URL and secret token. |
+| `ERROR: 200040` | Authentication & Access | **Token Rotation Failed** | Could not persist newly rotated authentication tokens to disk. | Check write permissions in Kyoko's state directory. |
+| `ERROR: 200041` | Authentication & Access | **Read-Only Scope Violation** | A read-only token attempted a state-modifying endpoint. | Use an authenticated write-capable session. |
+| `ERROR: 200042` | Authentication & Access | **Malformed JSON Request Body** | The API request body was not valid UTF-8 JSON. | Verify client serialization and retry. |
+| `ERROR: 200043` | Rate Limits & Quotas | **JSON Nesting Depth Limit Exceeded** | Incoming JSON exceeded the maximum nesting depth of 20 levels. | Send a flat, well-formed JSON payload. |
+| `ERROR: 200044` | Rate Limits & Quotas | **JSON Node Count Limit Exceeded** | Incoming JSON exceeded the maximum node/container safety limit. | Split large requests into smaller paginated batches. |
+| `ERROR: 200045` | Rate Limits & Quotas | **HTTP Request Header Oversized** | HTTP request headers exceeded server size limits. | Clear stale cookies or shorten custom headers. |
+| `ERROR: 200046` | Authentication & Access | **HTTP Method Not Allowed (405)** | The endpoint does not accept this HTTP verb. | Use the documented HTTP method (GET/POST) for the endpoint. |
+
+## 300000–300099: Validation, Bencode, Storage, Security Shield & E2EE Vault
+
+| Code | Category | Title | Cause | Recommended Action |
+| :--- | :--- | :--- | :--- | :--- |
+| `ERROR: 300001` | Input Validation | **Missing Required Input or Target** | A required magnet URI, infohash, URL, or source path was empty. | Provide a valid magnet link, infohash, .torrent file, or path. |
+| `ERROR: 300002` | Input Validation | **Invalid Magnet URI or Infohash** | The provided magnet link or infohash is malformed or unsupported. | Verify it is a valid magnet:?xt=urn:btih:... URI, 40-char hex, 32-char Base32, or 64-char v2 hash. |
+| `ERROR: 300003` | Input Validation | **Invalid or Corrupt .torrent File** | The .torrent file could not be parsed or failed structural validation. | Re-download the .torrent file from a trusted source. |
+| `ERROR: 300004` | Input Validation | **Invalid Setting Value or Format** | A settings field contained an out-of-range or unrecognized value. | Enter a value within the documented range and save again. |
+| `ERROR: 300005` | Input Validation | **Invalid Category or Tag Name** | Category or tag name contained forbidden characters or exceeded length limits. | Use plain alphanumeric category names without path separators. |
+| `ERROR: 300010` | Storage & Filesystem | **Insufficient Disk Storage Space** | Free space on the target drive is below the torrent size plus safety reserve. | Free up disk space or choose another download directory. |
+| `ERROR: 300011` | Storage & Filesystem | **Configured Storage Limit Reached** | Transfers paused because downloads reached your configured storage limit. | Clear old transfers or raise max_storage_limit in Settings. |
+| `ERROR: 300012` | Storage & Filesystem | **Configured Daily Data Limit Reached** | Transfers paused because your daily data cap was reached. | Wait for the daily reset or adjust daily_data_limit in Settings. |
+| `ERROR: 300013` | Storage & Filesystem | **File or Directory Not Found** | The requested file, folder, or transfer payload no longer exists on disk. | Verify the file was not moved/deleted externally, or re-download it. |
+| `ERROR: 300014` | Storage & Filesystem | **Path Outside Allowed Workspace** | Path sandbox guard blocked access outside Kyoko's allowed download/upload roots. | Move or select files inside your configured download directory. |
+| `ERROR: 300015` | Storage & Filesystem | **File Rename or Write Permission Denied** | The OS denied write, rename, or delete permission on the target path. | Check folder permissions or grant storage access on Android. |
+| `ERROR: 300020` | Security Shield | **Malware or Suspicious File Flagged** | Kyoko Security Shield detected a dangerous executable, disguised file, or malware lure. | Inspect the flagged files carefully; delete the transfer unless you fully trust the source. |
+| `ERROR: 300021` | Security Shield | **Strict Protection Auto-Blocked Transfer** | Strict Security Shield mode automatically paused/blocked a transfer with risky files. | Review the file list or lower Security Shield to Normal only for trusted torrents. |
+| `ERROR: 300022` | Security Shield | **Blocked Opening Unsafe Executable** | Kyoko refused to directly launch an executable (.apk, .exe, .sh, .js, .html, .svg, etc.). | Open the file manually from your system file manager only if you have verified its safety. |
+| `ERROR: 300023` | Security Shield | **Path Traversal, Symlink, or Zip-Bomb Blocked** | A torrent, archive, or path contained a symlink, ../ traversal, or decompression bomb. | Blocked automatically to protect your filesystem; discard the untrusted file. |
+| `ERROR: 300024` | E2EE Vault | **Vault Decryption or Passphrase Failed** | The backup vault could not be decrypted (wrong passphrase, modified file, or bad header). | Double-check your passphrase and confirm the .enc.json file was not edited or truncated. |
+| `ERROR: 300025` | Input Validation | **Invalid Infohash Length** | Infohash was not 40 hex chars (v1), 32 Base32 chars (v1), or 64 hex chars (v2). | Copy the full infohash without truncation. |
+| `ERROR: 300026` | Input Validation | **Invalid Base32 Infohash Encoding** | A 32-character Base32 infohash contained characters outside A-Z and 2-7. | Verify the magnet link or Base32 hash characters. |
+| `ERROR: 300027` | Input Validation | **Invalid BitTorrent v2 Multihash** | A BitTorrent v2 magnet xt=urn:btmh: value did not start with 1220 + 64 hex chars. | Check the full v2 magnet link. |
+| `ERROR: 300028` | Input Validation | **Pure BitTorrent v2 Unsupported on Android Engine** | Android's embedded librqbit 9.x engine supports v1 and hybrid v1+v2 torrents, not pure v2-only torrents. | Use a v1 or hybrid torrent on Android, or download pure v2 torrents via Kyoko Web/Desktop (libtorrent 2.x). |
+| `ERROR: 300029` | Bencode & Integrity | **Invalid Torrent Bencode Syntax** | The .torrent file contains malformed bencode syntax. | Obtain an uncorrupted copy of the .torrent file. |
+| `ERROR: 300030` | Bencode & Integrity | **Non-Canonical Bencode Integer** | Strict bencode parser rejected leading zeros or -0 in torrent metadata. | Re-create or obtain a spec-compliant .torrent file. |
+| `ERROR: 300031` | Bencode & Integrity | **Unsorted or Duplicate Bencode Dictionary Keys** | The .torrent dictionary keys were not strictly sorted and unique (possible hash-smuggling attempt). | Reject untrusted .torrent files with malformed dictionaries. |
+| `ERROR: 300032` | Bencode & Integrity | **Bencode Nesting Depth Exceeded** | Torrent metadata exceeded maximum bencode recursion depth (64). | Discard the malformed or malicious .torrent file. |
+| `ERROR: 300033` | Bencode & Integrity | **Unexpected Trailing Bytes in Torrent File** | The .torrent file contained unparsed trailing data after the root dictionary. | Obtain a clean .torrent file. |
+| `ERROR: 300034` | Bencode & Integrity | **Metadata Cache Infohash Mismatch** | A cached .torrent fetched for a magnet link did not match the expected SHA-1 infohash. | Discarded automatically; Kyoko will fetch verified metadata from peers. |
+| `ERROR: 300035` | Path Security | **Null Byte in Path Rejected** | A filename or path contained an embedded null byte. | Sanitize the filename and retry. |
+| `ERROR: 300036` | Path Security | **Bidirectional Unicode Override Character Blocked** | A filename contained Unicode bidirectional override characters (extension spoofing risk). | Inspect the file carefully; Kyoko strips/blocks RTLO spoofing. |
+| `ERROR: 300037` | Path Security | **Windows Reserved Device Name Blocked** | A filename used a reserved OS device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9). | Rename the target to a standard filename. |
+| `ERROR: 300038` | Path Security | **Hidden Dotfile Access Blocked** | Kyoko blocks browsing or exposing hidden dotfiles inside workspace folders. | Select a non-hidden file or directory. |
+| `ERROR: 300039` | Path Security | **App State Directory Access Blocked** | Direct file operations on Kyoko's internal state/secrets directory are forbidden. | Choose a path inside your downloads or uploads folder. |
+| `ERROR: 300040` | Path Security | **Download Root Escape Attempt Blocked** | A resolved path pointed outside the configured download workspace. | Blocked automatically to prevent arbitrary file read/write. |
+| `ERROR: 300041` | Storage & Filesystem | **Read-Only Filesystem** | The target drive or SD card is mounted read-only. | Select a writable storage location in Settings. |
+| `ERROR: 300042` | Storage & Filesystem | **File Locked by Another Process** | Another application currently holds an exclusive lock on the file. | Close the other app using the file and retry. |
+| `ERROR: 300043` | Storage & Filesystem | **Disk I/O Read Error** | The storage medium returned a hardware or filesystem read error. | Check disk health (SMART) or SD card integrity. |
+| `ERROR: 300044` | Storage & Filesystem | **Disk I/O Write Error** | Writing downloaded piece data to disk failed. | Check free space, permissions, and drive health. |
+| `ERROR: 300045` | Storage & Filesystem | **File Pre-Allocation Failed** | The filesystem could not pre-allocate space for the torrent payload. | Switch file_allocation to trunc/sparse in Settings. |
+| `ERROR: 300046` | Storage & Filesystem | **Partial Payload File Missing on Disk** | Expected downloaded files were removed externally while the transfer was tracked. | Run Force Recheck or remove and re-add the transfer. |
+| `ERROR: 300047` | Security Shield | **Magic-Byte File Spoofing Detected** | File header magic bytes (e.g. MZ/ELF/DEX) did not match its benign-looking extension. | Do not open the file; delete the transfer. |
+| `ERROR: 300048` | Security Shield | **Disguised Nested Archive Detected** | Security Shield detected a polyglot or archive masquerading as a media/document file. | Inspect or delete the suspicious file. |
+| `ERROR: 300049` | Security Shield | **Double Extension Lure Blocked** | A filename used a deceptive double extension (e.g. movie.mp4.exe). | Delete the suspicious transfer. |
+| `ERROR: 300050` | Security Shield | **Script Payload Blocked** | Security Shield flagged an executable script file (.sh, .ps1, .bat, .vbs, .js). | Only allow if you explicitly expect and trust scripts in this torrent. |
+| `ERROR: 300051` | Security Shield | **Deep Content Scan Threat Detected** | Deep payload inspection detected high-risk executable or macro signatures. | Delete the transfer unless independently verified. |
+| `ERROR: 300052` | Security Shield | **Online Hash Reputation Match** | A file's SHA-256 matched a known malicious sample in online threat intelligence. | Remove the transfer and delete files immediately. |
+| `ERROR: 300053` | Security Shield | **Custom Blocked Extension Matched** | A file matched an extension listed in your custom blocked_extensions setting. | Remove the extension from Settings -> Security if you want to allow it. |
+| `ERROR: 300054` | E2EE Vault | **Unsupported Vault Format Version** | The backup file's format header is not a supported KYOKO-E2EE-VAULT version. | Use a matching Kyoko version to import this backup. |
+| `ERROR: 300055` | E2EE Vault | **Vault AAD File Context Mismatch** | Authenticated encryption AAD did not match the expected state file context (possible file swap). | Restore from an untampered backup. |
+| `ERROR: 300056` | E2EE Vault | **Vault KDF Parameters Out of Bounds** | Key derivation parameters in the vault header fell outside safe memory/iteration bounds. | Reject untrusted or hand-modified vault files. |
+| `ERROR: 300057` | E2EE Vault | **Vault SHA-512 Integrity Check Failed** | The vault's integrity digest did not match its contents. | The backup file is corrupted or tampered; restore an earlier copy. |
+| `ERROR: 300058` | E2EE Vault | **Vault File Truncated or Corrupt** | The encrypted vault file ended unexpectedly or is invalid JSON. | Re-export the backup or restore a complete copy. |
+| `ERROR: 300059` | E2EE Vault | **Vault Key Derivation Failed** | Could not derive the vault encryption key (low memory or crypto backend error). | Close memory-heavy apps and retry. |
+| `ERROR: 300060` | Input Validation | **Empty Batch After Filtering** | All submitted tokens were invalid or duplicates. | Check your input format and try again. |
+
+## 400000–400099: Engine, Transfers, Magnets, Trackers, ZIP, WebRTC, Search & RSS
+
+| Code | Category | Title | Cause | Recommended Action |
+| :--- | :--- | :--- | :--- | :--- |
+| `ERROR: 400001` | Engine & Queue | **Engine Initializing or Not Ready** | The torrent engine is still starting up or restarting after a settings change. | Wait a few seconds and retry. |
+| `ERROR: 400002` | Engine & Queue | **Transfer or Handle Not Found** | The referenced transfer ID no longer exists in the active engine session. | Refresh the queue list. |
+| `ERROR: 400003` | Engine & Queue | **Transfer State Transition Failed** | The requested pause, resume, recheck, or force-start action is invalid for the current transfer state. | Check whether the transfer is already completed, paused, or blocked by battery/malware guards. |
+| `ERROR: 400004` | Engine & Queue | **Torrent Creation or Publish Failed** | Building or registering a new .torrent package failed. | Verify the source path exists, is readable, and contains at least one file. |
+| `ERROR: 400005` | Trackers & Swarms | **Tracker Announce or Reannounce Error** | Communicating with one or more BitTorrent trackers failed. | Check tracker URLs, internet connectivity, or add additional healthy trackers. |
+| `ERROR: 400006` | Archives & ZIP | **ZIP Packaging Error** | Creating a downloadable ZIP archive of transfer files failed. | Check available temporary disk space and file readability. |
+| `ERROR: 400007` | Archives & ZIP | **ZIP File Count Limit Exceeded** | More than 10,000 files were selected for a single ZIP archive. | Select fewer files or copy the folder directly. |
+| `ERROR: 400008` | WebRTC & Hybrid | **WebRTC / WebTorrent Engine Error** | The browser WebRTC engine encountered an error or is blocking local-only operations. | Switch Engine Mode to Auto or Normal in Settings for full TCP/UDP BitTorrent support. |
+| `ERROR: 400009` | Search & RSS | **Custom Search Indexer or RSS Error** | A custom search indexer or RSS feed URL/regex filter failed validation or parsing. | Check the indexer/RSS URL and regex syntax in Settings. |
+| `ERROR: 400010` | Platform & Intents | **No App Available to Open File** | No installed Android/desktop application is registered for this file MIME type. | Install a compatible viewer/player or open the file from your file manager. |
+| `ERROR: 400011` | Engine & Queue | **Google Drive Sync Error** | Uploading completed files to Google Drive failed or Drive is not mounted. | Mount Google Drive in Colab and verify available Drive quota. |
+| `ERROR: 400012` | Magnets & Metadata | **Magnet Metadata Fetch Timed Out** | No reachable seeder or peer delivered the torrent's .torrent metadata within 45 seconds. | Verify the seeder is online and reachable (public IP/UPnP/uTP/WebSeed), or share the .torrent file directly. |
+| `ERROR: 400013` | Magnets & Metadata | **No Peers Found for Swarm** | Neither DHT nor configured trackers returned active peers for this infohash. | Wait for peers to come online, add public trackers, or use a WebSeed. |
+| `ERROR: 400014` | Trackers & Swarms | **Tracker Returned Failure Reason** | The tracker explicitly rejected the announce (e.g. unregistered torrent or invalid passkey). | Check private tracker credentials or torrent registration status. |
+| `ERROR: 400015` | Trackers & Swarms | **All Trackers Unreachable** | Every tracker tier in the torrent failed to respond. | Verify internet/proxy connectivity or enable DHT for public torrents. |
+| `ERROR: 400016` | Trackers & Swarms | **Peer Protocol Handshake Failed** | Connected peer sent an invalid BitTorrent handshake or mismatched infohash. | Normal for stale peer entries; Kyoko disconnects and tries other peers. |
+| `ERROR: 400017` | Trackers & Swarms | **Peer Encryption Requirement Mismatch** | Peer was dropped because require_crypto is enabled and the peer refused encrypted handshake. | Disable require_crypto only if connecting to legacy peers that do not support MSE/PE. |
+| `ERROR: 400018` | Engine & Queue | **Duplicate Transfer Already in Queue** | A transfer with the same infohash is already active or queued. | Check your existing queue instead of adding a duplicate. |
+| `ERROR: 400019` | Engine & Queue | **Duplicate Transfer Already on Disk** | Smart deduplication skipped this item because its files already exist on disk. | Disable dedupe_downloads in Settings if you intentionally want a second copy. |
+| `ERROR: 400020` | Engine & Queue | **Piece Hash Verification Failed** | One or more downloaded pieces failed cryptographic hash verification. | Kyoko automatically re-downloads corrupted pieces; run Force Recheck if persistent. |
+| `ERROR: 400021` | Engine & Queue | **Force Recheck Failed** | Could not verify existing files on disk against piece hashes. | Verify the download folder is mounted and readable. |
+| `ERROR: 400022` | Engine & Queue | **Invalid File Selection Index** | One or more requested 1-based file indices are out of range for this torrent. | Refresh the torrent details drawer and re-select files. |
+| `ERROR: 400023` | Engine & Queue | **Empty File Selection Rejected** | At least one file must remain selected in a torrent. | Select one or more files or pause/remove the transfer instead. |
+| `ERROR: 400024` | Engine & Queue | **Sequential Mode Unsupported by Backend** | The active backend does not support dynamic sequential toggle on this transfer. | Use libtorrent or librqbit for sequential streaming. |
+| `ERROR: 400025` | Engine & Queue | **Super-Seeding Unsupported by Backend** | Super-seeding is only available on the libtorrent backend. | Switch Engine Backend to libtorrent in Settings. |
+| `ERROR: 400026` | Engine & Queue | **Engine Session Restart Failed** | Restarting the BitTorrent session after a settings change failed. | Check port conflicts and proxy syntax in Settings. |
+| `ERROR: 400027` | Engine & Queue | **Engine Shutdown Timed Out** | The engine did not finish flushing state within the shutdown grace window. | Verify disk responsiveness; fastresume will re-verify on next launch. |
+| `ERROR: 400028` | Engine & Queue | **libtorrent Session Initialization Failed** | python-libtorrent failed to initialize or is not installed. | Install python-libtorrent or switch Engine Backend to aria2. |
+| `ERROR: 400029` | Engine & Queue | **aria2 RPC Call Error** | The aria2 JSON-RPC server returned an error response. | Check aria2 logs or restart the engine. |
+| `ERROR: 400030` | Engine & Queue | **aria2 Process Exited Unexpectedly** | The background aria2c daemon terminated unexpectedly. | Restart Kyoko or inspect disk/memory limits. |
+| `ERROR: 400031` | Engine & Queue | **librqbit Session Initialization Failed** | Android's embedded librqbit session failed to start. | Check download directory permissions and BitTorrent port settings. |
+| `ERROR: 400032` | Engine & Queue | **Fastresume State Corrupt** | Saved fastresume metadata could not be loaded. | Kyoko will re-verify existing files automatically. |
+| `ERROR: 400033` | Engine & Queue | **Queue State File Corrupt** | Persisted queue or settings JSON was corrupted and backed up. | Kyoko reset to safe defaults and saved a .corrupt backup file. |
+| `ERROR: 400034` | Engine & Queue | **Queue Restore Partial Failure** | One or more persisted transfers could not be restored on startup. | Check Library to re-add any missing items. |
+| `ERROR: 400035` | Archives & ZIP | **ZIP Archiving Cancelled** | ZIP creation was cancelled by the user before completion. | Start archiving again if you still need the ZIP file. |
+| `ERROR: 400036` | Archives & ZIP | **ZIP Decompression Bomb Blocked** | A compressed payload exceeded safe decompressed size ratios. | Blocked automatically to prevent memory/disk exhaustion. |
+| `ERROR: 400037` | Archives & ZIP | **ZIP Total Size Cap Exceeded** | Selected files exceeded the 64 GB single-ZIP archive limit. | Download files individually or split into smaller selections. |
+| `ERROR: 400038` | Archives & ZIP | **ZIP Archive Write Failed** | Could not write the temporary ZIP archive to disk. | Verify free disk space in Kyoko's working directory. |
+| `ERROR: 400039` | Cloud & Colab | **Google Drive Not Mounted** | Google Drive sync was requested, but /content/drive is not mounted. | Mount Google Drive in your Colab notebook first. |
+| `ERROR: 400040` | Cloud & Colab | **Google Drive Upload Cancelled** | The in-progress Google Drive copy was cancelled by the user. | Restart Drive sync from the transfer menu if needed. |
+| `ERROR: 400041` | Cloud & Colab | **Google Drive Storage Quota Exceeded** | Google Drive does not have enough free space for the selected files. | Free space in Google Drive or sync individual smaller files. |
+| `ERROR: 400042` | WebRTC & Hybrid | **WebRTC Tracker Disconnected** | Could not connect to a WSS WebTorrent tracker. | Check internet access or switch to Auto/Normal engine mode. |
+| `ERROR: 400043` | WebRTC & Hybrid | **WebRTC Peer Connection Failed** | Browser WebRTC ICE negotiation failed (often strict corporate NAT/firewall). | Use the Normal local engine for standard TCP/uTP peers. |
+| `ERROR: 400044` | WebRTC & Hybrid | **WebRTC Mode Blocks Local-Only Setting** | This action or setting requires the local engine and is paused in WebRTC-only mode. | Switch Engine Mode to Auto or Normal. |
+| `ERROR: 400045` | Search & RSS | **Search Query Empty or Too Long** | Search query was blank or exceeded the 200-character safety cap. | Enter a concise search term under 200 characters. |
+| `ERROR: 400046` | Search & RSS | **Search Indexer Timed Out** | One or more torrent search indexers timed out. | Retry or select a faster indexer source. |
+| `ERROR: 400047` | Search & RSS | **Search Indexer Parse Error** | An indexer returned HTML/JSON that could not be parsed. | The remote indexer may have changed format or presented a CAPTCHA. |
+| `ERROR: 400048` | Search & RSS | **RSS Feed Parse Error** | The RSS/Atom feed XML was malformed or unreadable. | Verify the feed URL returns valid RSS/Atom XML. |
+| `ERROR: 400049` | Search & RSS | **RSS Feed Count Limit Exceeded** | Maximum configured RSS feed limit (200) was reached. | Remove unused RSS feeds before adding new ones. |
+| `ERROR: 400050` | Search & RSS | **RSS Feed Poll Failed** | Scheduled polling of an RSS feed failed. | Check network/proxy access and feed availability. |
+| `ERROR: 400051` | Search & RSS | **Invalid Search Regular Expression** | A regex search or RSS filter pattern failed to compile or exceeded length limits. | Fix the regex syntax or disable regex mode. |
+| `ERROR: 400052` | Engine & Queue | **No Source URI Available to Resume** | The transfer has neither an active handle nor a saved magnet/torrent source. | Re-add the original magnet link or .torrent file. |
+
+## 500000–500099: Updater, Integrity, Signatures, Platform & Power
+
+| Code | Category | Title | Cause | Recommended Action |
+| :--- | :--- | :--- | :--- | :--- |
+| `ERROR: 500001` | Updater & Integrity | **Untrusted Update URL Blocked** | Update downloader refused a URL outside the official GitHub Releases origin. | Only install updates from the official ixmuted/kyoko repository. |
+| `ERROR: 500002` | Updater & Integrity | **Missing SHA-256 Update Checksum** | Release metadata did not include a verifiable SHA-256 checksum. | Wait for the release checksums asset to finish publishing, then retry. |
+| `ERROR: 500003` | Updater & Integrity | **Update SHA-256 Checksum Mismatch** | Downloaded update artifact failed SHA-256 integrity verification. | Aborted automatically; retry download or verify manually on GitHub. |
+| `ERROR: 500004` | Updater & Integrity | **Overlay Manifest Verification Failed** | Web/Desktop overlay update manifest was missing, invalid, or failed verification. | Re-download the full release package from GitHub Releases. |
+| `ERROR: 500005` | Updater & Integrity | **In-App Updates Disabled in Environment** | Self-updates are disabled automatically in ephemeral environments like Google Colab. | Re-run the setup cell in a fresh notebook to pull the latest release. |
+| `ERROR: 500006` | Power & Battery | **Low-Battery Auto-Pause Active** | Transfers paused automatically because unplugged battery fell below min_battery_percent. | Plug in a charger, confirm override, or adjust min_battery_percent in Settings. |
+| `ERROR: 500007` | Updater & Integrity | **APK Signature Verification Failed** | Downloaded APK signing certificate did not match the installed Kyoko release key. | Installation refused; download only official signed releases. |
+| `ERROR: 500008` | Updater & Integrity | **APK Tamper Guard Alert** | Runtime integrity check detected unexpected APK modification. | Reinstall Kyoko from the official GitHub Releases page. |
+| `ERROR: 500009` | Updater & Integrity | **Release Metadata Unavailable** | Could not fetch the latest release metadata from GitHub. | Check internet connection and retry later. |
+| `ERROR: 500010` | Updater & Integrity | **GitHub API Rate Limit Reached** | Unauthenticated GitHub API requests hit the hourly rate limit. | Wait up to 60 minutes before checking for updates again. |
+| `ERROR: 500011` | Updater & Integrity | **Update Download Interrupted** | The update file download was interrupted before completion. | Retry the update on a stable connection. |
+| `ERROR: 500012` | Updater & Integrity | **Update Archive Corrupt** | The downloaded update ZIP archive could not be extracted. | Retry the update download. |
+| `ERROR: 500013` | Updater & Integrity | **Overlay Manifest Missing** | The update package did not include overlay_manifest.json. | Download a complete official release package. |
+| `ERROR: 500014` | Updater & Integrity | **Overlay Path Escape Blocked** | An entry in the update archive attempted to write outside the install directory. | Aborted automatically; report the compromised package. |
+| `ERROR: 500015` | Updater & Integrity | **Update Rollback Failed** | Could not restore previous files after an interrupted update. | Re-extract the latest official Kyoko release over your install folder. |
+| `ERROR: 500016` | Android Platform | **Android Storage Permission Denied** | Kyoko does not have Android storage permission for the selected directory. | Grant storage permission in Android App Settings or pick a SAF folder. |
+| `ERROR: 500017` | Android Platform | **Android Notification Permission Denied** | Android notification permission was denied. | Enable notifications in Android Settings for background transfer alerts. |
+| `ERROR: 500018` | Android Platform | **Foreground Service Restricted by OS** | Android prevented starting the background transfer foreground service. | Exempt Kyoko from strict battery restrictions in Android Settings. |
+| `ERROR: 500019` | Power & Battery | **Battery Saver Throttle Active** | Transfer speeds and peer caps are throttled while Battery Saver is enabled. | Disable battery_saver_throttle in Settings if full speed is needed. |
+| `ERROR: 500020` | Power & Battery | **Metered Network Throttle Active** | Transfers are throttled on metered cellular/hotspot connections. | Connect to Wi-Fi or disable metered_throttle in Settings. |
+| `ERROR: 500021` | Power & Battery | **Thermal Throttling Active** | Device temperature triggered automatic transfer throttling. | Let the device cool down; speeds will recover automatically. |
+| `ERROR: 500022` | System & Runtime | **Low Memory Condition** | Available system RAM is critically low. | Reduce max_parallel or disk_cache_mb in Settings. |
+| `ERROR: 500023` | Android Platform | **UniFFI Native Bridge Error** | The Android Kotlin-to-Rust native engine bridge encountered an error. | Reinstall the APK matching your device CPU ABI (arm64-v8a/armeabi-v7a/x86_64). |
+| `ERROR: 500024` | System & Runtime | **Background Worker Cancelled** | A background I/O or hashing task was cancelled. | Retry the operation if it was not cancelled intentionally. |
+| `ERROR: 500025` | UI & Platform | **Clipboard Access Unavailable** | Browser or OS blocked clipboard write access (often non-HTTPS context). | Copy the text manually from the details view. |
+| `ERROR: 500026` | UI & Platform | **QR Code Generation Failed** | The magnet URI was too long to encode into a scannable QR code. | Copy the magnet URI or infohash instead. |
+| `ERROR: 500027` | Android Platform | **Share Intent Unreadable** | Android Share sheet passed a URI or text that Kyoko could not read. | Save the .torrent file locally and import it via the + button. |
+| `ERROR: 500028` | Android Platform | **Content URI Unreadable** | Could not open the Android content:// stream for the selected file. | Re-select the file using the system document picker. |
+| `ERROR: 500029` | Android Platform | **SAF Directory Permission Lost** | Android revoked persisted Storage Access Framework permission for the folder. | Re-select your download folder in Settings -> Storage. |
+| `ERROR: 500030` | Desktop Platform | **Desktop File Picker Unavailable** | No native OS file picker is available in this headless/server environment. | Enter the path manually or drop files into the browser. |
+| `ERROR: 500031` | Desktop Platform | **System Browser Open Failed** | Could not launch the system web browser automatically. | Open the printed local URL manually in your browser. |
+| `ERROR: 500032` | Desktop Platform | **Reveal in Folder Failed** | Could not launch the OS file manager for the target directory. | Navigate to the shown download path manually. |
+| `ERROR: 500033` | System & Runtime | **State Lock Acquisition Timeout** | Internal state lock timed out under heavy concurrent load. | Retry the action or restart Kyoko. |
+| `ERROR: 500034` | System & Runtime | **System Clock Skew Detected** | Device clock appears severely skewed, affecting TLS and token expiry checks. | Enable automatic date & time sync in OS settings. |
+
+## 600000–600099: Publish, Torrent Creation, Seeding, Uploads & Media
+
+| Code | Category | Title | Cause | Recommended Action |
+| :--- | :--- | :--- | :--- | :--- |
+| `ERROR: 600001` | Publish & Create | **Publish Source Path Not Found** | The selected source file or folder for torrent creation no longer exists. | Re-select the file or folder and try again. |
+| `ERROR: 600002` | Publish & Create | **Publish Refused Symbolic Link** | Kyoko refuses to package symbolic links into torrents for security. | Select the real target file or folder instead of a symlink. |
+| `ERROR: 600003` | Publish & Create | **Publish Source Directory Is Empty** | The selected folder contains zero readable files. | Add at least one non-empty file to the folder before creating a torrent. |
+| `ERROR: 600004` | Publish & Create | **Invalid Piece Size Selected** | Piece length must be 0 (Auto) or a power of two between 16 KiB and 64 MiB. | Select Automatic or a standard piece size preset. |
+| `ERROR: 600005` | Publish & Create | **Piece Hashing Failed** | Reading file bytes while computing SHA-1 piece hashes failed. | Ensure the source files are not modified or unplugged during hashing. |
+| `ERROR: 600006` | Publish & Create | **Piece Hashing Cancelled** | Torrent creation was cancelled while hashing pieces. | Start torrent creation again when ready. |
+| `ERROR: 600007` | Publish & Create | **Torrent Bencode Serialization Failed** | Failed to encode the generated torrent dictionary. | Check custom metadata fields for invalid characters. |
+| `ERROR: 600008` | Publish & Create | **Writing Output .torrent File Failed** | Could not write the generated .torrent file to the created-torrents directory. | Verify free disk space and write permissions. |
+| `ERROR: 600009` | Publish & Create | **Invalid Custom Torrent Name** | Custom torrent name contained forbidden path separators or control characters. | Use a plain folder name without /, \, or control characters. |
+| `ERROR: 600010` | Publish & Create | **No Valid Trackers Supplied** | All supplied tracker URLs were invalid or blocked by SSRF rules. | Select a tracker preset (Public/WSS/Hybrid) or enter valid tracker URLs. |
+| `ERROR: 600011` | Publish & Create | **Invalid Tracker URL Filtered** | A tracker URL used an unsupported scheme or targeted a private/local IP. | Use public http://, https://, udp://, ws://, or wss:// tracker URLs. |
+| `ERROR: 600012` | Publish & Create | **Invalid WebSeed URL Filtered** | A WebSeed URL was not a valid public HTTPS URL. | Use public https:// WebSeed URLs without embedded credentials. |
+| `ERROR: 600013` | Publish & Upload | **Invalid Upload Batch ID** | The streamed upload batch identifier failed format validation. | Retry the upload from the Publish page. |
+| `ERROR: 600014` | Publish & Upload | **Upload Staging Batch Expired** | The staged upload batch exceeded the 6-hour staging TTL. | Re-select and upload the files again. |
+| `ERROR: 600015` | Publish & Upload | **Upload Batch Missing Files** | No staged files were found for the submitted upload batch ID. | Re-select files and wait for upload to complete before clicking Create. |
+| `ERROR: 600016` | Publish & Upload | **Upload Chunk Write Failed** | Server failed to write an uploaded file chunk to staging storage. | Check available disk space on the server host. |
+| `ERROR: 600017` | Publish & Upload | **Upload Stream Interrupted or Timed Out** | The browser-to-server file upload stream timed out or disconnected. | Retry on a steadier connection, or use a local machine path for very large files. |
+| `ERROR: 600018` | Publish & Upload | **Upload Batch Exceeds 2 GB Limit** | Browser streamed uploads are capped at 2 GB per batch. | Use the 'Or use a path on this machine' option for files larger than 2 GB. |
+| `ERROR: 600019` | Publish & Upload | **Upload Batch Exceeds 200 Files Limit** | Browser streamed uploads are capped at 200 files per batch. | Use a local folder path for directories with more than 200 files. |
+| `ERROR: 600020` | Publish & Seeding | **Published Torrent Record Not Found** | The referenced published torrent entry no longer exists. | Refresh the Published list. |
+| `ERROR: 600021` | Publish & Seeding | **Rename Published Torrent Failed** | Could not rename the published torrent record. | Ensure the new name is non-empty and under 180 characters. |
+| `ERROR: 600022` | Publish & Seeding | **Delete Published Torrent Failed** | Could not remove the published torrent entry or its .torrent file. | Stop active seeding first and verify file permissions. |
+| `ERROR: 600023` | Publish & Seeding | **Start Seeding Failed** | Could not attach the published torrent to the engine for seeding. | Verify the original source files still exist at their saved path. |
+| `ERROR: 600024` | Publish & Seeding | **Stop Seeding Failed** | Could not stop the active seeding handle. | Refresh the queue and try stopping again. |
+| `ERROR: 600025` | Publish & Seeding | **Seed Source Files Missing on Disk** | The original files used to publish this torrent were moved or deleted. | Restore the files to their original path to resume seeding. |
+| `ERROR: 600026` | Publish & Seeding | **Seed Auto-Stop Timer Expired** | Seeding stopped automatically because the configured seed_time duration elapsed. | Restart seeding manually or raise seed_time in Settings. |
+| `ERROR: 600027` | Publish & Seeding | **Seed Ratio Target Reached** | Seeding stopped automatically after reaching the configured seed_ratio. | Raise or disable seed_ratio in Settings to seed longer. |
+| `ERROR: 600028` | Publish & Seeding | **Private Torrent Requires Tracker URL** | A private torrent (BEP 27) disables DHT/PEX and needs at least one tracker. | Add a private tracker announce URL before publishing. |
+| `ERROR: 600029` | Media & Files | **Media Preview Format Unsupported** | The browser or device cannot natively preview this media codec/container. | Download or open the file in an external media player. |
+| `ERROR: 600030` | Media & Files | **Invalid Media Stream Byte Range** | The media player requested a byte range beyond the file size. | Reload the media player or wait for the file to finish downloading. |
+| `ERROR: 600031` | Media & Files | **External File Deletion Failed** | Deleting downloaded payload files from external storage failed. | Check OS permissions and remove any leftover files via your file manager. |
+
+## 900000–900099: General Fallback
+
+| Code | Category | Title | Cause | Recommended Action |
+| :--- | :--- | :--- | :--- | :--- |
+| `ERROR: 900000` | General | **Unclassified or Unexpected Error** | An unexpected error occurred that did not match a specific diagnostic rule. | Inspect the accompanying message and sanitized logs, then report the issue with ERROR: 900000. |
+
+## Reporting an Issue
+
+When reporting an issue on GitHub, include:
+
+1. The exact `ERROR: NNNNNN` code displayed in the toast banner.
+2. Your platform (Android, Web/Desktop, or Browser Extension) and Kyoko version.
+3. Sanitized diagnostic logs (never include unredacted proxy credentials, passphrases, or API tokens).

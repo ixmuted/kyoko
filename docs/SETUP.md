@@ -460,7 +460,7 @@ The Manifest V3 extension forwards `magnet:` and `.torrent` links to your local 
 
 1. Confirm Kyoko is running locally (`curl -s http://127.0.0.1:6888/health`).
 2. Test right-clicking a `magnet:` link and selecting send to Kyoko.
-3. If you see `KY-2001` or `KY-2004`, re-pair the extension; if you see `KY-2003`, confirm `KYOKO_ALLOWED_EXTENSIONS` (if set) includes your extension ID.
+3. If you see `ERROR: 200001` or `ERROR: 200004`, re-pair the extension; if you see `ERROR: 200003`, confirm `KYOKO_ALLOWED_EXTENSIONS` (if set) includes your extension ID.
 
 ---
 
@@ -489,7 +489,7 @@ drive.mount('/content/drive')
 Notes for Colab:
 - Default `KYOKO_WORK_DIR` is `/content/kyoko_downloads`.
 - Turn on **Settings → Downloads → Auto-export to Drive** (`auto_drive`) to copy completed files into your mounted Google Drive automatically.
-- In-app self-updates are intentionally disabled on Colab (`KY-5005`).
+- In-app self-updates are intentionally disabled on Colab (`ERROR: 500005`).
 - Because Colab VMs reset when disconnected, export an encrypted backup vault (`kyoko-backup.enc.json`) before closing a long session.
 
 ---
@@ -628,7 +628,7 @@ tmux new -s kyoko 'cd ~/kyoko && .venv/bin/python main.py --daemon --port 6888 -
    - macOS: `ifconfig` (often `utun*`)
    - Windows: `Get-NetAdapter`
 3. Set `net_interface` to that interface name under **Settings → Network** (Advanced mode).
-4. Note: if using a system VPN without a SOCKS5/HTTP proxy URL, do not enable `privacy_kill_switch` unless your VPN provides a proxy URL too (otherwise `KY-1020` pauses unproxied transfers).
+4. Note: if using a system VPN without a SOCKS5/HTTP proxy URL, do not enable `privacy_kill_switch` unless your VPN provides a proxy URL too (otherwise `ERROR: 100020` pauses unproxied transfers).
 
 ---
 
@@ -697,15 +697,15 @@ Stop Kyoko on both machines, then copy `KYOKO_STATE_DIR` — note that Windows D
 - **Downloads pause when screen locks:** Disable battery optimization for Kyoko and keep notifications enabled for the foreground service.
 - **Cannot install `Kyoko.apk` over `Kyoko.Debug.apk`:** They use different signing keys. Export an encrypted backup vault, uninstall the old build, install the new build, and restore your vault.
 - **SAF backup says file exceeds 1 MB:** Confirm you selected a real `kyoko-backup.enc.json` file.
-- **Cannot open downloaded `.apk` or `.exe`:** Blocked intentionally by Kyoko's executable guard (`KY-3022`).
+- **Cannot open downloaded `.apk` or `.exe`:** Blocked intentionally by Kyoko's executable guard (`ERROR: 300022`).
 
 ### Transfer, search, and backup issues
 
 - **0 peers / stuck fetching metadata:** Check DHT/PEX/trackers, test **Force reannounce**, or confirm `bt_port` (`6881`) is open.
-- **Custom indexer blocked (`KY-1010` / `KY-1011`):** Enable `allow_lan_indexers` or `allow_loopback_indexers` only for trusted self-hosted indexers.
-- **Vault fails to restore (`KY-3024`):** Check passphrase spelling, file integrity, and `format: "KYOKO-E2EE-VAULT-1"`.
+- **Custom indexer blocked (`ERROR: 100010` / `ERROR: 100011`):** Enable `allow_lan_indexers` or `allow_loopback_indexers` only for trusted self-hosted indexers.
+- **Vault fails to restore (`ERROR: 300024`):** Check passphrase spelling, file integrity, and `format: "KYOKO-E2EE-VAULT-1"`.
 
-For every `KY-xxxx` code and step-by-step recovery playbooks, see [docs/ERROR_CODES.md](ERROR_CODES.md).
+For every `ERROR: NNNNNN` code and step-by-step recovery playbooks, see [docs/ERROR_CODES.md](ERROR_CODES.md).
 
 ---
 
@@ -1008,5 +1008,5 @@ Each asset on GitHub Releases exposes its SHA-256 digest directly on the release
 
 - Features and settings: [docs/GUIDE.md](GUIDE.md)
 - Privacy, encryption, and security model: [docs/PRIVACY.md](PRIVACY.md)
-- Error codes (`KY-xxxx`): [docs/ERROR_CODES.md](ERROR_CODES.md)
+- Error codes (`ERROR: NNNNNN`): [docs/ERROR_CODES.md](ERROR_CODES.md)
 - Source code and issue tracker: [github.com/ixmuted/kyoko](https://github.com/ixmuted/kyoko)

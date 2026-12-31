@@ -43,10 +43,12 @@ def render_upload_body(trackers, search_box_fn, pager_fn):
       <div class="form-hint">Use a path for files larger than the browser limit.</div>
     </div>
 
-    <div class="field" id="tnameField">
-      <label for="tname">Torrent Name</label>
-      <input id="tname" class="input" maxlength="120" placeholder="Torrent Name">
-    </div>
+    <div class="adv-anim-wrap" id="tnameWrap" data-open="false"><div class="adv-anim-inner">
+      <div class="field" id="tnameField" style="margin-top:2px">
+        <label for="tname">Torrent name (optional)</label>
+        <input id="tname" class="input" maxlength="120" placeholder="Defaults to folder name" autocomplete="off">
+      </div>
+    </div></div>
 
     <div class="accordion">
       <button type="button" class="accordion-head" id="advToggle" aria-expanded="false" aria-controls="advAccordion">
@@ -83,6 +85,11 @@ def render_upload_body(trackers, search_box_fn, pager_fn):
             </div>
           </div>
           <textarea id="trackers" class="input mono" rows="4">{html_lib.escape(trackers)}</textarea>
+        </div>
+        <div class="field">
+          <label for="webseeds">WebSeed URLs (HTTPS only, optional)</label>
+          <textarea id="webseeds" class="input mono" rows="2" placeholder="https://cdn.example.com/files/"></textarea>
+          <div class="form-hint">Public HTTPS URLs only (max 8). HTTP, credentials, and private/LAN targets are blocked.</div>
         </div>
         <div class="field">
           <label for="comment">Comment</label>
@@ -178,24 +185,54 @@ UPLOAD_JS = r"""
     return picked.reduce(function (acc, f) { return acc + Number(f.size || 0); }, 0);
   }
 
+  function isFolderSelection() {
+    if (picked.length > 1) return true;
+    if (picked.length === 1) {
+      var rel = String(picked[0].webkitRelativePath || '');
+      return rel.indexOf('/') !== -1;
+    }
+    var p = el('path') ? el('path').value.trim() : '';
+    if (!p) return false;
+    var base = p.replace(/[\/]+$/, '').split(/[\/]/).pop() || '';
+    return base.indexOf('.') === -1 || p.endsWith('/') || p.endsWith('\\');
+  }
+
+  function syncTorrentNameVisibility() {
+    var wrap = el('tnameWrap'), tn = el('tname');
+    var show = isFolderSelection();
+    if (wrap) {
+      wrap.setAttribute('data-open', show ? 'true' : 'false');
+      wrap.classList.toggle('is-open', show);
+    }
+    if (!show && tn) tn.value = '';
+  }
+
+  if (el('tname')) {
+    el('tname').addEventListener('input', function (e) {
+      var clean = String(e.target.value || '').replace(/[\/\x00-\x1f\x7f]/g, '').slice(0, 120);
+      if (clean !== e.target.value) e.target.value = clean;
+    });
+  }
+  if (el('path')) {
+    el('path').addEventListener('input', syncTorrentNameVisibility);
+  }
+
   function renderPicked() {
-    var box = el('picked'), tot = totalPickedBytes(), bm = el('batchMeta'), tn = el('tname');
+    var box = el('picked'), tot = totalPickedBytes(), bm = el('batchMeta');
     if (bm) {
       bm.hidden = !picked.length;
       bm.textContent = picked.length ? ('· ' + picked.length + (picked.length === 1 ? ' file (' : ' files (') + fmtBytes(tot) + ' / 2 GB)') : '';
     }
     box.innerHTML = picked.map(function (f, i) {
       var raw = f.webkitRelativePath || f.name || '';
-      var nmCell = i === 0
-        ? '<input type="text" class="up-inline-name" id="upInlineName" maxlength="120" value="' + esc((tn && tn.value.trim()) || raw) + '" placeholder="Torrent name" aria-label="Torrent name">'
-        : '<span class="nm">' + esc(raw) + '</span>';
-      return '<div class="up-chosen">' + I('file', 16) + nmCell +
+      var isDirItem = raw.indexOf('/') !== -1;
+      return '<div class="up-chosen">' + I(isDirItem ? 'folder' : 'file', 16) +
+        '<span class="nm">' + esc(raw) + '</span>' +
         '<span class="up-chosen-size text-muted mono">' + fmtBytes(f.size) + '</span>' +
         '<button type="button" class="icon-btn sm" data-rm-pick="' + i + '" aria-label="Remove file">' + I('x', 14) + '</button></div>';
     }).join('');
-    var inl = el('upInlineName');
-    if (inl && tn) inl.addEventListener('input', function () { tn.value = inl.value; });
     box.classList.toggle('hidden', !picked.length);
+    syncTorrentNameVisibility();
   }
 
   function addFiles(list) {
@@ -339,7 +376,7 @@ UPLOAD_JS = r"""
 
   el('browse').addEventListener('click', async function () {
     var p = await pickPath({ title: 'Select source file or folder', files: true, start: el('path').value.trim() });
-    if (p) el('path').value = p;
+    if (p) { el('path').value = p; syncTorrentNameVisibility(); }
   });
 
   function newBatchId() {
@@ -400,9 +437,10 @@ UPLOAD_JS = r"""
       var r = await act('create_torrent', {
         path: path,
         upload_batch: batchId,
-        name: el('tname').value.trim(),
+        name: isFolderSelection() ? el('tname').value.trim() : '',
         piece_length: Number(el('piece').value || 0),
         trackers: el('trackers').value,
+        web_seeds: el('webseeds') ? el('webseeds').value : '',
         comment: el('comment').value.trim(),
         private: el('priv').checked,
         auto_seed: false
@@ -421,7 +459,9 @@ UPLOAD_JS = r"""
     renderPicked();
     if (el('path')) el('path').value = '';
     if (el('tname')) el('tname').value = '';
+    if (el('webseeds')) el('webseeds').value = '';
     if (el('comment')) el('comment').value = '';
+    syncTorrentNameVisibility();
     toast(pubName + (r.seeding_queued ? ' created and queued for seeding' : ' created (seeding off)'), 'success');
     loadUploads('reset');
   });

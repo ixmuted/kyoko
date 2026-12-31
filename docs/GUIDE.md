@@ -68,7 +68,7 @@ You can add transfers in several ways:
 - **From CLI:** `python3 main.py "magnet:?xt=..."` queues immediately on launch.
 - **From the browser extension:** Right-click a magnet link on any web page and send it to Kyoko.
 
-Batch safety limit: up to `200` items per batch (`KY-2014`) and `500` active/queued transfers (`KY-2013`).
+Batch safety limit: up to `200` items per batch (`ERROR: 200014`) and `500` active/queued transfers (`ERROR: 200013`).
 
 ### Controlling transfers
 
@@ -222,9 +222,9 @@ Automate downloads from RSS or Atom feeds containing magnet links or `.torrent` 
 4. Click **Poll RSS now** to test immediately.
 
 Safety notes:
-- All feed URLs pass through SSRF checks (`KY-1010`–`KY-1016`).
+- All feed URLs pass through SSRF checks (`ERROR: 100010`–`ERROR: 100016`).
 - Duplicate info hashes already seen or queued are skipped.
-- Invalid regex patterns are caught and surfaced cleanly (`KY-4009`).
+- Invalid regex patterns are caught and surfaced cleanly (`ERROR: 400009`).
 
 ---
 
@@ -246,7 +246,7 @@ When accessing Kyoko through a browser (especially on a remote host or Google Co
 - **Multiple files / folders:** Bundled safely into a ZIP archive when `save_device_zip_mode` is `multi_only` or `always`.
 - **Compression:** `store` (default) avoids slow re-compression on media files; choose deflate if bundling text or uncompressed assets.
 - **Cleanup:** `auto_cleanup_temp_zips` (default `true`) prunes temporary archives automatically.
-- **Safety limits:** Symlinks are skipped, targets must stay inside allowed download roots, and selections above `10,000` files are refused (`KY-4007`).
+- **Safety limits:** Symlinks are skipped, targets must stay inside allowed download roots, and selections above `10,000` files are refused (`ERROR: 400007`).
 
 ---
 
@@ -284,11 +284,11 @@ Not included: active queue handles (`queue.json`), search history, daily usage c
 
 ## Android power, storage, and safety controls
 
-- **Low battery pause (`min_battery_percent`):** When unplugged and battery percentage drops to or below the threshold, active transfers pause automatically (`KY-5006`) and resume once charging or recovered (unless the proxy kill switch keeps them paused).
+- **Low battery pause (`min_battery_percent`):** When unplugged and battery percentage drops to or below the threshold, active transfers pause automatically (`ERROR: 500006`) and resume once charging or recovered (unless the proxy kill switch keeps them paused).
 - **Battery saver throttling (`battery_saver_throttle`):** Automatically reduces engine limits when Android Battery Saver is active.
 - **Metered network throttling (`metered_throttle`):** Throttles transfers when connected to metered Wi-Fi or cellular data.
 - **Storage card:** Displays used storage in your downloads folder and available free space on the device.
-- **Safe executable blocking:** Attempting to open `.apk`, `.exe`, `.sh`, `.js`, `.html`, `.svg`, or files with dangerous magic bytes (`MZ`, `ELF`, `dex\n`, `#!`, disguised ZIPs) directly from Kyoko is blocked (`KY-3022`).
+- **Safe executable blocking:** Attempting to open `.apk`, `.exe`, `.sh`, `.js`, `.html`, `.svg`, or files with dangerous magic bytes (`MZ`, `ELF`, `dex\n`, `#!`, disguised ZIPs) directly from Kyoko is blocked (`ERROR: 300022`).
 - **VirusTotal hash check:** Off by default. Enable under **Settings → Security & Backups** to add a 1-tap SHA-512 hash lookup in file menus without uploading files.
 - **No clipboard vault exposure:** Encrypted backups use SAF exclusively. Only the separate confirmed plain-JSON export touches the clipboard (marked sensitive via `EXTRA_IS_SENSITIVE`).
 
@@ -304,7 +304,7 @@ The Manifest V3 extension (`extension/`) pairs with your local Kyoko server (`12
 4. Use the popup to add magnets, check queue status, or search public indexers directly.
 5. Right-click any `magnet:` or `.torrent` link in a webpage to send it to Kyoko immediately.
 
-Note: scoped `kye_` tokens cannot call master-only endpoints such as backups, global settings reset, or panic wipe (`KY-2005`).
+Note: scoped `kye_` tokens cannot call master-only endpoints such as backups, global settings reset, or panic wipe (`ERROR: 200005`).
 
 ---
 
@@ -312,7 +312,7 @@ Note: scoped `kye_` tokens cannot call master-only endpoints such as backups, gl
 
 - **Web / Desktop:** **Settings → About & Updates → Check for updates** queries GitHub Releases. ZIP installs support **Update & restart** in place while preserving `.venv`, `.kyoko`, and `.env` (verified by URL allowlist and SHA-256 digest).
 - **Android:** **Settings → About → Updates** displays the latest 6 releases first with skeleton loading placeholders and loads older releases lazily as you scroll.
-- **Google Colab:** In-app updates are disabled (`KY-5005`); re-run the install cell in a new notebook to pull the latest commit.
+- **Google Colab:** In-app updates are disabled (`ERROR: 500005`); re-run the install cell in a new notebook to pull the latest commit.
 
 ---
 
@@ -1003,4 +1003,4 @@ To keep mobile search responsive on slower connections:
 - [README.md](../README.md) — project overview, quick start, API examples, and architecture.
 - [SETUP.md](SETUP.md) — platform installation, Android NDK builds, background services, and troubleshooting.
 - [PRIVACY.md](PRIVACY.md) — encryption specifications, key storage, threat model, and network disclosures.
-- [ERROR_CODES.md](ERROR_CODES.md) — complete `KY-xxxx` diagnostic reference and recovery playbooks.
+- [ERROR_CODES.md](ERROR_CODES.md) — complete `ERROR: NNNNNN` diagnostic reference and recovery playbooks.

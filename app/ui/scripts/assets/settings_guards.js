@@ -66,7 +66,7 @@
     row.hidden = !!hidden;
     row.style.display = hidden ? 'none' : '';
   }
-  var ARIA2_UNSUPPORTED_KEYS = ['enable_upnp', 'enable_natpmp', 'announce_to_all_trackers', 'ip_blocklist_enabled'];
+  var ARIA2_UNSUPPORTED_KEYS = ['enable_upnp', 'enable_natpmp', 'enable_utp', 'announce_to_all_trackers', 'ip_blocklist_enabled'];
   var LIBTORRENT_UNSUPPORTED_KEYS = [
     'file_allocation', 'max_connections_per_server', 'split_count', 'min_split_size',
     'bt_request_peer_speed_limit', 'max_tries', 'piece_retry_wait', 'tracker_timeout',
@@ -78,7 +78,7 @@
     'dl_limit', 'ul_limit', 'dl_ul_limit', 'daily_data_limit', 'min_battery_percent', 'battery_saver_on_battery',
     'alt_speed_enabled', 'alt_dl_limit', 'alt_ul_limit', 'alt_schedule_enabled', 'alt_schedule_start', 'alt_schedule_end',
     'bt_port', 'max_peers', 'enable_dht', 'enable_dht6', 'enable_pex', 'enable_lpd',
-    'enable_upnp', 'enable_natpmp', 'announce_to_all_trackers', 'require_crypto', 'net_interface', 'disk_cache_mb', 'ip_blocklist_enabled'
+    'enable_upnp', 'enable_natpmp', 'enable_utp', 'announce_to_all_trackers', 'require_crypto', 'net_interface', 'disk_cache_mb', 'ip_blocklist_enabled'
   ];
   var WEBRTC_PRIVACY_CONFLICT_KEYS = [
     'anonymous_mode', 'privacy_mask_ip', 'privacy_kill_switch', 'tor_socks5_proxy',

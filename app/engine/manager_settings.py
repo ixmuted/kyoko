@@ -534,7 +534,7 @@ class SettingsQueueMixin:
             if eff_mode == "webtorrent" and (eff_anon or eff_mask or eff_proxy):
                 return {"ok": False, "error": "WebRTC mode cannot be used with Anonymous mode, IP masking, or a Proxy URL (browsers bypass proxies for WebRTC). Disable privacy/proxy masking or use Normal/Auto mode."}
             if eff_backend == "aria2":
-                _aria2_unsupported = ("enable_upnp", "enable_natpmp", "announce_to_all_trackers", "ip_blocklist_enabled")
+                _aria2_unsupported = ("enable_upnp", "enable_natpmp", "enable_utp", "announce_to_all_trackers", "ip_blocklist_enabled")
                 for _uk in _aria2_unsupported:
                     if _uk in patch and bool(patch[_uk]):
                         return {"ok": False, "error": f"{_uk.replace('_', ' ').title()} is only supported by libtorrent (not aria2c)."}
@@ -738,6 +738,7 @@ class SettingsQueueMixin:
                 "enable-lpd": bool(self.settings.get("enable_lpd", True)) and not (anon_on and bool(self.settings.get("disable_lpd_pex_anon", True))),
                 "enable-upnp": bool(self.settings.get("enable_upnp", True)) and not anon_on,
                 "enable-natpmp": bool(self.settings.get("enable_natpmp", True)) and not anon_on,
+                "enable-utp": bool(self.settings.get("enable_utp", True)) and not anon_on and not bool(self.settings.get("privacy_kill_switch", False)) and not bool(effective_proxy_url(self.settings)),
                 "announce-to-all-trackers": bool(self.settings.get("announce_to_all_trackers", True)),
                 "require-crypto": bool(self.settings.get("require_crypto", False)) or anon_on,
                 "disk-cache-mb": int(self.settings.get("disk_cache_mb", 64) or 64),

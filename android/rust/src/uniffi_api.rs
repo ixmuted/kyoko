@@ -112,6 +112,7 @@ impl KyokoCore {
             || prev.enable_dht6 != next.enable_dht6
             || prev.enable_lpd != next.enable_lpd
             || prev.enable_upnp != next.enable_upnp
+            || prev.enable_utp != next.enable_utp
             || prev.disable_dht_anon != next.disable_dht_anon
             || prev.disable_lpd_pex_anon != next.disable_lpd_pex_anon
             || prev.download_dir != next.download_dir;

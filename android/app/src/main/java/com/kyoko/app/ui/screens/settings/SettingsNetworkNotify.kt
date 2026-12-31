@@ -205,7 +205,7 @@ fun SettingsNetworkPage(
         if (advancedMode) {
         M3ESectionLabel("BitTorrent Session & Discovery")
         M3ECardGroup {
-            val totalDiscovery = 7
+            val totalDiscovery = 8
             M3EToggleRow(
                 title = "DHT Peer Discovery",
                 subtitle = "Distributed hash table (restarts engine)",
@@ -225,12 +225,21 @@ fun SettingsNetworkPage(
                 count = totalDiscovery,
             )
             M3EToggleRow(
+                title = "uTP Transport (BEP 29)",
+                subtitle = "UDP NAT traversal (auto-disabled under proxy/anonymous mode)",
+                checked = settings.enableUtp,
+                onCheckedChange = { onUpdate(settings.copy(enableUtp = it), true) },
+                icon = KyokoIconName.Network,
+                index = 2,
+                count = totalDiscovery,
+            )
+            M3EToggleRow(
                 title = "Announce to all trackers",
                 subtitle = "Contact all tracker tiers simultaneously",
                 checked = settings.announceToAllTrackers,
                 onCheckedChange = { onUpdate(settings.copy(announceToAllTrackers = it), false) },
                 icon = KyokoIconName.Refresh,
-                index = 2,
+                index = 3,
                 count = totalDiscovery,
             )
             M3EToggleRow(
@@ -239,7 +248,7 @@ fun SettingsNetworkPage(
                 checked = settings.enableLpd,
                 onCheckedChange = { onUpdate(settings.copy(enableLpd = it), true) },
                 icon = KyokoIconName.PeerExchange,
-                index = 3,
+                index = 4,
                 count = totalDiscovery,
             )
 
@@ -250,10 +259,10 @@ fun SettingsNetworkPage(
                     checked = settings.enableDht6,
                     onCheckedChange = { onUpdate(settings.copy(enableDht6 = it), true) },
                     icon = KyokoIconName.Radio,
-                    index = 4,
+                    index = 5,
                     count = totalDiscovery,
                 )
-                M3ESegmentedItem(index = 5, count = totalDiscovery) {
+                M3ESegmentedItem(index = 6, count = totalDiscovery) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -292,7 +301,7 @@ fun SettingsNetworkPage(
                         )
                     }
                 }
-                M3ESegmentedItem(index = 6, count = totalDiscovery) {
+                M3ESegmentedItem(index = 7, count = totalDiscovery) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

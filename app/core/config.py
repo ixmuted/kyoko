@@ -64,6 +64,7 @@ DEFAULT_SETTINGS = {
     "engine_backend": "libtorrent",
     "enable_upnp": True,
     "enable_natpmp": True,
+    "enable_utp": True,
     "announce_to_all_trackers": True,
     "enable_lpd": True,
     "require_crypto": False,
@@ -703,7 +704,7 @@ def parse_batch_text_inputs(raw_text, allow_local_paths=True):
     """
     from app.core.guards import MAX_TORRENT_FILE_BYTES, is_safe_http_url
 
-    raw_chunks = re.split(r"[\r\n]+|,(?=\s*(?:magnet:|https?://|[A-Fa-f0-9]{40}\b|[A-Za-z2-7]{32}\b|[A-Fa-f0-9]{64}\b))", raw_text or "")
+    raw_chunks = re.split(r"[\r\n]+|,(?=\s*(?:magnet:|https?://|urn:btih:|urn:btmh:|[A-Fa-f0-9]{40}\b|[A-Za-z2-7]{32}\b|[A-Fa-f0-9]{64}\b))", raw_text or "", flags=re.I)
     tokens = []
     for chunk in raw_chunks:
         chunk = chunk.strip()
@@ -733,6 +734,19 @@ def parse_batch_text_inputs(raw_text, allow_local_paths=True):
                 continue
             label = os.path.basename(tok.split("?")[0]) or "Remote Torrent"
             entry = ("uri", tok, label[:80], canonical_uri_key(tok))
+        elif low.startswith("urn:btih:") and re.fullmatch(r"[A-Fa-f0-9]{40}", tok[9:]):
+            ih = tok[9:]
+            uri = f"magnet:?xt=urn:btih:{ih.upper()}"
+            entry = ("uri", uri, f"InfoHash {ih[:10].upper()}...", f"btih:{ih.lower()}")
+        elif low.startswith("urn:btih:") and re.fullmatch(r"[A-Za-z2-7]{32}", tok[9:]):
+            b32 = tok[9:]
+            hex_ih = normalize_btih_hex(b32)
+            uri = f"magnet:?xt=urn:btih:{hex_ih.upper()}"
+            entry = ("uri", uri, f"Base32 {b32[:10].upper()}...", f"btih:{hex_ih}")
+        elif low.startswith("urn:btmh:1220") and re.fullmatch(r"[A-Fa-f0-9]{64}", tok[13:]):
+            ih2 = tok[13:]
+            uri = f"magnet:?xt=urn:btmh:1220{ih2.lower()}"
+            entry = ("uri", uri, f"BTv2 {ih2[:10].lower()}...", f"btmh:{ih2.lower()}")
         elif re.fullmatch(r"[A-Fa-f0-9]{40}", tok):
             uri = f"magnet:?xt=urn:btih:{tok.upper()}"
             entry = ("uri", uri, f"InfoHash {tok[:10].upper()}...", f"btih:{tok.lower()}")

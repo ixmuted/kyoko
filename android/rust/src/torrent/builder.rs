@@ -179,10 +179,17 @@ pub fn build_torrent_from_path<F: Fn(u64, u64)>(
         .filter(|s| !s.is_empty() && is_safe_endpoint_url(s, &["http", "https", "udp", "ws", "wss"]))
         .map(String::from)
         .collect();
+    let mut seen_seeds = std::collections::HashSet::new();
     let clean_seeds: Vec<String> = web_seeds
         .iter()
         .map(|s| s.trim())
-        .filter(|s| !s.is_empty() && is_safe_endpoint_url(s, &["http", "https"]))
+        .filter(|s| {
+            !s.is_empty()
+                && s.len() <= 1024
+                && is_safe_endpoint_url(s, &["https"])
+                && seen_seeds.insert(s.to_ascii_lowercase())
+        })
+        .take(8)
         .map(String::from)
         .collect();
 

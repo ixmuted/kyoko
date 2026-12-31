@@ -80,6 +80,7 @@ fun CreateTorrentCard(
         comment: String,
         pieceLength: Long,
         privateTorrent: Boolean,
+        webSeeds: List<String>,
     ) -> Unit,
 ) {
     val palette = KyokoTheme.palette
@@ -92,6 +93,7 @@ fun CreateTorrentCard(
         )
     }
     var comment by remember { mutableStateOf("") }
+    var webSeedsRaw by remember { mutableStateOf("") }
     var pieceIdx by remember { mutableIntStateOf(0) }
     var privateTorrent by remember { mutableStateOf(false) }
     val isPickedFolder by produceState(initialValue = false, key1 = pickedPath) {
@@ -114,6 +116,7 @@ fun CreateTorrentCard(
         if (pickedPath.isBlank()) {
             customName = ""
             comment = ""
+            webSeedsRaw = ""
         }
     }
     LaunchedEffect(isPickedFolder) {
@@ -279,6 +282,23 @@ fun CreateTorrentCard(
                     minLines = 2,
                 )
 
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    M3ETextField(
+                        value = webSeedsRaw,
+                        onValueChange = { webSeedsRaw = it },
+                        label = "WebSeed URLs (HTTPS only, optional)",
+                        placeholder = "https://cdn.example.com/files/",
+                        singleLine = false,
+                        minLines = 2,
+                    )
+                    Text(
+                        "Public HTTPS URLs only (max 8). HTTP, credentials, and private/LAN targets are blocked.",
+                        style = typo.caption,
+                        color = palette.inkMuted,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+
                 M3ECardGroup {
                     M3ESegmentedItem(index = 0, count = 1, onClick = { privateTorrent = !privateTorrent }) {
                         Row(
@@ -325,6 +345,12 @@ fun CreateTorrentCard(
             enabled = pickedPath.isNotBlank() && !creating,
             onClick = {
                 val trackerList = trackersRaw.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                val webSeedList = webSeedsRaw.lines()
+                    .flatMap { it.split(',') }
+                    .map { it.trim() }
+                    .filter { it.startsWith("https://", ignoreCase = true) }
+                    .distinct()
+                    .take(8)
                 onCreateAndSeed(
                     pickedPath,
                     if (isPickedFolder) customName.trim() else "",
@@ -332,6 +358,7 @@ fun CreateTorrentCard(
                     comment.trim(),
                     PieceOptions[pieceIdx].first,
                     privateTorrent,
+                    webSeedList,
                 )
             },
             modifier = Modifier.fillMaxWidth(),

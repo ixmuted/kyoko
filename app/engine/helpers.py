@@ -34,7 +34,7 @@ ENGINE_RESTART_KEYS = {
     "disk_cache_mb", "file_allocation", "max_connections_per_server", "split_count", "min_split_size",
     "bt_max_open_files", "bt_request_peer_speed_limit", "piece_retry_wait", "max_tries", "connect_timeout",
     "tracker_timeout", "user_agent", "optimize_concurrent_downloads", "save_metadata", "check_integrity",
-    "allow_overwrite", "reuse_uri", "enable_dht6", "engine_backend", "enable_upnp", "enable_natpmp",
+    "allow_overwrite", "reuse_uri", "enable_dht6", "engine_backend", "enable_upnp", "enable_natpmp", "enable_utp",
     "announce_to_all_trackers", "net_interface", "proxy_url", "tor_socks5_proxy",
 }
 SERVER_RESTART_KEYS = {"lan_enabled", "lan_tls", "lan_port"}

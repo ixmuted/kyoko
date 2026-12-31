@@ -131,6 +131,7 @@ def _parse_proxy_settings(proxy_url, lt_mod=None, anon=False):
     patch["enable_lsd"] = False
     patch["enable_dht"] = False
     patch["enable_incoming_utp"] = False
+    patch["enable_outgoing_utp"] = False
     patch["enable_incoming_tcp"] = False
     return patch, True
 
@@ -366,6 +367,7 @@ def build_speed_settings_pack(cfg):
     enable_lpd = bool(cfg.get("enable_lpd", True)) and not (anon and bool(cfg.get("disable_lpd_pex_anon", True)))
     enable_upnp = bool(cfg.get("enable_upnp", True)) and not anon
     enable_natpmp = bool(cfg.get("enable_natpmp", True)) and not anon
+    enable_utp = bool(cfg.get("enable_utp", True)) and not anon and not bool(cfg.get("privacy_kill_switch", False))
     announce_all = bool(cfg.get("announce_to_all_trackers", True))
     req_crypto = bool(cfg.get("require_crypto", False)) or anon
     net_iface = str(cfg.get("net_interface") or "").strip()
@@ -399,8 +401,8 @@ def build_speed_settings_pack(cfg):
         "enable_lsd": enable_lpd,
         "enable_upnp": enable_upnp,
         "enable_natpmp": enable_natpmp,
-        "enable_incoming_utp": True,
-        "enable_outgoing_utp": True,
+        "enable_incoming_utp": enable_utp,
+        "enable_outgoing_utp": enable_utp,
         "enable_incoming_tcp": True,
         "enable_outgoing_tcp": True,
         "announce_to_all_trackers": announce_all,
@@ -434,6 +436,7 @@ def build_speed_settings_pack(cfg):
         pack["proxy_peer_connections"] = True
         pack["proxy_tracker_connections"] = True
         pack["enable_incoming_utp"] = False
+        pack["enable_outgoing_utp"] = False
         pack["enable_incoming_tcp"] = False
     if bool(cfg.get("strip_peer_agent", True)):
         pack["user_agent"] = "lt/2.0"

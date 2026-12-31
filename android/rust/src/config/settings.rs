@@ -112,6 +112,8 @@ pub struct AppSettings {
     pub enable_lpd: bool,
     pub enable_upnp: bool,
     pub enable_natpmp: bool,
+    #[serde(default = "default_true")]
+    pub enable_utp: bool,
     pub announce_to_all_trackers: bool,
     pub require_crypto: bool,
     pub proxy_url: String,
@@ -214,6 +216,7 @@ impl Default for AppSettings {
             enable_lpd: true,
             enable_upnp: true,
             enable_natpmp: true,
+            enable_utp: true,
             announce_to_all_trackers: true,
             require_crypto: false,
             proxy_url: String::new(),

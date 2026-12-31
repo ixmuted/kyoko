@@ -19,7 +19,7 @@ MAX_JSON_DEPTH = 20
 MAX_JSON_NODES = 50000
 MAX_JSON_CONTAINERS = 5000
 MAX_TRACKERS = 64
-MAX_WEB_SEEDS = 16
+MAX_WEB_SEEDS = 8
 MAX_MAGNET_LEN = 16384
 MAX_SEARCH_LEN = 200
 MAX_FILENAME_LEN = 180
@@ -48,6 +48,7 @@ _BIDI_RE = re.compile(r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _CRLF_RE = re.compile(r"[\r\n]+")
 _BATCH_RE = re.compile(r"^[a-zA-Z0-9_-]{6,64}$")
 _HEX40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+_HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _B32_RE = re.compile(r"^[A-Za-z2-7]{32}$")
 _WIN_RESERVED = frozenset({
     "CON", "PRN", "AUX", "NUL",
@@ -55,7 +56,8 @@ _WIN_RESERVED = frozenset({
     "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 })
 _TRACKER_SCHEMES = frozenset({"http", "https", "udp", "ws", "wss"})
-_WEB_SEED_SCHEMES = frozenset({"http", "https"})
+_HTTP_SCHEMES = frozenset({"http", "https"})
+_WEB_SEED_SCHEMES = frozenset({"https"})
 _VALID_PIECE_LENGTHS = frozenset(1 << n for n in range(14, 27))
 _NON_PUBLIC_NETS = (
     ipaddress.ip_network("0.0.0.0/8"),
@@ -329,7 +331,7 @@ def _is_blocked_ssrf_host(host):
         pass
     return h.endswith(".local") or h.endswith(".internal") or h.endswith(".localhost")
 
-def is_safe_http_url(url, allow_schemes=_WEB_SEED_SCHEMES, block_private=True):
+def is_safe_http_url(url, allow_schemes=_HTTP_SCHEMES, block_private=True):
     """Validate URL scheme and block SSRF targets (file://, metadata IPs, loopback)."""
     s = strip_control_chars(url, max_len=2048).strip()
     if not s:
@@ -359,32 +361,47 @@ def filter_tracker_urls(urls, limit=MAX_TRACKERS):
     return out
 
 def filter_web_seeds(urls, limit=MAX_WEB_SEEDS):
-    """Filter and deduplicate HTTP(S) web seed URLs."""
+    """Filter and deduplicate HTTPS-only web seed URLs (SSRF-safe, no embedded credentials)."""
     seen, out = set(), []
     for raw in urls or []:
-        u = strip_control_chars(raw, max_len=2048).strip()
-        if not u or u in seen:
+        u = strip_control_chars(raw, max_len=1024).strip()
+        if not u or len(u) > 1024:
+            continue
+        key = u.lower()
+        if key in seen:
+            continue
+        try:
+            parsed = urllib.parse.urlparse(u)
+        except Exception:
+            continue
+        if parsed.username or parsed.password:
             continue
         if is_safe_http_url(u, allow_schemes=_WEB_SEED_SCHEMES, block_private=True):
-            seen.add(u)
+            seen.add(key)
             out.append(u)
             if len(out) >= limit:
                 break
     return out
 
 def is_valid_magnet_or_hash(raw):
-    """Validate a Magnet URI or bare v1/v2 infohash."""
+    """Validate a Magnet URI, bare v1/v2/Base32 infohash, or urn:btih:/urn:btmh: URN."""
     s = strip_control_chars(raw).strip()
     if not s or len(s) > MAX_MAGNET_LEN:
         return False
-    if s.lower().startswith("magnet:?"):
+    low = s.lower()
+    if low.startswith("magnet:?"):
         qs = urllib.parse.parse_qs(s[8:])
         xts = qs.get("xt") or []
         return any(
             x.lower().startswith("urn:btih:") or x.lower().startswith("urn:btmh:")
             for x in xts
         )
-    return bool(_HEX40_RE.match(s) or _B32_RE.match(s))
+    if low.startswith("urn:btih:"):
+        h = s[9:]
+        return bool(_HEX40_RE.match(h) or _B32_RE.match(h))
+    if low.startswith("urn:btmh:1220"):
+        return bool(_HEX64_RE.match(s[13:]))
+    return bool(_HEX40_RE.match(s) or _B32_RE.match(s) or _HEX64_RE.match(s))
 
 def clamp_piece_length(value):
     """Validate torrent piece_length: 0 (auto) or power-of-2 between 16 KiB and 64 MiB."""

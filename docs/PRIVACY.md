@@ -47,7 +47,7 @@ Kyoko is built to run locally on your own devices with no user accounts, no clou
 
 1. **Local by default.** The Web/Desktop HTTP server binds to `127.0.0.1`, not `0.0.0.0`. LAN access is turned off unless you enable `lan_enabled`.
 2. **Explicit network actions.** No torrent search, RSS poll, tracker refresh, update check, or external link runs behind the scenes unless that feature is turned on or triggered by you.
-3. **Fail-closed security checks.** Unknown vault formats, wrong AAD file contexts, invalid Argon2id/PBKDF2 bounds, tampered SHA-512 digests, missing update checksums, and private-IP SSRF targets fail closed with explicit `KY-xxxx` errors.
+3. **Fail-closed security checks.** Unknown vault formats, wrong AAD file contexts, invalid Argon2id/PBKDF2 bounds, tampered SHA-512 digests, missing update checksums, and private-IP SSRF targets fail closed with explicit `ERROR: NNNNNN` errors.
 4. **Least-privilege extension access.** The browser extension uses ECDH proof-of-possession pairing to hold scoped `kye_` tokens instead of reusing a full admin token.
 5. **Sensitive data kept out of logs and clipboards.** Proxy passwords, tokens, search queries, and passphrases are redacted from logs and error messages; encrypted backups on Android never use the system clipboard.
 
@@ -270,7 +270,7 @@ Minimizes identifying metadata sent to peers and trackers:
 
 When privacy mode and the kill switch are both enabled:
 
-- If no proxy URL is configured (or the bound VPN interface drops), Kyoko refuses to transfer over an unproxied connection and pauses active transfers (`KY-1020`).
+- If no proxy URL is configured (or the bound VPN interface drops), Kyoko refuses to transfer over an unproxied connection and pauses active transfers (`ERROR: 100020`).
 - Even when battery recovery triggers on Android, the kill switch keeps transfers paused until proxy/privacy conditions are satisfied.
 
 ### IP masking (`privacy_mask_ip`)
@@ -298,7 +298,7 @@ On Web and Desktop, `app/server/http.py`, `middleware.py`, and `routes.py` apply
 - **Brute-force lockout:** Repeated failed auth attempts lock out the offending IP for `60` seconds and log `AUTH_LOCKOUT`.
 - **Bounded tracking maps:** Rate-limit and auth failure tables cap tracked IPs at `4,096` to prevent memory exhaustion.
 - **Payload limits:** Enforces strict `Content-Length` parsing (`MAX_JSON_BYTES` for RPC calls, `MAX_UPLOAD_BYTES` for `.torrent` uploads, `MAX_BATCH_FILES` per upload batch).
-- **Rate limits:** Configurable per-window caps (`search_rate_limit` default `1000`, `api_rate_limit` default `5000`), returning HTTP `429` (`KY-2012`) when exceeded.
+- **Rate limits:** Configurable per-window caps (`search_rate_limit` default `1000`, `api_rate_limit` default `5000`), returning HTTP `429` (`ERROR: 200012`) when exceeded.
 - **Extension pairing limits:** Up to `64` pending pairing challenges, `32` active scoped `kye_` tokens, and `60` pairing requests per window.
 
 ---
@@ -346,7 +346,7 @@ From `extension/manifest.json`:
 
 - Server validates Chrome extension origins against `chrome-extension://[a-p]{32}` and Firefox origins against `moz-extension://<uuid>`.
 - Optional `KYOKO_ALLOWED_EXTENSIONS` restricts API access to specific extension IDs.
-- Scoped `kye_` tokens prevent an extension token from performing master-only actions (`KY-2005`).
+- Scoped `kye_` tokens prevent an extension token from performing master-only actions (`ERROR: 200005`).
 
 ---
 
@@ -354,15 +354,15 @@ From `extension/manifest.json`:
 
 Both Python (`app/core/security_net.py`) and Rust (`android/rust/src/security/ssrf.rs`) validate custom search URLs, RSS feeds, and redirects before fetching:
 
-- **Allowed schemes:** Only `http://` and `https://` (`file://`, `ftp://`, `gopher://`, `javascript:`, etc. are rejected with `KY-1016`).
+- **Allowed schemes:** Only `http://` and `https://` (`file://`, `ftp://`, `gopher://`, `javascript:`, etc. are rejected with `ERROR: 100016`).
 - **Blocked targets by default:**
-  - Private RFC 1918 / ULA IP ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`) → `KY-1010`.
-  - Loopback (`127.0.0.0/8`, `::1`, `localhost`) → `KY-1011`.
-  - Loopback targeting Kyoko's own listening port → `KY-1012` (never bypassed).
-  - Link-local & cloud metadata (`169.254.169.254`, `fe80::/10`, `.internal` hostnames) → `KY-1013`.
+  - Private RFC 1918 / ULA IP ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`) → `ERROR: 100010`.
+  - Loopback (`127.0.0.0/8`, `::1`, `localhost`) → `ERROR: 100011`.
+  - Loopback targeting Kyoko's own listening port → `ERROR: 100012` (never bypassed).
+  - Link-local & cloud metadata (`169.254.169.254`, `fe80::/10`, `.internal` hostnames) → `ERROR: 100013`.
 - **NAT64 unwrapping:** Unwraps RFC 6052 (`64:ff9b::/96`) and RFC 8215 embedded IPv4 addresses before checking whether an IP is public.
 - **Mixed DNS responses:** Filters resolved addresses so only public IPs remain when public policy applies.
-- **Redirect validation:** Re-validates every redirect hop, blocks too many redirects (`KY-1015`), and blocks cross-host redirects from LAN/local custom indexers (`KY-1014`).
+- **Redirect validation:** Re-validates every redirect hop, blocks too many redirects (`ERROR: 100015`), and blocks cross-host redirects from LAN/local custom indexers (`ERROR: 100014`).
 - **Explicit opt-ins:** `allow_lan_indexers` and `allow_loopback_indexers` default to `false`. Enable them only when connecting to trusted self-hosted indexers (such as a local Jackett or Prowlarr instance).
 
 ---
@@ -415,7 +415,7 @@ When zipping files for download or sharing:
 - Targets must canonicalize inside allowed download roots (never `/` and never containing `STATE_DIR`).
 - Symlinks are skipped so archives cannot pull files from outside the download directory.
 - `safe_job_file_path` rejects absolute torrent paths and `..` components.
-- File counts above `10,000` are rejected (`KY-4007`).
+- File counts above `10,000` are rejected (`ERROR: 400007`).
 - Android `FileProvider` shares only files inside explicitly enumerated allowed roots.
 
 ---
@@ -439,11 +439,11 @@ On Android, Rust also installs a sanitized panic hook so unexpected crashes log 
 ## Updater integrity verification
 
 - Update metadata comes from GitHub Releases (`api.github.com/repos/ixmuted/kyoko`).
-- Download URLs from untrusted origins are refused (`KY-5001`).
-- Missing SHA-256 checksums are refused (`KY-5002`).
-- Checksum mismatches abort installation (`KY-5003`).
-- Web/Desktop overlay updates verify `overlay_manifest.json` before replacing files (`KY-5004`).
-- In-app updates are disabled automatically inside Google Colab (`KY-5005`).
+- Download URLs from untrusted origins are refused (`ERROR: 500001`).
+- Missing SHA-256 checksums are refused (`ERROR: 500002`).
+- Checksum mismatches abort installation (`ERROR: 500003`).
+- Web/Desktop overlay updates verify `overlay_manifest.json` before replacing files (`ERROR: 500004`).
+- In-app updates are disabled automatically inside Google Colab (`ERROR: 500005`).
 - Auto-install is off by default (`auto_update_install: false`).
 
 ---
@@ -537,7 +537,7 @@ Yes. Turn off `auto_update_check`, `auto_refresh_trackers`, and DHT if desired, 
 With plain `socks5://`, your device can resolve tracker/indexer hostnames via your ISP's DNS before connecting through the proxy. `socks5h://` sends the hostname through the proxy instead, closing that DNS leak.
 
 **Why does `kyoko-web` fail to reach my self-hosted Jackett/Prowlarr on `192.168.x.x`?**
-SSRF protection blocks private LAN and loopback URLs by default (`KY-1010`/`KY-1011`). Turn on `allow_lan_indexers` (or `allow_loopback_indexers`) only for trusted self-hosted services.
+SSRF protection blocks private LAN and loopback URLs by default (`ERROR: 100010`/`ERROR: 100011`). Turn on `allow_lan_indexers` (or `allow_loopback_indexers`) only for trusted self-hosted services.
 
 **Does deleting a torrent in Kyoko delete my bookmarks?**
 No. Bookmarks are separate entries in `history.json` (`status: "bookmarked"`). They are removed only if you unbookmark them, clear/delete them from Bookmarks, run **Delete all data**, or run **Panic wipe**.
@@ -649,7 +649,7 @@ Extension popup / worker                     Local Kyoko HTTP server (127.0.0.1:
         |--- 1. Request challenge (/api/ext_pair) ------>|  (max 60 req/window, 64 active challenges)
         |<-- 2. Return nonce + ephemeral public key -----|
         |--- 3. ECDH + Proof-of-Possession signature --->|  (validates chrome-extension:// or moz-extension:// Origin)
-        |<-- 4. Issue scoped token "kye_..." ------------|  (max 32 active tokens; master actions rejected with KY-2005)
+        |<-- 4. Issue scoped token "kye_..." ------------|  (max 32 active tokens; master actions rejected with ERROR: 200005)
 ```
 
 ### SSRF validation pipeline
@@ -657,17 +657,17 @@ Extension popup / worker                     Local Kyoko HTTP server (127.0.0.1:
 ```text
 Input URL (custom search indexer, RSS feed, or redirect hop)
    |
-   +--> Scheme check: must be http:// or https:// (else KY-1016)
-   +--> Host check: block .internal / metadata hostnames (else KY-1013)
+   +--> Scheme check: must be http:// or https:// (else ERROR: 100016)
+   +--> Host check: block .internal / metadata hostnames (else ERROR: 100013)
    +--> Resolve DNS & unwrap NAT64 (RFC 6052 / RFC 8215) embedded IPv4
-   +--> Own-port check: block loopback targeting Kyoko's own listen port (always KY-1012)
+   +--> Own-port check: block loopback targeting Kyoko's own listen port (always ERROR: 100012)
    +--> IP policy check:
-   |      - Link-local / metadata (169.254.169.254, fe80::/10) -> KY-1013
-   |      - Loopback (127.0.0.0/8, ::1) -> allowed only if allow_loopback_indexers=true (else KY-1011)
-   |      - Private LAN (10/8, 172.16/12, 192.168/16, fc00::/7) -> allowed only if allow_lan_indexers=true (else KY-1010)
+   |      - Link-local / metadata (169.254.169.254, fe80::/10) -> ERROR: 100013
+   |      - Loopback (127.0.0.0/8, ::1) -> allowed only if allow_loopback_indexers=true (else ERROR: 100011)
+   |      - Private LAN (10/8, 172.16/12, 192.168/16, fc00::/7) -> allowed only if allow_lan_indexers=true (else ERROR: 100010)
    +--> On HTTP 3xx redirect:
-          - Enforce hop limit (else KY-1015)
-          - Block cross-host redirect from LAN/local custom indexer (else KY-1014)
+          - Enforce hop limit (else ERROR: 100015)
+          - Block cross-host redirect from LAN/local custom indexer (else ERROR: 100014)
           - Re-run full validation on Location URL
 ```
 
@@ -770,7 +770,7 @@ When `lan_enabled` is `false`, the listening address should be `127.0.0.1:6888`,
 
 ### 7. Test SSRF protection
 
-Try adding `http://169.254.169.254/latest/meta-data/` or `file:///etc/passwd` as a custom search source while defaults are active. Kyoko rejects them immediately (`KY-1013` / `KY-1016`).
+Try adding `http://169.254.169.254/latest/meta-data/` or `file:///etc/passwd` as a custom search source while defaults are active. Kyoko rejects them immediately (`ERROR: 100013` / `ERROR: 100016`).
 
 ---
 
@@ -816,7 +816,7 @@ Leave `lan_enabled` turned off on public Wi-Fi, university networks, or shared n
 - **Android:** Remote lock/wipe the device via Find My Device. Keystore-sealed keys cannot be extracted from locked hardware without OS authentication. If you stored a backup vault on cloud storage, your settings/history remain encrypted behind your passphrase.
 - **Desktop:** Full-disk encryption (BitLocker, FileVault, LUKS) protects `STATE_DIR` and `download_dir` while powered off. Rotate any proxy/feed credentials saved inside `settings.json` as a precaution.
 
-### Tampered or unreadable backup vault (`KY-3024`)
+### Tampered or unreadable backup vault (`ERROR: 300024`)
 
 1. Double-check keyboard layout, caps lock, and trailing whitespace when typing your passphrase.
 2. Verify the file was fully downloaded/copied (truncated JSON fails parsing or SHA-512 verification).
@@ -931,7 +931,7 @@ Before storing or moving `kyoko-backup.enc.json`:
 | **Standard** (`anonymous_mode: false`) | Enabled | Enabled | Enabled | Enabled | System DNS (or DoH for search) | Home connection or system-wide VPN |
 | **Anonymous + no proxy** | Off (`disable_dht_anon`) | Off (`disable_lpd_pex_anon`) | Off | Filtered when anon | System DNS (or DoH for search) | Reducing client metadata (does **not** hide IP) |
 | **Anonymous + Tor/SOCKS5 (`socks5h://`)** | Off | Off | Off | Off | Remote proxy DNS (`socks5h://`) | Routing traffic through Tor or SOCKS5 |
-| **Anonymous + Kill Switch (no proxy)** | Blocked | Blocked | Blocked | Blocked | Blocked | Fails closed (`KY-1020`) until proxy/VPN is active |
+| **Anonymous + Kill Switch (no proxy)** | Blocked | Blocked | Blocked | Blocked | Blocked | Fails closed (`ERROR: 100020`) until proxy/VPN is active |
 | **Offline / LAN only** | Optional off | Optional off | Optional on | Off | None | Air-gapped or local test swarms |
 
 ---

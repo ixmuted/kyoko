@@ -273,11 +273,11 @@ Running `python3 main.py` without `--web` launches an interactive Rich terminal 
 
 ### Google Colab and Drive export
 
-When launched in a Google Colab notebook, Kyoko detects the environment automatically, serves the workstation through Colab's proxy bridge, disables in-app updates (`KY-5005`), and supports copying completed downloads into your mounted Google Drive (`auto_drive`).
+When launched in a Google Colab notebook, Kyoko detects the environment automatically, serves the workstation through Colab's proxy bridge, disables in-app updates (`ERROR: 500005`), and supports copying completed downloads into your mounted Google Drive (`auto_drive`).
 
 ### Updates and changelog viewer
 
-- **Web/Desktop:** Open **Settings → About & Updates** to check GitHub Releases or update a ZIP checkout in place while preserving `.venv`, `.kyoko`, and `.env`. Release artifacts are checked against expected URLs and SHA-256 checksums (`KY-5001`–`KY-5004`).
+- **Web/Desktop:** Open **Settings → About & Updates** to check GitHub Releases or update a ZIP checkout in place while preserving `.venv`, `.kyoko`, and `.env`. Release artifacts are checked against expected URLs and SHA-256 checksums (`ERROR: 500001`–`ERROR: 500004`).
 - **Android:** **Settings → About → Updates** fetches the latest 6 releases first with skeleton loading placeholders and loads older releases lazily as you scroll.
 
 ---
@@ -710,14 +710,14 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on pushes to `main`, `v*` tags,
 | `externally-managed-environment` during `pip install` | PEP 668 system Python restriction | Use `python3 -m venv .venv` and install inside `.venv`, or launch `python3 main.py --web` |
 | `destination path 'kyoko' already exists` | Repository already cloned | Run `cd ~/kyoko && git pull --ff-only` instead of re-cloning |
 | `No module named 'gi'` on Linux desktop | Missing PyGObject or venv isolation | Install `python3-gi` and `gir1.2-webkit2-4.1`, recreate `.venv` with `--system-site-packages` |
-| `KY-1020` transfers stuck paused | Proxy kill switch enabled without active proxy/VPN | Configure a working `proxy_url` / `tor_socks5_proxy` or disable kill switch |
-| `KY-1010` / `KY-1011` on custom indexer | SSRF protection blocked LAN/localhost URL | Enable `allow_lan_indexers` or `allow_loopback_indexers` only for trusted local endpoints |
-| `KY-3024` vault restore fails | Wrong passphrase or modified file | Re-enter the passphrase carefully; verify the `.enc.json` file was not truncated or edited |
+| `ERROR: 100020` transfers stuck paused | Proxy kill switch enabled without active proxy/VPN | Configure a working `proxy_url` / `tor_socks5_proxy` or disable kill switch |
+| `ERROR: 100010` / `ERROR: 100011` on custom indexer | SSRF protection blocked LAN/localhost URL | Enable `allow_lan_indexers` or `allow_loopback_indexers` only for trusted local endpoints |
+| `ERROR: 300024` vault restore fails | Wrong passphrase or modified file | Re-enter the passphrase carefully; verify the `.enc.json` file was not truncated or edited |
 | Backup file rejected as too large on Android | Exceeds 1 MB (`MAX_VAULT_JSON_BYTES`) | Export a normal Kyoko vault (`kyoko-backup.enc.json`), not an arbitrary large file |
 | Zero peers on a torrent | Dead torrent, firewall, or DHT disabled | Wait for metadata, try **Force reannounce**, or confirm `bt_port` / UPnP / DHT settings |
 | Android stops downloads when screen locks | OS battery optimization | Exclude Kyoko from battery optimization and keep foreground service notifications allowed |
 
-For full diagnosis of every `KY-xxxx` error code, see [docs/ERROR_CODES.md](docs/ERROR_CODES.md).
+For full diagnosis of every `ERROR: NNNNNN` error code, see [docs/ERROR_CODES.md](docs/ERROR_CODES.md).
 
 ---
 
@@ -728,7 +728,7 @@ For full diagnosis of every `KY-xxxx` error code, see [docs/ERROR_CODES.md](docs
 | [docs/SETUP.md](docs/SETUP.md) | Step-by-step installation, building from source, Colab, browser extension pairing, terminal auto-start, troubleshooting, and uninstall instructions |
 | [docs/GUIDE.md](docs/GUIDE.md) | Walkthrough of every feature, workflow, keyboard shortcut, and complete Normal/Advanced settings reference |
 | [docs/PRIVACY.md](docs/PRIVACY.md) | Encryption formats, key storage, vault specification, threat model, network disclosures, SSRF/API security, malware scanning, and log redaction |
-| [docs/ERROR_CODES.md](docs/ERROR_CODES.md) | Complete `KY-xxxx` error code reference with causes and fixes |
+| [docs/ERROR_CODES.md](docs/ERROR_CODES.md) | Complete `ERROR: NNNNNN` error code reference with causes and fixes |
 | [.env.example](.env.example) | Environment variable template |
 
 ---
@@ -737,7 +737,7 @@ For full diagnosis of every `KY-xxxx` error code, see [docs/ERROR_CODES.md](docs
 
 Kyoko is released under the [MIT License](LICENSE).
 
-To report a bug or submit a fix, open an issue or pull request on [GitHub](https://github.com/ixmuted/kyoko) and include the relevant `KY-xxxx` code and sanitized logs (never include unredacted proxy credentials, passphrases, or API tokens).
+To report a bug or submit a fix, open an issue or pull request on [GitHub](https://github.com/ixmuted/kyoko) and include the relevant `ERROR: NNNNNN` code and sanitized logs (never include unredacted proxy credentials, passphrases, or API tokens).
 
 ---
 
@@ -779,7 +779,7 @@ New users can navigate Kyoko using the same core layout across Web, Desktop, and
 | `seeding` | 100% downloaded and currently uploading pieces to peers | Leave running to help the swarm, or stop once `seed_ratio` / `seed_time` is reached |
 | `paused` | Stopped manually, added with `start_paused`, blocked by malware scan, or paused by battery/kill-switch rule | Check any note on the card (battery, kill switch, or malware warning) before resuming |
 | `complete` | Finished downloading and no longer actively seeding | Open, share, ZIP, or toggle seeding back on from **Library** |
-| `error` | Stopped due to disk space, missing files, tracker/network failure, or invalid metadata | Check the `KY-xxxx` error code in [docs/ERROR_CODES.md](docs/ERROR_CODES.md) |
+| `error` | Stopped due to disk space, missing files, tracker/network failure, or invalid metadata | Check the `ERROR: NNNNNN` error code in [docs/ERROR_CODES.md](docs/ERROR_CODES.md) |
 | `removed` | Entry retained in Library after removal from the Workstation queue | Re-add from magnet/history or delete the Library record |
 | `uploaded` | Created by you from local files via the **Upload** screen | Share the `.torrent` or magnet link while keeping source files in place for seeding |
 | `bookmarked` | Saved from **Search torrents** without starting a download | Found under **Library → Bookmarks** (excluded from the default **All** history filter) |
@@ -1001,4 +1001,4 @@ When Web/Desktop imports this file, it automatically fills `size`, `size_h`, `sa
    - Rust: `cargo test --manifest-path android/rust/Cargo.toml`
    - Android unit tests: `cd android && ./gradlew :app:testSideloadDebugUnitTest`
 3. If you touch `android/rust/Cargo.toml`, update `android/rust/Cargo.lock` so `--locked` checks stay green.
-4. Keep documentation accurate whenever CLI flags, defaults, release asset names, or `KY-xxxx` error codes change.
+4. Keep documentation accurate whenever CLI flags, defaults, release asset names, or `ERROR: NNNNNN` error codes change.

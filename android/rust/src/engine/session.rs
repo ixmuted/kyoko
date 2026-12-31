@@ -452,6 +452,8 @@ impl KyokoEngine {
 
         let eff_dht = cfg.enable_dht && !(anon && cfg.disable_dht_anon);
         let eff_lpd = cfg.enable_lpd && !(anon && cfg.disable_lpd_pex_anon);
+        // Never allow uTP (UDP) when proxy, Tor, anonymous mode, or kill-switch is active.
+        let eff_utp = cfg.enable_utp && !proxied_or_anon && !cfg.privacy_kill_switch;
 
         let ipv6_supported = cfg.enable_dht6
             && std::net::TcpListener::bind(SocketAddr::from(([0u16; 8], 0))).is_ok();
@@ -480,7 +482,11 @@ impl KyokoEngine {
                     None
                 } else {
                     Some(ListenerOptions {
-                        mode: ListenerMode::TcpAndUtp,
+                        mode: if eff_utp {
+                            ListenerMode::TcpAndUtp
+                        } else {
+                            ListenerMode::TcpOnly
+                        },
                         listen_addr,
                         enable_upnp_port_forwarding: cfg.enable_upnp,
                         ..Default::default()
