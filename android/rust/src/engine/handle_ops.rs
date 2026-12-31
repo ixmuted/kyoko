@@ -1067,7 +1067,7 @@ impl KyokoEngine {
         };
         match self
             .runtime
-            .block_on(sess.add_torrent(AddTorrent::from_bytes(if proxied_or_anon { strip_udp_trackers_from_torrent_bytes(&raw_bytes) } else { raw_bytes }), Some(add_opts)))
+            .block_on(sess.add_torrent(AddTorrent::from_bytes(if proxied_or_anon { strip_udp_trackers_from_torrent_bytes(&raw_bytes) } else { raw_bytes.to_vec() }), Some(add_opts)))
         {
             Ok(resp) => {
                 if let Some(new_h) = resp.into_handle() {
