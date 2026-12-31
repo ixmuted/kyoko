@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +53,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 
 private val PieceOptions = listOf(
     0L to "Auto",
@@ -90,13 +94,31 @@ fun CreateTorrentCard(
     var comment by remember { mutableStateOf("") }
     var pieceIdx by remember { mutableIntStateOf(0) }
     var privateTorrent by remember { mutableStateOf(false) }
+    val isPickedFolder by produceState(initialValue = false, key1 = pickedPath) {
+        value = if (pickedPath.isBlank()) {
+            false
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching { File(pickedPath).isDirectory }.getOrDefault(false)
+            }
+        }
+    }
     var cachedPath by remember { mutableStateOf(pickedPath) }
-    if (pickedPath.isNotBlank()) cachedPath = pickedPath
+    var cachedIsFolder by remember { mutableStateOf(false) }
+    if (pickedPath.isNotBlank()) {
+        cachedPath = pickedPath
+        cachedIsFolder = isPickedFolder
+    }
 
     LaunchedEffect(pickedPath) {
         if (pickedPath.isBlank()) {
             customName = ""
             comment = ""
+        }
+    }
+    LaunchedEffect(isPickedFolder) {
+        if (!isPickedFolder) {
+            customName = ""
         }
     }
 
@@ -163,7 +185,7 @@ fun CreateTorrentCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        KyokoIcon(KyokoIconName.Folder, size = 16.dp, tint = palette.brandPebble)
+                        KyokoIcon(if (cachedIsFolder) KyokoIconName.Folder else KyokoIconName.File, size = 16.dp, tint = palette.brandPebble)
                         Text(
                             cachedPath,
                             style = typo.monoCode,
@@ -197,14 +219,39 @@ fun CreateTorrentCard(
                     }
                 }
             }
-        }
 
-        M3ETextField(
-            value = customName,
-            onValueChange = { customName = it.take(120) },
-            label = "Torrent name (optional)",
-            placeholder = "Defaults to folder or file name",
-        )
+            AnimatedVisibility(
+                visible = isPickedFolder,
+                enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                    expandVertically(
+                        animationSpec = spring(
+                            stiffness = Spring.StiffnessMediumLow,
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                        ),
+                        expandFrom = Alignment.Top,
+                        clip = true,
+                    ),
+                exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                    shrinkVertically(
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        shrinkTowards = Alignment.Top,
+                        clip = true,
+                    ),
+            ) {
+                Box(modifier = Modifier.padding(top = 12.dp)) {
+                    M3ETextField(
+                        value = customName,
+                        onValueChange = { raw ->
+                            customName = raw
+                                .filter { ch -> ch != '/' && ch != '\\' && !ch.isISOControl() }
+                                .take(120)
+                        },
+                        label = "Torrent name (optional)",
+                        placeholder = "Defaults to folder name",
+                    )
+                }
+            }
+        }
 
         M3ETextField(
             value = comment,
@@ -280,7 +327,7 @@ fun CreateTorrentCard(
                 val trackerList = trackersRaw.lines().map { it.trim() }.filter { it.isNotEmpty() }
                 onCreateAndSeed(
                     pickedPath,
-                    customName.trim(),
+                    if (isPickedFolder) customName.trim() else "",
                     trackerList,
                     comment.trim(),
                     PieceOptions[pieceIdx].first,
