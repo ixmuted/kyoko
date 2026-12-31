@@ -27,10 +27,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -228,6 +233,21 @@ fun ClaudeSearchTopBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             KyokoIcon(KyokoIconName.Search, size = 17.dp, tint = palette.inkMuted)
+            val textState = rememberTextFieldState(initialText = query)
+            val currentQuery by rememberUpdatedState(query)
+            val currentOnQueryChange by rememberUpdatedState(onQueryChange)
+            LaunchedEffect(query) {
+                if (textState.text.toString() != query) {
+                    textState.setTextAndPlaceCursorAtEnd(query)
+                }
+            }
+            LaunchedEffect(textState) {
+                snapshotFlow { textState.text.toString() }.collect { updated ->
+                    if (updated != currentQuery) {
+                        currentOnQueryChange(updated)
+                    }
+                }
+            }
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (query.isEmpty()) {
                     Text(
@@ -239,13 +259,12 @@ fun ClaudeSearchTopBar(
                     )
                 }
                 BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
+                    state = textState,
                     textStyle = typo.body.copy(color = palette.inkPrimary),
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     cursorBrush = SolidColor(palette.brandPebble),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                    onKeyboardAction = { onSubmit() },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
