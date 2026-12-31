@@ -60,6 +60,7 @@ import com.kyoko.app.theme.KyokoShapes
 import com.kyoko.app.theme.KyokoTheme
 import com.kyoko.app.ui.components.BusyOverlay
 import com.kyoko.app.ui.components.KyokoMenuItem
+import com.kyoko.app.ui.components.KyokoPopoverMenu
 import com.kyoko.app.ui.components.M3ECardGroup
 import com.kyoko.app.ui.components.M3ESegmentedItem
 import com.kyoko.app.ui.components.M3ETextField
@@ -146,6 +147,7 @@ fun LibraryScreen(
     var categoryFilter by remember { mutableStateOf("all") }
     var statusFilter by remember { mutableStateOf("all") }
     var sortMode by remember { mutableStateOf("newest") }
+    var sortMenuOpen by remember { mutableStateOf(false) }
 
     // Sliding window state (<= 100 items held in active memory when onFetchPage is provided)
     val pagedMode = onFetchPage != null
@@ -431,15 +433,61 @@ fun LibraryScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "hero") {
-                Text(
-                    when {
-                        loadingInitial && displayed.isEmpty() -> "Loading library"
-                        effectiveTotal == 0 && !hasAnySource -> "No history yet"
-                        else -> "$effectiveTotal ${if (effectiveTotal == 1) "item" else "items"}"
-                    },
-                    style = typo.caption,
-                    color = palette.inkMuted,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        when {
+                            loadingInitial && displayed.isEmpty() -> "Loading library"
+                            effectiveTotal == 0 && !hasAnySource -> "No history yet"
+                            else -> "$effectiveTotal ${if (effectiveTotal == 1) "item" else "items"}"
+                        },
+                        style = typo.caption,
+                        color = palette.inkMuted,
+                    )
+                    if (hasAnySource && !loadingInitial) {
+                        Box {
+                            val sortLabel = when (sortMode) {
+                                "oldest" -> "Oldest"
+                                "name" -> "Name"
+                                "largest" -> "Largest"
+                                else -> "Sort"
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(KyokoShapes.Pill)
+                                    .background(if (sortMode != "newest") palette.accentTint else palette.bgSurface)
+                                    .clickable { sortMenuOpen = true }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                KyokoIcon(
+                                    KyokoIconName.SortLines,
+                                    size = 13.dp,
+                                    tint = if (sortMode != "newest") palette.accent else palette.inkSecondary,
+                                )
+                                Text(
+                                    text = sortLabel,
+                                    style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (sortMode != "newest") palette.accent else palette.inkPrimary,
+                                )
+                            }
+                            KyokoPopoverMenu(
+                                expanded = sortMenuOpen,
+                                onDismissRequest = { sortMenuOpen = false },
+                                items = listOf(
+                                    KyokoMenuItem("newest", "Recent", selected = sortMode == "newest") { sortMode = "newest" },
+                                    KyokoMenuItem("oldest", "Oldest", selected = sortMode == "oldest") { sortMode = "oldest" },
+                                    KyokoMenuItem("name", "Name (A-Z)", selected = sortMode == "name") { sortMode = "name" },
+                                    KyokoMenuItem("largest", "Largest first", selected = sortMode == "largest") { sortMode = "largest" },
+                                ),
+                            )
+                        }
+                    }
+                }
             }
 
             if (showSearchBar || query.isNotEmpty()) {

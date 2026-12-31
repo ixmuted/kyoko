@@ -6,6 +6,9 @@ import java.util.Locale
 import kotlin.math.abs
 
 object Formatters {
+    @Volatile
+    var use24HourTime: Boolean = false
+
     private val units = arrayOf("B", "KB", "MB", "GB", "TB", "PB")
 
     fun formatStorageSize(bytes: Long): String {
@@ -89,9 +92,10 @@ object Formatters {
         }
     }
 
-    fun formatDateTime(epochSeconds: Long): String {
+    fun formatDateTime(epochSeconds: Long, use24Hour: Boolean = use24HourTime): String {
         if (epochSeconds <= 0L) return "—"
-        val fmt = SimpleDateFormat("MMM d, yyyy, HH:mm", Locale.US)
+        val pattern = if (use24Hour) "MMM d, yyyy, HH:mm" else "MMM d, yyyy, h:mm a"
+        val fmt = SimpleDateFormat(pattern, Locale.US)
         return fmt.format(Date(epochSeconds * 1000L))
     }
 
