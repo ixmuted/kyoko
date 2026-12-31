@@ -50,12 +50,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -63,6 +65,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,6 +87,7 @@ import com.kyoko.app.ui.components.KyokoPopoverMenu
 import com.kyoko.app.ui.components.M3EPillButton
 import com.kyoko.app.ui.components.M3ETextField
 import com.kyoko.app.ui.components.SearchEmptyIllustration
+import com.kyoko.app.ui.components.ScrollToTopButton
 import com.kyoko.app.ui.components.SearchSkeletonList
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
@@ -835,11 +839,40 @@ fun SearchTorrentsSheet(
                                 }
                             }
 
-                            else -> LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
+                            else -> {
+                                val resultsListState = rememberLazyListState()
+                                LaunchedEffect(page, activeQuery, selectedSource, sortBy) {
+                                    if (resultsListState.firstVisibleItemIndex > 0 || resultsListState.firstVisibleItemScrollOffset > 0) {
+                                        resultsListState.scrollToItem(0)
+                                    }
+                                }
+                                var resultsScrollingUp by remember { mutableStateOf(false) }
+                                LaunchedEffect(resultsListState) {
+                                    var prevIdx = resultsListState.firstVisibleItemIndex
+                                    var prevOff = resultsListState.firstVisibleItemScrollOffset
+                                    snapshotFlow { resultsListState.firstVisibleItemIndex to resultsListState.firstVisibleItemScrollOffset }
+                                        .collect { (idx, off) ->
+                                            if (idx == 0 && off == 0) {
+                                                resultsScrollingUp = false
+                                            } else if (idx < prevIdx || (idx == prevIdx && off < prevOff - 8)) {
+                                                resultsScrollingUp = true
+                                            } else if (idx > prevIdx || (idx == prevIdx && off > prevOff + 8)) {
+                                                resultsScrollingUp = false
+                                            }
+                                            prevIdx = idx
+                                            prevOff = off
+                                        }
+                                }
+                                val showResultsTopBtn by remember {
+                                    derivedStateOf { resultsScrollingUp && resultsListState.firstVisibleItemIndex >= 10 }
+                                }
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                LazyColumn(
+                                    state = resultsListState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
                                 itemsIndexed(
                                     items = snap.items,
                                     key = { idx, item -> "${item.infoHash}_${item.magnet.hashCode()}_$idx" },
@@ -1096,6 +1129,23 @@ fun SearchTorrentsSheet(
                                             }
                                         }
                                     }
+                                }
+                                }
+                                ScrollToTopButton(
+                                    visible = showResultsTopBtn,
+                                    onClick = {
+                                        resultsScrollingUp = false
+                                        scope.launch {
+                                            if (resultsListState.firstVisibleItemIndex > 12) {
+                                                resultsListState.scrollToItem(12)
+                                            }
+                                            resultsListState.animateScrollToItem(0)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(end = 18.dp, bottom = 24.dp),
+                                )
                                 }
                             }
                         }
