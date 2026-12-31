@@ -711,8 +711,8 @@ internal fun KyokoSecondarySheetsOverlay(
                 scope.launch {
                     val res = client.renameHistoryEntry(target.id, newName)
                     if (res.ok) {
-                        onHistoryRefreshed(client.listHistory())
-                        onUploadsRefreshed(client.listUploads())
+                        onHistoryRefreshed(emptyList())
+                        onUploadsRefreshed(emptyList())
                         actions.notifyChanged()
                         showToast(res.message ?: "Renamed", false)
                     } else {
@@ -813,7 +813,7 @@ internal fun KyokoSecondarySheetsOverlay(
         onClearRange = { hours ->
             scope.launch {
                 val res = client.deleteHistoryRange(hours)
-                onHistoryRefreshed(client.listHistory())
+                onHistoryRefreshed(emptyList())
                 showToast(res.message ?: "Cleared history", !res.ok)
             }
         },

@@ -29,11 +29,15 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -52,6 +56,8 @@ import com.kyoko.app.ui.components.KyokoMenuItem
 import com.kyoko.app.ui.components.KyokoPopoverMenu
 import com.kyoko.app.ui.components.M3ECardGroup
 import com.kyoko.app.ui.components.M3EPillButton
+import com.kyoko.app.ui.components.ScrollToTopButton
+import kotlinx.coroutines.launch
 import com.kyoko.app.ui.icons.KyokoIcon
 import com.kyoko.app.ui.icons.KyokoIconName
 import com.kyoko.app.ui.icons.KyokoLogoMark
@@ -79,6 +85,7 @@ fun WorkstationScreen(
 ) {
     val palette = KyokoTheme.palette
     val typo = KyokoTheme.typo
+    val scope = rememberCoroutineScope()
 
     var filterMode by remember { mutableStateOf("all") }
     var sortMode by remember { mutableStateOf("newest") }
@@ -262,6 +269,27 @@ fun WorkstationScreen(
             }
         }
     } else {
+        var scrollingUp by remember { mutableStateOf(false) }
+        LaunchedEffect(listState) {
+            var prevIdx = listState.firstVisibleItemIndex
+            var prevOff = listState.firstVisibleItemScrollOffset
+            snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+                .collect { (idx, off) ->
+                    if (idx == 0 && off == 0) {
+                        scrollingUp = false
+                    } else if (idx < prevIdx || (idx == prevIdx && off < prevOff - 8)) {
+                        scrollingUp = true
+                    } else if (idx > prevIdx || (idx == prevIdx && off > prevOff + 8)) {
+                        scrollingUp = false
+                    }
+                    prevIdx = idx
+                    prevOff = off
+                }
+        }
+        val showTopButton by remember {
+            derivedStateOf { scrollingUp && listState.firstVisibleItemIndex >= 12 }
+        }
+        Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -417,6 +445,22 @@ fun WorkstationScreen(
                     }
                 }
             }
+        }
+        ScrollToTopButton(
+            visible = showTopButton,
+            onClick = {
+                scrollingUp = false
+                scope.launch {
+                    if (listState.firstVisibleItemIndex > 12) {
+                        listState.scrollToItem(12)
+                    }
+                    listState.animateScrollToItem(0)
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = 104.dp),
+        )
         }
     }
 }
