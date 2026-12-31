@@ -146,14 +146,12 @@ pub fn is_explicit_private_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             let oct = v4.octets();
-            let cgnat = oct[0] == 100 && (64..=127).contains(&oct[1]);
             let benchmark = oct[0] == 198 && (18..=19).contains(&oct[1]);
             v4.is_loopback()
                 || v4.is_private()
                 || v4.is_link_local()
                 || v4.is_unspecified()
                 || oct[0] == 0
-                || cgnat
                 || benchmark
                 || v4.is_multicast()
                 || v4.is_broadcast()
