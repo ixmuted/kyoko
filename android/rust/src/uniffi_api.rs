@@ -22,26 +22,6 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Zero-allocation ASCII case-insensitive substring match for fast 100k-item search.
-fn contains_ci(haystack: &str, needle_lower: &str, needle_ascii: bool) -> bool {
-    if needle_lower.is_empty() {
-        return true;
-    }
-    if needle_ascii {
-        let h = haystack.as_bytes();
-        let n = needle_lower.as_bytes();
-        if n.len() > h.len() {
-            return false;
-        }
-        return h.windows(n.len()).any(|w| {
-            w.iter()
-                .zip(n.iter())
-                .all(|(a, b)| a.to_ascii_lowercase() == *b)
-        });
-    }
-    haystack.to_lowercase().contains(needle_lower)
-}
-
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct TextResult {
     pub ok: bool,
@@ -729,26 +709,30 @@ impl KyokoCore {
     }
 
     pub fn list_uploads_page(&self, query: String, offset: u32, limit: u32) -> UploadPage {
-        let q = query.trim().to_lowercase();
-        let q_ascii = q.is_ascii();
+        let pq = crate::search::fuzzy::PreparedQuery::new(&query);
+        let has_q = !pq.is_empty();
         let lim = (limit as usize).clamp(1, 100);
         let guard = self.engine.uploads.read();
-        let mut matched: Vec<usize> = Vec::new();
+        let mut matched: Vec<(i32, usize)> = Vec::new();
         for (idx, u) in guard.iter().enumerate() {
-            if q.is_empty()
-                || contains_ci(&u.name, &q, q_ascii)
-                || contains_ci(&u.info_hash, &q, q_ascii)
-                || contains_ci(&u.target_path, &q, q_ascii)
-            {
-                matched.push(idx);
+            if !has_q {
+                matched.push((0, idx));
+            } else {
+                let sc = pq.score(&[&u.name, &u.info_hash, &u.target_path]);
+                if sc > 0 {
+                    matched.push((sc, idx));
+                }
             }
+        }
+        if has_q {
+            matched.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         }
         let total = matched.len();
         let off = (offset as usize).min(total);
         let end = (off + lim).min(total);
         let items: Vec<UploadRecord> = matched[off..end]
             .iter()
-            .map(|&idx| guard[idx].clone())
+            .map(|&(_, idx)| guard[idx].clone())
             .collect();
         UploadPage {
             items,
@@ -871,12 +855,12 @@ impl KyokoCore {
         offset: u32,
         limit: u32,
     ) -> HistoryPage {
-        let q = query.trim().to_lowercase();
-        let q_ascii = q.is_ascii();
+        let pq = crate::search::fuzzy::PreparedQuery::new(&query);
+        let has_q = !pq.is_empty();
         let lim = (limit as usize).clamp(1, 100);
         let guard = self.engine.history.read();
         let (non_bm_count, bm_count) = count_history_and_bookmarks(&guard);
-        let mut matched: Vec<usize> = Vec::new();
+        let mut matched: Vec<(i32, usize)> = Vec::new();
         for (idx, h) in guard.iter().enumerate() {
             let cat_ok = category == "all" || category.is_empty() || h.category.eq_ignore_ascii_case(&category);
             let st_ok = status == "*"
@@ -885,31 +869,43 @@ impl KyokoCore {
             if !cat_ok || !st_ok {
                 continue;
             }
-            if q.is_empty()
-                || contains_ci(&h.name, &q, q_ascii)
-                || contains_ci(&h.info_hash, &q, q_ascii)
-                || contains_ci(&h.category, &q, q_ascii)
-            {
-                matched.push(idx);
+            if !has_q {
+                matched.push((0, idx));
+            } else {
+                let sc = pq.score(&[&h.name, &h.info_hash, &h.category]);
+                if sc > 0 {
+                    matched.push((sc, idx));
+                }
             }
         }
         match sort.as_str() {
-            "oldest" => matched.sort_by_key(|&i| guard[i].finished_at),
-            "name" => matched.sort_by(|&a, &b| {
-                guard[a]
-                    .name
-                    .to_ascii_lowercase()
-                    .cmp(&guard[b].name.to_ascii_lowercase())
+            "oldest" => matched.sort_by(|a, b| {
+                b.0.cmp(&a.0)
+                    .then_with(|| guard[a.1].finished_at.cmp(&guard[b.1].finished_at))
             }),
-            "largest" => matched.sort_by(|&a, &b| guard[b].total_bytes.cmp(&guard[a].total_bytes)),
-            _ => matched.sort_by(|&a, &b| guard[b].finished_at.cmp(&guard[a].finished_at)),
+            "name" => matched.sort_by(|a, b| {
+                b.0.cmp(&a.0).then_with(|| {
+                    guard[a.1]
+                        .name
+                        .to_ascii_lowercase()
+                        .cmp(&guard[b.1].name.to_ascii_lowercase())
+                })
+            }),
+            "largest" => matched.sort_by(|a, b| {
+                b.0.cmp(&a.0)
+                    .then_with(|| guard[b.1].total_bytes.cmp(&guard[a.1].total_bytes))
+            }),
+            _ => matched.sort_by(|a, b| {
+                b.0.cmp(&a.0)
+                    .then_with(|| guard[b.1].finished_at.cmp(&guard[a.1].finished_at))
+            }),
         }
         let total = matched.len();
         let off = (offset as usize).min(total);
         let end = (off + lim).min(total);
         let items: Vec<HistoryItem> = matched[off..end]
             .iter()
-            .map(|&idx| guard[idx].clone())
+            .map(|&(_, idx)| guard[idx].clone())
             .collect();
 
         // Only collect bookmark status for the hashes actually present on this small page.
