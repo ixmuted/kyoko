@@ -246,6 +246,7 @@ fun TransferRow(
                     noteLower.startsWith("verifying") ||
                     noteLower.startsWith("resuming") ||
                     noteLower.startsWith("missing file") ||
+                    noteLower.startsWith("files missing") ||
                     noteLower.startsWith("rechecking") ||
                     noteLower.startsWith("paused:") ||
                     noteLower.startsWith("queued (paused):") ||
@@ -255,6 +256,7 @@ fun TransferRow(
                     val noteColor = when {
                         isError -> palette.statusDanger
                         noteLower.startsWith("missing file") ||
+                            noteLower.startsWith("files missing") ||
                             noteLower.startsWith("paused:") ||
                             noteLower.startsWith("queued (paused):") ||
                             noteLower.startsWith("proxy kill-switch") -> palette.statusWarn
