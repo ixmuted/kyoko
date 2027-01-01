@@ -155,6 +155,7 @@ object MediaExportHelper {
         context: Context,
         protectedPaths: Set<String> = emptySet(),
         maxAgeMs: Long = 3_600_000L,
+        pruneUploadStaging: Boolean = true,
     ) {
         val cutoff = System.currentTimeMillis() - maxAgeMs
         val protectedCanon = protectedPaths.filter { it.isNotBlank() }.map { canonicalPath(File(it)) }.toSet()
@@ -167,7 +168,7 @@ object MediaExportHelper {
             }
         }
         val staging = File(context.filesDir, "upload_staging")
-        if (staging.exists() && staging.isDirectory) {
+        if (pruneUploadStaging && staging.exists() && staging.isDirectory) {
             staging.listFiles()?.forEach { child ->
                 val childCanon = canonicalPath(child)
                 val keep = childCanon in protectedCanon ||

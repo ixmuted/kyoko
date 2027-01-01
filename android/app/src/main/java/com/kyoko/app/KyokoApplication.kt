@@ -62,8 +62,15 @@ class KyokoApplication : Application() {
 
     fun scheduleTempCleanup() {
         appScope.launch(Dispatchers.IO) {
-            val protected = activeUploadPaths()
-            runCatching { MediaExportHelper.cleanupTempStorage(this@KyokoApplication, protected) }
+            val canPruneStaging = isClientInitialized
+            val protected = if (canPruneStaging) activeUploadPaths() else emptySet()
+            runCatching {
+                MediaExportHelper.cleanupTempStorage(
+                    context = this@KyokoApplication,
+                    protectedPaths = protected,
+                    pruneUploadStaging = canPruneStaging,
+                )
+            }
         }
     }
 
@@ -169,7 +176,7 @@ class KyokoApplication : Application() {
         }
         appScope.launch {
             client.snapshot.collect { snap ->
-                val hasActive = snap.activeCnt > 0 || snap.queuedCnt > 0
+                val hasActive = KyokoService.hasBackgroundWork(snap)
                 if (hasActive && snap.settings.keepRunningInBackground) {
                     runCatching { KyokoService.start(this@KyokoApplication) }
                 }

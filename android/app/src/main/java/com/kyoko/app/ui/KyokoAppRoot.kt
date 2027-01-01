@@ -346,6 +346,16 @@ fun KyokoAppRoot(
             }
                 ?.let { File(it.targetPath) }
                 ?.takeIf { it.exists() && canonicalStr(it) !in rootCanons }
+            // Published entries store their exact file or folder in jobDir; allow direct resolution
+            // even before the paged Upload tab refreshes or when a folder has a custom torrent name.
+            ?: jobDir.takeIf { it.isNotBlank() && '\u0000' !in it && '\\' !in it }
+                ?.let(::File)
+                ?.takeIf { candidate ->
+                    candidate.exists() &&
+                        !runCatching { java.nio.file.Files.isSymbolicLink(candidate.toPath()) }.getOrDefault(false) &&
+                        canonicalStr(candidate) !in rootCanons &&
+                        (candidate.isFile || (candidate.isDirectory && ContentFiles.hasAnyFile(candidate)))
+                }
     }
 
     fun liveJobFor(infoHash: String): JobUi? =
@@ -807,6 +817,7 @@ fun KyokoAppRoot(
                                     val res = client.createAndSeedTorrent(path, name, trackers, comment, pieceLen, priv, webSeeds)
                                     creatingTorrent = false
                                     if (res.ok) {
+                                        uploads = runCatching { client.listUploads() }.getOrDefault(uploads)
                                         uploadRefreshRev++
                                         libraryRefreshRev++
                                         onClearUploadPath()

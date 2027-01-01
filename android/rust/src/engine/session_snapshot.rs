@@ -89,7 +89,14 @@ impl KyokoEngine {
                         .unwrap_or(0);
                     let is_initializing = matches!(st.state, librqbit::TorrentStatsState::Initializing { .. });
 
+                    let now_unix = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs() as i64)
+                        .unwrap_or(0);
+                    let past_grace = now_unix.saturating_sub(jm.created_at) >= 10
+                        && now_unix.saturating_sub(jm.completed_at) >= 10;
                     if cfg.auto_recheck_missing
+                        && past_grace
                         && !is_initializing
                         && done_bytes > 0
                         && st.error.is_none()

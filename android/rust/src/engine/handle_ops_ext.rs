@@ -16,7 +16,17 @@ impl KyokoEngine {
         target_path: &Path,
         category: String,
     ) -> ActionResult {
-        self.add_seed_torrent_inner(torrent_bytes, target_path, category, false)
+        self.add_seed_torrent_inner(torrent_bytes, target_path, category, false, None)
+    }
+
+    pub fn add_seed_torrent_with_path(
+        &self,
+        torrent_bytes: Vec<u8>,
+        target_path: &Path,
+        category: String,
+        torrent_path: Option<&str>,
+    ) -> ActionResult {
+        self.add_seed_torrent_inner(torrent_bytes, target_path, category, false, torrent_path)
     }
 
     fn add_seed_torrent_inner(
@@ -25,6 +35,7 @@ impl KyokoEngine {
         target_path: &Path,
         category: String,
         bypass_battery: bool,
+        torrent_path: Option<&str>,
     ) -> ActionResult {
         let cfg = self.settings.read().clone();
         if is_kill_switch_blocking_unproxied(&cfg)
@@ -95,7 +106,7 @@ impl KyokoEngine {
                             name: display_nm.clone(),
                             category,
                             source_uri: String::new(),
-                            torrent_path: String::new(),
+                            torrent_path: torrent_path.unwrap_or_default().to_string(),
                             info_hash: ih,
                             job_dir: handle.output_folder().to_string_lossy().to_string(),
                             sequential: false,
@@ -125,6 +136,24 @@ impl KyokoEngine {
                             show_verify_status: false,
                         });
                         self.log("info", &format!("Seeding created torrent: {display_nm}"));
+                    } else if let Some(existing) = self.jobs.write().iter_mut().find(|j| j.info_hash == ih) {
+                        existing.rqbit_id = Some(handle.id());
+                        existing.job_dir = handle.output_folder().to_string_lossy().to_string();
+                        if let Some(tp) = torrent_path.filter(|s| !s.is_empty()) {
+                            existing.torrent_path = tp.to_string();
+                        }
+                        existing.is_upload_owned = existing.is_upload_owned || is_upload_owned;
+                        existing.user_paused = false;
+                        existing.paused_by_battery = bat_paused;
+                        existing.battery_override = low_bat && bypass_battery;
+                        existing.completed_at = now;
+                        existing.notified_error = false;
+                        existing.show_verify_status = false;
+                        existing.last_note = if bat_paused {
+                            format!("Paused: low battery ({bat_level}%)")
+                        } else {
+                            "Seeding".to_string()
+                        };
                     }
                     self.persist_queue();
                     if bat_paused {
@@ -178,7 +207,13 @@ impl KyokoEngine {
                 let target = Path::new(&up.target_path);
                 if tpath.is_file() && target.exists() {
                     if let Ok(bytes) = std::fs::read(tpath) {
-                        let res = self.add_seed_torrent_inner(bytes, target, "Uploads".to_string(), true);
+                        let res = self.add_seed_torrent_inner(
+                            bytes,
+                            target,
+                            "Uploads".to_string(),
+                            true,
+                            Some(&up.torrent_path),
+                        );
                         if res.ok {
                             let now = SystemTime::now()
                                 .duration_since(UNIX_EPOCH)
@@ -248,7 +283,8 @@ impl KyokoEngine {
                             };
                             let is_up = hist.status.eq_ignore_ascii_case("uploaded")
                                 || cat.eq_ignore_ascii_case("Uploads");
-                            let res = self.add_seed_torrent_inner(bytes, jdir, cat, true);
+                            let tp_str = mpath.to_string_lossy().to_string();
+                            let res = self.add_seed_torrent_inner(bytes, jdir, cat, true, Some(&tp_str));
                             if res.ok {
                                 let now = SystemTime::now()
                                     .duration_since(UNIX_EPOCH)

@@ -32,6 +32,14 @@ class KyokoService : Service() {
         internal fun isForegroundStartNotAllowed(e: Throwable): Boolean =
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e.javaClass.name == FGS_NOT_ALLOWED_CLASS
 
+        internal fun hasBackgroundWork(snap: EngineSnapshotUi): Boolean =
+            snap.activeCnt > 0 ||
+                snap.queuedCnt > 0 ||
+                snap.jobs.any { it.status.equals("seeding", ignoreCase = true) }
+
+        private fun activeOrSeedingCount(snap: EngineSnapshotUi): Int =
+            snap.activeCnt + snap.jobs.count { it.status.equals("seeding", ignoreCase = true) }
+
         const val ACTION_START = "com.kyoko.app.action.START"
         const val ACTION_PAUSE_ALL = "com.kyoko.app.action.PAUSE_ALL"
         const val ACTION_RESUME_ALL = "com.kyoko.app.action.RESUME_ALL"
@@ -75,7 +83,7 @@ class KyokoService : Service() {
 
         val app = application as KyokoApplication
         val initialSnap = app.client.snapshot.value
-        val hasInitialActive = initialSnap.activeCnt > 0 || initialSnap.queuedCnt > 0
+        val hasInitialActive = hasBackgroundWork(initialSnap)
         if (!promoteForeground(initialSnap)) {
             isRunning = false
             stopSelf()
@@ -110,7 +118,7 @@ class KyokoService : Service() {
             var lastBadge = initialSnap.settings.notifyBadge
             var idleSinceMs = 0L
             app.client.snapshot.collect { snap ->
-                val hasActive = snap.activeCnt > 0 || snap.queuedCnt > 0
+                val hasActive = hasBackgroundWork(snap)
                 updateWakeLocks(hasActive)
                 val now = System.currentTimeMillis()
                 if (!hasActive) {
@@ -122,7 +130,7 @@ class KyokoService : Service() {
                     }
                     delay(1600L)
                     val latest = app.client.snapshot.value
-                    if (latest.activeCnt == 0 && latest.queuedCnt == 0) {
+                    if (!hasBackgroundWork(latest)) {
                         stopAndClear()
                         collectorJob?.cancel()
                         return@collect
@@ -131,11 +139,12 @@ class KyokoService : Service() {
                     idleSinceMs = 0L
                 }
 
+                val curCount = activeOrSeedingCount(snap)
                 val badgeChanged = snap.settings.notifyBadge != lastBadge
-                val countChanged = snap.activeCnt != lastActive
+                val countChanged = curCount != lastActive
                 if (countChanged || badgeChanged || now - lastNotifMs >= 1000L) {
                     lastNotifMs = now
-                    lastActive = snap.activeCnt
+                    lastActive = curCount
                     lastBadge = snap.settings.notifyBadge
                     val notif = NotificationHelper.buildEngineNotification(
                         context = this@KyokoService,

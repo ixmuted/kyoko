@@ -625,7 +625,12 @@ impl KyokoCore {
                 }
             }
             let target_buf = PathBuf::from(&target_path);
-            let seed_res = self.engine.add_seed_torrent(bytes, &target_buf, "Uploads".to_string());
+            let seed_res = self.engine.add_seed_torrent_with_path(
+                bytes,
+                &target_buf,
+                "Uploads".to_string(),
+                Some(&res.torrent_path),
+            );
             if !seed_res.ok {
                 res.ok = false;
                 res.error = Some(

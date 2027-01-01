@@ -207,7 +207,7 @@ object NotificationHelper {
                 if (isNotEmpty()) append("  •  ")
                 append("${Formatters.formatBytes(doneBytes)} / ${Formatters.formatBytes(totalBytes)}")
             } else if (isEmpty()) {
-                append("Connecting to peers…")
+                append(if (activeJobs.isEmpty() && seedingJobs.isNotEmpty()) "Ready for peers" else "Connecting to peers…")
             }
         }
 
@@ -234,11 +234,11 @@ object NotificationHelper {
             .apply {
                 if (progressPct >= 0) {
                     setProgress(100, progressPct, false)
-                } else {
+                } else if (activeJobs.isNotEmpty()) {
                     setProgress(0, 0, true)
                 }
             }
-            .setNumber(if (useBadgeChannel) activeJobs.size.coerceAtLeast(0) else 0)
+            .setNumber(if (useBadgeChannel) (activeJobs.size + seedingJobs.size).coerceAtLeast(0) else 0)
             .addAction(0, "Pause all", pausePi)
             .build()
     }
