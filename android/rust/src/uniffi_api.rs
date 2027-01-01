@@ -630,6 +630,7 @@ impl KyokoCore {
                 &target_buf,
                 "Uploads".to_string(),
                 Some(&res.torrent_path),
+                Some(&res.name),
             );
             if !seed_res.ok {
                 res.ok = false;

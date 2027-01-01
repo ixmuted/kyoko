@@ -166,12 +166,27 @@ pub fn build_torrent_from_path<F: Fn(u64, u64)>(
     web_seeds: &[String],
     on_progress: F,
 ) -> TorrentBuildResult {
-    let raw_name = name_override
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .or_else(|| target_path.file_name().map(|s| s.to_string_lossy().to_string()))
-        .unwrap_or_else(|| "kyoko_torrent".to_string());
-    let torrent_name = sanitize_info_name(&raw_name);
+    let is_single_file = fs::symlink_metadata(target_path)
+        .map(|m| m.is_file())
+        .unwrap_or(false);
+    let raw_name = if is_single_file {
+        target_path
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "kyoko_torrent".to_string())
+    } else {
+        name_override
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .or_else(|| target_path.file_name().map(|s| s.to_string_lossy().to_string()))
+            .unwrap_or_else(|| "kyoko_torrent".to_string())
+    };
+    let torrent_name = if is_single_file {
+        raw_name
+    } else {
+        sanitize_info_name(&raw_name)
+    };
 
     let clean_trackers: Vec<String> = trackers
         .iter()

@@ -386,16 +386,19 @@ impl KyokoEngine {
             jobs: summaries,
             settings: cfg,
         };
+        let sess_for_bg = sess_guard.clone();
+        drop(sess_guard);
         if !enforce_pause_tids.is_empty() {
-            if let Some(sess) = sess_guard.as_ref() {
-                for tid in enforce_pause_tids {
-                    if let Some(h) = sess.get(tid.into()) {
-                        let _ = self.runtime.block_on(sess.pause(&h));
+            if let Some(sess) = sess_for_bg.clone() {
+                self.runtime.spawn(async move {
+                    for tid in enforce_pause_tids {
+                        if let Some(h) = sess.get(tid.into()) {
+                            let _ = sess.pause(&h).await;
+                        }
                     }
-                }
+                });
             }
         }
-        drop(sess_guard);
         if !finished_verify_ids.is_empty() {
             let mut note_cleared = false;
             {
@@ -417,12 +420,11 @@ impl KyokoEngine {
             }
         }
         if !prune_deleted_completed_ids.is_empty() {
-            let sess_clone = self.session.read().clone();
+            let sess_clone = sess_for_bg;
             let mut pruned_any = false;
+            let mut delete_tids = Vec::new();
             for (id, tid, jname) in prune_deleted_completed_ids {
-                if let Some(ref sess) = sess_clone {
-                    let _ = self.runtime.block_on(sess.delete(tid.into(), false));
-                }
+                delete_tids.push(tid);
                 let mut jobs = self.jobs.write();
                 let before = jobs.len();
                 jobs.retain(|j| j.id != id);
@@ -435,17 +437,35 @@ impl KyokoEngine {
                     );
                 }
             }
+            if let Some(sess) = sess_clone {
+                if !delete_tids.is_empty() {
+                    self.runtime.spawn(async move {
+                        for tid in delete_tids {
+                            let _ = sess.delete(tid.into(), false).await;
+                        }
+                    });
+                }
+            }
             if pruned_any {
                 self.persist_queue();
             }
         }
-        for (id, is_seed_job) in missing_reverify_ids {
-            let note = if is_seed_job {
-                "Files missing on disk"
-            } else {
-                "Files missing on disk — tap Resume to re-download missing files"
-            };
-            let _ = self.reverify_job_from_disk(&id, Some(note), true);
+        if !missing_reverify_ids.is_empty() {
+            let in_tokio = tokio::runtime::Handle::try_current().is_ok();
+            for (id, is_seed_job) in missing_reverify_ids {
+                let note = if is_seed_job {
+                    "Files missing on disk"
+                } else {
+                    "Files missing on disk — tap Resume to re-download missing files"
+                };
+                if in_tokio {
+                    let _ = tokio::task::block_in_place(|| {
+                        self.reverify_job_from_disk(&id, Some(note), true)
+                    });
+                } else {
+                    let _ = self.reverify_job_from_disk(&id, Some(note), true);
+                }
+            }
         }
         snap
     }

@@ -571,9 +571,15 @@ impl KyokoEngine {
             let user_paused = mw_detected
                 || match_prev.map(|p| p.status == "paused").unwrap_or(false);
             let bat_paused = low_bat && !user_paused && !mw_detected;
-            if mw_detected || bat_paused || user_paused {
-                if let Some(h) = sess.get(tid.into()) {
+            if let Some(h) = sess.get(tid.into()) {
+                if mw_detected || bat_paused || user_paused {
                     let _ = self.runtime.block_on(sess.pause(&h));
+                } else if matches!(
+                    h.stats().state,
+                    librqbit::TorrentStatsState::Paused
+                        | librqbit::TorrentStatsState::Initializing { paused: true }
+                ) {
+                    let _ = self.runtime.block_on(sess.unpause(&h));
                 }
             }
             let manual_name = match_prev.map(|p| p.manual_name).unwrap_or(false);
@@ -648,10 +654,111 @@ impl KyokoEngine {
 
         // Also re-queue persisted queue items that weren't in librqbit persistence yet
         for prev in restore_queue {
-            if !new_jobs
+            let already_restored = new_jobs
                 .iter()
-                .any(|j| !prev.info_hash.is_empty() && j.info_hash == prev.info_hash)
-                && !prev.source_uri.is_empty()
+                .any(|j| !prev.info_hash.is_empty() && j.info_hash == prev.info_hash);
+            if already_restored {
+                continue;
+            }
+            if prev.source_uri.is_empty() {
+                let ih_low = prev.info_hash.trim().to_ascii_lowercase();
+                let manifest_candidates = [
+                    PathBuf::from(&prev.torrent_path),
+                    self.state_dir.join("created_torrents").join(format!("{ih_low}.torrent")),
+                    self.state_dir.join("torrent_cache").join(format!("{ih_low}.torrent")),
+                ];
+                let local_bytes = manifest_candidates
+                    .iter()
+                    .find(|p| p.is_file())
+                    .and_then(|p| std::fs::read(p).ok())
+                    .filter(|b| !b.is_empty());
+                if let Some(bytes) = local_bytes {
+                    let out_dir = if !prev.job_dir.is_empty() && Path::new(&prev.job_dir).exists() {
+                        Some(prev.job_dir.clone())
+                    } else {
+                        None
+                    };
+                    if out_dir.is_some() {
+                        let user_paused = prev.malware_detected || prev.status == "paused";
+                        let bat_paused = low_bat && !user_paused && !prev.malware_detected;
+                        let paused = user_paused || bat_paused;
+                        let add_opts = AddTorrentOptions {
+                            paused,
+                            overwrite: true,
+                            output_folder: out_dir,
+                            ..Default::default()
+                        };
+                        if let Ok(resp) = self
+                            .runtime
+                            .block_on(sess.add_torrent(AddTorrent::from_bytes(bytes), Some(add_opts)))
+                        {
+                            if let Some(handle) = resp.into_handle() {
+                                if !paused
+                                    && matches!(
+                                        handle.stats().state,
+                                        librqbit::TorrentStatsState::Paused
+                                            | librqbit::TorrentStatsState::Initializing { paused: true }
+                                    )
+                                {
+                                    let _ = self.runtime.block_on(sess.unpause(&handle));
+                                }
+                                let real_name = handle.name();
+                                let disk_name = if !prev.disk_name.is_empty() {
+                                    prev.disk_name.clone()
+                                } else {
+                                    real_name.clone().unwrap_or_default()
+                                };
+                                let name = if prev.manual_name && !prev.name.is_empty() {
+                                    prev.name.clone()
+                                } else {
+                                    real_name.unwrap_or_else(|| prev.name.clone())
+                                };
+                                let is_upload_owned =
+                                    prev.is_upload_owned || prev.category.eq_ignore_ascii_case("Uploads");
+                                new_jobs.push(JobMeta {
+                                    id: prev.id,
+                                    rqbit_id: Some(handle.id()),
+                                    name,
+                                    category: prev.category,
+                                    source_uri: prev.source_uri,
+                                    torrent_path: prev.torrent_path,
+                                    info_hash: handle.info_hash().as_string(),
+                                    job_dir: handle.output_folder().to_string_lossy().to_string(),
+                                    sequential: prev.sequential,
+                                    super_seeding: false,
+                                    dl_limit: prev.dl_limit,
+                                    ul_limit: prev.ul_limit,
+                                    user_paused,
+                                    paused_by_battery: bat_paused,
+                                    battery_override: false,
+                                    created_at: prev.created_at,
+                                    completed_at: prev.completed_at,
+                                    manual_seed_override: prev.manual_seed_override,
+                                    manual_name: prev.manual_name,
+                                    is_upload_owned,
+                                    notified_complete: prev.completed_at > 0,
+                                    notified_error: false,
+                                    last_note: if prev.malware_detected {
+                                        format!("Malware detected: {}", prev.malware_reason)
+                                    } else if bat_paused {
+                                        bat_note.clone()
+                                    } else {
+                                        String::new()
+                                    },
+                                    malware_detected: prev.malware_detected,
+                                    malware_reason: prev.malware_reason,
+                                    mw_names_scanned: false,
+                                    last_mw_scan: 0,
+                                    disk_name,
+                                    show_verify_status: false,
+                                });
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            if !prev.source_uri.is_empty()
             {
                 let src_uri = prev.source_uri.trim();
                 let is_http = src_uri

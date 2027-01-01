@@ -74,6 +74,8 @@ class KyokoService : Service() {
     private var cleanupJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    @Volatile
+    private var wakeLockAcquiredAtMs: Long = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -82,6 +84,7 @@ class KyokoService : Service() {
         NotificationHelper.ensureChannels(this)
 
         val app = application as KyokoApplication
+        app.ensureTransferMonitoring()
         val initialSnap = app.client.snapshot.value
         val hasInitialActive = hasBackgroundWork(initialSnap)
         if (!promoteForeground(initialSnap)) {
@@ -160,6 +163,7 @@ class KyokoService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = application as KyokoApplication
+        app.ensureTransferMonitoring()
         when (intent?.action) {
             ACTION_PAUSE_ALL -> serviceScope.launch { app.client.pauseAll() }
             ACTION_RESUME_ALL -> serviceScope.launch { app.client.resumeAll() }
@@ -171,7 +175,12 @@ class KyokoService : Service() {
                 return START_NOT_STICKY
             }
         }
-        return START_NOT_STICKY
+        val snap = app.client.snapshot.value
+        return if (snap.settings.keepRunningInBackground && hasBackgroundWork(snap)) {
+            START_STICKY
+        } else {
+            START_NOT_STICKY
+        }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -240,7 +249,14 @@ class KyokoService : Service() {
 
     private fun updateWakeLocks(active: Boolean) {
         if (active) {
-            if (wakeLock?.isHeld == false) runCatching { wakeLock?.acquire(60 * 60 * 1000L) }
+            val now = System.currentTimeMillis()
+            val needsRenew = wakeLock?.isHeld != true || (now - wakeLockAcquiredAtMs) >= 30L * 60L * 1000L
+            if (needsRenew) {
+                runCatching {
+                    wakeLock?.acquire(2L * 60L * 60L * 1000L)
+                    wakeLockAcquiredAtMs = now
+                }
+            }
             if (wifiLock?.isHeld == false) runCatching { wifiLock?.acquire() }
         } else {
             releaseLocks()
@@ -248,6 +264,7 @@ class KyokoService : Service() {
     }
 
     private fun releaseLocks() {
+        wakeLockAcquiredAtMs = 0L
         if (wakeLock?.isHeld == true) runCatching { wakeLock?.release() }
         if (wifiLock?.isHeld == true) runCatching { wifiLock?.release() }
     }

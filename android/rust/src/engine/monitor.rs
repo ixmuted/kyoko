@@ -345,6 +345,31 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                         }
                     }
                 }
+                if !cfg.ephemeral_mode {
+                    let cache_dir = core.state_dir.join("torrent_cache");
+                    let _ = std::fs::create_dir_all(&cache_dir);
+                    if let Some(sess) = core.session.read().clone() {
+                        for (_, rq_opt, _, _, jsum) in &completed_events {
+                            let ih_low = jsum.info_hash.trim().to_ascii_lowercase();
+                            if ih_low.is_empty() {
+                                continue;
+                            }
+                            let cpath = cache_dir.join(format!("{ih_low}.torrent"));
+                            if cpath.is_file() {
+                                continue;
+                            }
+                            if let Some(rq_id) = rq_opt {
+                                if let Some(h) = sess.get((*rq_id).into()) {
+                                    if let Ok(raw) = h.with_metadata(|m| m.torrent_bytes.clone()) {
+                                        if !raw.is_empty() {
+                                            let _ = std::fs::write(&cpath, &raw);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 let mut hist = core.history.write();
                 for (jid, _, name, out_dir, jsum) in &completed_events {
                     let prev_disk_name = hist

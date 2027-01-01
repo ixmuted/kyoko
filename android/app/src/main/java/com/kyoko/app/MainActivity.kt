@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
                         else -> append(ch)
                     }
                 }
-            }.replace("..", "_").trim().trimStart('.')
+            }.replace("..", "_").trim().trim('.')
             return cleaned.take(180).ifBlank { "shared_file.bin" }
         }
     }
