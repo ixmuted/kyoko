@@ -9,7 +9,66 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+fn paths_equivalent(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| -> String {
+        std::fs::canonicalize(p)
+            .unwrap_or_else(|_| p.to_path_buf())
+            .to_string_lossy()
+            .trim_end_matches('/')
+            .to_string()
+    };
+    norm(a) == norm(b)
+}
+
 impl KyokoEngine {
+    fn resolve_expected_seed_output_dir(
+        &self,
+        target_hash: &str,
+        fallback_job_dir: &str,
+    ) -> Option<String> {
+        let dir_for = |raw: &str| -> Option<String> {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            let p = Path::new(trimmed);
+            if !p.exists() {
+                return None;
+            }
+            let base = if p.is_dir() { Some(p) } else { p.parent() };
+            base.map(|b| b.to_string_lossy().to_string())
+                .filter(|s| !s.is_empty())
+        };
+        if !target_hash.is_empty() {
+            if let Some(up_path) = self
+                .uploads
+                .read()
+                .iter()
+                .find(|u| u.info_hash.eq_ignore_ascii_case(target_hash))
+                .map(|u| u.target_path.clone())
+            {
+                if let Some(d) = dir_for(&up_path) {
+                    return Some(d);
+                }
+            }
+            if let Some(hist_dir) = self
+                .history
+                .read()
+                .iter()
+                .find(|h| {
+                    !h.status.eq_ignore_ascii_case("bookmarked")
+                        && h.info_hash.eq_ignore_ascii_case(target_hash)
+                })
+                .map(|h| h.job_dir.clone())
+            {
+                if let Some(d) = dir_for(&hist_dir) {
+                    return Some(d);
+                }
+            }
+        }
+        dir_for(fallback_job_dir)
+    }
+
     pub fn add_seed_torrent(
         &self,
         torrent_bytes: Vec<u8>,
@@ -85,30 +144,42 @@ impl KyokoEngine {
         ));
         match res {
             Ok(resp) => {
+                let was_already_managed = matches!(resp, librqbit::AddTorrentResponse::AlreadyManaged(_, _));
                 if let Some(mut handle) = resp.into_handle() {
-                    if !bat_paused {
-                        match handle.stats().state {
-                            librqbit::TorrentStatsState::Error => {
-                                let _ = self.runtime.block_on(sess.delete(handle.id().into(), false));
-                                if let Ok(retry_resp) = self.runtime.block_on(sess.add_torrent(
-                                    AddTorrent::from_bytes(bytes_backup),
-                                    Some(AddTorrentOptions {
-                                        paused: false,
-                                        overwrite: true,
-                                        output_folder: output_dir,
-                                        ..Default::default()
-                                    }),
-                                )) {
-                                    if let Some(new_h) = retry_resp.into_handle() {
-                                        handle = new_h;
-                                    }
+                    let folder_mismatch = output_dir.as_deref().is_some_and(|want| {
+                        !paths_equivalent(handle.output_folder(), Path::new(want))
+                    });
+                    let is_errored = matches!(handle.stats().state, librqbit::TorrentStatsState::Error);
+                    if folder_mismatch || (is_errored && !bat_paused) {
+                        let _ = self.runtime.block_on(sess.delete(handle.id().into(), false));
+                        match self.runtime.block_on(sess.add_torrent(
+                            AddTorrent::from_bytes(bytes_backup),
+                            Some(AddTorrentOptions {
+                                paused: bat_paused,
+                                overwrite: true,
+                                output_folder: output_dir.clone(),
+                                ..Default::default()
+                            }),
+                        )) {
+                            Ok(retry_resp) => {
+                                if let Some(new_h) = retry_resp.into_handle() {
+                                    handle = new_h;
                                 }
                             }
-                            librqbit::TorrentStatsState::Paused
-                            | librqbit::TorrentStatsState::Initializing { paused: true } => {
-                                let _ = self.runtime.block_on(sess.unpause(&handle));
+                            Err(e) => {
+                                return ActionResult::fail(format!("Seed start failed: {e}"));
                             }
-                            _ => {}
+                        }
+                    }
+                    if !bat_paused {
+                        if was_already_managed
+                            || matches!(
+                                handle.stats().state,
+                                librqbit::TorrentStatsState::Paused
+                                    | librqbit::TorrentStatsState::Initializing { paused: true }
+                            )
+                        {
+                            let _ = self.runtime.block_on(sess.unpause(&handle));
                         }
                     }
                     let ih = handle.info_hash().as_string();
@@ -232,14 +303,22 @@ impl KyokoEngine {
             .read()
             .iter()
             .find(|j| !target_hash.is_empty() && j.info_hash.to_ascii_lowercase() == target_hash)
-            .map(|j| (j.id.clone(), j.rqbit_id, j.torrent_path.clone(), j.job_dir.clone()));
+            .map(|j| {
+                (
+                    j.id.clone(),
+                    j.rqbit_id,
+                    j.torrent_path.clone(),
+                    j.job_dir.clone(),
+                    j.last_note.clone(),
+                )
+            });
 
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
 
-        if let Some((job_id, tid, jm_torrent_path, jm_job_dir)) = entry {
+        if let Some((job_id, tid, jm_torrent_path, jm_job_dir, jm_last_note)) = entry {
             if !enable {
                 if let (Some(sess), Some(id)) = (self.session.read().clone(), tid) {
                     if let Some(handle) = sess.get(id.into()) {
@@ -268,9 +347,25 @@ impl KyokoEngine {
                     let low_bat = self.is_low_battery(&self.settings.read().clone());
                     let cur_state = handle.stats().state;
 
-                    // If handle is stuck in Error, delete and re-add fresh from metadata/manifest.
-                    if matches!(cur_state, librqbit::TorrentStatsState::Error) {
+                    let expected_out = self
+                        .resolve_expected_seed_output_dir(&target_hash, &jm_job_dir);
+                    let folder_mismatch = expected_out.as_deref().is_some_and(|want| {
+                        !paths_equivalent(handle.output_folder(), Path::new(want))
+                    });
+                    let had_missing_note = jm_last_note.starts_with("Files missing on disk");
+                    let is_errored = matches!(cur_state, librqbit::TorrentStatsState::Error);
+
+                    // If handle is stuck in Error, pointing to a stale/different output_folder,
+                    // or previously paused for missing files, delete and re-add fresh at the verified path.
+                    if is_errored || folder_mismatch || had_missing_note {
                         let out_dir = handle.output_folder().to_path_buf();
+                        let upload_tpath = self
+                            .uploads
+                            .read()
+                            .iter()
+                            .find(|u| u.info_hash.eq_ignore_ascii_case(&target_hash))
+                            .map(|u| u.torrent_path.clone())
+                            .unwrap_or_default();
                         let raw_bytes = handle
                             .with_metadata(|m| m.torrent_bytes.clone())
                             .ok()
@@ -279,6 +374,7 @@ impl KyokoEngine {
                             .or_else(|| {
                                 let candidates = [
                                     std::path::PathBuf::from(&jm_torrent_path),
+                                    std::path::PathBuf::from(&upload_tpath),
                                     self.state_dir
                                         .join("created_torrents")
                                         .join(format!("{target_hash}.torrent")),
@@ -299,11 +395,13 @@ impl KyokoEngine {
                             });
                         if let Some(bytes) = raw_bytes {
                             let _ = self.runtime.block_on(sess.delete(id.into(), false));
-                            let target_out = if out_dir.exists() {
-                                out_dir.to_string_lossy().to_string()
-                            } else {
-                                jm_job_dir.clone()
-                            };
+                            let target_out = expected_out.unwrap_or_else(|| {
+                                if out_dir.exists() {
+                                    out_dir.to_string_lossy().to_string()
+                                } else {
+                                    jm_job_dir.clone()
+                                }
+                            });
                             match self.runtime.block_on(sess.add_torrent(
                                 AddTorrent::from_bytes(bytes),
                                 Some(AddTorrentOptions {
@@ -315,16 +413,26 @@ impl KyokoEngine {
                             )) {
                                 Ok(resp) => {
                                     if let Some(new_h) = resp.into_handle() {
+                                        if matches!(
+                                            new_h.stats().state,
+                                            librqbit::TorrentStatsState::Paused
+                                                | librqbit::TorrentStatsState::Initializing { paused: true }
+                                        ) {
+                                            let _ = self.runtime.block_on(sess.unpause(&new_h));
+                                        }
+                                        let new_dir = new_h.output_folder().to_string_lossy().to_string();
                                         if let Some(jm) =
                                             self.jobs.write().iter_mut().find(|j| j.id == job_id)
                                         {
                                             jm.rqbit_id = Some(new_h.id());
+                                            jm.job_dir = new_dir;
                                             jm.user_paused = false;
                                             jm.paused_by_battery = false;
                                             jm.battery_override = low_bat;
                                             jm.manual_seed_override = true;
                                             jm.completed_at = now;
                                             jm.notified_error = false;
+                                            jm.show_verify_status = false;
                                             jm.last_note = "Seeding".to_string();
                                         }
                                         self.apply_runtime_limits();
@@ -337,7 +445,9 @@ impl KyokoEngine {
                                 }
                             }
                         }
-                        return ActionResult::fail("Start seeding failed: transfer is in error state.");
+                        if is_errored {
+                            return ActionResult::fail("Start seeding failed: transfer is in error state.");
+                        }
                     }
 
                     // Update JobMeta BEFORE unpausing so monitor/snapshot never race to re-pause it.

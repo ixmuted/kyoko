@@ -206,7 +206,10 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                                 } else {
                                     jm.created_at
                                 };
-                                if cfg.seed_ratio > 0.0 && jsum.ratio >= cfg.seed_ratio {
+                                if !jm.manual_seed_override
+                                    && cfg.seed_ratio > 0.0
+                                    && jsum.ratio >= cfg.seed_ratio
+                                {
                                     jm.manual_seed_override = false;
                                     auto_pause_ids.push(jm.id.clone());
                                 } else if cfg.seed_time > 0

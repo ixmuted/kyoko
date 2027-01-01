@@ -27,6 +27,7 @@ class KyokoService : Service() {
     companion object {
         private const val TAG = "KyokoService"
         private const val TIMEOUT_COOLDOWN_MS = 60_000L
+        private const val STARTUP_GRACE_MS = 8_000L
         private const val FGS_NOT_ALLOWED_CLASS = "android.app.ForegroundServiceStartNotAllowedException"
 
         internal fun isForegroundStartNotAllowed(e: Throwable): Boolean =
@@ -86,17 +87,13 @@ class KyokoService : Service() {
         val app = application as KyokoApplication
         app.ensureTransferMonitoring()
         val initialSnap = app.client.snapshot.value
-        val hasInitialActive = hasBackgroundWork(initialSnap)
         if (!promoteForeground(initialSnap)) {
             isRunning = false
             stopSelf()
             return
         }
         isRunning = true
-        if (!hasInitialActive) {
-            stopAndClear()
-            return
-        }
+        val startedAtMs = System.currentTimeMillis()
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Kyoko::TransferWakeLock").apply {
@@ -125,6 +122,18 @@ class KyokoService : Service() {
                 updateWakeLocks(hasActive)
                 val now = System.currentTimeMillis()
                 if (!hasActive) {
+                    // During START_STICKY cold restart, give KyokoCore time to restore persisted jobs.
+                    val inStartupGrace = snap.jobs.isEmpty() && (now - startedAtMs) < STARTUP_GRACE_MS
+                    if (inStartupGrace) {
+                        delay(1000L)
+                        val latest = app.client.snapshot.value
+                        if (!hasBackgroundWork(latest) && (System.currentTimeMillis() - startedAtMs) >= STARTUP_GRACE_MS) {
+                            stopAndClear()
+                            collectorJob?.cancel()
+                            return@collect
+                        }
+                        return@collect
+                    }
                     if (idleSinceMs == 0L) idleSinceMs = now
                     if (now - idleSinceMs >= 1500L) {
                         stopAndClear()
@@ -176,7 +185,7 @@ class KyokoService : Service() {
             }
         }
         val snap = app.client.snapshot.value
-        return if (snap.settings.keepRunningInBackground && hasBackgroundWork(snap)) {
+        return if (intent == null || snap.settings.keepRunningInBackground) {
             START_STICKY
         } else {
             START_NOT_STICKY

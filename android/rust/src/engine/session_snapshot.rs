@@ -252,7 +252,14 @@ impl KyokoEngine {
                                     }
                                     status = "paused".to_string();
                                 } else {
-                                status = "downloading".to_string();
+                                let is_complete_seed = (jm.is_upload_owned || jm.manual_seed_override)
+                                    && total_bytes > 0
+                                    && done_bytes >= total_bytes;
+                                status = if is_complete_seed {
+                                    "seeding".to_string()
+                                } else {
+                                    "downloading".to_string()
+                                };
                                 if let Some(live) = st.live {
                                     dl_speed = live.download_speed.as_bytes();
                                     ul_speed = live.upload_speed.as_bytes();

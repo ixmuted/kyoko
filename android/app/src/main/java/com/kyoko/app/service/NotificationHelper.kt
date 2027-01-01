@@ -33,6 +33,7 @@ object NotificationHelper {
 
     const val ENGINE_NOTIFICATION_ID = 1001
     private const val UPDATE_NOTIFICATION_ID = 1002
+    private const val SEEDING_STATUS_NOTIFICATION_ID = 1003
     private const val EVENT_BASE_ID = 2000
 
     private fun truncateName(raw: String, maxChars: Int = 56): String {
@@ -187,10 +188,13 @@ object NotificationHelper {
         val progressPct = if (totalBytes > 0L) ((doneBytes * 100L) / totalBytes).toInt().coerceIn(0, 100) else -1
 
         val redactNames = snapshot.settings.ephemeralMode
+        val seedingOnly = activeJobs.isEmpty() && seedingJobs.isNotEmpty()
+        val seedingPeers = seedingJobs.sumOf { it.peers }
         val title = when {
             activeJobs.size == 1 && redactNames -> "Downloading 1 transfer"
             activeJobs.size == 1 -> truncateName(activeJobs.first().name)
             activeJobs.size > 1 -> "Downloading ${activeJobs.size} transfers"
+            seedingJobs.size == 1 && !redactNames -> "Seeding: ${truncateName(seedingJobs.first().name, 46)}"
             seedingJobs.isNotEmpty() -> "Seeding ${seedingJobs.size} ${if (seedingJobs.size == 1) "transfer" else "transfers"}"
             else -> "Syncing transfers"
         }
@@ -206,8 +210,11 @@ object NotificationHelper {
             if (totalBytes > 0L) {
                 if (isNotEmpty()) append("  •  ")
                 append("${Formatters.formatBytes(doneBytes)} / ${Formatters.formatBytes(totalBytes)}")
+            } else if (seedingOnly && seedingPeers > 0) {
+                if (isNotEmpty()) append("  •  ")
+                append("$seedingPeers ${if (seedingPeers == 1) "peer" else "peers"}")
             } else if (isEmpty()) {
-                append(if (activeJobs.isEmpty() && seedingJobs.isNotEmpty()) "Ready for peers" else "Connecting to peers…")
+                append(if (seedingOnly) "Ready for peers" else "Connecting to peers…")
             }
         }
 
@@ -239,7 +246,7 @@ object NotificationHelper {
                 }
             }
             .setNumber(if (useBadgeChannel) (activeJobs.size + seedingJobs.size).coerceAtLeast(0) else 0)
-            .addAction(0, "Pause all", pausePi)
+            .addAction(0, if (seedingOnly) "Stop seeding" else "Pause all", pausePi)
             .build()
     }
 
@@ -307,6 +314,89 @@ object NotificationHelper {
         val key = notificationKey.ifBlank { name }
         val notifId = EVENT_BASE_ID + ((key.hashCode() and 0x7FFFFFFF) % 60_000)
         nm.notify(notifId, notif)
+    }
+
+
+    fun postSeedingNotification(
+        context: Context,
+        name: String,
+        useBadge: Boolean,
+        playSound: Boolean,
+        notificationKey: String = name,
+        redactContent: Boolean = false,
+    ) {
+        if (!PermissionHelper.hasNotificationPermission(context)) return
+        ensureChannels(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val defaultSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPi = PendingIntent.getActivity(
+            context,
+            15,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val channelId = when {
+            useBadge && playSound -> CHANNEL_EVENTS_BADGE_SOUND
+            playSound -> CHANNEL_EVENTS_SOUND
+            useBadge -> CHANNEL_EVENTS_BADGE
+            else -> CHANNEL_EVENTS_NO_BADGE
+        }
+        val shortName = if (redactContent) "Transfer" else truncateName(name)
+        val publicNotif = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_stat_kyoko)
+            .setContentTitle("Seeding started")
+            .setContentText("Open Kyoko to view details")
+            .setAutoCancel(true)
+            .apply {
+                if (!playSound) setSilent(true) else setSound(defaultSound)
+            }
+            .build()
+
+        val notif = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_stat_kyoko)
+            .setContentTitle("Seeding started")
+            .setContentText(shortName)
+            .setContentIntent(openPi)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicNotif)
+            .setAutoCancel(true)
+            .setPriority(if (playSound) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .apply {
+                if (!playSound) {
+                    setSilent(true)
+                } else {
+                    setSound(defaultSound)
+                    setDefaults(NotificationCompat.DEFAULT_VIBRATE)
+                }
+            }
+            .build()
+
+        val key = "seed:" + notificationKey.ifBlank { name }
+        val notifId = EVENT_BASE_ID + ((key.hashCode() and 0x7FFFFFFF) % 60_000)
+        nm.notify(notifId, notif)
+    }
+
+    fun updateStandaloneSeedingNotification(
+        context: Context,
+        snapshot: EngineSnapshotUi,
+        enabled: Boolean,
+    ) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val seedingJobs = snapshot.jobs.filter { it.status.equals("seeding", ignoreCase = true) }
+        if (!enabled || seedingJobs.isEmpty() || !PermissionHelper.hasNotificationPermission(context)) {
+            nm.cancel(SEEDING_STATUS_NOTIFICATION_ID)
+            return
+        }
+        ensureChannels(context)
+        val notif = buildEngineNotification(
+            context = context,
+            snapshot = snapshot,
+            useBadgeChannel = snapshot.settings.notifyBadge,
+        )
+        nm.notify(SEEDING_STATUS_NOTIFICATION_ID, notif)
     }
 
     fun postUpdateNotification(

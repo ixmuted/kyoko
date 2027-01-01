@@ -681,7 +681,10 @@ internal fun KyokoSecondarySheetsOverlay(
     val detailEntry = libraryDetail
     val detailLive = detailEntry?.let { liveJobFor(it.infoHash) }
     val _detailRev = actions.revision
-    val detailRoot = detailEntry?.let { contentOf(it.jobDir, it.lookupName, it.infoHash) }
+    val detailRoot = detailEntry?.let {
+        contentOf(it.jobDir, it.lookupName, it.infoHash)
+            ?: detailLive?.let { live -> contentOf(live.jobDir, live.diskName.ifBlank { live.name }, live.infoHash) }
+    }
     val detailHasFiles = detailEntry != null && ContentFiles.hasAnyFile(detailRoot)
     val detailCanPlay = detailHasFiles && ContentFiles.hasPlayableMedia(detailRoot)
     val detailBookmarked = detailEntry != null && isHistoryItemBookmarked(
@@ -697,7 +700,7 @@ internal fun KyokoSecondarySheetsOverlay(
         item = detailEntry,
         hasFiles = detailHasFiles,
         isLive = detailLive != null,
-        isSeeding = detailLive?.status.equals("seeding", ignoreCase = true) && detailHasFiles,
+        isSeeding = detailLive?.status.equals("seeding", ignoreCase = true) == true,
         handlers = libraryHandlers,
         onDismiss = onDismissLibraryDetail,
         isBookmarkedInLibrary = detailBookmarked,

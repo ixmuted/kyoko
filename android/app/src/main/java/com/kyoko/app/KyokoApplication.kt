@@ -175,10 +175,53 @@ class KyokoApplication : Application() {
             )
         }
         appScope.launch {
+            var seededInit = false
+            var lastSeedingIds = emptySet<String>()
+            var lastStandaloneMs = 0L
             client.snapshot.collect { snap ->
                 val hasActive = KyokoService.hasBackgroundWork(snap)
                 if (hasActive && snap.settings.keepRunningInBackground) {
                     runCatching { KyokoService.start(this@KyokoApplication) }
+                }
+                val seedingJobs = snap.jobs.filter { it.status.equals("seeding", ignoreCase = true) }
+                val curSeedingIds = seedingJobs.map { it.infoHash.lowercase().ifBlank { it.id } }.toSet()
+                if (!seededInit) {
+                    if (snap.jobs.isNotEmpty() || snap.workDir.isNotBlank()) {
+                        seededInit = true
+                        lastSeedingIds = curSeedingIds
+                    }
+                } else {
+                    val newlySeeding = seedingJobs.filter {
+                        val key = it.infoHash.lowercase().ifBlank { it.id }
+                        key !in lastSeedingIds
+                    }
+                    if (snap.settings.notifyOnUpload && newlySeeding.isNotEmpty()) {
+                        for (job in newlySeeding) {
+                            runCatching {
+                                NotificationHelper.postSeedingNotification(
+                                    context = this@KyokoApplication,
+                                    name = job.name,
+                                    useBadge = snap.settings.notifyBadge,
+                                    playSound = snap.settings.notifySound,
+                                    notificationKey = job.infoHash.ifBlank { job.id },
+                                    redactContent = snap.settings.ephemeralMode,
+                                )
+                            }
+                        }
+                    }
+                    lastSeedingIds = curSeedingIds
+                }
+                val nowMs = System.currentTimeMillis()
+                val showStandaloneSeeding = !snap.settings.keepRunningInBackground && snap.settings.notifyOnUpload && seedingJobs.isNotEmpty()
+                if (!showStandaloneSeeding || nowMs - lastStandaloneMs >= 1500L) {
+                    lastStandaloneMs = nowMs
+                    runCatching {
+                        NotificationHelper.updateStandaloneSeedingNotification(
+                            context = this@KyokoApplication,
+                            snapshot = snap,
+                            enabled = showStandaloneSeeding,
+                        )
+                    }
                 }
                 runCatching { KyokoDownloadsWidgetProvider.updateAll(this@KyokoApplication, snap) }
             }

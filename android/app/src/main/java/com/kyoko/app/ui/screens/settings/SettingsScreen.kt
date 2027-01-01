@@ -230,9 +230,9 @@ fun SettingsScreen(
                     MenuEntry(
                         sub = SettingsSubPage.NOTIFICATIONS,
                         title = "Notifications",
-                        subtitle = if (settings.notifyOnComplete || settings.notifyOnError) "Alerts enabled" else "Muted",
+                        subtitle = if (settings.notifyOnComplete || settings.notifyOnError || settings.notifyOnUpload) "Alerts enabled" else "Muted",
                         icon = KyokoIconName.Bell,
-                        keywords = "notifications alerts badge sound complete error",
+                        keywords = "notifications alerts badge sound complete error seeding upload",
                     ),
                 ).filter { q.isEmpty() || FuzzySearch.matches(q, it.title, it.subtitle, it.keywords) }
 
