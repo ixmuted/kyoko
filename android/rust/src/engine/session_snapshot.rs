@@ -96,9 +96,9 @@ impl KyokoEngine {
                     let past_grace = now_unix.saturating_sub(jm.created_at) >= 10
                         && now_unix.saturating_sub(jm.completed_at) >= 10;
                     if cfg.auto_recheck_missing
-                        && past_grace
                         && !is_initializing
                         && done_bytes > 0
+                        && past_grace
                         && st.error.is_none()
                         && !jm.last_note.starts_with("Files missing on disk")
                     {
