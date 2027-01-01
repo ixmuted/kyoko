@@ -2,6 +2,7 @@ import threading
 import argparse
 import os
 import time
+import urllib.parse
 import webbrowser
 
 from app import APP_NAME, APP_VERSION
@@ -246,15 +247,18 @@ def main_cli():
             print(f"    Workstation: {web_url}workstation", flush=True)
             print(f"    Ext Token:   {tok_display}", flush=True)
             print(f"    Directory:   {CONFIG['WORK_DIR']}", flush=True)
+            auth_web_url = f"{web_url}?token={urllib.parse.quote(tok, safe='')}" if tok else web_url
             if args.web and not args.no_browser:
-                opened, msg = open_web_url_safely(web_url)
+                opened, msg = open_web_url_safely(auth_web_url)
                 if not opened:
                     print(f"    Browser:     {msg}", flush=True)
             print("    Press Ctrl+C to stop.\n", flush=True)
             while True:
                 time.sleep(1)
         else:
-            run_terminal_tui(manager, web_url=web_url, api_port=http_srv.port, api_token=http_srv.token)
+            tok_tui = str(http_srv.token or '')
+            tui_web_url = f"{web_url}?token={urllib.parse.quote(tok_tui, safe='')}" if tok_tui else web_url
+            run_terminal_tui(manager, web_url=tui_web_url, api_port=http_srv.port, api_token=http_srv.token)
     except KeyboardInterrupt:
         print(f"\n  Shutting down {APP_NAME}...", flush=True)
     finally:

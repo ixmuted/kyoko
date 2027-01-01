@@ -232,7 +232,8 @@ def start_desktop_backend(work_dir, state_dir, aria2_bin="", port=DEFAULT_PORT, 
     )
     http_srv.page_provider = build_page_provider(manager, http_srv, desktop_mode=True)
     http_srv.start()
-    return engine, manager, http_srv, f"http://127.0.0.1:{http_srv.port}/workstation"
+    tok_q = urllib.parse.quote(str(http_srv.token or ""), safe="")
+    return engine, manager, http_srv, f"http://127.0.0.1:{http_srv.port}/workstation?token={tok_q}"
 
 def shutdown_desktop_backend(engine, manager, http_srv, state_dir):
     clear_active_url(state_dir)
