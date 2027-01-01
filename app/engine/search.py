@@ -245,11 +245,27 @@ def _urlopen_proxied(req, timeout=3.8):
         scheme = (p.scheme or "").lower()
         if scheme in ("http", "https"):
             if data is not None:
-                # open_safe_external_url handles GET; handle POST safely with redirect guard.
+                # Handle proxied POST safely with per-hop SSRF redirect guard.
                 ok_u, clean_u, err_u = validate_safe_external_url(url)
                 if not ok_u:
                     raise urllib.error.URLError(err_u or "Blocked URL")
-                opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+                hops_p = {"count": 0}
+
+                class _SafeProxyPostRedirectHandler(urllib.request.HTTPRedirectHandler):
+                    def redirect_request(self, r, fp, code, msg, h, newurl):
+                        hops_p["count"] += 1
+                        if hops_p["count"] > 5:
+                            raise urllib.error.URLError("Too many redirects (SSRF guard).")
+                        resolved = urllib.parse.urljoin(r.full_url, newurl)
+                        ok_r, clean_r, err_r = validate_safe_external_url(resolved)
+                        if not ok_r:
+                            raise urllib.error.URLError(err_r or "Blocked redirect target (SSRF guard).")
+                        return super().redirect_request(r, fp, code, msg, h, clean_r)
+
+                opener = urllib.request.build_opener(
+                    urllib.request.ProxyHandler({"http": proxy, "https": proxy}),
+                    _SafeProxyPostRedirectHandler(),
+                )
                 post_req = urllib.request.Request(clean_u, data=data, headers=hdrs)
                 return opener.open(post_req, timeout=timeout)
             return open_safe_external_url(url, headers=hdrs, timeout=timeout, proxy=proxy)

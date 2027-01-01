@@ -42,11 +42,19 @@ class TestHttpMiddleware(unittest.TestCase):
         self.assertFalse(_FakeHandler("http://localhost.evil.com")._is_valid_origin())
         self.assertFalse(_FakeHandler("http://127.0.0.1.evil.com")._is_valid_origin())
         self.assertFalse(_FakeHandler("http://localhost@evil.com")._is_valid_origin())
-        # Legitimate local and desktop extension origins must be allowed
+        # Legitimate local origins must be allowed
         self.assertTrue(_FakeHandler("http://127.0.0.1:8787")._is_valid_origin())
         self.assertTrue(_FakeHandler("http://localhost:8787")._is_valid_origin())
-        self.assertTrue(_FakeHandler("chrome-extension://abcdefghijklmnopabcdefghijklmnop")._is_valid_origin())
-        self.assertTrue(_FakeHandler("moz-extension://12345678-1234-5678-1234-567812345678")._is_valid_origin())
+        # Unpinned/unlisted extension origins must be rejected by default (fail-closed)
+        self.assertFalse(_FakeHandler("chrome-extension://abcdefghijklmnopabcdefghijklmnop")._is_valid_origin())
+        self.assertFalse(_FakeHandler("moz-extension://12345678-1234-5678-1234-567812345678")._is_valid_origin())
+        # Explicitly allowlisted Chrome and Firefox extension IDs must be allowed
+        pinned_cfg = dict(DEFAULT_SETTINGS, allowed_extension_ids=[
+            "abcdefghijklmnopabcdefghijklmnop",
+            "12345678-1234-5678-1234-567812345678",
+        ])
+        self.assertTrue(_FakeHandler("chrome-extension://abcdefghijklmnopabcdefghijklmnop", settings=pinned_cfg)._is_valid_origin())
+        self.assertTrue(_FakeHandler("moz-extension://12345678-1234-5678-1234-567812345678", settings=pinned_cfg)._is_valid_origin())
         # Non-loopback client spoofing extension origin must be rejected when unpinned
         self.assertFalse(_FakeHandler("chrome-extension://abcdefghijklmnop", ip="192.168.1.50")._is_valid_origin())
 
@@ -87,7 +95,7 @@ class TestHttpMiddleware(unittest.TestCase):
             "/tmp",
             port=0,
             api_handler=lambda ep, payload: {"ok": True, "settings": {"theme": "dark", "proxy_url": "socks5://user:pass@127.0.0.1:9050"}},
-            settings_provider=lambda: dict(DEFAULT_SETTINGS),
+            settings_provider=lambda: dict(DEFAULT_SETTINGS, allowed_extension_ids=["a" * 32]),
             page_provider=lambda route: "<html>ok</html>",
         )
         srv.start()
@@ -247,10 +255,27 @@ class TestHttpMiddleware(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as ctx:
                 urllib.request.urlopen(req_xs, timeout=3)
             self.assertEqual(ctx.exception.code, 403)
-            # Loopback GET / still sets kyoko_session cookie for desktop UI
+            # Unlisted extension ID must be rejected (403)
+            req_unlisted = urllib.request.Request(
+                f"{base}/api/ext_pair?step=challenge",
+                headers={"Origin": "chrome-extension://" + ("b" * 32), "X-Kyoko-Ext": "1"},
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx_u:
+                urllib.request.urlopen(req_unlisted, timeout=3)
+            self.assertEqual(ctx_u.exception.code, 403)
+            # Unauthenticated loopback GET / must NOT leak kyoko_session cookie
             with urllib.request.urlopen(f"{base}/", timeout=3) as resp:
                 set_cookie = resp.headers.get("Set-Cookie", "")
-                self.assertIn("kyoko_session=", set_cookie)
+                self.assertNotIn("kyoko_session=", set_cookie)
+            # Authenticated bootstrap GET /?token=<token> mints kyoko_session cookie
+            class _NoRedir(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, *a, **kw):
+                    return None
+            opener_nr = urllib.request.build_opener(_NoRedir())
+            with self.assertRaises(urllib.error.HTTPError) as ctx_boot:
+                opener_nr.open(f"{base}/?token={srv.token}", timeout=3)
+            self.assertEqual(ctx_boot.exception.code, 302)
+            self.assertIn("kyoko_session=", ctx_boot.exception.headers.get("Set-Cookie", ""))
         finally:
             srv.stop()
 
@@ -295,7 +320,7 @@ class TestHttpMiddleware(unittest.TestCase):
                 work_dir=td,
                 port=0,
                 token="t" * 128,
-                settings_provider=lambda: {"lan_enabled": False},
+                settings_provider=lambda: {"lan_enabled": False, "allowed_extension_ids": ["a" * 32]},
             )
             try:
                 port = srv.start()

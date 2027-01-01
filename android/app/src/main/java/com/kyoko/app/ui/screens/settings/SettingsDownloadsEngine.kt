@@ -727,7 +727,7 @@ fun SettingsStorageEnginePage(
                                     verifyingRss = true
                                     rssError = null
                                     try {
-                                        val check = RssFeedVerifier.verify(validUrl)
+                                        val check = RssFeedVerifier.verify(validUrl, settings)
                                         if (!check.ok) {
                                             rssError = check.error ?: "Invalid RSS feed"
                                             onNotifyToast(rssError!!, true)

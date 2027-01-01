@@ -254,6 +254,30 @@ impl reqwest::dns::Resolve for DohDnsResolver {
     }
 }
 
+struct PublicOnlyDnsResolver;
+
+impl reqwest::dns::Resolve for PublicOnlyDnsResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let clean = host.trim().trim_end_matches('.');
+            let resolved: Vec<SocketAddr> = tokio::net::lookup_host((clean, 0))
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?
+                .filter(|sa| !is_explicit_private_ip(sa.ip()))
+                .collect();
+            if resolved.is_empty() {
+                return Err(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "Blocked non-public IP resolved for search host",
+                )) as Box<dyn std::error::Error + Send + Sync>);
+            }
+            let iter: reqwest::dns::Addrs = Box::new(resolved.into_iter());
+            Ok(iter)
+        })
+    }
+}
+
 pub fn shared_client() -> Option<reqwest::Client> {
     let raw_proxy = current_search_proxy();
     let remote_dns = is_search_remote_dns();
@@ -290,6 +314,9 @@ pub fn shared_client() -> Option<reqwest::Client> {
     } else if doh_enabled {
         // Use Cloudflare DoH only when explicitly enabled in Settings, with platform DNS fallback.
         b = b.dns_resolver(std::sync::Arc::new(DohDnsResolver));
+    } else {
+        // Always filter private/loopback/metadata IPs on direct connections (including redirects).
+        b = b.dns_resolver(std::sync::Arc::new(PublicOnlyDnsResolver));
     }
     let built = b.build().ok();
     let mut w = cache.write();

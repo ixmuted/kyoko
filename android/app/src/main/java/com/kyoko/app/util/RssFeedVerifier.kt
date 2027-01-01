@@ -1,5 +1,6 @@
 package com.kyoko.app.util
 
+import com.kyoko.app.engine.AppSettingsUi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -7,7 +8,11 @@ import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.Socket
 import java.net.URL
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLSocketFactory
 
 data class RssVerifyResult(
     val ok: Boolean,
@@ -33,6 +38,16 @@ object RssFeedVerifier {
 
     private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
+    private fun isBlockedIpv4Bytes(o0: Int, o1: Int): Boolean {
+        if (o0 == 0 || o0 == 10 || o0 == 127 || o0 >= 224) return true
+        if (o0 == 169 && o1 == 254) return true // Link-local / cloud metadata
+        if (o0 == 172 && o1 in 16..31) return true // RFC 1918
+        if (o0 == 192 && o1 == 168) return true // RFC 1918
+        if (o0 == 100 && o1 in 64..127) return true // CGNAT 100.64.0.0/10
+        if (o0 == 198 && o1 in 18..19) return true // Benchmark 198.18.0.0/15
+        return false
+    }
+
     private fun isBlockedAddress(addr: InetAddress): Boolean {
         if (addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress ||
             addr.isSiteLocalAddress || addr.isMulticastAddress
@@ -41,40 +56,108 @@ object RssFeedVerifier {
         }
         if (addr is Inet4Address) {
             val b = addr.address
-            val o0 = b[0].toInt() and 0xFF
-            val o1 = b[1].toInt() and 0xFF
-            if (o0 == 0 || o0 >= 240) return true
-            if (o0 == 100 && o1 in 64..127) return true // CGNAT 100.64.0.0/10
-            if (o0 == 198 && o1 in 18..19) return true  // Benchmark 198.18.0.0/15
+            return isBlockedIpv4Bytes(b[0].toInt() and 0xFF, b[1].toInt() and 0xFF)
         } else if (addr is Inet6Address) {
             val b = addr.address
-            val first = b[0].toInt() and 0xFF
-            if ((first and 0xFE) == 0xFC) return true // fc00::/7 ULA
+            val b0 = b[0].toInt() and 0xFF
+            val b1 = b[1].toInt() and 0xFF
+            if ((b0 and 0xFE) == 0xFC) return true // fc00::/7 ULA
+            // NAT64 RFC 6052 (64:ff9b::/96) & RFC 8215 (64:ff9b:1::/48)
+            val isNat64WellKnown = b0 == 0x00 && b1 == 0x64 &&
+                (b[2].toInt() and 0xFF) == 0xFF && (b[3].toInt() and 0xFF) == 0x9B &&
+                (4..11).all { (b[it].toInt() and 0xFF) == 0 }
+            val isNat64Local = b0 == 0x00 && b1 == 0x64 &&
+                (b[2].toInt() and 0xFF) == 0xFF && (b[3].toInt() and 0xFF) == 0x9B &&
+                (b[4].toInt() and 0xFF) == 0x00 && (b[5].toInt() and 0xFF) == 0x01
+            if (isNat64WellKnown || isNat64Local) {
+                return isBlockedIpv4Bytes(b[12].toInt() and 0xFF, b[13].toInt() and 0xFF)
+            }
         }
         return false
     }
 
-    private fun validateFeedHost(parsed: URL): String? {
+    private fun validateFeedHostNoDns(parsed: URL): String? {
         val host = parsed.host.orEmpty().trim().lowercase().trimEnd('.')
         if (host.isEmpty()) return "RSS feed URL is missing a hostname"
         if (!parsed.userInfo.isNullOrEmpty()) return "Embedded credentials in RSS feed URLs are not allowed"
         if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
             return "Blocked local or internal hostname by SSRF guard"
         }
-        val addrs = runCatching { InetAddress.getAllByName(host) }.getOrNull()
-            ?: return "Could not resolve RSS feed hostname"
-        if (addrs.isEmpty()) return "Could not resolve RSS feed hostname"
-        for (a in addrs) {
-            if (isBlockedAddress(a)) {
+        // Reject literal private/internal IP addresses without triggering DNS.
+        val unbracketed = host.removePrefix("[").removeSuffix("]")
+        val looksLiteralIp = unbracketed.all { it in '0'..'9' || it == '.' } || unbracketed.contains(':')
+        if (looksLiteralIp) {
+            val addr = runCatching { InetAddress.getByName(unbracketed) }.getOrNull()
+            if (addr != null && isBlockedAddress(addr)) {
                 return "Blocked non-public IP address by SSRF guard"
             }
         }
         return null
     }
 
-    suspend fun verify(rawUrl: String): RssVerifyResult = withContext(Dispatchers.IO) {
+    private fun resolveAndPinPublicAddress(parsed: URL): Pair<InetAddress?, String?> {
+        val noDnsErr = validateFeedHostNoDns(parsed)
+        if (noDnsErr != null) return null to noDnsErr
+        val host = parsed.host.orEmpty().trim().lowercase().trimEnd('.')
+        val addrs = runCatching { InetAddress.getAllByName(host) }.getOrNull()
+            ?: return null to "Could not resolve RSS feed hostname"
+        if (addrs.isEmpty()) return null to "Could not resolve RSS feed hostname"
+        for (a in addrs) {
+            if (isBlockedAddress(a)) {
+                return null to "Blocked non-public IP address by SSRF guard"
+            }
+        }
+        return addrs.first() to null
+    }
+
+    private class SniPinnedSocketFactory(
+        private val delegate: SSLSocketFactory,
+        private val sniHost: String,
+    ) : SSLSocketFactory() {
+        override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
+        override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
+        override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket =
+            delegate.createSocket(s, sniHost, port, autoClose)
+        override fun createSocket(host: String, port: Int): Socket =
+            delegate.createSocket(host, port)
+        override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+            delegate.createSocket(host, port, localHost, localPort)
+        override fun createSocket(host: InetAddress, port: Int): Socket =
+            delegate.createSocket(host, port)
+        override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
+            delegate.createSocket(address, port, localAddress, localPort)
+    }
+
+    private fun openPinnedDirectConnection(parsed: URL, pinnedAddr: InetAddress): HttpURLConnection {
+        val rawIp = pinnedAddr.hostAddress ?: error("Missing pinned IP")
+        val urlHost = if (pinnedAddr is Inet6Address && !rawIp.startsWith("[")) "[$rawIp]" else rawIp
+        val port = parsed.port
+        val pinnedUrl = URL(parsed.protocol, urlHost, port, parsed.file)
+        val conn = pinnedUrl.openConnection() as HttpURLConnection
+        val origHost = parsed.host.orEmpty()
+        val hostHeader = if (port > 0) "$origHost:$port" else origHost
+        conn.setRequestProperty("Host", hostHeader)
+        if (conn is HttpsURLConnection) {
+            val baseFactory = HttpsURLConnection.getDefaultSSLSocketFactory()
+            conn.sslSocketFactory = SniPinnedSocketFactory(baseFactory, origHost)
+            conn.hostnameVerifier = HostnameVerifier { _, session ->
+                HttpsURLConnection.getDefaultHostnameVerifier().verify(origHost, session)
+            }
+        }
+        return conn
+    }
+
+    suspend fun verify(rawUrl: String, settings: AppSettingsUi? = null): RssVerifyResult = withContext(Dispatchers.IO) {
+        val resolution = ApiKeyValidator.resolveProxy(
+            settings,
+            blockedReason = "RSS verification blocked by Privacy Kill-Switch / Anonymous Mode (no proxy configured).",
+        )
+        if (resolution is ApiKeyValidator.ProxyResolution.Blocked) {
+            return@withContext RssVerifyResult(ok = false, error = resolution.reason)
+        }
         var currentUrl = rawUrl.trim()
         var conn: HttpURLConnection? = null
+        ApiKeyValidator.withProxyAuth(resolution) {
         try {
             var redirects = 0
             while (true) {
@@ -83,12 +166,20 @@ object RssFeedVerifier {
                 if (scheme != "http" && scheme != "https") {
                     return@withContext RssVerifyResult(ok = false, error = "Only http:// and https:// feed URLs are supported")
                 }
-                val ssrfErr = validateFeedHost(parsed)
-                if (ssrfErr != null) {
-                    return@withContext RssVerifyResult(ok = false, error = ssrfErr)
-                }
                 conn?.disconnect()
-                conn = (parsed.openConnection() as HttpURLConnection).apply {
+                conn = if (resolution is ApiKeyValidator.ProxyResolution.UseProxy) {
+                    val noDnsErr = validateFeedHostNoDns(parsed)
+                    if (noDnsErr != null) {
+                        return@withContext RssVerifyResult(ok = false, error = noDnsErr)
+                    }
+                    ApiKeyValidator.openConnection(parsed, resolution)
+                } else {
+                    val (pinnedAddr, ssrfErr) = resolveAndPinPublicAddress(parsed)
+                    if (ssrfErr != null || pinnedAddr == null) {
+                        return@withContext RssVerifyResult(ok = false, error = ssrfErr ?: "Blocked by SSRF guard")
+                    }
+                    openPinnedDirectConnection(parsed, pinnedAddr)
+                }.apply {
                     instanceFollowRedirects = false
                     requestMethod = "GET"
                     connectTimeout = CONNECT_TIMEOUT_MS
@@ -192,6 +283,7 @@ object RssFeedVerifier {
             RssVerifyResult(ok = false, error = msg)
         } finally {
             conn?.disconnect()
+        }
         }
     }
 }

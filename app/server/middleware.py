@@ -101,7 +101,7 @@ class KyokoHandlerBase(BaseHTTPRequestHandler):
         allowed = self._allowed_extension_ids(st)
         if allowed:
             return ext_id in allowed
-        return self._is_loopback_client()
+        return False
 
     def _is_valid_origin(self):
         st = self.server_ref._get_settings()

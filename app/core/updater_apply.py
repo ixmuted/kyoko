@@ -2,7 +2,8 @@
 from app.core.updater import *
 import app.core.updater as _u
 from app.core.updater import (
-    _SHA256_RE, _SHA_RE, _TrustedUpdateRedirectHandler, _apply_staged_changes,
+    _SHA256_RE, _SHA_RE, _TrustedUpdateRedirectHandler,
+    _updater_open_trusted, _apply_staged_changes,
     _asset_match, _bundled_commit, _current_exe_path, _download_changed_files,
     _fmt_upd_size, _friendly_net_error, _handle_remove_readonly,
     _is_git_checkout, _is_safe_rel_path, _is_trusted_update_url,
@@ -34,9 +35,7 @@ def get_update_progress():
 def _download_file(url, dest_path, total_hint=0, max_bytes=MAX_BINARY_DOWNLOAD_BYTES):
     if not _is_trusted_update_url(url):
         raise ValueError("Refused untrusted update download URL.")
-    opener = urllib.request.build_opener(_TrustedUpdateRedirectHandler())
-    req = urllib.request.Request(url, headers={"User-Agent": f"KYOKO/{APP_VERSION}"})
-    with opener.open(req, timeout=90) as resp, open(dest_path, "wb") as out:
+    with _updater_open_trusted(url, {"User-Agent": f"KYOKO/{APP_VERSION}"}, timeout=90) as resp, open(dest_path, "wb") as out:
         raw_hdr_len = resp.headers.get("Content-Length") if getattr(resp, "headers", None) else None
         try:
             hdr_len = int(raw_hdr_len or 0)
@@ -83,9 +82,7 @@ def _fetch_expected_sha256(status):
     if not sum_url or not _is_trusted_update_url(sum_url):
         return ""
     try:
-        opener = urllib.request.build_opener(_TrustedUpdateRedirectHandler())
-        req = urllib.request.Request(sum_url, headers={"User-Agent": f"KYOKO/{APP_VERSION}"})
-        with opener.open(req, timeout=15) as resp:
+        with _updater_open_trusted(sum_url, {"User-Agent": f"KYOKO/{APP_VERSION}"}, timeout=15) as resp:
             text = resp.read(4096).decode("utf-8", errors="ignore").strip()
         m = re.search(r"\b([0-9a-fA-F]{64})\b", text)
         return m.group(1).lower() if m else ""

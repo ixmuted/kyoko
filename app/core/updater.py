@@ -215,8 +215,8 @@ def _is_safe_rel_path(rel_path):
     return True
 
 
-def _updater_fetch_json(url, headers, timeout=10):
-    """Fetch GitHub update metadata respecting KYOKO proxy/Tor and Privacy Kill-Switch."""
+def _updater_resolve_proxy():
+    """Return effective proxy URL for updater requests, or raise if blocked by Privacy Kill-Switch/Anonymous Mode."""
     st = {}
     try:
         from app.core.settings import load_settings
@@ -229,18 +229,28 @@ def _updater_fetch_json(url, headers, timeout=10):
     if not eff_proxy and anon:
         eff_proxy = str(st.get("tor_socks5_proxy") or "").strip()
     if (ks or anon) and not eff_proxy:
-        raise RuntimeError("Update check blocked by Privacy Kill-Switch / Anonymous Mode (no proxy configured).")
+        raise RuntimeError("Update request blocked by Privacy Kill-Switch / Anonymous Mode (no proxy configured).")
+    if eff_proxy and anon and eff_proxy.lower().startswith("socks5://"):
+        eff_proxy = "socks5h://" + eff_proxy[len("socks5://"):]
+    return eff_proxy
+
+def _updater_open_trusted(url, headers, timeout=30):
+    """Open a trusted GitHub update URL respecting proxy/Tor and Privacy Kill-Switch."""
+    eff_proxy = _updater_resolve_proxy()
     if eff_proxy:
         from app.core.security_net import open_safe_external_url
-        raw = open_safe_external_url(
-            url,
-            headers=headers,
-            timeout=timeout,
-            max_bytes=2 * 1024 * 1024,
-            proxy_url=eff_proxy,
-            force_remote_dns=anon,
-        )
-        return json.loads(raw.decode("utf-8"))
+        return open_safe_external_url(url, headers=headers, timeout=timeout, proxy=eff_proxy)
+    req = urllib.request.Request(url, headers=headers)
+    opener = urllib.request.build_opener(_TrustedUpdateRedirectHandler())
+    return opener.open(req, timeout=timeout)
+
+def _updater_fetch_json(url, headers, timeout=10):
+    """Fetch GitHub update metadata respecting KYOKO proxy/Tor and Privacy Kill-Switch."""
+    eff_proxy = _updater_resolve_proxy()
+    if eff_proxy:
+        from app.core.security_net import open_safe_external_url
+        with open_safe_external_url(url, headers=headers, timeout=timeout, proxy=eff_proxy) as resp:
+            return json.loads(resp.read(2 * 1024 * 1024).decode("utf-8"))
     req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
@@ -343,13 +353,12 @@ def _download_changed_files(head_ref, rel_paths, staging_dir, expected_shas=None
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         enc_path = "/".join(urllib.parse.quote(seg, safe="") for seg in rel.split("/"))
         url = RAW_FILE_URL.format(ref=urllib.parse.quote(str(head_ref), safe=""), path=enc_path)
-        req = urllib.request.Request(url, headers={"User-Agent": f"KYOKO/{APP_VERSION}"})
+        hdrs_dl = {"User-Agent": f"KYOKO/{APP_VERSION}"}
         exp_sha = str((expected_shas or {}).get(rel) or "").strip().lower()
         chunks = [] if exp_sha else None
         last_tick = 0.0
         _set_prog("downloading", max(0, idx - 1), max(1, total), f"Downloading file {idx}/{total} ({_fmt_upd_size(cum_bytes)})…", unit="files", bytes_done=cum_bytes)
-        opener = urllib.request.build_opener(_TrustedUpdateRedirectHandler())
-        with opener.open(req, timeout=30) as resp, open(dest, "wb") as out:
+        with _updater_open_trusted(url, hdrs_dl, timeout=30) as resp, open(dest, "wb") as out:
             geturl = getattr(resp, "geturl", None)
             if callable(geturl):
                 final_url = geturl()
