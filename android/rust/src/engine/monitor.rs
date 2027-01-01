@@ -229,6 +229,14 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                     let mut files_to_harden = Vec::new();
                     let mut final_scans = Vec::new();
                     for (jid, rq_opt, name, _, _) in &completed_events {
+                        if core
+                            .jobs
+                            .read()
+                            .iter()
+                            .any(|j| j.id == *jid && j.is_upload_owned)
+                        {
+                            continue;
+                        }
                         let actual = collect_job_actual_files(&core, *rq_opt);
                         if !actual.is_empty() {
                             files_to_harden.extend(actual.clone());
@@ -579,7 +587,7 @@ pub fn spawn_monitor(core: Arc<KyokoEngine>) {
                     .read()
                     .iter()
                     .filter_map(|j| {
-                        if !j.malware_detected && !j.user_paused {
+                        if !j.malware_detected && !j.user_paused && !j.is_upload_owned {
                             Some((
                                 j.id.clone(),
                                 j.rqbit_id,

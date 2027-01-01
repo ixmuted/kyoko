@@ -257,6 +257,10 @@ impl KyokoEngine {
                             existing.torrent_path = tp.to_string();
                         }
                         existing.is_upload_owned = existing.is_upload_owned || is_upload_owned;
+                        if existing.is_upload_owned {
+                            existing.malware_detected = false;
+                            existing.malware_reason.clear();
+                        }
                         existing.user_paused = false;
                         existing.paused_by_battery = bat_paused;
                         existing.battery_override = low_bat && bypass_battery;
@@ -426,6 +430,10 @@ impl KyokoEngine {
                                         {
                                             jm.rqbit_id = Some(new_h.id());
                                             jm.job_dir = new_dir;
+                                            if jm.is_upload_owned {
+                                                jm.malware_detected = false;
+                                                jm.malware_reason.clear();
+                                            }
                                             jm.user_paused = false;
                                             jm.paused_by_battery = false;
                                             jm.battery_override = low_bat;
@@ -462,6 +470,10 @@ impl KyokoEngine {
                                 jm.completed_at,
                                 jm.last_note.clone(),
                             );
+                            if jm.is_upload_owned {
+                                jm.malware_detected = false;
+                                jm.malware_reason.clear();
+                            }
                             jm.user_paused = false;
                             jm.paused_by_battery = false;
                             jm.battery_override = low_bat;

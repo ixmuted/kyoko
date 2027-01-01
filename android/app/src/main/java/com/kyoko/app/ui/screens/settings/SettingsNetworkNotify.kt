@@ -588,7 +588,7 @@ fun SettingsNotificationsPage(
             )
             M3EToggleRow(
                 title = "Seeding",
-                subtitle = "Notify when transfers start or are actively seeding",
+                subtitle = "Show a notification while transfers are seeding",
                 checked = settings.notifyOnUpload,
                 onCheckedChange = { onUpdate(settings.copy(notifyOnUpload = it), false) },
                 icon = KyokoIconName.Sprout,
